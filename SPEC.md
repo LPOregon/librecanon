@@ -1,0 +1,1386 @@
+# Bylaws Broker — spec v1
+
+License: **CC0-1.0** (engine and the LPO instance). Repos: engine `LPOregon/bylaws-broker`
+(also the instance template); LPO instance `LPOregon/lpo-bylaws` (name proposed).
+
+A small web app for a bylaws committee to draft, compare and combine proposed amendments,
+both between meetings and on a projector during them. Proposals live as git branches and
+pull requests in a GitHub repo; the app is a static React site on GitHub Pages. Committee
+members never touch GitHub: they join with their name and a committee passphrase. The two
+certifying officers are the one exception, and only to certify results (§19).
+
+Name: **Bylaws Broker**. Visual reference: the "Bylaws Broker mockup" design canvas on
+claude.ai (combine workspace, proposal list, proposal detail, projector mode, editing).
+Bylaws Broker is built **once** as an engine and run by **many organizations**, each in a repo it
+controls (state and local LP affiliates, the LP Radical Caucus, others). §15 defines that
+split; read it before §3. The first instance is the Libertarian Party of Oregon (2025 bylaws,
+2027 proposals), in a repo under the LPOregon org.
+
+## 1. Problem
+
+The committee works in a Google Doc. Each proposal restates whole sections with inline
+strikeouts, so:
+
+- it is unclear which proposal amends which, or which are alternatives to each other;
+- nobody can see what the bylaws would say if a chosen set of proposals passed together;
+- proposals that restate the same section silently undo each other when combined, while
+  proposals that only *look* like they collide (copied context) actually combine fine.
+
+Bylaws Broker fixes this by storing every proposal as a precise change to a single base text,
+and computing any combination on demand.
+
+## 2. Decisions already made
+
+| Decision | Choice |
+|---|---|
+| Storage | GitHub only. No database, no server. |
+| Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, bot and passphrase (§15). Nothing is LPO-specific in the engine. |
+| Proposal = | One branch + one pull request. |
+| Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
+| Hosting | GitHub Pages, public. Drafts are allowed to be public. |
+| Viewers | No account. Read from a static snapshot (§7). |
+| Committee members | Enter their name + the committee passphrase once; the passphrase unlocks a shared bot token (§10). No GitHub account needed. |
+| Admin | Uses a personal fine-grained token for setup and for merging to `main`. |
+| Discussion | In the app: comments are posted as PR comments, with the member's name (§9, §10). |
+| Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
+| Procedure model | Robert's Rules (LPO Art. XIX adopts the current RONR). §5. |
+| Text format | Markdown, one sentence per line (§4). |
+| Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
+| Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
+| Stack | Vite, React 19, TypeScript, Vitest. Hash routing. No UI framework required. |
+
+## 3. Repo layout
+
+This section describes the **engine** repo as it stands during initial development (it also
+temporarily holds LPO's data). §15 describes the instance repo that the LPO data moves into.
+
+```
+SPEC.md                    this file
+CLAUDE.md                  working notes for coding sessions
+texts/<set>/<file>.md      current adopted text (base) of each document in the set, one file
+                           per `documents:` entry of config.yml
+texts/<set>/config.yml     set metadata, current cycle, `documents:` with each one's rules
+access/<set>.json          (to build) passphrase-encrypted bot token for the current committee
+reports/<set>/<cycle-slug>/front.md          report front matter: cover letter, members, process (§18)
+reports/<set>/<cycle-slug>/editions/<slug>.yml an edition's record, written when published (§18)
+reports/<set>/<cycle-slug>/editions/<slug>/    its PDFs and edition.json, rendered by editions.yml (§18)
+reports/<set>/<cycle-slug>/results.yml         convention results, built from the minutes (§19)
+reports/<set>/<cycle-slug>/minutes/            the convention minutes, draft and approved (§19)
+                           (these live on the branch `reports/<set>/<cycle-slug>`, not on main)
+docs/                      (to build) end-user docs; docs/videos/*.spec.ts record the clips (§18)
+seed/lpo-2027.yml          the committee's existing proposals as exact edits
+fixtures/<set>/            <doc>/<id>.md (each proposal's full text of each document)
+                           + combos.json (expected merges per document); generated
+tools/bylaws2md.py         PDF text -> Markdown importer (pdftotext -layout input)
+tools/check_seed.py        seed validator + reference merge; regenerates fixtures
+tools/test_merge.py        self-check of the reference merge on cases the seed does not reach
+tools/seed.(ts|py)         (to build) creates branches/PRs from a seed file
+tools/make_access.(ts|py)  (to build) encrypts the bot token with a passphrase (§10)
+tools/reset_sandbox        (to build) resets a dev/test instance (§15)
+tools/verify_import.py     (to build) word-sequence check of an import against its PDF text
+app/                       (to build) the Vite React app
+scripts/build-snapshot.ts  (to build) writes data/snapshot.json and data/version.json in CI
+.github/workflows/pages.yml (to build) snapshot + deploy
+.github/workflows/editions.yml (to build) renders an edition's PDFs on its tag (§18)
+```
+
+`main` always holds the **currently adopted** bylaws. It changes only when an adopted
+package is merged after a convention, or when a set is imported.
+
+## 4. Text conventions
+
+A document file (`texts/<set>/<file>.md`, as listed in `config.yml`):
+
+```
+---
+title: Libertarian Party of Oregon Bylaws
+source: <url of signed PDF>
+adopted: 2025-10-15 (LPO Board of Directors)
+---
+
+# Libertarian Party of Oregon Bylaws
+
+## Article VII – Executive Committee
+
+### Sec. 5. Meetings
+
+Regular meetings of the Executive Committee shall be convened ...
+Special Meetings of the Executive Committee may be called ...
+```
+
+- `##` = article, `###` = section (`Sec. N.` plus title when the source has one).
+- Body: **one sentence per line**; blank line between paragraphs and between list items.
+  Markdown renders consecutive lines as one paragraph, so display is unaffected, but merges
+  and diffs work per sentence.
+- **Blank lines:** never two in a row, and none at the start of a document. Save normalizes
+  them (§9); `tools/check_seed.py` rejects a base or proposal text that breaks the rule, so a
+  merge is only ever given valid texts.
+- List items like `(a) ...` are one per line.
+- Abbreviation periods (`Sec.`, `Art.`, `v.`, `U.S.`, `Comm.`) do not end a sentence. The
+  sentence splitter in `tools/bylaws2md.py` (`split_sentences`) is the rule; port it to TS.
+- Location of a line = nearest preceding `##` and `###` headings. Used for "articles touched"
+  and the amendment-procedure badges.
+- **Documents.** A set always lists its documents in `texts/<set>/config.yml` under
+  `documents:`; a set with one document lists one. Each entry has `id` (stable: used in
+  fixture paths, URLs and the snapshot), `file` (relative to the set folder), `title`, and
+  optionally `kind`, `structure`, `amendment_rules` and `default_rule` (§15). A body may amend
+  several documents together (the LP national committee's report amends the Bylaws and the
+  Convention Special Rules, and single proposals change both), so a proposal branch may change
+  any of them. Line numbers, edits, merges, redlines, conflicts and citations ("Rule 8
+  Section 2") are all **per document**; a selection's status is the worst across its
+  documents. A seed edit names its document with `doc:` (optional when the set has one).
+- **Blanks** (RONR "filling blanks"): `[[name]]` in proposal text, e.g. `no fewer than
+  [[X]] registered members`. Candidate values live in the proposal metadata (§5). Rendered as
+  a blank chip; the Combined view lets the viewer pick a candidate (part of the selection
+  state). The merge treats `[[X]]` as ordinary text; substitution happens at render time.
+
+**Members never have to know this.** On save, the app re-splits edited paragraphs into
+sentence lines with the same splitter (§9).
+
+**Importing another document set:** `pdftotext -layout file.pdf raw.txt`, then
+`tools/bylaws2md.py raw.txt --title ... --source ... --adopted ...`, then
+`tools/verify_import.py` (word-sequence comparison against the raw text; the LPO import was
+3,646 words, 0 differences). Expect to tune the importer's regexes per organization; never
+hand-edit without re-running the comparison.
+
+## 5. Proposals and amendments
+
+### Mapping to Robert's Rules
+
+| In the app | RONR |
+|---|---|
+| Proposal (PR based on `main`) | Proposed bylaw amendment; a main motion at convention. |
+| "Amend this proposal" (PR based on a proposal) | Primary amendment. |
+| Amendment to an amendment | Secondary amendment. A third level is not in order under RONR: the app **warns** when someone starts one ("This would be a third-degree amendment; fold the amendment it builds on first, or amend the proposal directly"), but allows it, since committee drafting is informal. |
+| Alternatives (#4.0 / #4.1, #5 / #5-alt) | Substitutes. |
+| Blank with candidate values (#4.1's X) | Filling blanks: any number of values can be considered without hitting the two-level limit. |
+| "Friendly amendment" | Not a RONR concept. An amendment takes effect only by **committee decision** (below); the proposer cannot fold one in alone. |
+| No seconding anywhere | RONR committee / small-board rules: motions need no second; informal discussion allowed. |
+
+### Branch and PR
+
+- Branch: `<set>/p/<id>-<slug>`, e.g. `lpo/p/4.2-voting-seasoning`.
+- The branch changes only the set's document files under `texts/<set>/` (one `bylaws.md`, or
+  the files `config.yml` lists under `documents:`, §4).
+- PR base: `main` for a proposal, or the parent's branch for an amendment.
+- PR title: `#<id> <title>`, e.g. `#4.2 Voting members seasoning requirement`.
+- Amendment ids: `<parent id>.a<n>`, e.g. `4.0.a1`, `4.0.a1.a1` (editable).
+- PR body:
+
+```
+<!-- proposal
+v: 1
+id: "4.1"
+set: lpo
+cycle: "2027"
+proposer: Jane Doe          # a claim, written only when the member joined with the passphrase (§10)
+alternatives: ["4.0"]       # optional; must be symmetric
+report_number: "10"         # optional; position in a report, sorted naturally (§17)
+origin: "Proposal 10, 2024 report"   # optional; a carried-over proposal (§17)
+minority_report:            # optional; this proposal substitutes for `for` (§17)
+  for: "4"
+  signers: [Jane Doe]
+blanks:                     # optional
+  X:
+    label: Minimum registered members to nominate a non-Libertarian
+    candidates: ["10"]
+-->
+
+## Justification
+...
+
+## Problems
+...
+
+## Notes
+...
+```
+
+The HTML comment is invisible on GitHub. Parse it with js-yaml (marker name is fixed so
+renaming the app never changes stored data); sections by `##` heading. Versioning and what a
+writer must preserve: §15, Format versions.
+
+The body after the marker is one section per `##` heading. `config.yml` lists the instance's
+headings in `template: [{ heading, role?, required? }]`; `role` is `rationale`, `proviso` or
+`notes`, so the report export can find the proviso (the effective date) whatever the instance
+calls it. The editor offers the headings in order and warns about a missing required one; a
+heading outside the template is kept as written. LPO's template is Justification (rationale,
+required), Problems, Notes (notes); the national committee's is Problem, Solution, Benefit,
+Proviso (proviso).
+
+### Status and committee decisions
+
+Proposals and amendments share one status mechanism. The set's `config.yml` lists the
+vocabulary (LPO's):
+
+```yaml
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal] }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true }
+  - { id: rejected, label: Rejected, applies_to: [amendment] }
+  - { id: adopted-on-floor, label: Adopted on the floor, applies_to: [amendment], enables_fold: true }
+  - { id: failed-on-floor, label: Failed on the floor, applies_to: [amendment] }
+  - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true }
+```
+
+- `applies_to`: a proposal is a PR based on `main`, an amendment one based on a proposal.
+- Roles, each optional: `default` (the status a new PR starts in; one per kind), `in_package`
+  (proposals in it form the committee's package: "Select package", the Notice, §8),
+  `carry_forward` (Close cycle offers to carry these into the next cycle, §17) and
+  `enables_fold` (an amendment in it shows "Fold into #parent").
+- An `id` is lowercase letters, digits and hyphens, unique in the list: it appears in GitHub
+  label names. The PR carries the label `status:<id>`, which mirrors the newest history entry.
+- PR statuses record the committee's stage; after the convention `results.yml` is authoritative
+  for what passed (§19). Reconciliation sets `adopted-on-floor` and `failed-on-floor` on floor
+  amendments. Carry-forward sets `ratify` on a first-passage item (§19); it is not the kind's
+  `default`, which is where a new PR starts.
+- Setting a status posts a comment (by the token's account, §10): a `<!-- status ... -->`
+  marker, versioned like the PR block (§15), holding the `Recorded` fields (§7), then a
+  readable line.
+
+  ```
+  <!-- status
+  v: 1
+  status: adopted
+  date: 2026-11-08
+  by: Jane Doe
+  note: Reconciles 4.0 and 4.2
+  tally: {yes: 5, no: 1, abstain: 0}   # optional
+  ballot: "2026-11 #7"                 # optional
+  -->
+  Committee status (2026-11-08): adopted — Reconciles 4.0 and 4.2 — recorded by Jane Doe
+  ```
+
+  The status comments in order are `statusHistory`; the latest is authoritative and the label
+  mirrors it. Every field except `status` is optional, so a small committee records only a
+  date and a name.
+- **Fold in:** only an amendment whose status has `enables_fold` shows "Fold into #parent",
+  which merges its PR into the parent's branch (`PUT /pulls/{n}/merge`). Folded amendments
+  show in the parent's history ("includes #4.0.a1, adopted 2026-11-08").
+- A PR closed without merge = withdrawn; shown only under a filter.
+
+### Relationships
+
+- **Parent** = the PR's base branch, if it is another proposal's branch. **Depth** = number of
+  ancestors (proposal 0, primary amendment 1, secondary 2).
+- **Alternatives** = declared in metadata. Selecting two alternatives together triggers a
+  warning even when their text combines cleanly (4.0 and 4.1 do).
+- **Children** = PRs whose base is this proposal's branch.
+
+Selecting a child automatically includes its ancestors (shown as "included via #x").
+
+### Keeping proposals current
+
+A proposal is **behind** when the branch it was built on has moved on: its base `main`, or for
+an amendment its parent's branch, has commits the proposal lacks
+(`GET /repos/{o}/{r}/compare/{proposal}...{base}` → `ahead_by > 0`; the response names the
+merge base). The diff against the moved base is never shown as is: the base's own change would
+read as a reversion by the proposal. The app **rebases in memory** instead (§6, Inputs) and
+badges the result:
+
+- `rebased`: "Shown rebased onto current main / #parent. Update to make this permanent."
+- `empty`: every edit is already in the base ("Already in main"). At carry-forward this marks a
+  proposal adopted with nothing left, and the UI suggests closing it as "already adopted".
+- `conflict`: "Conflicts with newer main / #parent: update needed." Excluded from Combine.
+
+**Update** (members) commits our own rebase as a real merge commit through the Git Data API,
+not GitHub's `update-branch`, so a rebase shown as clean can never be refused by GitHub:
+
+1. one blob per changed document (`POST /git/blobs`) holding the rebased text;
+2. a tree (`POST /git/trees`) with `base_tree` = the new base's tree, replacing those files;
+3. a commit (`POST /git/commits`) whose parents are the branch head and the new base head
+   (`main`, or the parent's head);
+4. move the branch ref to it (`PATCH /git/refs/heads/{branch}`).
+
+Afterwards GitHub's merge base is the new base and PR diffs are correct. Git's own conflict
+rule for adjacent lines never applies; the only conflicts are the ones our merge reports.
+
+- **Stacks** are processed parents first: a child rebases onto its parent's effective text, and
+  is committed only after its parent is current.
+- **Update all** (a package, or everything behind) is throttled to one branch every 5 seconds
+  and obeys the §7 rate tracking. A one-document branch is 4 writes, so 48 a minute, under the
+  80-per-minute content limit; the 500-per-hour limit allows about 125 such branches an hour, so
+  a longer run pauses when the tracked budget is low and can be resumed.
+- **Saving to a proposal that is behind** updates it first (§9).
+- **Carry-forward** (§17) is this rebase onto the new cycle's `main`.
+
+## 6. Merge and redline
+
+All computation runs in the browser on the texts from the snapshot or the API.
+
+### Inputs
+
+For a selection, take each selected proposal's **full text at its branch head** (a child's
+text already includes its parent's changes). Base = each document's file under
+`texts/<set>/` on `main`; the merge below runs once per document.
+Remove any selected proposal that is an ancestor of another selected proposal: its edits
+arrive through the child, and keeping both reports a false hard conflict wherever the child
+changed lines its parent changed (same range, different text), which the identical-edit rule
+does not cover.
+
+A proposal that is **behind** (§5) is first replaced by its **rebased** form. With `old` = its
+text at the merge base (`GET /contents/{path}?ref=<merge base sha>`, per document) and `new` =
+the current base text (for an amendment, its parent's effective text), `rebase(old, new,
+proposal)` runs the merge below over `old` with two sides, the base's own change (`old` to
+`new`) and the proposal, and diffs the merged text against `new`. The result is `conflict` (the
+base's change overlaps the proposal's), `empty` (every edit is already in `new`) or `rebased`:
+the proposal's edits in the new base's coordinates. `rebase()` in `tools/check_seed.py` is the
+reference; its scenarios are the seed's `rebases:`.
+
+The merge consumes **raw edits** (step 1), which the snapshot stores (§7). The browser diffs
+a full text only for a proposal a member has just edited; diffing every selected proposal on
+each change would miss the §15 time budget on a 60-page document.
+
+### Algorithm (port of `merge()` in `tools/check_seed.py`)
+
+1. For each proposal, line-diff base → proposal with a port of Python's
+   `difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()` (`app/src/merge/difflib.ts`).
+   Myers and patience are **not** substitutes: they can choose different, equally short edit
+   ranges, and conflict detection runs on those ranges. Each edit = base range `[i1, i2)` +
+   replacement lines + proposal id.
+2. Normalize pure insertions. A pure insertion has an **equivalence class**: the same
+   insertion written at different positions, because sliding it over a blank line rotates its
+   lines (`["", "N"]` at p is `["N", ""]` at p + 1 when base line p is blank). A member is a
+   pair (position, lines). The **canonical form** is the leftmost member
+   (`trim_blank_inserts` shifts left while the block ends with a blank and the base line
+   before it is blank). Identity (the identical-edit check), soft conflicts and sort order use
+   the canonical form only, so the result does not depend on which member a diff produced. The
+   edit is **applied** at the leftmost member that is not strictly inside another proposal's
+   replaced range, so adding a paragraph right after a deleted one is not a conflict; when
+   every member is inside one, the conflict is real. Output order follows the applied
+   positions, with the canonical sort order breaking ties.
+3. Sort: by `i1`; insertions before replacements at the same point (an insertion at line S
+   sits before S); among insertions at the same point, plain text before text starting with a
+   heading, then **selection order**. Selection order is the tie-break, so the Swap-order
+   control and `order=2>9` (§8) simply reorder the proposals passed to the merge.
+4. Collapse identical edits from several proposals (same range, same replacement) into one
+   edit that lists every proposal (`from`); it applies once. Then relate edits from
+   **different** proposals:
+   - replaced ranges overlap, or an insertion falls strictly inside another's replaced range
+     → **hard conflict**. Overlap is transitive: edits chained by overlap form one cluster
+     (A overlaps B, B overlaps C: one conflict over the union of their ranges, even though A
+     and C do not touch), and any edit touching the cluster's range joins it;
+   - two insertions at the same point → **soft conflict** (keep both in sorted order; report);
+   - adjacent edits (one ends where the next starts) → no conflict.
+   Result status: `conflict` if any cluster; else `clean-ordered` if any soft conflict (merged
+   text exists, plus a notice); else `clean`.
+5. Return **segments** that tile the base in order: `base` (unchanged range), `edit` (applied
+   edit: range, replacement lines, `from` proposal ids, the provenance used for badges and
+   hover) and `conflict` (cluster range plus, per involved proposal in selection order, that
+   proposal's version of the whole range). Non-conflicting edits always apply. Each conflict
+   is rendered in place as a block showing every side (see mockup); clean text export is
+   disabled until no conflict segments remain. Merged text is the join of the segments and
+   exists only when there is no conflict. (`tools/check_seed.py` is the reference; fixtures
+   hold its segments.)
+
+**Blank lines (the seam rule).** An inserted block never doubles a blank line: when its first
+line is blank and the line emitted before it is blank (or it starts the document), it drops its
+own leading blank; likewise a trailing blank before a blank line (or the document end). This
+matters because deleting a section leaves its separator behind and the added section brings
+another. Given valid input texts (§4), merged text never has two blank lines in a row, never
+starts with a blank line, and loses no paragraph break any input had.
+
+Expected results from the current proposals (in `fixtures/lpo-2027/combos.json`):
+
+| Selection | Result |
+|---|---|
+| 2 + 7 | clean (different sentences of Art. VII §5) |
+| 2 + 7 + 9 | clean, with a soft-conflict notice (`clean-ordered`): 2's sentence, then 9's new §6 |
+| 3 + 4.0, 3 + 4.2 | clean (adjacent sentences; git would call this a conflict) |
+| 4.0 + 4.1 | clean, but declared alternatives → warning |
+| 4.0 + 4.2 | **hard conflict** on Art. XI eligibility sentence |
+| 4.1 + 6, 4.2 + 6 | clean |
+| 5 + 5-alt | hard conflict + declared alternatives |
+| 2 + 3 + 4.2 + 6 + 7 + 8 + 9 | clean, with the same soft-conflict notice (`clean-ordered`) |
+
+### Redline rendering
+
+- Group consecutive changed lines into hunks against base; inside a hunk, word-diff old vs
+  new (`diffWordsWithSpace` from `diff`/jsdiff).
+- Deleted words: orange-brown **strikethrough** (`#9a3b00` on `#fdf0e6`); inserted words: blue
+  **underline** (`#0b4fb3` on `#e8f0fd`). Blue/orange rather than red/green for colorblind
+  readers; the strike/underline carries the meaning in print.
+- A small badge `#4.2` at each hunk; hover/tap shows the proposal title.
+- Modes: **Redline**, **Clean** (merged text only), **Changes only** (unchanged sections
+  collapsed to "Sec. 1–4 unchanged").
+
+### Conflict view
+
+Each hard conflict shows the base sentence(s) and each proposal's version, side by side,
+with actions:
+- **Drop #x** from the selection;
+- **Write a reconciling amendment** (members): creates an amendment to one side, opened in the
+  editor with that hunk pre-filled from the other side. This is the 4.0 → 4.2 case: result
+  would read "All who have been registered members at least forty-five days prior to the
+  convention shall be eligible to vote for all offices."
+
+Soft conflicts show a one-line notice with a **Swap order** control; the chosen order is
+part of the selection state.
+
+## 7. Data flow
+
+### Snapshot (everyone)
+
+A GitHub Action builds `data/snapshot.json` and deploys it with the site, so viewers make
+**zero** GitHub API calls. (Unauthenticated API access is 60 requests/hour per IP; a room of
+committee members on one network would exhaust that.)
+
+Triggers:
+- `push` to `main`
+- `pull_request_target`: opened, edited, synchronize, reopened, closed, labeled, unlabeled
+- `issue_comment` (to refresh comments and decisions)
+- `workflow_dispatch`
+- `repository_dispatch` (type `snapshot`), sent by `editions.yml` when it finishes and by the app
+  after it writes to `reports/**`, `first-passage/**` or `scheduled/**`. A push to those branches
+  would run the workflow on a ref the `main`-only Pages deployment rule refuses; a dispatch
+  always runs on `main`.
+
+`pull_request_target` runs in the context of `main`, so the Pages environment's
+`main`-only deployment rule still passes. **The workflow must never check out PR code**; it
+reads everything through the API with `GITHUB_TOKEN`. Verify the deployment rule on the first
+run; the fallback is allowing all branches on the `github-pages` environment.
+
+Shape (per set):
+
+```ts
+type Snapshot = {
+  v: number;                       // format version (§15)
+  generatedAt: string;
+  repo: { owner: string; name: string };
+  access: "passphrase" | "personal-token";   // from broker.yml: selects the Join flow (§10, §15)
+  sets: Array<{
+    id: string; config: SetConfig;
+    documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
+    proposals: Array<{
+      id: string; title: string; number: number; url: string;
+      state: "open" | "closed"; merged: boolean;
+      author: Person;                  // who opened the PR: evidence (§10)
+      proposer?: string;               // the name claimed in the PR block (§10)
+      cycle: string;
+      labels: string[];
+      status?: string;                 // id in config.statuses: the newest history entry, else the kind's default
+      statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
+      reportNumber?: string;           // sorted naturally (§17)
+      origin?: string;                 // §17
+      minorityReport?: { for: string; signers: string[] };  // substitutes for proposal `for` (§17)
+      baseRef: string; headRef: string; headSha: string;
+      parentId?: string; depth: number; alternatives: string[];
+      blanks: Record<string, { label: string; candidates: string[] }>;
+      body: Array<{ heading: string; text: string }>;   // as written; config.template gives roles
+      edits: Record<string, Array<[number, number, string[]]>>;
+                                       // document id → line edits vs that document's base:
+                                       // [i1, i2, replacement]; documents the proposal leaves
+                                       // alone are absent (snapshot size scales with changes, not
+                                       // document length × proposal count; app rebuilds full text)
+      behind?: { onto: "main" | string; result: "rebased" | "conflict" | "empty" };
+                                       // §5; onto = the parent's id for an amendment. When present,
+                                       // `edits` are the rebased edits (empty for a conflict)
+      comments: Array<{ by: Person; createdAt: string; quote?: string; body: string; url: string }>;
+      updatedAt: string;
+    }>;
+    skipped: Array<{ number: number; reason: string }>;  // PRs whose block could not be read (§15)
+    editions: Array<{ slug: string; name: string; date: string; publishedBy: string;
+                      notes?: string; url: string }>;       // §18; publishedBy is a claim (§10)
+    results?: Results;                                      // §19
+    minutes?: { status: "draft" | "approved"; approved?: string };   // §19
+    changes: Array<{ kind: "first-passage" | "scheduled"; branch: string; effective?: string; pr?: number }>;  // §19
+  }>;
+};
+```
+
+`SetConfig` is `texts/<set>/config.yml` as data:
+
+```ts
+type SetConfig = {
+  v: number;                       // absent in the file means 1
+  id: string; name: string; short: string;
+  cycle: string;                   // display text; cycle_slug is derived from it (§11)
+  convention?: { name: string; date: string };   // sets the access-token expiry (§10)
+  access_expires?: string;         // optional override of that expiry (§10)
+  source?: string; branch_prefix?: string;
+  statuses: StatusDef[]; template: TemplateEntry[];       // §5
+  documents: Array<{
+    id: string; file: string; title: string; kind?: string;
+    structure?: { level1: string; level2: string; numbering: "roman" | "arabic" | "decimal";
+                  level2_marker: string; item_markers: string[] };         // §15
+    amendment_rules?: Rule[]; default_rule?: Rule;
+  }>;
+};
+type Rule = { articles?: string[]; label: string; detail?: string };
+
+type StatusDef = {
+  id: string; label: string; applies_to: Array<"proposal" | "amendment">;
+  default?: boolean; in_package?: boolean; carry_forward?: boolean; enables_fold?: boolean;  // §5
+};
+type TemplateEntry = { heading: string; role?: "rationale" | "proviso" | "notes"; required?: boolean };
+
+// A person on a record (§10). `verified`: the account is the evidence, because it is neither a
+// listed bot nor of type Bot. `name` is the claimed name for an unverified record, the profile
+// name (else the login) for a verified one. A deleted account is { name: "former account",
+// login: "ghost", verified: false }.
+type Person = { name: string; login?: string; id?: number; verified: boolean };
+
+// A recorded change of status (§5). Every field is optional except the status in StatusEntry.
+// The tally can gain fields later (an `absent` count, say) without a version bump.
+type Recorded = {
+  date?: string; by?: Person; note?: string;
+  tally?: { yes: number; no: number; abstain: number }; ballot?: string;
+};
+type StatusEntry = { status: string } & Recorded;
+
+// results.yml as data (§19). It is authoritative for what passed; PR statuses are the stage.
+type Results = {
+  v: number;
+  proposals: Array<{
+    id: string;
+    outcome: "adopted" | "adopted-as-amended" | "failed" | "not-reached" | "withdrawn" | "referred" | "postponed";
+    stage?: "passed-first" | "adopted";
+    vote?: { tally: { yes: number; no: number; abstain: number }; threshold: string; met: boolean };
+    floor_amendments: Array<{ instruction: string; edits: Array<{ doc?: string; find: string; replace: string }>;
+                              vote?: { tally: { yes: number; no: number; abstain: number }; met: boolean };
+                              minutes_ref?: string; adopted: boolean }>;
+    effective?: string;            // a date, or "on adjournment"
+    minutes_ref?: string;
+    origin?: "floor";
+  }>;
+};
+```
+
+The UI shows "Updated <relative time>" from `generatedAt`. `data/version.json` is deployed beside
+the snapshot (§15, Format versions).
+
+The build pays one compare call, plus one blob fetch per document, for each proposal that is
+behind (§5).
+
+### Live mode (members)
+
+Once unlocked, the app can read the same data live from the API (and builds the same
+`Snapshot` shape client-side), so a member sees their own change immediately; everyone else
+sees it when the Action finishes (~1–2 min).
+
+**Rate budget.** GitHub's authenticated limit is per *user*: every member using the
+passphrase shares the bot account's 5,000 requests/hour, and its secondary limits (900
+points/minute; 80 content-creating requests/minute and 500/hour). A meeting where ten members
+each poll freely would exhaust it. So:
+- The snapshot stays the default read path even when unlocked. Live reads happen only (a) for
+  the proposals the member just wrote, and (b) on an explicit "Refresh now" — not on a timer.
+  If polling is ever added: one request per 60 s at most, visible tabs only, only `pulls?
+  state=all&sort=updated` with `If-None-Match`.
+- Batch reads: list endpoints with `per_page=100`; fetch a branch's text only when its head
+  SHA changed since the snapshot.
+- Track `x-ratelimit-remaining` / `x-ratelimit-reset` from every response in shared app state.
+  Below 10% remaining: stop live reads and say so.
+- On 403/429: stop all non-essential calls; honour `retry-after`, else `x-ratelimit-reset`,
+  else wait 60 s, then exponential backoff with a retry cap (GitHub warns that continuing
+  while limited can get the integration banned). Fall back to **read-only from the snapshot**
+  with a banner ("GitHub is rate-limiting the committee account; viewing is unaffected;
+  saving resumes at hh:mm"). Unsaved edits stay in the editor (in memory + `localStorage`
+  draft) until they can be saved.
+- `personal-token` instances have one budget per member and are less exposed, but use the
+  same code path.
+
+## 8. Screens
+
+Hash routes. Every screen works at phone width and on a projector.
+
+1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata).
+   Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
+   procedure badge, comment count, and an indicator when it conflicts with the current
+   selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`).
+2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the main
+   workspace. Selection rail; document in Redline / Clean / Changes-only; conflict panel;
+   procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
+   hidden, `n`/`p` jump between changes). Text is selectable for highlight-to-edit (§9).
+3. **Proposal** `#/<set>/p/<id>` — metadata, justification/problems/notes, its own redline
+   (**vs parent / vs current bylaws**), blanks and candidates, amendments with their
+   decisions, alternatives, comments, and actions: Amend, Edit, Comment, Set status,
+   Fold in (statuses with `enables_fold`), Withdraw.
+4. **Bylaws** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
+   set has several) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
+5. **Join** `#/join` — name + passphrase (§10). Shown when a member first tries to change
+   anything.
+6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
+   history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
+   `#/<set>/reports/latest` the newest.
+7. **Results** `#/<set>/results` — convention results, imported from the minutes and
+   reconciled (§19).
+8. **Admin** `#/<set>/admin` — committee access (create, replace token, rotate passphrase);
+   import a document; seed; configuration check; publish an edition; minutes and
+   reconciliation; close cycle (§10, §11, §15, §18, §19). Each action says what it needs: the
+   admin's personal token for imports, committee access and close, and the members' passphrase
+   for publishing an edition and entering results.
+
+Report, Composite and the formal Notice are published as **editions** (§18); the Export menu
+links to the latest edition and to "Publish an edition".
+
+**Export** offers: Markdown; print stylesheet (PDF via browser); "Copy as plain text" (for
+the Google Doc); and **Notice** — a document of the committee's package (`in_package` statuses) for the convention
+call: per proposal its id, title, procedure (ordinary / exceptional / delayed effect),
+current text, proposed text, redline, and blanks with every candidate value. Its header
+notes that under RONR, floor amendments to a noticed bylaw amendment cannot exceed the scope
+of the notice, so ranges and alternatives the committee wants available on the floor must be
+in it.
+
+**Committed text only.** Notice and Report are the published record, so they refuse a package
+containing a proposal that is behind (rebased only in memory) and offer "Update all in
+package" (§5). The Combined view, Present mode and the Markdown / plain-text copies may use
+rebased text, with the badge.
+
+Set picker at `#/` once there is more than one set.
+
+### Easter eggs
+
+Small, original, and never in the way. Off in Present mode, exports, prints and the Notice;
+an instance can disable them with `easter_eggs: false` in `broker.yml`.
+
+- **The porcupine.** The Combined view always shows a word-count change chip ("+48 words" /
+  "−312 words" vs current text; useful on its own). When the selection makes the document
+  *shorter*, a small original porcupine drawing (inline SVG, ≤ 24 px) appears beside it with
+  the tooltip "Net reduction in rules. The porcupine approves." Accessible name on the icon;
+  no animation under `prefers-reduced-motion`.
+- **TANSTAAFL.** Typing `tanstaafl` (case-insensitive) anywhere outside an input or the
+  editor shows a dismissible toast for 6 s: "There ain't no such thing as a free lunch.
+  (This software is, though: CC0.)" Implemented as a key-sequence listener that ignores
+  events from editable elements; no sound; announced via `aria-live="polite"`.
+- **Voluntary exchange.** When a selection of five or more proposals combines with no hard
+  or soft conflicts, the status chip reads "Combined cleanly: no coercion required" instead
+  of "Combined cleanly".
+
+No partisan jabs at named people or parties; nothing that appears in anything a committee
+publishes.
+
+## 9. Editing and commenting (members)
+
+### Highlight to edit
+
+- Selecting text in any document view opens a small popover:
+  - in the **Bylaws** view, or on unchanged text elsewhere: **Propose a change**, **Comment**;
+  - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
+    **Comment**.
+  The action decides what is created: a new proposal (base `main`) or an amendment (base =
+  that proposal's branch). Show the third-degree warning (§5) when it applies.
+- The selected sentence(s) become editable in place (the whole paragraph is editable; the
+  selection only sets the caret and highlight), with a live redline as they type. "Add a new
+  section after this one" is available at section ends.
+- A side panel collects: title, justification, (optional) problems; "Insert blank" turns the
+  selected word into `[[X]]` and asks for a label and candidate values.
+- **Save** re-splits the paragraph into sentence lines and normalizes blank lines (§4),
+  rejects no-op changes, then:
+  create branch from the base head (`POST /git/refs`), commit (`PUT /contents/{path}` with the
+  current blob `sha`), open PR (`POST /pulls`) with title and §5 body, add the default label.
+  Commit message: `#<id> <title> — proposed by <name> via Bylaws Broker`.
+- **Edit an existing proposal:** same flow on its text; commit to its branch with the known
+  `sha`. A 409 means someone else changed it: reload and show the difference. Title/body via
+  `PATCH /pulls/{n}`.
+- **Behind?** If the proposal is behind (§5), the editor starts from the rebased text, and Save
+  writes the merge commit before the member's edit; committing the edit onto the old branch
+  would commit a reversion of the newer base. If the rebase conflicts, the editor opens with
+  the conflict shown and the member resolves it before saving. Amending a proposal that is
+  behind updates that proposal first, so an amendment is not born behind.
+
+### Comments
+
+- **Comment** posts a PR comment (by the bot in passphrase mode, by the member's own account
+  otherwise):
+  `<!-- by: Jane Doe -->` + `> quoted selection` (when there is one) + the comment.
+  The marker is written only when the member joined with the passphrase, and the build honors
+  it only on a comment by a bot account (§10); any other comment shows its GitHub author.
+- Comments render with `react-markdown`, no raw HTML (§10).
+
+### Status
+
+"Set status" (proposals and amendments alike): pick a status that applies to the kind, then
+optionally a note, a tally and a ballot reference; posts the status comment and sets the label
+(§5). Shows who recorded it and when. The app records results; it does not run ballots.
+
+## 10. Access and security
+
+### Committee passphrase
+
+- **Bot account:** a dedicated GitHub machine account (e.g. `lpo-bylaws-bot`), added to the
+  repo with Write access. In passphrase mode it authors every PR, commit and comment made
+  through the app.
+- **Token:** a fine-grained PAT for the bot, this repository only: Contents read/write, Pull
+  requests read/write, Issues read/write, Metadata read. It has no Workflows permission, so
+  it cannot change workflow files. Expiration: the Admin page computes it when it creates the
+  token, from the cycle's `convention: { name, date }` in `config.yml` plus 60 days (so it
+  outlives results entry and certification, §19), or from an optional `access_expires`
+  override, and writes it into `access/<set>.json` as `expires`. At runtime that file's
+  `expires` is authoritative, because it is the date the token was actually minted for. LPOregon's org policy requires owner approval for
+  fine-grained tokens by default, once per token.
+- **Encryption** (the app's **Admin › Committee access** page, in the browser, so affiliate
+  admins need no local tooling; `tools/make_access` is the scripted equivalent): passphrase → PBKDF2-SHA256,
+  600,000 iterations, random 16-byte salt → AES-256-GCM key; random 12-byte IV. Writes
+  `access/<set>.json`:
+  `{ "v": 1, "kdf": "PBKDF2-SHA256", "iter": 600000, "salt": "<b64>", "iv": "<b64>",
+  "ct": "<b64>", "cycle": "2027", "expires": "2027-04-30" }`. The Admin page commits it to
+  `main` with the admin's personal token (through a PR, since `main` is protected).
+- **Passphrase:** at least five random words (e.g. diceware). The ciphertext is public, so
+  the passphrase is the only protection against offline guessing. Shared with the committee
+  out of band.
+- **Public and permanent:** the Join screen states before anything is saved: "Your name,
+  proposals and comments are public and permanent. Comments can be removed on request by an
+  admin; names in the change history cannot." Joining requires ticking that box.
+- **Join:** member enters name + passphrase; the app decrypts with WebCrypto, validates with
+  `GET /repos/{o}/{r}` (`permissions.push`), and stores the token and name in `localStorage`
+  ("Remember this device", default on; otherwise memory only). "Leave" clears both.
+- **Identity with the shared passphrase is self-asserted.** Names go into metadata, comments
+  and commit messages. Fine for a small committee that knows each other; git history keeps every
+  change. What the app can and cannot vouch for is set out under Identity and attribution.
+
+### Expiry and rotation
+
+- The app reads `expires` from `access/<set>.json`. From 14 days before, members and the admin
+  see "Committee access ends <date>"; after it, Join and saving are disabled with that message
+  (never a raw GitHub error). Viewing is unaffected.
+- GitHub sends token-expiry emails to the token owner, so the **bot account's email must
+  forward to the admin** (a setup step, §15).
+- **Replace token, keep passphrase** (Admin › Committee access): re-encrypts a new token under
+  the existing passphrase and updates `expires`. Used when a convention moves or a token is
+  suspected exposed; the committee notices nothing. The old token is revoked on GitHub.
+- **Rotate passphrase:** new token and new passphrase, for a leaked passphrase or a change of
+  committee membership. Old devices fail to decrypt and are sent to Join.
+- Expiry is a backstop. Closing a cycle (§11) revokes the token and deletes the access file
+  explicitly, whatever the date.
+
+### What a passphrase holder can and cannot do
+
+- Can: create and edit proposal branches (including someone else's — visible in history),
+  open/close PRs, comment, set labels, fold adopted amendments into proposal branches.
+- Cannot change the adopted bylaws: `main` is protected by a repository **ruleset** (a pull
+  request with two approving reviews, because `main` changes only at certification (§19);
+  approvals count only from people with Write access; stale approvals are dismissed when new
+  commits are pushed; no bypass actors). Every PR a passphrase member makes is authored by the
+  bot and GitHub does not let an author approve their own PR, so nothing made with the shared
+  token can reach `main` without a human with their own account approving it.
+- Revocation: delete the bot's token on GitHub (immediate lockout); rotate by re-running
+  `make_access` with a new token and passphrase.
+
+### Identity and attribution
+
+A name is a **claim**; the GitHub account that acted is **evidence**.
+
+- **Evidence is PR authors and comment authors, and nothing else.** Status records are
+  comments, so they count. A commit's author and committer names and emails are typed in by
+  whoever makes the commit, and GitHub links a commit to an account by email match, which anyone
+  can fake. So commit attributions ("proposed by X via Bylaws Broker" in a message, and the
+  history of a proposal's commits) are shown as claims. Whether commits made through the
+  contents API with an explicit `author` field are recorded reliably is to be checked in the
+  sandbox (§15); until it is confirmed, do not rely on it.
+- **Classifying an actor.** `broker.yml` lists `bots: [login, …]`. An actor in that list, or
+  any account whose type is `Bot` (a GitHub App, such as a future Worker), is **unverified**:
+  its record shows the name in the marker the app wrote, and a record with no marker shows the
+  account as it is. Any other account is **verified**, and a name marker on its record is
+  ignored. A deleted account comes back as `ghost`; it shows as "former account", unverified.
+- **Writers.** The app writes a name marker (`proposer:`, `<!-- by: -->`, `by:`) only when the
+  member joined with the shared passphrase. With their own account (`personal-token`, or an
+  admin's pasted token) it writes none, and the account is the evidence. So the admin seeding
+  PRs for other people produces "proposed by Jane Doe, entered by @admin".
+- **Keying and display.** Compare and key accounts by the numeric `id`: logins can be renamed.
+  Show the verified login first and the profile name second, "Jane Doe (@jdoe)", or "@jdoe"
+  when the profile name is empty: the profile name is typed in by the account holder, so what
+  is verified is the account, not the name. A claim shows as "Jane Doe", with "entered by
+  @login" when its actor is a different, verified account.
+- **Lookup.** The build resolves each distinct account once (`GET /users/{login}` returns
+  `name`, `type` and `id`; `name` is empty when unset). It works for users and bots.
+- **PR bodies are editable** by anyone with write access, in either mode, including the
+  `proposer` claim. `author` is the PR's creator, so a claim stays a claim. The body is shown as
+  the proposal's text, never as the verified author's own words; `updatedAt` shows when
+  anything last changed.
+
+### General
+
+- Token sent only to `https://api.github.com`.
+- CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com;
+  img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
+  scripts or CDNs at runtime (fonts self-hosted).
+- PR bodies and comments are untrusted: `react-markdown`, **no raw HTML** (no `rehype-raw`),
+  links `rel="noopener noreferrer"`.
+- The admin can also paste a personal token in Settings (same storage) for admin actions.
+
+## 11. Committee lifecycle
+
+- `texts/<set>/config.yml` has `cycle: "2027"`. New proposals carry it; the Proposals list
+  shows the current cycle by default. `cycle` is display text: `cycle_slug` is derived from it
+  (lowercase, `[a-z0-9-]`, any run of other characters becomes `-`), validated as unique within a
+  set, and used in branch, path and tag names.
+- **Start of a committee:** admin creates the bot token (expiring per §10), runs
+  `make_access`, shares the passphrase, optionally seeds existing proposals (§12).
+- **After the convention:** import the minutes and reconcile (§19). Certification merges the
+  in-force text to `main`; first-passage and scheduled changes wait on their own branches.
+- **Close cycle** (Admin), in order, each step confirmed:
+  1. results certified, or explicitly deferred;
+  2. carry forward (not reached, held, first-passage) or close the remaining PRs
+     (`cycle-closed`);
+  3. delete the cycle's proposal branches (GitHub keeps every PR's commits, so history and
+     editions are unaffected);
+  4. check the adoption tag (`adopted-<set>-<YYYY-MM-DD>`) that certification created;
+  5. build the **cycle archive** (below) and attach it to a release;
+  6. revoke the bot token and delete `access/<set>.json`;
+  7. remind the admin to store the archive outside GitHub.
+- **Cycle archive:** one zip per cycle containing every edition's PDFs, the imported minutes,
+  `results.yml`, each proposal's final text, metadata, history and discussion (as Markdown), and
+  the bylaws in force after certification (Markdown and PDF). The record must not depend on a
+  single GitHub organization surviving.
+- **Between committees:** the site stays up read-only: bylaws in force, scheduled and
+  first-passage changes, past reports and results. With no access file, Join shows "No
+  committee is active".
+- **Starting a committee:** first step is **upgrade the engine** to the current release (a
+  pinned engine left for two years can stop deploying as GitHub retires old Actions runners;
+  the Pages workflow stays minimal for the same reason). Then: bot token (expiring per
+  the cycle's convention date, §10), committee access, seed or carry-forward import (§12).
+- **Succession:** the instance's GitHub org must have at least two owners; the bot account's
+  credentials and recovery codes are held where the organization, not one person, controls
+  them; `SETUP.md` has a one-page handover (who holds what, how to rotate, where archives are).
+- **Deleting the repo** is possible and the app cannot prevent it. `SETUP.md` says what is lost
+  (amendment history, permanent edition links) and requires building the cycle archive first.
+- For LPO specifically, Art. XVIII requires adoption at two successive odd-year conventions,
+  so an amendment adopted in 2027 is only at first passage and is re-voted in 2029 (§19
+  stages). The 2029 cycle starts with the 2027 first-passage texts as proposals to ratify. Whether the 2029 convention may amend them beyond what
+  2027 adopted (scope of notice) is a question for the LPO Judicial Committee or a
+  parliamentarian, not the app.
+
+## 12. Seeding
+
+`tools/seed.(ts|py)` reads `seed/<set>-<year>.yml` and, for each proposal in order: creates
+the branch from `main` (or the parent's branch when `parent:` is set), applies the edits,
+commits, opens the PR with the §5 body and default label. Idempotent: skip proposals whose
+branch exists. Each edit names its document with `doc:` (optional with one document). Run
+`tools/check_seed.py` first; it fails on any `find` that does not occur exactly once in its
+document, and on any base or resulting text that breaks the blank-line rule (§4).
+
+`seed/lpo-2027.yml` encodes the 2026-09-27 committee doc. Where the doc restated a whole
+section, only the sentences it changed are encoded. Discrepancies found while encoding are in
+each proposal's `notes` (e.g. #1b leaves "LPO" in Art. X §3 while §4 says "Secretary of
+State"; #4.2 claims compatibility with #4.0 but rewrites the same sentence; #9's 75% rule and
+two-absence rule diverge for terms of eight or more meetings). #4.1's "X" is encoded as the
+blank `[[X]]` with candidate "10".
+
+## 13. Testing and acceptance
+
+- `uv run tools/check_seed.py <seed> <set folder> --fixtures <dir>` regenerates fixtures; run it once
+  per set (`seed/lpo-2027.yml` → `fixtures/lpo-2027`, `seed/lp-national-2026-test.yml` →
+  `fixtures/lp-national-2026`; exact commands in CLAUDE.md). Vitest loads them and asserts,
+  for every combo and each of its documents: same status (a combo's own status is the worst
+  across its documents); the same segment list (base ranges, applied edits with their
+  `from` ids, and each conflict's range with every side's lines, which is what the conflict
+  block renders); the same soft-conflict records; and merged text equal to the reference's
+  (none while a conflict remains). It also asserts that merging raw edits equals merging whole
+  texts. `uv run tools/test_merge.py` and the synthetic cases in `merge.test.ts` cover what the
+  seed does not reach: chained overlaps, insertion-before-replacement order, identical edits,
+  and selection-order tie-breaks.
+  The rebase scenarios (`rebase.json` and `rebase/<id>/<doc>/{old,new,proposal}.md`) are
+  asserted for the same result and edits as the reference: a typo fix far from #4.2's sentences
+  (rebased, edits unchanged); a fix inside a sentence #4.2 rewrote (conflict); a base change
+  identical to #7's edit (empty); a fix in sentence 1 of Article XI against #4.0 on sentence 2
+  (rebased: adjacent edits, which git would reject); a stacked child whose parent was revised in
+  another sentence (rebased, with the revision in the new base) and in the same sentence
+  (conflict: a sentence is one line, §4).
+  The blank-line rules (§4) are asserted on every base and proposal text and on every merged
+  and rebased text (no doubled or leading blank, no lost paragraph break), in Python and
+  TypeScript. Two national test proposals cover the cases that matter: `10 + 11` (#10 deletes
+  Section 3 with its trailing blank, #11 adds Section 3A right after it: a false hard conflict
+  before the sliding rule) and `8 + 9` (#8 deletes Section 4, #9 adds Section 5 after it: a
+  doubled blank before the seam rule). The synthetic cases cover rotation, identity of one
+  block at two positions of its class, soft conflicts after sliding, and a real conflict that
+  must remain.
+- Unit tests: sentence splitter (abbreviations, quotes, `(a)` items), PR body parse/format
+  round-trip (including blanks), selection closure (child pulls in ancestors; ancestor dropped
+  as redundant), depth/third-degree warning, `make_access` ↔ app decryption round-trip, comment
+  name-marker parsing, format-version handling (absent `v` = 1, a newer `v` refused, unknown
+  PR-block keys preserved on rewrite, an unreadable proposal skipped without failing the build), status-config validation (id
+  charset, unique ids, one default per kind), attribution (a listed bot, an App of type `Bot`, a
+  `ghost` and an ordinary account classified; a name marker honored only for bots), `cycle_slug` derivation and uniqueness within a set.
+- Acceptance (manual, against a seeded test repo):
+  1. A viewer opens the site on a phone and a projector; no API calls in the network log.
+  2. Selecting 2 + 3 + 4.2 + 6 + 7 + 8 + 9 shows the merged text with one soft-conflict notice
+     and an "exceptional procedure" badge (Art. II).
+  3. A member with no GitHub account joins with name + passphrase, highlights a sentence in
+     #4.0's change, chooses "Amend #4.0", edits it to the reconciled wording, saves. After the
+     snapshot rebuilds, selecting the amendment + #4.2 gives clean text.
+  4. Setting that amendment to "adopted" (a status with `enables_fold`) enables Fold in; folding updates #4.0's text.
+  5. Editing #4.0 marks its other amendments behind: they show as rebased onto the new #4.0
+     (its revision in their text, no reversion), and Update commits that.
+  6. The bot token cannot get a PR into `main` without a human review.
+  7. Selecting #4.1 shows the blank; choosing "10" fills it in the Clean view and Export.
+  8. Print of the Redline view is legible in black and white; Notice export lists blanks and
+     alternatives.
+  9. Publish "Draft 1"; revise #4.2; publish "Draft 2". Report history lists both with the
+     changelog line "#4.2 revised", the edition comparison shows only #4.2's change, and every
+     PDF page footer names its edition and date. Draft 1's PDF and page are unchanged.
+  10. The Composite refuses while the package has a hard conflict and names it; with a
+      conflict-free package it renders, watermarked "Unofficial composite" on every page.
+  11. Importing sample minutes (one proposal adopted, one adopted after a floor amendment
+      "strike 'thirty' and insert 'forty-five'", one failed, one not reached, one floor-origin
+      proposal) produces those five records with minutes references; the floor amendment
+      becomes an amendment branch with status `adopted-on-floor`; certification opens a PR to
+      `main` with exactly the in-force texts; Close cycle offers to carry forward the
+      not-reached proposal.
+  12. An ambiguous minutes instruction (its quoted text occurs twice) is listed for manual
+      entry beside the minutes excerpt; nothing is applied until a person resolves it.
+  13. Two adopted proposals that conflict stop reconciliation at that point and require a
+      conforming resolution with its authority recorded.
+  14. LPO stages: a 2027 adoption records `passed-first`, leaves `main` unchanged, and appears
+      as a proposal to ratify in the 2029 cycle; a proviso-delayed change waits on a scheduled
+      branch with its effective date shown on the affected sections.
+  15. Token expiry: with `expires` 10 days away members see the warning; after it Join and
+      save are disabled; Replace token keeps the passphrase working.
+  16. Close cycle produces an archive whose contents match the list in §11.
+  17. The docs clips re-record from a reset sandbox without manual steps.
+
+## 14. Not in v1
+
+Logins for viewers; per-person sign-in for people without GitHub accounts (would need a small
+server, e.g. a Cloudflare Worker holding a GitHub App key — the upgrade path if this serves
+committees whose members don't know each other; `personal-token` mode, §15, already covers
+members who have accounts); real-time co-editing; automatic renumbering of sections; floor-procedure
+ordering (secondary before primary, perfecting before substituting) for the convention
+itself; fork-based proposals; narrated (voice-over) videos — clips are captioned only.
+
+## 15. Other organizations: engine and instances
+
+### Split
+
+| | Engine repo (one) | Instance repo (one per organization) |
+|---|---|---|
+| Owner | Neutral owner (open question) | The organization |
+| Holds | App source, snapshot script, tools, instance template, docs | `broker.yml`, `texts/`, `access/`, the Pages and editions workflows |
+| Publishes | GitHub Release per version: `bylaws-broker-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site on its own Pages |
+| Proposals | none | branches + PRs, as §5 |
+
+The instance's Pages workflow downloads the release **pinned in `broker.yml`**, verifies
+the SHA-256 before using it, runs the bundled snapshot script against the instance repo, adds
+`texts/`, `access/` and the snapshot, and deploys. Upgrading = changing the version and hash
+(a PR the instance's admin reviews). `editions.yml` (§18) is pinned the same way. An organization
+never runs code it did not pin.
+
+The engine is also published as a GitHub **template repository** for instances: "Use this
+template" gives an organization the workflow, an example `broker.yml`, and `SETUP.md`.
+
+### `broker.yml` (instance root)
+
+```yaml
+v: 1
+organization:
+  name: Libertarian Party of Oregon
+  short: LPO
+  url: https://lporegon.org
+branding:            # optional
+  title: LPO Bylaws Committee
+  accent: "#16191d"
+  logo: assets/logo.svg      # in the instance repo
+engine:
+  version: 1.0.0
+  sha256: <hash of bylaws-broker-1.0.0.tar.gz>
+sets: [lpo]          # folders under texts/
+access: passphrase   # optional: passphrase | personal-token, how members join (§10); default passphrase
+bots: [lpo-bylaws-bot]   # optional: accounts whose writes are claims, not evidence (§10); default []
+dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
+easter_eggs: true    # optional: false turns them off (§8)
+```
+
+Repo owner/name are read from the Actions environment (`GITHUB_REPOSITORY`) at snapshot
+time and written into the snapshot; the app never hardcodes them.
+
+### Making the engine generic
+
+- **Document kind:** each `documents:` entry in `texts/<set>/config.yml` gains `kind: bylaws |
+  constitution | platform | rules | resolutions` (its `title` is already there). UI strings say "the document"/its title, not "bylaws".
+  Platforms (planks) use the same mechanism, and caucuses or parties may use it for those too.
+- **Structure labels:** each document's `structure: { level1: Article | Rule, level2: Section,
+  numbering: roman | arabic | decimal, level2_marker: "Sec. N." | "N.", item_markers: ["(a)",
+  "a.", "o"] }`. National documents write sections as bare `1.` items under `ARTICLE 15:` /
+  `RULE 8:` headings, sub-items as `a.`, and bullets as `o`, yet are cited as "Article 15
+  Section 1"; the importer and badges must handle that.
+- **Procedure rules:** `amendment_rules` and `default_rule` stay in config, per document, and
+  may target a whole article or one section (national: 7/8 for Article 3 Section 1 and
+  Article 17 Section 2, 2/3 otherwise).
+  Add `parliamentary_authority: RONR` (default) and `max_amendment_depth: 2` so an
+  organization with different rules can change the warning.
+- **Cycle:** config `cycle` is free text ("2027", "2026-27"); some bodies amend every year.
+- **Import without local tools:** Admin › Import accepts pasted text or a `.md`/`.txt` file for one document of the set,
+  runs the same heading and sentence rules in the browser, and shows a word-count check
+  against the pasted source before committing. PDF import in the browser (pdf.js) is v2;
+  `tools/bylaws2md.py` remains for anyone with `pdftotext`.
+- **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and creates the
+  branches/PRs with the admin's token, after the same exactly-once check.
+- **Versioned formats:** the snapshot, `config.yml`, `broker.yml`, `access/*.json`, the PR
+  block, the status-comment marker and the publication files each carry a `v` (see Format
+  versions below).
+
+### Format versions
+
+These formats carry an integer `v`, starting at 1: the snapshot, `texts/<set>/config.yml`,
+`broker.yml`, `access/*.json`, the PR metadata block and the status-comment marker (§5), and the
+publication files: an edition's record and `edition.json` (§18), `results.yml` and the minutes'
+metadata (§19). `data/version.json` is deployed with the site and records the engine version and the `v` each format has in that release.
+
+- **Reading.** A reader accepts any `v` up to the highest it knows (an older one goes through
+  an upgrade step, once one exists) and refuses a higher one. An absent `v` means 1 in the
+  places people edit by hand: `config.yml`, `broker.yml` and a PR block (a PR body can be
+  edited on GitHub). The snapshot, `access/*.json` and the publication files are always written with `v`.
+- **Bump only for a breaking change:** a field's meaning changes, a field becomes required, or
+  a field is removed. Adding an optional field is not a bump. Readers ignore unknown keys, and
+  the Admin page lists them as warnings so typos get noticed. Otherwise every new option would
+  force an engine upgrade.
+- **A snapshot newer than the app** means a stale tab met a newly deployed snapshot (the same
+  release builds the site and its snapshot), so the admin has nothing to fix. The message is
+  "A newer version of this site is available — reload." A newer app reading an older snapshot
+  just accepts it.
+- **Stale tabs do not write.** The app fetches `version.json` (no cache) when the tab regains
+  focus and before every write. If the deployed engine version or any `v` differs from what
+  the tab was built with, it shows the reload banner and blocks saving until the user reloads.
+- **PR blocks.** A writer that rewrites a block keeps the keys it does not know, so an older
+  tab cannot silently drop newer fields. A tab refuses to edit a block whose `v` is higher than
+  it knows ("Reload to edit this proposal").
+- **Data ahead of the engine.** If `version.json` is unchanged and a file's `v` is still higher
+  than the app knows, the data was written for a newer engine than the one pinned in
+  `broker.yml`. The message names the file, both versions and the fix: upgrade the engine.
+- **One unreadable proposal must not break the site.** The snapshot build skips a proposal
+  whose block it cannot parse, or whose `v` is too new, and lists it under the set's
+  `skipped: [{number, reason}]`. The Proposals screen shows "1 proposal couldn't be read" with
+  a link to the PR.
+- **Config files are different.** `broker.yml`, `config.yml` or `access/*.json` failing
+  validation (including a `v` too new for the pinned engine) fails the workflow before
+  deployment. Pages then keeps serving the previous site, and the Actions log names the file,
+  both versions and the fix.
+
+### Instance setup (`SETUP.md`, written for a non-developer admin)
+
+1. Create the repo from the template; enable Pages (source: GitHub Actions).
+2. Protect `main` with a repository ruleset: a pull request with 2 approving reviews (counted
+   only from people with Write access), stale approvals dismissed when new commits are
+   pushed, no bypass actors.
+3. Create the bot account; add it to the repo with Write access.
+4. Create the bot's fine-grained token (repo-only scopes in §10); approve it if the org
+   requires approval.
+5. Give the two certifying officers (secretary and chair, or whoever the organization
+   designates) their own GitHub accounts with Write access. GitHub counts approvals only from
+   people with write permission; they need the accounts only to certify (§19).
+6. Open the site, paste the admin's own token, Admin › Import the document, Admin ›
+   Committee access to set the passphrase. Share the site link and passphrase with the
+   committee.
+7. Make the bot account's email forward to the admin (token-expiry notices, §10).
+8. Write the handover page (§11 Succession); ensure the org has two owners.
+9. After the convention: import the minutes and reconcile (§19), then Admin › Close cycle
+   (§11). Before ever deleting the repo, build the cycle archive.
+
+### Dev/test instance
+
+**Repo.** A public personal repo, such as `SatanicMechanic/bylaws-broker-sandbox`, created from
+the template once it exists. Until then it can be an empty repo with the instance layout.
+Public, because GitHub Pages is free for public repos. `broker.yml` gets `dev: true`, which
+turns on the allowances below; a production instance with `dev: true` should fail validation
+in CI. Data: an `lpo` set seeded from `seed/lpo-2027.yml`, an `lp-national` set from the
+national fixture, and a `scratch` set for experiments.
+
+**Dev-only allowances.**
+
+- **Unpinned engine.** Engine CI publishes a rolling `nightly` prerelease on every push to the
+  engine's `main`. A dev instance may set `engine: { version: nightly }` without a SHA-256. The
+  site shows a DEV banner. Production instances still require a pinned version and hash.
+- **Local loop.** `npm run dev` with `BROKER_REPO=<owner>/<repo>` and a token in `.env.local`.
+  It builds the snapshot locally against the sandbox repo, with no Pages deploy in the loop, so
+  most iteration never waits on Actions.
+- **Reset.** `tools/reset_sandbox` closes every proposal PR, deletes every `*/p/*` branch,
+  restores `main`'s texts and re-seeds. It refuses unless `broker.yml` has `dev: true` and the
+  repo name matches what was passed on the command line. It writes `main` as the sandbox
+  owner, who is the dev ruleset's one bypass actor.
+- **Protection.** Repository rulesets, not classic branch protection, everywhere. Production:
+  two approvals and nobody can bypass. Dev instance: the same rules, plus the sandbox owner as
+  a bypass actor, which `reset_sandbox` uses. The bot is never a bypass actor, so acceptance
+  test 6 still means something in the sandbox.
+
+**Tokens and the bot.** For daily work, use `passphrase` mode with your own fine-grained token,
+limited to the sandbox repo. Its blast radius is just that repo. Every request counts against
+your personal 5,000 per hour, which you share with everything else you do on GitHub, so a
+runaway loop in dev will be noticed.
+
+To run acceptance test 6 (the shared token cannot get a PR into `main` without human review),
+you need a second account as the bot. You cannot approve your own PRs, so with your own token as
+the "bot" the test proves nothing. Creating the LPO bot account early and using it on the
+sandbox first is a good dry run. GitHub's terms allow one machine account per person. On a
+personal repo, no organization approval is needed for the fine-grained token.
+
+**Attribution check.** Make a commit through the contents API with an explicit `author` field,
+then compare the resulting `committer`, `author.login` and `verification`. Record the result in
+§10; until then commits are claims.
+
+**First milestone.** The sandbox deploys from `nightly` with the two seeded sets, and the
+Combined view shows the #4.0 / #4.2 and national #4 / #8 conflicts from the snapshot.
+
+### Licensing
+
+CC0-1.0 for the engine and the template (add the full CC0 legal code as `LICENSE` when the
+repo is created). Each instance chooses its own license for its data; LPO's is CC0.
+
+### Larger bodies (e.g. the LNC or the national Bylaws Committee)
+
+- **Identity:** a shared passphrase with self-asserted names suits a small committee that
+  knows each other; it does not suit a large or contentious body. `access` therefore has
+  modes, chosen per instance in `broker.yml`:
+  - `passphrase` (§10, default);
+  - `personal-token`: every member uses their own GitHub account and fine-grained token;
+    PR authors and comments are real GitHub identities (no `bots` entry, so every actor is
+    verified, §10);
+  - `worker` (v2): a small server (e.g. Cloudflare Worker) holding a GitHub App key, with
+    per-person sign-in. The app talks to an `AccessProvider` interface so this can be added
+    without touching screens. An App's writes are claims (type `Bot`, §10), and a
+    server-attested identity fits the `Person` shape (`login`, `id`) without another change.
+  Build v1 with the interface and the first two modes.
+- **Scale:** paginate every list API call; snapshot stores edits, not full texts (§7);
+  Proposals list virtualizes long lists and filters by article; Combined view renders
+  collapsed sections lazily. Acceptance includes a synthetic test: a 60-page document with
+  200 proposals loads and combines 30 of them in under 2 s on a mid-range laptop.
+- **Records:** decisions and comments already live in the PR history; Export › Report adds a
+  per-proposal log (decisions with dates and recorders) for committees that must publish one.
+
+### Order of work
+
+Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `broker.yml` from the start.
+
+1. **M1, read-only.** The sandbox deploys; snapshot; Proposals, Combined, Proposal, Bylaws and
+   Present screens; both test-data sets. Acceptance 1, 2, 7 and 8. Useful on its own: once the
+   2027 proposals are seeded, the committee can view and combine them at the next meeting
+   before editing exists.
+2. **M2, committee work.** Passphrase Join; highlight-to-edit; comments; statuses with tallies;
+   fold-in; rebase and Update; the Admin access, import and seed actions. Acceptance 3–6.
+3. **M3, publishing.** Editions; Report, Notice and Composite; history and compare. Acceptance
+   9 and 10.
+4. **M4, after the convention.** Minutes import; reconciliation; stages; certification; expiry;
+   close cycle and archive. Acceptance 11–16.
+5. **M5, 1.0.** Engine/instance split, template, `SETUP.md`, docs and videos (acceptance 17),
+   and moving LPO's data to `LPOregon/lpo-bylaws`. Before inviting a second organization: cut
+   release 1.0.0 and check the setup steps by creating a second test instance from the template.
+
+## 16. Open questions
+
+- LPO instance repo name (`lpo-bylaws` proposed); bot account name; who holds admin.
+- Proposal numbering convention going forward (free-form ids are supported).
+- How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
+  Dev/test instance).
+- Minutes formats differ by organization and secretary. Collect real LPO and national
+  convention minutes before building the §19 parser, and add them as fixtures.
+
+## 17. Lessons from the LP national Bylaws Committee
+
+Sources: the 2024 committee's Google Group (public archive) and the 2026 committee report
+(v5.2) on lp.org, tested against the 2024 Bylaws and Convention Special Rules.
+
+### How that committee works
+
+- Proposals arrive under working letters (A, B, … AA, P1), are discussed by email and in noticed,
+  recorded meetings, and triaged: "red-line" = struck from the report, "yellow-line" = held
+  (cut items go to an after-action report for the next committee).
+- Members rank the surviving proposals; the secretary compiles mean/median rankings; the
+  report numbers proposals **in the order the committee wants them considered**.
+- Decisions are email ballots (yes / no / abstain, numbered, 7-day window, co-sponsor needed to
+  start one; alternates vote when a member is silent), plus chair rulings and appeals.
+- The report gives each proposal: title, origin ("similar to Proposal 10 from the 2024
+  report"), affected sections tagged (Amend) / (New) / (Delete), Problem, Solution, Benefit,
+  Proviso (effective date), then the marked text. It has a formatting key (additions blue bold
+  underline, deletions red bold-italic strikethrough), a thresholds header, minority reports
+  with signers and substitute text, and revisions issued as supplements.
+- The report states that each proposal stands alone against current text and that
+  overlapping proposals may conflict — without saying where. The membership then rated each
+  proposal 1–5 in a survey.
+
+### Smoke test (`fixtures/lp-national-2026`)
+
+Two documents: `bylaws` (Article 15) and `special-rules` (Rule 8).
+
+| Selection | Result | Meaning |
+|---|---|---|
+| #4 + #8 | Article 15 Section 1: identical edit, applied once. Rule 8 Section 2: one **hard conflict** over the whole sub-item block | #4 deletes sub-items (a)–(c) that #8 rewrites. The report doesn't flag this; Bylaws Broker does. |
+| #4 + #1, #8 + #1 | clean | Different sections of Rule 8. |
+
+Other overlaps the report leaves to the reader: #4 and #8 also share Article 15; #10 and #13
+share Article 11; #11, #12 and #15 share Article 10; #2 renumbers articles that #18 cites.
+
+### Requirements this adds
+
+v1:
+- Several documents per set (§4, §15).
+- Section-level and per-document amendment thresholds (§15).
+- Configurable status vocabulary per instance (`statuses`, §5), including triage (keep / cut /
+  hold → carried to the next cycle) and a **report number** separate from the working id; the
+  report number sets the default selection and consideration order.
+- Status changes record tallies (yes / no / abstain), a ballot reference, and an optional
+  rationale (`Recorded`, §7); the app records results, it does not run ballots.
+- Minority reports: `minority_report: {for, signers}` in the PR block, a substitute for the
+  proposal `for`; exports print it under that proposal.
+- Proposal template per instance (`template`, §5; e.g. Problem / Solution / Benefit / Proviso,
+  or Justification / Problems / Notes) plus `origin:` (carried over from an earlier report).
+- **Report export** (built as the Report edition, §18) in the national shape: formatting key, thresholds header, per proposal
+  the computed (Amend)/(New)/(Delete) section tags, template sections, marked text, minority
+  reports, and an **Interactions appendix** listing every pair of proposals that conflict,
+  make identical changes, touch the same section, or renumber/delete sections another cites.
+  Published as editions (§18): Draft, Final, Supplement; publishing tags the repo.
+- **Cross-reference warnings:** when a proposal deletes or renumbers an article, section or
+  rule, list every citation of it ("Article 8", "Rule 8 Section 2") in the merged documents
+  and in other proposals.
+- Close cycle offers **Carry forward** (unconsidered or held proposals move to the next cycle
+  with `origin:` set) as well as close. Carried proposals are rebased onto the new cycle's `main`
+  (§5); one that comes out `empty` is suggested for closing as "already adopted".
+- Identity: the national committee should use `personal-token` mode (§15), not a passphrase.
+
+v1.1:
+- **Floor sequence** view: apply the package in report order and show, after each adoption,
+  which later proposals still apply cleanly — what delegates face when an earlier proposal
+  passes.
+- Member ranking: each member ranks proposals in the app; mean and median shown; the chair
+  sets the report order.
+
+v2:
+- Import proposals from a published redline PDF. Feasible: in the 2026 report, additions are
+  set in bold and deletions in bold-italic fonts, and pdf.js recovered both from #4 and #8
+  exactly (headings are also bold and need excluding by position/pattern).
+- Public feedback (ratings and comments from members who aren't on the committee).
+
+## 18. Published documents, editions and end-user docs
+
+### What the committee publishes
+
+| Document | Reader | Contents |
+|---|---|---|
+| **Committee Report** | delegates, members | Front matter from `reports/<set>/<cycle-slug>/front.md` (cover letter, committee members, process summary); formatting key; thresholds; the package in report order, each proposal with computed section tags, template sections, proviso, marked text, committee vote (latest status record with tally), minority reports; **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
+| **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. |
+| **Composite** | delegates | Each document as it would read if the whole package passed: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. Refuses while the package has a hard conflict and lists the conflicts; where the package holds alternatives, the publisher picks one per pair for the composite and the choice is printed in its header. |
+| **Floor results** (after the convention) | the body, the next committee | Built from the convention minutes (§19): per proposal its outcome, stage, vote and every floor amendment; drives certification, scheduled changes and carry-forward. Published as a "Bylaws as amended <date>" edition at certification. |
+
+Front matter is edited in the app (plain section editor, same save path as proposals) and is
+the only free text the publication adds.
+
+### Editions
+
+Non-technical readers track **named, dated editions**, never version numbers or commits.
+
+- Names per cycle: `Draft 1`, `Draft 2`, … then `Final` (once), then `Supplement 1`, `2`, …
+  for corrections after Final. The app suggests the next name; slugs are `draft-1`, `final`,
+  `supplement-1`.
+- One edition = Report + Notice + Composite published together, from the same frozen state.
+- **Publish** (any member with the passphrase, after a confirmation; the publisher is recorded as
+  a claim, §10) writes `reports/<set>/<cycle-slug>/editions/<slug>.yml` (`v: 1`): name, date,
+  published_by, notes, the package and its order, alternative picks for the Composite, each
+  proposal's head SHA and each document's base SHA. Refuses while any package proposal is
+  behind (§5, committed text only). Any member may publish: enough for a small committee, not for a
+  larger body such as the national committee, which would need a second "chair" passphrase or the
+  admin's personal token. The instance admin can change this, so it is not built in.
+- These files live on the branch `reports/<set>/<cycle-slug>`, which the bot may write (`main`
+  stays protected). Publishing also creates the tag `report-<set>-<cycle-slug>-<slug>`, pushed
+  with the bot's token: a tag pushed with `GITHUB_TOKEN` would not start the next workflow.
+- **Frozen output:** a separate workflow, `editions.yml`, runs on an edition tag. Like the Pages
+  workflow it runs only the pinned engine release (§15), and the bot token cannot change workflow
+  files (§10). It renders the three documents' print views to PDF with headless Chromium,
+  commits them and `edition.json` (`v: 1`) to `reports/<set>/<cycle-slug>/editions/<slug>/` on
+  the reports branch with the workflow's own `GITHUB_TOKEN`, so no bot secret is stored in
+  Actions, and attaches the same files to a GitHub Release for the tag as the archive copy. A
+  commit pushed with `GITHUB_TOKEN` starts no other workflow (only `workflow_dispatch` and
+  `repository_dispatch` are exempt), so it finishes by dispatching the Pages workflow (§7). The Pages build copies editions from the branch
+  into the site, so the site never fetches release assets (they send no CORS headers) and the CSP
+  is unchanged. Chromium lives only in `editions.yml`: the Pages workflow stays minimal, and if
+  rendering ever breaks the site still deploys. An edition never changes even if branches are
+  later edited, rebased or deleted.
+- **Every PDF page** has a footer: "<organization> <body> Report <cycle> — <edition> —
+  <date> — page x of y". Drafts also carry "DRAFT — not for adoption" in the header.
+- **Report history** (`#/<set>/reports`): editions newest first, each with date, publisher,
+  notes, PDF downloads, a permanent link, and an automatic plain-English changelog against
+  the previous edition: proposals added to or dropped from the package, status changes,
+  "#4.2 revised" (text changed), renumbered (report number changed), front matter edited.
+  **Compare** shows a redline between any two editions, per proposal and for the whole report.
+  `latest` always resolves to the newest edition.
+- **Proposal pages** show "Revised <date>" and a history of its commits (date and member name
+  from the commit message, shown as claims, §10), independent of editions.
+
+### End-user documentation and videos
+
+- `docs/` in the engine: task pages written for non-technical members — viewing and
+  presenting; joining; proposing; amending; commenting; setting status and recording votes;
+  publishing an edition; entering results; and an admin set: instance setup (§15), committee
+  access, closing a cycle. Each screen's "?" links to its page.
+- **Videos:** one task per clip, 30–90 s, 1280×720. Each is a Playwright script
+  (`docs/videos/<task>.spec.ts`) run against a freshly reset sandbox (§15) with
+  `recordVideo`; every step declares caption text, and the runner writes timestamps into a
+  WebVTT file as it goes. ffmpeg encodes H.264 MP4 plus a poster frame. The same runs capture
+  the docs' screenshots.
+- Engine CI re-records all clips and screenshots on each release and attaches them to the
+  release (not committed: size). Docs reference them by release URL, so documentation always
+  shows the released screens. A clip whose script fails fails the release: the scripts are
+  also end-to-end tests.
+- Captions only in v1 (accessible and usable with sound off); a human voice-over track can be
+  added later without re-recording.
+
+## 19. Reconciliation after the convention
+
+The convention minutes are the authority for what passed. Reconciliation turns them into the
+bylaws in force, keeping every floor change as traceable as a committee change.
+
+### Importing the minutes
+
+- **Input (v1):** the minutes as pasted text or a `.md`/`.txt` file; a secretary can copy the
+  text out of a PDF. PDF import (pdf.js) arrives in v2 together with redline-PDF import (§17),
+  so the v1 security policy (§10) is unchanged. Stored under
+  `reports/<set>/<cycle-slug>/minutes/` with its status (`v: 1`): `draft` (reconcile from it) or
+  `approved` with the approval date (certify from it). Importing the approved minutes re-runs
+  the comparison and flags any difference from the draft.
+- **Parser (v1):** finds every motion that touches a proposal or the documents, and extracts:
+  - the proposal reference (`Proposal 4`, `#4.2`, a working letter, or "from the floor");
+  - the motion: adopt, amend, substitute, fill a blank, divide, refer, postpone, withdraw;
+  - the RONR amendment forms with quoted text: strike "A"; insert "B" after/before "A";
+    strike "A" and insert "B"; substitute (section/paragraph) with the quoted new text; fill
+    the blank with "10";
+  - the result: adopted / failed, tally, required threshold and whether it was met;
+  - a minutes reference (page and line, or the quoted excerpt).
+- Each amendment instruction becomes a find/replace edit in the seed format (§12) against the
+  proposal's text **as it stood at that point on the floor**, with the same exactly-once rule.
+  Anything unparsed, ambiguous (quoted text found zero or several times) or unmatched to a
+  proposal is listed for **manual entry beside the minutes excerpt**; nothing ambiguous is
+  applied automatically.
+- A person confirms every record before it counts (recorded with `Recorded`, §7). If the
+  minutes contain the full adopted text of a proposal, the app compares it with the computed
+  text and flags any difference.
+
+### Results records (`reports/<set>/<cycle-slug>/results.yml`, `v: 1`)
+
+`results.yml` is authoritative for what passed; PR statuses record the committee's stage (§5).
+
+Per proposal: `outcome` (adopted, adopted-as-amended, failed, not-reached, withdrawn,
+referred, postponed), `stage` (below), `vote` (tally, threshold, met), `floor_amendments`
+(each with instruction text, edits, vote, minutes reference, adopted or failed),
+`effective` (date or "on adjournment"), `minutes_ref`. Proposals that originated on the floor
+get `origin: floor` and are created as proposals with their adopted text.
+
+### Applying
+
+- Adopted floor amendments become amendment branches on their proposals (depth as RONR,
+  status `adopted-on-floor`) and are folded in, so the final text is computed by the merge and
+  each floor change stays visible in history and redlines. Failed floor amendments are kept in
+  `results.yml` only.
+- Adopted proposals are applied **in the order the floor adopted them**, each rebased onto the
+  previous result (§5). If two adopted items conflict, reconciliation stops there and asks for
+  the conforming wording, recorded with its authority (a conforming-changes motion or the
+  secretary's authority, with the minutes reference). Renumbering and cross-reference fixes
+  (§17 warnings) are handled the same way.
+- Entering final text by hand remains a fallback for a proposal whose floor history the
+  minutes do not give; it is marked as such.
+
+### Stages and what changes `main`
+
+- `passed-first`: adopted where the bylaws require a second passage (LPO Art. XVIII). Stored on
+  `first-passage/<set>/<cycle-slug>`; carried into the next cycle as proposals with status
+  `ratify` (set by carry-forward) and `origin: passed-first <cycle>`. `main` does not change.
+- `adopted` with a later `effective` date (a proviso, or LPO Art. XV's four-year delay): stored
+  on `scheduled/<set>/<date>` with an open PR; the affected sections show "Scheduled change,
+  effective <date>". The certifiers approve it together with certification (the same two approvals, §10);
+  the admin merges it on or after that date (the app reminds; there is no server to do it
+  automatically).
+- `adopted`, effective now: goes into the certification PR.
+- **Certification:** one PR to `main` with the in-force text, a full redline against the
+  previous `main`, and the results summary. Two human approvals (the certifying officers, e.g. secretary and chair, with their own
+  accounts and Write access, checking against the approved minutes) are required by the ruleset
+  (§10); stale approvals are dismissed if the PR changes. Merging tags
+  `adopted-<set>-<YYYY-MM-DD>` and publishes a **"Bylaws as amended <date>"** edition (§18),
+  which serves as the promulgation document where the bylaws require one.

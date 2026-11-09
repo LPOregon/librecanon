@@ -1,0 +1,271 @@
+# Seed data: the LPO 2027 bylaws proposals as of the 2026-09-27 committee doc
+# ("2027 Bylaws Proposals 09272026"), encoded as exact edits to texts/lpo/bylaws.md.
+#
+# tools/seed.py turns each entry into a branch + pull request. Each edit is a literal
+# find/replace; `find` must occur exactly once in the proposal's base text (main, or the
+# parent proposal's text when `parent` is set). tools/check_seed.py verifies that.
+#
+# Where the source doc restated a whole section, only the sentences it actually changed
+# are edited here. Where the source was ambiguous or inconsistent, see `notes`.
+
+set: lpo
+source_doc: "2027 Bylaws Proposals 09272026 (Google Doc export)"
+
+proposals:
+  - id: "1"
+    title: ExComm eligibility restricted to registered members
+    edits:
+      - find: "Members of the Executive Committee shall be regular members of the LPO and shall not be registered to vote as an affiliate of any political party other than the Libertarian Party."
+        replace: "Members of the Executive Committee shall be both regular and registered members of the LPO."
+    justification: Previous wording does not rule out NAV status for being on our ExComm.
+
+  - id: "1a"
+    title: ExComm eligibility for county reps clarified
+    edits:
+      - find: "at least five regular members present"
+        replace: "at least five eligible members present"
+      - find: "address on file with the LPO 30 days before the convention"
+        replace: "address on file with the Secretary of State 45 days before the convention"
+      - find: "shall select a regular member to fill the vacancy"
+        replace: "shall select an eligible member whose address on file with the Secretary of State corresponds to that county to fill the vacancy"
+    justification: >-
+      Makes eligibility date same as convention notice requirement, establishes a standardized
+      method of verification, creates conformity with eligibility as defined in Section 4 for posterity.
+
+  - id: "1b"
+    title: Residential seasoning requirement change for business conventions
+    edits:
+      - find: "corresponding to their address on file with the LPO thirty days prior to the convention."
+        replace: "corresponding to their address on file with the LPO 45 days prior to the convention."
+      - find: "whose address on file with the LPO thirty days prior to the convention corresponds"
+        replace: "whose address on file with the Secretary of State 45 days prior to the convention corresponds"
+    justification: Conforming amendment to 1a for continuity.
+    notes: >-
+      As written, Sec. 3 keeps "address on file with the LPO" while Sec. 4 (and #1a) change it to
+      "Secretary of State". Encoded faithfully; the committee may want Sec. 3 changed too.
+
+  - id: "1c"
+    title: National convention delegation eligibility restricted to registered members
+    edits:
+      - find: "(c) not registered to vote as an affiliate of any party other than the Libertarian Party."
+        replace: "(c) registered to vote as a Libertarian."
+    justification: >-
+      Previous wording does not rule out NAV status for representing our state affiliate at
+      national conventions.
+    notes: Amendments to Article XV take effect 4 years after adoption, per Article XVIII.
+
+  - id: "2"
+    title: Allow electronic meetings
+    edits:
+      - find: "One-fifth of the members of the Executive Committee shall constitute a quorum."
+        replace: |-
+          One-fifth of the members of the Executive Committee shall constitute a quorum.
+          Meetings of the Executive Committee or any of its subcommittees may be held electronically, in whole or in part, so long as the electronic method provides simultaneous aural communication among all participating members.
+    justification: Removes unnecessary limitation.
+
+  - id: "3"
+    title: Remove ability of ExComm to issue candidate nominations
+    edits:
+      - find: "## Article XI – Nominating Conventions"
+        replace: "## Article XI – Nominating Methods"
+      - find: "The Executive Committee may convene a Special Convention only"
+        replace: "The Executive Committee shall either ballot the entire registered membership or convene a Special Convention only"
+    justification: >-
+      Removes ambiguity allowing the ExComm to decide either to select candidates themselves
+      without member input, or not to nominate anyone at all.
+
+  - id: "4.0"
+    title: Remove district residency voting requirement (nominating conventions only)
+    alternatives: ["4.1"]
+    edits:
+      - find: "eligible to vote for offices representing districts in which they are registered to vote."
+        replace: "eligible to vote for all offices."
+    justification: >-
+      Removes the likelihood that a single member from any given district can elect a nominee,
+      ensures that each nominee is representative of the whole state membership.
+    problems: >-
+      Heavily dependent on a seasoning requirement, as without one, any major party member
+      willing to change their party status the day before our convention could vote on any candidate.
+
+  - id: "4.1"
+    title: Heightened non-Libertarian candidate quorum
+    alternatives: ["4.0"]
+    edits:
+      - find: "Quorum shall be a majority of the registered members registered in attendance."
+        replace: |-
+          Quorum to nominate a candidate not registered to vote as a Libertarian shall be no fewer than [[X]] registered members.
+          Quorum to nominate a registered Libertarian shall be a majority of the registered members registered in attendance.
+    justification: >-
+      Further raises the bar for non-Libertarian candidates. My suggestion is 10 for this number.
+      Makes seasoning not such a big deal.
+    problems: Very impractical for credentialing at the front desk on the day of the convention.
+    blanks:
+      X:
+        label: Minimum registered members to nominate a non-Libertarian candidate
+        candidates: ["10"]
+    notes: '"X" is an unfilled placeholder in the source (proposer suggests 10); encoded as a blank.'
+
+  - id: "4.2"
+    title: Voting members seasoning requirement
+    edits:
+      - find: "All registered members who are registered in attendance shall be eligible"
+        replace: "All who have been registered members at least forty-five days prior to the convention shall be eligible"
+      - find: "not fewer than thirty days before the convention"
+        replace: "not fewer than forty-five days before the convention"
+    justification: >-
+      Removes strain on front desk credentialing, may prevent major party members who want to vote
+      in our nominating convention from eligibility to vote in their own party's primary, reduces
+      the need to raise quorums. Is compatible with both #4 options above.
+    notes: >-
+      Textually conflicts with 4.0 (both rewrite the eligibility sentence) despite the stated
+      compatibility. Combining them needs a reconciled sentence, e.g. "All who have been registered
+      members at least forty-five days prior to the convention shall be eligible to vote for all
+      offices." That is the canonical amendment-to-an-amendment test case.
+
+  - id: "5"
+    title: Candidate membership, with seasoning requirement
+    alternatives: ["5-alt"]
+    edits:
+      - find: "If one or more registered members receives a majority for any public office, then the registered member with the most votes shall be the nominee."
+        replace: |-
+          Only those who have been registered members for at least 45 days prior to convention will be considered for nominations.
+          If one or more registered members receives a majority for any public office, then the registered member with the most votes shall be the nominee.
+      - find: "\nIf no registered member receives a majority but one or more regular members receive a majority for a public office, then the regular member receiving the most votes shall be the nominee."
+        replace: ""
+    justification: >-
+      Brings LPO into indisputable compliance with LP National Bylaws Article 5, Sections 4-5.
+      Removes ambiguity that a candidate can change their registration to L for one day for
+      nomination purposes.
+    notes: Article XII is amendable only by the exceptional procedure (four-fifths, two conventions).
+
+  - id: "5-alt"
+    title: Allow non-Libertarian candidates only when a Libertarian is not available
+    alternatives: ["5"]
+    edits:
+      - find: "If no registered member receives a majority but one or more regular members"
+        replace: "If no registered member runs, but one or more regular members"
+      - find: "then the regular member receiving the most votes shall be the nominee."
+        replace: |-
+          then the regular member receiving the most votes shall be the nominee.
+          A nomination for public office won at a nominating convention shall not be considered an endorsement of the candidate.
+    justification: >-
+      Prevents complete irrelevance and keeps the door open for an Oregonian Massie, who may be
+      helpful in terms of advancing liberty-focused legislation. Encourages Libertarian candidates
+      to show up. Protects the LPO from disaffiliation if the LNC or their JC decides to change
+      their interpretation of their bylaws.
+
+  - id: "6"
+    title: Require nominees to be present
+    edits:
+      - find: "Quorum shall be a majority of the registered members registered in attendance."
+        replace: |-
+          Quorum shall be a majority of the registered members registered in attendance.
+          Candidates for public office must be present at the time of their nomination for the nomination to be in order.
+    justification: >-
+      A nominee must be prepared to appear in public in person, and not just able to amass a social
+      media backing. A Libertarian who does not utilize their own party's convention as free
+      softball media coverage should not be selected to represent our party in the polls.
+    notes: >-
+      Source says "add to current/amended text". Encoded against main as a sentence appended to
+      Article XI; it combines cleanly with every #4 variant and with #3.
+
+  - id: "7"
+    title: Require notice of all board meetings to be posted
+    edits:
+      - find: "sent to each member of the Executive Committee no fewer than fourteen days"
+        replace: "sent to each member of the Executive Committee and posted on the LPO website no fewer than fourteen days"
+
+  - id: "8"
+    title: Exceptional amendment to adopt new purpose statement
+    proposer: Morey Straus
+    edits:
+      - find: "The LPO is a political party the exclusive purposes of which are the election of libertarians to public office and statutory and constitutional changes that increase personal, social, and economic freedom and minimize the initiation of force against any individual or group of individuals."
+        replace: |-
+          The LPO is organized to implement and give voice to the principles embodied in the Statement of Principles by:
+
+          (a) functioning as a libertarian political party separate and distinct from all other political parties or movements;
+
+          (b) nominating and supporting Libertarian candidates for public office, and advancing statutory and constitutional changes that reduce or eliminate the initiation of force by government;
+
+          (c) promoting, chartering, and coordinating county parties and other affiliates throughout Oregon; and
+
+          (d) entering into political information and education activities.
+    justification: >-
+      The current Article II limits the LPO to two "exclusive purposes": electing libertarians to
+      public office and enacting statutory and constitutional change. That is narrower than the
+      intent of the party's founders. (Full justification, including the Nolan 1971 and 1972
+      national constitution history and the Article IV Sec. 7 discipline point, is in the source doc.)
+    notes: >-
+      Source item (c) reads "c)"; normalized to "(c)". Article II falls under Article XVIII Sec. 2:
+      four-fifths vote at two successive odd-year conventions (2027 and 2029).
+
+  - id: "9"
+    title: Executive Committee attendance requirement
+    edits:
+      - find: "## Article VIII – Finances"
+        replace: |-
+          ### Sec. 6. Attendance and Vacancies
+
+          Members of the Executive Committee shall attend no fewer than seventy-five percent (75%) of regularly scheduled Executive Committee meetings during their term of office.
+
+          Any member who fails to attend two (2) regular meetings during their term of office shall automatically vacate their position on the Executive Committee upon their second absence.
+
+          Attendance may be in person or by electronic means where permitted.
+          Special meetings shall not count toward attendance requirements.
+
+          ## Article VIII – Finances
+    justification: >-
+      Members of the Executive Committee have a responsibility to actively participate in the
+      governance of the Libertarian Party of Oregon. This amendment establishes a minimum attendance
+      requirement to ensure accountability and active representation. The requirement permits
+      occasional absences while preventing individuals who consistently fail to participate from
+      retaining leadership positions.
+    notes: >-
+      Section number 6 assumed (next after Sec. 5). The two tests diverge once a term has eight or
+      more regular meetings (e.g. a two-year officer term at quarterly meetings): 75% would allow two
+      absences, but the second absence vacates the seat.
+
+# Rebase scenarios (SPEC.md §6, Inputs): a proposal re-expressed after the base it was built on
+# changed. `main` edits turn that base into the new base; the base is `main`, or the parent's
+# text when the proposal has a parent. `main_is: <id>` makes another proposal's text the new base.
+rebases:
+- id: typo-away-from-4.2
+  proposal: '4.2'
+  main:
+  - find: that the quorum for election of county representatives
+    replace: that the quorum for the election of county representatives
+  expect: {result: rebased, edits_unchanged: true}
+- id: main-fix-inside-4.2-sentence
+  proposal: '4.2'
+  main:
+  - find: who are registered in attendance shall be eligible
+    replace: who are registered and in attendance shall be eligible
+  expect: {result: conflict}
+- id: main-already-has-7
+  proposal: '7'
+  main_is: '7'
+  expect: {result: empty}
+- id: adjacent-sentences-in-article-xi
+  proposal: '4.0'
+  main:
+  - find: nominating LPO members to public office
+    replace: nominating LPO members for public office
+  expect: {result: rebased, edits_unchanged: true}
+- id: stacked-child-parent-revised-elsewhere
+  parent: '4.0'
+  edits:
+  - find: not fewer than thirty days before the convention
+    replace: not fewer than fourteen days before the convention
+  main:
+  - find: shall be eligible to vote for all offices.
+    replace: shall be eligible to vote for all offices at the convention.
+  expect: {result: rebased, contains: ['all offices at the convention.', 'fourteen days before the convention']}
+- id: stacked-child-same-sentence
+  parent: '4.0'
+  edits:
+  - find: who are registered in attendance shall be eligible
+    replace: who are present at the convention shall be eligible
+  main:
+  - find: shall be eligible to vote for all offices.
+    replace: shall be eligible to vote for all offices at the convention.
+  expect: {result: conflict}

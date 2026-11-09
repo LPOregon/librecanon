@@ -1,0 +1,12 @@
+.DS_Store
+.env
+.env.*
+.venv/
+__pycache__/
+*.pyc
+.claude/settings.local.json
+node_modules/
+dist/
+.pytest_cache/
+.ruff_cache/
+*.tsbuildinfo

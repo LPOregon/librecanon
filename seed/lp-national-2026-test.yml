@@ -1,0 +1,124 @@
+# TEST FIXTURE, not a working instance. LP national Bylaws Committee 2026 report (v5.2),
+# proposals #4 and #8, encoded against an excerpt of the 2024 Bylaws and Convention Special
+# Rules (lp.org PDFs). Only the Article 15 and Rule 8 parts are encoded. "#1" is a stand-in
+# edit to Rule 8 Section 1, not the real proposal text.
+set: lp-national
+proposals:
+- id: '4'
+  title: Alternative Voting Procedures
+  edits:
+  - doc: bylaws
+    find: forms of preferential voting.
+    replace: forms of preferential voting or cumulative voting.
+  - doc: special-rules
+    find: 'The election shall be conducted in the following manner:
+
+
+      a. Each delegate may cast'
+    replace: 'The election shall be conducted by cumulative voting.
+
+
+      a. Each delegate may cast'
+  - doc: special-rules
+    find: '
+
+
+      a. Each delegate may cast a ballot with a vote for either none-of-the-above or one vote per candidate for any number of candidates.
+
+      Every ballot with a vote for none-of-the-above or one or more candidates is counted as one ballot cast.
+
+      A vote for none-of-the-above shall be ignored if the ballot also includes a vote for any other candidate.
+
+
+      b. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary, along with the ballots cast.
+
+
+      c. When all delegations have submitted their votes, the Chair shall declare the voting closed.
+
+      The top five candidates receiving a majority vote of the ballots cast shall be elected.
+
+      Tie votes affecting the outcome shall be decided by lot.'
+    replace: ''
+- id: '8'
+  title: Restructure LNC (Art. 15 and Rule 8 parts only)
+  edits:
+  - doc: bylaws
+    find: forms of preferential voting.
+    replace: forms of preferential voting or cumulative voting.
+  - doc: special-rules
+    find: a. Each delegate may cast a ballot with a vote for either none-of-the-above or one vote per candidate for any number of candidates.
+    replace: a. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position.
+  - doc: special-rules
+    find: The top five candidates receiving a majority vote of the ballots cast shall be elected.
+    replace: The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected.
+  - doc: special-rules
+    find: '
+
+      ### Section 4
+
+
+      In the event a region has not otherwise provided for the election of its National Committee representation then the delegates from the region shall elect its regional representative and alternate,
+      provided there are at least five delegates present.
+
+      Each Region''s delegates may elect their representative and alternate in whatever manner they choose, provided all delegates present from that region are given equal voice in the selection.'
+    replace: ''
+- id: '1'
+  title: Election of LNC Officers (stand-in edit to Rule 8 Section 1)
+  edits:
+  - doc: special-rules
+    find: c. In cases where no candidate receives a majority, runoff votes will be held, dropping the candidate with the fewest votes after each ballot.
+    replace: c. [Proposal 1 replacement text for Rule 8 Section 1]
+- id: '9'
+  title: Add Section 5 after Section 4 (test proposal)
+  edits:
+  - doc: special-rules
+    find: provided all delegates present from that region are given equal voice in the selection.
+    replace: |-
+      provided all delegates present from that region are given equal voice in the selection.
+
+      ### Section 5
+
+      The Secretary shall publish the results of each election within seven days.
+- id: '10'
+  title: Delete Section 3 (test proposal)
+  edits:
+  - doc: special-rules
+    find: |-
+      ### Section 3
+
+      No person shall be nominated unless at least 15 registered delegates join in the nomination submitted to the Secretary, and the nominee has submitted to the Secretary evidence of the required level of membership and a statement of willingness to accept the nomination.
+
+      ### Section 4
+    replace: '### Section 4'
+- id: '11'
+  title: Add Section 3A after Section 3 (test proposal)
+  edits:
+  - doc: special-rules
+    find: |-
+      required level of membership and a statement of willingness to accept the nomination.
+
+      ### Section 4
+    replace: |-
+      required level of membership and a statement of willingness to accept the nomination.
+
+      ### Section 3A
+
+      A nomination may be withdrawn by the nominee at any time before the vote.
+
+      ### Section 4
+combos:
+- - '4'
+  - '8'
+- - '4'
+  - '1'
+- - '8'
+  - '1'
+- - '1'
+  - '4'
+  - '8'
+# 8 + 9: #9 adds a section at the end of Rule 8 after #8 deleted Section 4, leaving its separator.
+- - '8'
+  - '9'
+# 10 + 11: #10 deletes Section 3 with its trailing blank, #11 adds Section 3A right after it.
+- - '10'
+  - '11'

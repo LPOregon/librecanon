@@ -1,0 +1,445 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
+"""Validate a seed file against its base text and emit merge-test fixtures.
+
+  uv run tools/check_seed.py seed/lpo-2027.yml texts/lpo [--fixtures DIR]
+
+The second argument is the set folder; its config.yml lists the `documents:` a proposal may
+amend (SPEC.md §4). A seed edit names its document with `doc:` (optional with one document).
+
+1. Applies each proposal's edits (each `find` must occur exactly once in its document).
+2. Fails on any base or proposal text that breaks the blank-line rules (SPEC.md §4), then runs
+   the reference overlap-only 3-way merge (same rules as SPEC.md §6) on the
+   combinations listed in COMBOS, once per document, and prints clean / clean-ordered /
+   conflict (the worst across documents). Merged text must obey the same rules and lose no
+   paragraph break.
+3. Runs the seed's `rebases:` scenarios (a proposal re-expressed after its base changed, SPEC.md
+   §6) and fails if one does not give its `expect`ed result.
+4. With --fixtures, writes <doc>/<id>.md (each proposal's full text of each document),
+   combos.json (the documents, and per combo the expected result of each) and, for rebase
+   scenarios, rebase.json + rebase/<id>/<doc>/{old,new,proposal}.md, for the app's tests.
+
+This is the reference implementation the TypeScript merge must agree with.
+"""
+import argparse
+import difflib
+import json
+import os
+import sys
+
+import yaml
+
+COMBOS = [
+    ["2", "7"],            # same section, different sentences -> clean
+    ["2", "7", "9"],       # 2 and 9 both insert at end of Art. VII -> soft (auto-ordered)
+    ["9", "7", "2"],       # swapped order, same result: 9 opens with a heading, which sorts after plain text
+    ["3", "4.0"],          # adjacent sentences -> clean (git would conflict)
+    ["3", "4.2"],
+    ["4.0", "4.1"],        # textually clean, but declared alternatives
+    ["4.0", "4.2"],        # same sentence -> conflict
+    ["4.1", "6"],          # replace a sentence + insert right after it -> clean (adjacent)
+    ["4.2", "6"],
+    ["5", "5-alt"],        # alternatives and textual conflict
+    ["1", "1a"],
+    ["1a", "1b", "1c"],
+    ["2", "3", "4.2", "6", "7", "8", "9"],
+]
+
+
+def apply(base, edits):
+    s = base
+    for e in edits:
+        n = s.count(e["find"])
+        if n != 1:
+            raise ValueError(f"find occurs {n} times: {e['find'][:80]!r}")
+        s = s.replace(e["find"], e["replace"])
+    return s
+
+
+def edits_of(base_lines, side_lines):
+    sm = difflib.SequenceMatcher(None, base_lines, side_lines, autojunk=False)
+    return [(i1, i2, side_lines[j1:j2]) for op, i1, i2, j1, j2 in sm.get_opcodes() if op != "equal"]
+
+
+def trim_blank_inserts(i1, i2, rep, base_lines):
+    """Normalize a pure insertion so it sits immediately after the preceding non-blank base
+    line: difflib may place a block that starts/ends with a blank line on either side of an
+    existing blank. Shifting left over matching blank lines gives one canonical position."""
+    rep = list(rep)
+    while i1 == i2 and i1 > 0 and rep and rep[-1] == "" and base_lines[i1 - 1] == "":
+        rep = [""] + rep[:-1]
+        i1 = i2 = i1 - 1
+    return i1, i2, rep
+
+
+def is_heading(rep):
+    first = next((l for l in rep if l.strip()), "")
+    return first.startswith("#")
+
+
+def overlaps(u, v):
+    """Hard overlap of two edits (i1, i2, ...): their replaced base ranges overlap, or a pure
+    insertion falls strictly inside the other's replaced range. Adjacent edits do not."""
+    for a, b in ((u, v), (v, u)):
+        if a[0] < a[1] and b[0] < b[1] and b[0] < a[1] and a[0] < b[1]:
+            return True
+        if a[0] < a[1] and b[0] == b[1] and a[0] < b[0] < a[1]:
+            return True
+    return False
+
+
+def slide_class(pos, rep, base_lines):
+    """A pure insertion's equivalence class: (pos, rep) and every pair reached by sliding it
+    right over blank base lines, leftmost first. Sliding rotates the lines, the inverse of
+    trim_blank_inserts: ["", "N"] at p is ["N", ""] at p + 1 when base[p] is blank."""
+    yield pos, tuple(rep)
+    rep = list(rep)
+    while rep and rep[0] == "" and pos < len(base_lines) and base_lines[pos] == "":
+        rep, pos = rep[1:] + [""], pos + 1
+        yield pos, tuple(rep)
+
+
+def _seams(base_lines, segs):
+    """Drop an inserted block's own leading or trailing blank line when the line emitted next to
+    it is already blank (or the document edge): a deletion leaves its separator behind, and the
+    block brings another. Conflicts are left alone."""
+    def first_after(k):
+        for s in segs[k:]:
+            if s["kind"] == "conflict":
+                return "?"
+            lines = base_lines[s["base"][0]:s["base"][1]] if s["kind"] == "base" else s["lines"]
+            if lines:
+                return lines[0]
+        return None
+
+    last = None
+    for k, s in enumerate(segs):
+        if s["kind"] == "conflict":
+            last = "?"
+            continue
+        if s["kind"] == "edit" and s["base"][0] == s["base"][1] and s["lines"]:
+            if s["lines"][0] == "" and last in ("", None):
+                s["lines"] = s["lines"][1:]
+            if s["lines"] and s["lines"][-1] == "" and first_after(k + 1) in ("", None):
+                s["lines"] = s["lines"][:-1]
+        lines = base_lines[s["base"][0]:s["base"][1]] if s["kind"] == "base" else s["lines"]
+        if lines:
+            last = lines[-1]
+    return segs
+
+
+def merge_edits(base_lines, edits_by_id):
+    """Overlap-only three-way merge (SPEC.md §6).
+
+    edits_by_id: {proposal_id: [(i1, i2, lines)]}, raw edits against base (as edits_of
+    returns), in selection order. The order is the tie-break for soft conflicts.
+
+    Hard conflict: edits from different proposals whose replaced base ranges overlap (or a
+      pure insertion strictly inside another's replaced range). Overlap is transitive: a
+      cluster of such edits is one conflict over the union of their ranges, and every side
+      is that proposal's version of the whole range. Adjacent edits do not conflict.
+    Soft conflict: two proposals insert at the same point. Auto-ordered (plain text before
+      text that starts with a heading, otherwise selection order) and reported, not blocking.
+    Identical edits from several proposals are applied once.
+    A pure insertion is identified, sorted and compared by its canonical (leftmost) form, but
+      applied at the leftmost member of its slide_class that is not strictly inside another
+      proposal's replaced range (so adding a paragraph after a deleted one is not a conflict).
+    An inserted block never doubles a blank line next to it (_seams).
+
+    Returns (segments, soft). Segments tile the base in order:
+      {"kind": "base", "base": [i1, i2]}                      unchanged base lines
+      {"kind": "edit", "base": [i1, i2], "lines", "from"}     an applied edit; `from` = proposal ids
+      {"kind": "conflict", "base": [i1, i2], "sides": [{"id", "lines"}]}
+    """
+    order = {n: k for k, n in enumerate(edits_by_id)}
+    es = []
+    for name, edits in edits_by_id.items():
+        for i1, i2, rep in edits:
+            i1, i2, rep = trim_blank_inserts(i1, i2, rep, base_lines)
+            es.append((i1, i2, tuple(rep), name))
+    # An insertion at S sits before line S, so insertions sort before replacements starting
+    # there; among insertions: plain text before heading, then selection order.
+    es.sort(key=lambda e: (e[0], e[1] != e[0], is_heading(e[2]), order[e[3]]))
+    uniq = []  # [i1, i2, rep, [proposal ids]]; identical edits are one entry
+    for i1, i2, rep, name in es:
+        dup = next((u for u in uniq if u[:3] == [i1, i2, rep]), None)
+        if dup:
+            dup[3].append(name)
+        else:
+            uniq.append([i1, i2, rep, [name], i1])  # [4] = canonical position, the key for soft conflicts
+
+    for u in uniq:  # place each insertion at the leftmost member of its class that is outside other proposals' ranges
+        if u[0] != u[1]:
+            continue
+        others = [v for v in uniq if v[0] < v[1] and any(p != q for p in u[3] for q in v[3])]
+        for pos, rep in slide_class(u[0], u[2], base_lines):
+            if not any(v[0] < pos < v[1] for v in others):
+                u[0] = u[1] = pos
+                u[2] = rep
+                break
+
+    parent = list(range(len(uniq)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for x, u in enumerate(uniq):
+        for y in range(x):
+            if overlaps(u, uniq[y]) and any(p != q for p in u[3] for q in uniq[y][3]):
+                parent[find(x)] = find(y)
+    # Absorb any edit that touches a cluster's hull, so each side's version is complete.
+    changed = True
+    while changed:
+        changed = False
+        for root in {find(x) for x in range(len(uniq))}:
+            root = find(root)
+            members = [u for x, u in enumerate(uniq) if find(x) == root]
+            if len(members) < 2:
+                continue
+            hs, he = min(u[0] for u in members), max(u[1] for u in members)
+            for x, u in enumerate(uniq):
+                inside = (hs < u[1] and u[0] < he) if u[0] < u[1] else (hs < u[0] < he)
+                if find(x) != root and inside:
+                    parent[find(x)] = root
+                    changed = True
+    groups = {}
+    for x in range(len(uniq)):
+        groups.setdefault(find(x), []).append(x)
+
+    segs, soft, kept_inserts, pos = [], [], [], 0
+    def order_key(xs):
+        pure = len(xs) == 1 and uniq[xs[0]][0] == uniq[xs[0]][1]
+        return min(uniq[x][0] for x in xs), not pure, min(xs)
+
+    for xs in sorted(groups.values(), key=order_key):
+        if len(xs) == 1:
+            i1, i2, rep, names, canon = uniq[xs[0]]
+            if i1 == i2:
+                k = next((k for k in kept_inserts if k[4] == canon), None)
+                if k:
+                    soft.append({"a": k[3][0], "b": names[0], "base_line": i1 + 1,
+                                 "base_text": base_lines[i1] if i1 < len(base_lines) else "",
+                                 "a_range": [k[0], k[1]], "a_lines": list(k[2]),
+                                 "b_range": [i1, i2], "b_lines": list(rep)})
+                kept_inserts.append(uniq[xs[0]])
+            seg = {"kind": "edit", "base": [i1, i2], "lines": list(rep), "from": list(names)}
+        else:
+            members = [uniq[x] for x in sorted(xs)]
+            hs, he = min(u[0] for u in members), max(u[1] for u in members)
+            sides = []
+            for name in sorted({n for u in members for n in u[3]}, key=order.get):
+                lines, cur = [], hs
+                for u in members:
+                    if name in u[3]:
+                        lines += base_lines[cur:u[0]] + list(u[2])
+                        cur = max(cur, u[1])
+                sides.append({"id": name, "lines": lines + base_lines[cur:he]})
+            seg = {"kind": "conflict", "base": [hs, he], "sides": sides}
+        start, end = seg["base"]
+        if start > pos:
+            segs.append({"kind": "base", "base": [pos, start]})
+        segs.append(seg)
+        pos = max(pos, end)
+    if pos < len(base_lines):
+        segs.append({"kind": "base", "base": [pos, len(base_lines)]})
+    return _seams(base_lines, segs), soft
+
+
+def merge(base_lines, sides):
+    """merge_edits on whole texts: sides is {proposal_id: lines}, in selection order."""
+    return merge_edits(base_lines, {n: edits_of(base_lines, l) for n, l in sides.items()})
+
+
+def merged_lines(base_lines, segments):
+    """The merged text, or None while any conflict segment remains."""
+    out = []
+    for s in segments:
+        if s["kind"] == "conflict":
+            return None
+        out += base_lines[s["base"][0]:s["base"][1]] if s["kind"] == "base" else s["lines"]
+    return out
+
+
+def input_problems(lines):
+    """Blank-line rules every document text obeys (SPEC.md §4): it does not start with a blank
+    line and has no two blank lines in a row. [] when sound."""
+    bad = ["starts with a blank line"] if lines and not lines[0].strip() else []
+    return bad + [f"two blank lines at line {i + 1}" for i in range(1, len(lines))
+                  if not lines[i].strip() and not lines[i - 1].strip()]
+
+
+def merged_problems(lines, inputs):
+    """The same rules for merged text, plus: no paragraph break any input had is lost (a pair
+    of lines that some input separated by one blank line are never adjacent). `inputs` are the
+    line lists that were merged. shortcut: a proposal that deliberately joins two paragraphs
+    would trip the last rule; none does, upgrade when one must."""
+    had = {(a, c) for t in inputs for a, b, c in zip(t, t[1:], t[2:]) if a.strip() and not b.strip() and c.strip()}
+    return input_problems(lines) + [
+        f"lost paragraph break after line {i + 1}" for i in range(len(lines) - 1)
+        if lines[i].strip() and lines[i + 1].strip() and (lines[i], lines[i + 1]) in had]
+
+
+def rebase(old_base, new_base, proposal):
+    """Re-express a proposal built on old_base as edits against new_base (SPEC.md §6, Inputs).
+
+    Three-way: merge_edits over old_base with the base's own change (old -> new) as one side
+    and the proposal as the other. The merged text is the proposal rebased onto new_base; its
+    edits against new_base are what the app shows. All arguments are line lists.
+
+    Returns {"result", "text", "edits"}:
+      "conflict"  the base's change overlaps the proposal's; text and edits are None
+      "empty"     every edit of the proposal is already in new_base
+      "rebased"   edits (against new_base) remain; text is the rebased text
+    """
+    segs, _ = merge_edits(old_base, {"<base>": edits_of(old_base, new_base),
+                                     "<proposal>": edits_of(old_base, proposal)})
+    text = merged_lines(old_base, segs)
+    if text is None:
+        return {"result": "conflict", "text": None, "edits": None}
+    edits = edits_of(new_base, text)
+    return {"result": "rebased" if edits else "empty", "text": text, "edits": edits}
+
+
+RANK = {"clean": 0, "clean-ordered": 1, "conflict": 2}
+
+
+def load_set(set_dir):
+    """The set's documents, from config.yml: [{"id", "file", "text"}]."""
+    cfg = yaml.safe_load(open(os.path.join(set_dir, "config.yml"), encoding="utf-8"))
+    return [{"id": d["id"], "file": d["file"],
+             "text": open(os.path.join(set_dir, d["file"]), encoding="utf-8").read()}
+            for d in cfg["documents"]]
+
+
+def apply_proposal(base_texts, edits):
+    """Apply a proposal's edits to {doc id: text}. An edit names its `doc` (optional when the
+    set has one document); documents it does not touch come back unchanged."""
+    ids = list(base_texts)
+    by_doc = {d: [] for d in ids}
+    for e in edits:
+        d = e.get("doc") or (ids[0] if len(ids) == 1 else None)
+        if d not in by_doc:
+            raise ValueError(f"edit needs `doc:` to be one of {ids}, got {e.get('doc')!r}")
+        by_doc[d].append(e)
+    return {d: apply(base_texts[d], by_doc[d]) for d in ids}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("seed")
+    ap.add_argument("set_dir")
+    ap.add_argument("--fixtures")
+    a = ap.parse_args()
+    seed = yaml.safe_load(open(a.seed, encoding="utf-8"))
+    docs = load_set(a.set_dir)
+    ids = [d["id"] for d in docs]
+    base = {d["id"]: d["text"] for d in docs}
+    texts, ok = {}, True
+    for d, t in base.items():
+        for m in input_problems(t.splitlines()):
+            ok = False
+            print(f"FAIL  base {d}: {m}")
+    by_id = {p["id"]: p for p in seed["proposals"]}
+    for p in seed["proposals"]:
+        parent = p.get("parent")
+        b = texts[parent] if parent else base
+        try:
+            texts[p["id"]] = apply_proposal(b, p["edits"])
+            bad = [f"{d}: {m}" for d, t in texts[p["id"]].items() for m in input_problems(t.splitlines())]
+            ok = ok and not bad
+            print(f"FAIL  #{p['id']:6} " + "; ".join(bad) if bad else f"ok    #{p['id']:6} {p['title']}")
+        except ValueError as ex:
+            ok = False
+            print(f"FAIL  #{p['id']:6} {ex}")
+    for p in seed["proposals"]:
+        for alt in p.get("alternatives", []):
+            if alt not in by_id or p["id"] not in by_id[alt].get("alternatives", []):
+                ok = False
+                print(f"FAIL  alternatives not symmetric: {p['id']} -> {alt}")
+    if not ok:
+        sys.exit(1)
+    bl = {d: t.splitlines() for d, t in base.items()}
+    results = []
+    print()
+    for combo in seed.get("combos", COMBOS):
+        per_doc = {}
+        for d in ids:
+            segments, soft = merge(bl[d], {i: texts[i][d].splitlines() for i in combo})
+            conflicts = [s for s in segments if s["kind"] == "conflict"]
+            merged = merged_lines(bl[d], segments)
+            bad = merged is not None and merged_problems(merged, [bl[d]] + [texts[i][d].splitlines() for i in combo])
+            if bad:
+                print(f"FAIL  {' + '.join(combo)} ({d}): " + "; ".join(bad))
+                sys.exit(1)
+            per_doc[d] = {"status": "conflict" if conflicts else ("clean-ordered" if soft else "clean"),
+                          "soft": soft, "segments": segments,
+                          "merged": "\n".join(merged) + "\n" if merged else None}
+        status = max((r["status"] for r in per_doc.values()), key=RANK.get)
+        alts = sorted({tuple(sorted((x, y))) for x in combo for y in by_id[x].get("alternatives", []) if y in combo})
+        where = (lambda d: f"{d}, ") if len(ids) > 1 else (lambda d: "")
+        conflicts = [(d, s) for d, r in per_doc.items() for s in r["segments"] if s["kind"] == "conflict"]
+        soft = [(d, s) for d, r in per_doc.items() for s in r["soft"]]
+        print(f"{' + '.join(combo):32} {status}"
+              + "".join(f"  ({' vs '.join(x['id'] for x in c['sides'])} at {where(d)}base line {c['base'][0] + 1})" for d, c in conflicts)
+              + (f"  (order: {soft[0][1]['a']} before {soft[0][1]['b']} at {where(soft[0][0])}base line {soft[0][1]['base_line']})" if soft else "")
+              + (f"  [declared alternatives: {', '.join('/'.join(t) for t in alts)}]" if alts else ""))
+        results.append({"combo": combo, "status": status, "alternatives": [list(t) for t in alts], "documents": per_doc})
+    rebases = []
+    for sc in seed.get("rebases", []):
+        pid = sc.get("proposal")
+        parent = sc.get("parent") or (by_id[pid].get("parent") if pid else None)
+        old = texts[parent] if parent else base
+        try:
+            prop = texts[pid] if pid else apply_proposal(old, sc["edits"])
+            new = texts[sc["main_is"]] if "main_is" in sc else apply_proposal(old, sc["main"])
+        except ValueError as ex:
+            print(f"FAIL  rebase {sc['id']}: {ex}")
+            sys.exit(1)
+        per = {d: rebase(old[d].splitlines(), new[d].splitlines(), prop[d].splitlines()) for d in ids}
+        got = [r["result"] for r in per.values()]
+        overall = "conflict" if "conflict" in got else ("rebased" if "rebased" in got else "empty")
+        exp, problems = sc.get("expect", {}), []
+        if exp.get("result") != overall:
+            problems.append(f"expected {exp.get('result')}, got {overall}")
+        if exp.get("edits_unchanged") and any(
+                per[d]["edits"] != edits_of(old[d].splitlines(), prop[d].splitlines()) for d in ids):
+            problems.append("edits changed")
+        lines = lambda t, d: t[d].splitlines()
+        problems += [f"{n} {d}: {m}" for n, t in (("old", old), ("new", new), ("proposal", prop))
+                     for d in ids for m in input_problems(lines(t, d))]
+        problems += [f"rebased {d}: {m}" for d, r in per.items() if r["text"] is not None
+                     for m in merged_problems(r["text"], [lines(old, d), lines(new, d), lines(prop, d)])]
+        joined = "\n".join("\n".join(r["text"] or []) for r in per.values())
+        problems += [f"text lacks {n!r}" for n in exp.get("contains", []) if n not in joined]
+        print(f"rebase {sc['id']:34} {overall}" + ("" if not problems else "  FAIL: " + "; ".join(problems)))
+        if problems:
+            sys.exit(1)
+        rebases.append({"id": sc["id"], "result": overall, "old": old, "new": new, "proposal": prop,
+                        "documents": {d: {"result": r["result"], "edits": r["edits"]} for d, r in per.items()}})
+    if a.fixtures:
+        for d in ids:
+            os.makedirs(os.path.join(a.fixtures, d), exist_ok=True)
+            for i, t in texts.items():
+                open(os.path.join(a.fixtures, d, f"{i}.md"), "w", encoding="utf-8").write(t[d])
+        manifest = {"documents": [{"id": d["id"], "file": d["file"]} for d in docs], "combos": results}
+        json.dump(manifest, open(os.path.join(a.fixtures, "combos.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+        if rebases:
+            for r in rebases:
+                for d in ids:
+                    out = os.path.join(a.fixtures, "rebase", r["id"], d)
+                    os.makedirs(out, exist_ok=True)
+                    for name, t in (("old", r["old"]), ("new", r["new"]), ("proposal", r["proposal"])):
+                        open(os.path.join(out, f"{name}.md"), "w", encoding="utf-8").write(t[d])
+            listing = [{"id": r["id"], "result": r["result"], "documents": r["documents"]} for r in rebases]
+            json.dump(listing, open(os.path.join(a.fixtures, "rebase.json"), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+        print(f"\nfixtures written to {a.fixtures}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,45 @@
+# Per-document-set configuration. One folder per organization under texts/.
+v: 1                       # format version (SPEC.md §15); absent means 1
+id: lpo
+name: Libertarian Party of Oregon
+short: LPO
+source: https://lporegon.org/bylaws/
+branch_prefix: lpo/        # proposal branches: lpo/p/<id>-<slug>
+cycle: "2027"              # current committee cycle (SPEC.md §11)
+# convention: { name: <name>, date: YYYY-MM-DD }   # set when known: sets the access-token expiry (SPEC.md §10)
+
+# The documents a proposal may amend (SPEC.md §4). A set with one document lists one.
+documents:
+  - id: bylaws
+    file: bylaws.md        # current adopted text; edited only by merging adopted packages
+    title: Libertarian Party of Oregon Bylaws
+    # Badges shown on proposals whose diff touches these articles (computed from the diff,
+    # not from proposal metadata). Text paraphrases Article XVIII of the 2025 bylaws.
+    amendment_rules:
+      - articles: [II, III, IX, XII, XIII, XVIII]
+        label: Exceptional procedure
+        detail: Four-fifths vote at two successive odd-year conventions (Art. XVIII Sec. 2).
+      - articles: [XV]
+        label: Delayed effect
+        detail: Takes effect four years after adoption (Art. XVIII Sec. 1).
+    default_rule:
+      label: Ordinary procedure
+      detail: Two-thirds vote at two successive odd-year conventions (Art. XVIII Sec. 1).
+
+# Status vocabulary (SPEC.md §5). An id is used in PR labels as `status:<id>`.
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal] }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true }
+  - { id: rejected, label: Rejected, applies_to: [amendment] }
+  - { id: adopted-on-floor, label: Adopted on the floor, applies_to: [amendment], enables_fold: true }
+  - { id: failed-on-floor, label: Failed on the floor, applies_to: [amendment] }
+  - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true }
+
+# Sections of a proposal's body, in order (SPEC.md §5).
+template:
+  - { heading: Justification, role: rationale, required: true }
+  - { heading: Problems }
+  - { heading: Notes, role: notes }

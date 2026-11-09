@@ -1,0 +1,31 @@
+# TEST FIXTURE, not a working instance (SPEC.md §17). Two documents amended together.
+v: 1
+id: lp-national
+name: Libertarian Party (national), Bylaws Committee 2026
+short: LP
+cycle: "2026"
+
+documents:
+  - id: bylaws
+    file: bylaws-2024-excerpt.md
+    title: Libertarian Party Bylaws
+  - id: special-rules
+    file: special-rules-2024-excerpt.md
+    title: Convention Special Rules of Order
+
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: keep, label: Keep, applies_to: [proposal], in_package: true }
+  - { id: cut, label: Cut, applies_to: [proposal], carry_forward: true }
+  - { id: hold, label: Hold, applies_to: [proposal], carry_forward: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true }
+  - { id: rejected, label: Rejected, applies_to: [amendment] }
+  - { id: adopted-on-floor, label: Adopted on the floor, applies_to: [amendment], enables_fold: true }
+  - { id: failed-on-floor, label: Failed on the floor, applies_to: [amendment] }
+
+template:
+  - { heading: Problem, role: rationale, required: true }
+  - { heading: Solution }
+  - { heading: Benefit }
+  - { heading: Proviso, role: proviso }

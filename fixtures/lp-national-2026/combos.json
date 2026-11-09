@@ -1,0 +1,674 @@
+{
+ "documents": [
+  {
+   "id": "bylaws",
+   "file": "bylaws-2024-excerpt.md"
+  },
+  {
+   "id": "special-rules",
+   "file": "special-rules-2024-excerpt.md"
+  }
+ ],
+ "combos": [
+  {
+   "combo": [
+    "4",
+    "8"
+   ],
+   "status": "conflict",
+   "alternatives": [],
+   "documents": {
+    "bylaws": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        6
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        6,
+        7
+       ],
+       "lines": [
+        "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+       ],
+       "from": [
+        "4",
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        7,
+        11
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Bylaws (2024) — excerpt\n\n## Article 15 – Alternative Voting Procedures\n\n### Section 1\n\nThe convention special rules of order may authorize specified forms of preferential voting or cumulative voting.\n\n### Section 2\n\nThe convention special rules of order may provide a mechanism under which, when no candidate initially receives a majority, the candidate receiving the fewest votes is removed from consideration.\n"
+    },
+    "special-rules": {
+     "status": "conflict",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        19
+       ]
+      },
+      {
+       "kind": "conflict",
+       "base": [
+        19,
+        30
+       ],
+       "sides": [
+        {
+         "id": "4",
+         "lines": [
+          "The election shall be conducted by cumulative voting."
+         ]
+        },
+        {
+         "id": "8",
+         "lines": [
+          "The election shall be conducted in the following manner:",
+          "",
+          "a. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position.",
+          "Every ballot with a vote for none-of-the-above or one or more candidates is counted as one ballot cast.",
+          "A vote for none-of-the-above shall be ignored if the ballot also includes a vote for any other candidate.",
+          "",
+          "b. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary, along with the ballots cast.",
+          "",
+          "c. When all delegations have submitted their votes, the Chair shall declare the voting closed.",
+          "The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected.",
+          "Tie votes affecting the outcome shall be decided by lot."
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        30,
+        35
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        35,
+        39
+       ],
+       "lines": [],
+       "from": [
+        "8"
+       ]
+      }
+     ],
+     "merged": null
+    }
+   }
+  },
+  {
+   "combo": [
+    "4",
+    "1"
+   ],
+   "status": "clean",
+   "alternatives": [],
+   "documents": {
+    "bylaws": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        6
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        6,
+        7
+       ],
+       "lines": [
+        "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+       ],
+       "from": [
+        "4"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        7,
+        11
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Bylaws (2024) — excerpt\n\n## Article 15 – Alternative Voting Procedures\n\n### Section 1\n\nThe convention special rules of order may authorize specified forms of preferential voting or cumulative voting.\n\n### Section 2\n\nThe convention special rules of order may provide a mechanism under which, when no candidate initially receives a majority, the candidate receiving the fewest votes is removed from consideration.\n"
+    },
+    "special-rules": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        14
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        14,
+        15
+       ],
+       "lines": [
+        "c. [Proposal 1 replacement text for Rule 8 Section 1]"
+       ],
+       "from": [
+        "1"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        15,
+        19
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        19,
+        30
+       ],
+       "lines": [
+        "The election shall be conducted by cumulative voting."
+       ],
+       "from": [
+        "4"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        30,
+        39
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Convention Special Rules of Order (2024) — excerpt\n\n## Rule 8 – Election of Officers and National Committee\n\n### Section 1\n\nNominations for Party officers shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. For each office, a majority vote will be necessary for election.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary.\nWhen all delegations have submitted their votes, the Secretary shall declare the voting closed.\n\nc. [Proposal 1 replacement text for Rule 8 Section 1]\n\n### Section 2\n\nNominations for the at-large members of the National Committee shall be from the floor.\nThe election shall be conducted by cumulative voting.\n\n### Section 3\n\nNo person shall be nominated unless at least 15 registered delegates join in the nomination submitted to the Secretary, and the nominee has submitted to the Secretary evidence of the required level of membership and a statement of willingness to accept the nomination.\n\n### Section 4\n\nIn the event a region has not otherwise provided for the election of its National Committee representation then the delegates from the region shall elect its regional representative and alternate, provided there are at least five delegates present.\nEach Region's delegates may elect their representative and alternate in whatever manner they choose, provided all delegates present from that region are given equal voice in the selection.\n"
+    }
+   }
+  },
+  {
+   "combo": [
+    "8",
+    "1"
+   ],
+   "status": "clean",
+   "alternatives": [],
+   "documents": {
+    "bylaws": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        6
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        6,
+        7
+       ],
+       "lines": [
+        "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+       ],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        7,
+        11
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Bylaws (2024) — excerpt\n\n## Article 15 – Alternative Voting Procedures\n\n### Section 1\n\nThe convention special rules of order may authorize specified forms of preferential voting or cumulative voting.\n\n### Section 2\n\nThe convention special rules of order may provide a mechanism under which, when no candidate initially receives a majority, the candidate receiving the fewest votes is removed from consideration.\n"
+    },
+    "special-rules": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        14
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        14,
+        15
+       ],
+       "lines": [
+        "c. [Proposal 1 replacement text for Rule 8 Section 1]"
+       ],
+       "from": [
+        "1"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        15,
+        21
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        21,
+        22
+       ],
+       "lines": [
+        "a. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position."
+       ],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        22,
+        28
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        28,
+        29
+       ],
+       "lines": [
+        "The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected."
+       ],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        29,
+        35
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        35,
+        39
+       ],
+       "lines": [],
+       "from": [
+        "8"
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Convention Special Rules of Order (2024) — excerpt\n\n## Rule 8 – Election of Officers and National Committee\n\n### Section 1\n\nNominations for Party officers shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. For each office, a majority vote will be necessary for election.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary.\nWhen all delegations have submitted their votes, the Secretary shall declare the voting closed.\n\nc. [Proposal 1 replacement text for Rule 8 Section 1]\n\n### Section 2\n\nNominations for the at-large members of the National Committee shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position.\nEvery ballot with a vote for none-of-the-above or one or more candidates is counted as one ballot cast.\nA vote for none-of-the-above shall be ignored if the ballot also includes a vote for any other candidate.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary, along with the ballots cast.\n\nc. When all delegations have submitted their votes, the Chair shall declare the voting closed.\nThe candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected.\nTie votes affecting the outcome shall be decided by lot.\n\n### Section 3\n\nNo person shall be nominated unless at least 15 registered delegates join in the nomination submitted to the Secretary, and the nominee has submitted to the Secretary evidence of the required level of membership and a statement of willingness to accept the nomination.\n\n"
+    }
+   }
+  },
+  {
+   "combo": [
+    "1",
+    "4",
+    "8"
+   ],
+   "status": "conflict",
+   "alternatives": [],
+   "documents": {
+    "bylaws": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        6
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        6,
+        7
+       ],
+       "lines": [
+        "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+       ],
+       "from": [
+        "4",
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        7,
+        11
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Bylaws (2024) — excerpt\n\n## Article 15 – Alternative Voting Procedures\n\n### Section 1\n\nThe convention special rules of order may authorize specified forms of preferential voting or cumulative voting.\n\n### Section 2\n\nThe convention special rules of order may provide a mechanism under which, when no candidate initially receives a majority, the candidate receiving the fewest votes is removed from consideration.\n"
+    },
+    "special-rules": {
+     "status": "conflict",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        14
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        14,
+        15
+       ],
+       "lines": [
+        "c. [Proposal 1 replacement text for Rule 8 Section 1]"
+       ],
+       "from": [
+        "1"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        15,
+        19
+       ]
+      },
+      {
+       "kind": "conflict",
+       "base": [
+        19,
+        30
+       ],
+       "sides": [
+        {
+         "id": "4",
+         "lines": [
+          "The election shall be conducted by cumulative voting."
+         ]
+        },
+        {
+         "id": "8",
+         "lines": [
+          "The election shall be conducted in the following manner:",
+          "",
+          "a. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position.",
+          "Every ballot with a vote for none-of-the-above or one or more candidates is counted as one ballot cast.",
+          "A vote for none-of-the-above shall be ignored if the ballot also includes a vote for any other candidate.",
+          "",
+          "b. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary, along with the ballots cast.",
+          "",
+          "c. When all delegations have submitted their votes, the Chair shall declare the voting closed.",
+          "The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected.",
+          "Tie votes affecting the outcome shall be decided by lot."
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        30,
+        35
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        35,
+        39
+       ],
+       "lines": [],
+       "from": [
+        "8"
+       ]
+      }
+     ],
+     "merged": null
+    }
+   }
+  },
+  {
+   "combo": [
+    "8",
+    "9"
+   ],
+   "status": "clean",
+   "alternatives": [],
+   "documents": {
+    "bylaws": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        6
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        6,
+        7
+       ],
+       "lines": [
+        "The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."
+       ],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        7,
+        11
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Bylaws (2024) — excerpt\n\n## Article 15 – Alternative Voting Procedures\n\n### Section 1\n\nThe convention special rules of order may authorize specified forms of preferential voting or cumulative voting.\n\n### Section 2\n\nThe convention special rules of order may provide a mechanism under which, when no candidate initially receives a majority, the candidate receiving the fewest votes is removed from consideration.\n"
+    },
+    "special-rules": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        21
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        21,
+        22
+       ],
+       "lines": [
+        "a. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position."
+       ],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        22,
+        28
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        28,
+        29
+       ],
+       "lines": [
+        "The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected."
+       ],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        29,
+        35
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        35,
+        39
+       ],
+       "lines": [],
+       "from": [
+        "8"
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        39,
+        39
+       ],
+       "lines": [
+        "### Section 5",
+        "",
+        "The Secretary shall publish the results of each election within seven days."
+       ],
+       "from": [
+        "9"
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Convention Special Rules of Order (2024) — excerpt\n\n## Rule 8 – Election of Officers and National Committee\n\n### Section 1\n\nNominations for Party officers shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. For each office, a majority vote will be necessary for election.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary.\nWhen all delegations have submitted their votes, the Secretary shall declare the voting closed.\n\nc. In cases where no candidate receives a majority, runoff votes will be held, dropping the candidate with the fewest votes after each ballot.\n\n### Section 2\n\nNominations for the at-large members of the National Committee shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. The election shall take place using cumulative voting, which means that each delegate may cast a ballot with a vote for either none-of-the-above or one vote per elected position.\nEvery ballot with a vote for none-of-the-above or one or more candidates is counted as one ballot cast.\nA vote for none-of-the-above shall be ignored if the ballot also includes a vote for any other candidate.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary, along with the ballots cast.\n\nc. When all delegations have submitted their votes, the Chair shall declare the voting closed.\nThe candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected.\nTie votes affecting the outcome shall be decided by lot.\n\n### Section 3\n\nNo person shall be nominated unless at least 15 registered delegates join in the nomination submitted to the Secretary, and the nominee has submitted to the Secretary evidence of the required level of membership and a statement of willingness to accept the nomination.\n\n### Section 5\n\nThe Secretary shall publish the results of each election within seven days.\n"
+    }
+   }
+  },
+  {
+   "combo": [
+    "10",
+    "11"
+   ],
+   "status": "clean",
+   "alternatives": [],
+   "documents": {
+    "bylaws": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        11
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Bylaws (2024) — excerpt\n\n## Article 15 – Alternative Voting Procedures\n\n### Section 1\n\nThe convention special rules of order may authorize specified forms of preferential voting.\n\n### Section 2\n\nThe convention special rules of order may provide a mechanism under which, when no candidate initially receives a majority, the candidate receiving the fewest votes is removed from consideration.\n"
+    },
+    "special-rules": {
+     "status": "clean",
+     "soft": [],
+     "segments": [
+      {
+       "kind": "base",
+       "base": [
+        0,
+        31
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        31,
+        35
+       ],
+       "lines": [],
+       "from": [
+        "10"
+       ]
+      },
+      {
+       "kind": "edit",
+       "base": [
+        35,
+        35
+       ],
+       "lines": [
+        "### Section 3A",
+        "",
+        "A nomination may be withdrawn by the nominee at any time before the vote.",
+        ""
+       ],
+       "from": [
+        "11"
+       ]
+      },
+      {
+       "kind": "base",
+       "base": [
+        35,
+        39
+       ]
+      }
+     ],
+     "merged": "# Libertarian Party Convention Special Rules of Order (2024) — excerpt\n\n## Rule 8 – Election of Officers and National Committee\n\n### Section 1\n\nNominations for Party officers shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. For each office, a majority vote will be necessary for election.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary.\nWhen all delegations have submitted their votes, the Secretary shall declare the voting closed.\n\nc. In cases where no candidate receives a majority, runoff votes will be held, dropping the candidate with the fewest votes after each ballot.\n\n### Section 2\n\nNominations for the at-large members of the National Committee shall be from the floor.\nThe election shall be conducted in the following manner:\n\na. Each delegate may cast a ballot with a vote for either none-of-the-above or one vote per candidate for any number of candidates.\nEvery ballot with a vote for none-of-the-above or one or more candidates is counted as one ballot cast.\nA vote for none-of-the-above shall be ignored if the ballot also includes a vote for any other candidate.\n\nb. Each delegation shall tabulate its total vote, and the delegation chair shall deliver a written total to the Secretary, along with the ballots cast.\n\nc. When all delegations have submitted their votes, the Chair shall declare the voting closed.\nThe top five candidates receiving a majority vote of the ballots cast shall be elected.\nTie votes affecting the outcome shall be decided by lot.\n\n### Section 3A\n\nA nomination may be withdrawn by the nominee at any time before the vote.\n\n### Section 4\n\nIn the event a region has not otherwise provided for the election of its National Committee representation then the delegates from the region shall elect its regional representative and alternate, provided there are at least five delegates present.\nEach Region's delegates may elect their representative and alternate in whatever manner they choose, provided all delegates present from that region are given equal voice in the selection.\n"
+    }
+   }
+  }
+ ]
+}
