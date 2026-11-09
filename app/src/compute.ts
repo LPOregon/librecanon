@@ -1,0 +1,109 @@
+import { combinedStatus, mergeEdits, splitlines, type Edit, type MergeResult } from "./merge/merge";
+import type { SetSnap } from "./snapshot";
+
+export type OrderSwap = { doc: string; a: string; b: string };
+
+export type CombineResult = {
+  perDoc: Record<string, MergeResult>;
+  status: "clean" | "clean-ordered" | "conflict";
+  warnings: string[];
+  orderSwaps: OrderSwap[];
+};
+
+export type Touched = { article: string; section: string };
+
+const articleToken = (heading: string): string => {
+  const rest = heading.startsWith("## Article ") ? heading.slice("## Article ".length) : heading.slice(3);
+  return rest.split(/[\s–—-]+/)[0] ?? rest;
+};
+
+/** Nearest preceding `## ` (article) and `### ` (section) headings above each edit's i1. */
+export function articlesTouched(baseLines: string[], edits: Edit[]): Touched[] {
+  const out: Touched[] = [];
+  const seen = new Set<string>();
+  for (const [i1] of edits) {
+    let aIdx = -1;
+    for (let n = i1 - 1; n >= 0; n--) {
+      if (baseLines[n]!.startsWith("## ")) { aIdx = n; break; }
+    }
+    let section = "";
+    for (let n = i1 - 1; n > aIdx; n--) {
+      if (baseLines[n]!.startsWith("### ")) { section = baseLines[n]!.slice(4); break; }
+    }
+    const article = aIdx >= 0 ? articleToken(baseLines[aIdx]!) : "";
+    const key = `${article}|${section}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({ article, section });
+    }
+  }
+  return out;
+}
+
+/** First amendment_rules entry (config order = strictest first) matching any touched article; else default_rule. */
+export function procedureFor(
+  set: SetSnap,
+  docId: string,
+  touched: Touched[],
+): { label: string; detail?: string } {
+  const doc = set.config.documents.find((d) => d.id === docId);
+  const articles = new Set(touched.map((t) => t.article));
+  for (const rule of doc?.amendment_rules ?? []) {
+    if (rule.articles?.some((a) => articles.has(a))) return { label: rule.label, detail: rule.detail };
+  }
+  return { label: doc?.default_rule?.label ?? "", detail: doc?.default_rule?.detail };
+}
+
+const countWords = (text: string): number => text.split(/\s+/).filter((w) => w.length > 0).length;
+
+export function wordDelta(baseText: string, mergedText: string): number {
+  return countWords(mergedText) - countWords(baseText);
+}
+
+/**
+ * Merge a selection over every document of the set. Pairs stay in selection
+ * order (the soft-conflict tie-break, SPEC.md §6 step 3); proposals that leave
+ * a document alone contribute an empty edit list so order positions hold.
+ * `order` swaps its two ids' positions before merging.
+ */
+export function combineSet(set: SetSnap, selIds: string[], order?: [string, string]): CombineResult {
+  const ids = [...selIds];
+  if (order) {
+    const [x, y] = order;
+    const xi = ids.indexOf(x);
+    const yi = ids.indexOf(y);
+    if (xi >= 0 && yi >= 0) [ids[xi], ids[yi]] = [ids[yi]!, ids[xi]!];
+  }
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const perDoc: Record<string, MergeResult> = {};
+  for (const doc of set.documents) {
+    const baseLines = splitlines(doc.base.text);
+    perDoc[doc.id] = mergeEdits(
+      baseLines,
+      ids.map((id) => [id, ((byId.get(id)?.edits[doc.id] ?? []) as unknown as Edit[])]),
+    );
+  }
+  const warnings: string[] = [];
+  const orderSwaps: OrderSwap[] = [];
+  const seenAlts = new Set<string>();
+  for (const id of ids) {
+    for (const alt of byId.get(id)?.alternatives ?? []) {
+      if (ids.includes(alt) && (byId.get(alt)?.alternatives ?? []).includes(id)) {
+        const key = [id, alt].sort().join("|");
+        if (!seenAlts.has(key)) {
+          seenAlts.add(key);
+          warnings.push(`Declared alternatives selected together: #${id} / #${alt}`);
+        }
+      }
+    }
+  }
+  for (const [docId, r] of Object.entries(perDoc)) {
+    for (const s of r.soft) {
+      warnings.push(
+        `Soft conflict in ${docId}: #${s.a} auto-ordered before #${s.b} (base line ${s.base_line})`,
+      );
+      orderSwaps.push({ doc: docId, a: s.a, b: s.b });
+    }
+  }
+  return { perDoc, status: combinedStatus(Object.values(perDoc)), warnings, orderSwaps };
+}

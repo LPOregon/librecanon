@@ -4,19 +4,13 @@
 does not: where the work stands, what is unverified, and what to do next. Read `SPEC.md` and
 `CLAUDE.md` first.
 
-## State
-
-- **Done and verified**
-  - Python reference merge, `tools/check_seed.py`: transitive conflict clusters, segment output,
-    `rebase()`, sliding insertions with canonical identity, the seam rule, and blank-line
-    validation of every input and output.
-  - TypeScript port in `app/src/merge/` (`difflib.ts`, `merge.ts`, `blank-lines.ts`), tested against
-    the generated fixtures.
-  - Multi-document sets, format versions (`v`), identity and attribution, the merged status model,
-    set-qualified report paths.
-- **Not started:** the app itself (no screens), the snapshot build script, every workflow, and
-  everything in M1–M5 of `SPEC.md` §15 "Order of work".
-- **Not a git repo yet.** The operator runs `gac`; the assistant never adds or commits.
+- **Done and verified (M1 read-only, local only):** snapshot build, all five screens, TS port vs
+  fixtures; acceptance 1, 2, 7, 8 verified on the local dev server (`npm test` 54/54, typecheck
+  clean, both `check_seed` regens byte-identical). Python reference merge as before.
+- **Not started:** every workflow, and everything in M2–M5 of `SPEC.md` §15.
+- **Local only for now, by decision: no remote** (plain `git add .` + `git commit`; the assistant
+  never adds or commits). Sandbox repo, `nightly` publishing, Pages deploy, seeding PRs need an
+  operator remote; until then acceptance 1 holds against the local snapshot only.
 
 ## Verify the baseline
 
@@ -33,10 +27,8 @@ Python first, regenerate, then mirror in TypeScript (`CLAUDE.md`).
 
 ## Next step
 
-**M1, read-only** (`SPEC.md` §15): the snapshot build, the Proposals, Combined, Proposal, Bylaws and
-Present screens, both test-data sets, and a sandbox that deploys from `nightly`. Acceptance 1, 2, 7
-and 8. First milestone, in the spec's words: the Combined view shows the #4.0 / #4.2 and national
-#4 / #8 conflicts from the snapshot.
+M1 done locally (see State); next is operator remote decisions — sandbox repo, `nightly`
+publishing, Pages deploy, seeding PRs (M2+).
 
 ## Decisions made late (all recorded in the spec)
 

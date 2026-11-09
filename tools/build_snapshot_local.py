@@ -1,0 +1,151 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
+"""Build a local snapshot.json for the M1 read-only app.
+
+Reuses tools/check_seed.py (load_set, apply_proposal, edits_of, input_problems);
+the TypeScript merge must still match fixtures/lpo-2027/combos.json exactly.
+
+Local-only defaults (a later GitHub-API reader fills the rest behind the same
+TS type): `number` = seed order (1-based, no PRs exist); `url` = ""; `state` =
+"open"; `merged` = false; `author` = {name: "seed import", verified: false};
+`status` = the proposal kind's `default` from config; `statusHistory` = [];
+`comments` = []; no `behind`; `baseRef` = "main"; `headRef` = ""; `headSha` =
+sha1 of the proposal's full text (docs concatenated); `body` = seed
+justification/problems/notes (or problem/solution/benefit/proviso) mapped
+through the set template headings, only non-empty sections emitted;
+`alternatives`/`blanks`/`proposer` passed through; `updatedAt` = generatedAt.
+
+`generatedAt` is the newest mtime of the input files (not wall-clock) so
+reruns are byte-identical.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check_seed as ref
+
+
+def sha1(text):
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def body_of(proposal, template):
+    """Seed body fields mapped through the set template headings."""
+    out = []
+    for entry in template:
+        heading = entry["heading"]
+        keys = [heading.lower()]
+        if entry.get("role") == "rationale" and "justification" not in keys:
+            keys.append("justification")
+        for key in keys:
+            text = proposal.get(key)
+            if text:
+                out.append({"heading": heading, "text": str(text).strip()})
+                break
+    return out
+
+
+def default_status(config):
+    for s in config.get("statuses", []):
+        if "proposal" in s.get("applies_to", []) and s.get("default"):
+            return s["id"]
+    raise ValueError("no default proposal status in config")
+
+
+def build_set(seed_path, set_dir):
+    seed = yaml.safe_load(open(seed_path, encoding="utf-8"))
+    config = yaml.safe_load(open(os.path.join(set_dir, "config.yml"), encoding="utf-8"))
+    docs = ref.load_set(set_dir)
+    base = {d["id"]: d["text"] for d in docs}
+    base_lines = {d["id"]: d["text"].splitlines() for d in docs}
+    status = default_status(config)
+    proposals = []
+    for n, p in enumerate(seed["proposals"], 1):
+        if "parent" in p:
+            sys.exit(f"local gen: no proposal parents in seed #{p['id']}")
+        full = ref.apply_proposal(base, p["edits"])
+        full_lines = {d: full[d].splitlines() for d in full}
+        bad = [m for d in full for m in ref.input_problems(full[d].splitlines())]
+        if bad:
+            sys.exit(f"FAIL #{p['id']}: {bad}")
+        edits = {d["id"]: ref.edits_of(base_lines[d["id"]], full_lines[d["id"]])
+                 for d in docs if full_lines[d["id"]] != base_lines[d["id"]]}
+        head_sha = sha1("".join(full[d] for d in sorted(full)))
+        prop = {
+            "id": str(p["id"]), "title": p["title"], "number": n, "url": "",
+            "state": "open", "merged": False,
+            "author": {"name": "seed import", "verified": False},
+            "cycle": str(config.get("cycle", "")),
+            "labels": [],
+            "status": status, "statusHistory": [],
+            "baseRef": "main", "headRef": "", "headSha": head_sha,
+            "depth": 0, "alternatives": [str(a) for a in p.get("alternatives", [])],
+            "blanks": p.get("blanks", {}),
+            "body": body_of(p, config.get("template", [])),
+            "edits": edits,
+            "comments": [],
+        }
+        if p.get("proposer"):
+            prop["proposer"] = p["proposer"]
+        proposals.append(prop)
+        print(f"ok #{p['id']}")
+    return {
+        "id": seed["set"],
+        "config": config,
+        "documents": [{"id": d["id"], "base": {"sha": sha1(d["text"]), "text": d["text"]}}
+                      for d in docs],
+        "proposals": proposals,
+        "skipped": [],
+        "editions": [],
+        "changes": [],
+    }
+
+
+def input_mtime(paths, set_dirs):
+    mtimes = [os.path.getmtime(p) for p in paths]
+    for d in set_dirs:
+        for name in os.listdir(d):
+            mtimes.append(os.path.getmtime(os.path.join(d, name)))
+    return max(mtimes)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("inputs", nargs="+", help="seed/set_dir pairs")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    if len(a.inputs) % 2:
+        sys.exit("seed and set_dir arguments must pair up")
+    pairs = list(zip(a.inputs[::2], a.inputs[1::2]))
+    from datetime import datetime, timezone
+    generated_at = datetime.fromtimestamp(
+        input_mtime([s for s, _ in pairs], [d for _, d in pairs]),
+        timezone.utc).isoformat().replace("+00:00", "Z")
+    sets = [build_set(seed, set_dir) for seed, set_dir in pairs]
+    for s in sets:
+        for prop in s["proposals"]:
+            prop["updatedAt"] = generated_at
+    snap = {"v": 1, "generatedAt": generated_at,
+            "repo": {"owner": "local", "name": "bylaws-broker"},
+            "access": "passphrase", "sets": sets}
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(snap, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    with open(os.path.join(os.path.dirname(a.out), "version.json"), "w", encoding="utf-8") as f:
+        json.dump({"engine": "0.0.0-local", "formats": {"snapshot": 1}}, f, indent=1)
+        f.write("\n")
+    print(f"snapshot written to {a.out}")
+
+
+if __name__ == "__main__":
+    main()

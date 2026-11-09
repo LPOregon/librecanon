@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { splitlines, type Edit } from "./merge/merge";
+import type { Proposal, SetSnap, Snapshot } from "./snapshot";
+import { articlesTouched, combineSet, procedureFor, wordDelta } from "./compute";
+
+// Same root pattern as merge.test.ts; this file lives in app/src so the
+// relative path to the repo root is one level less deep.
+const root = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+const loadSnapshotTest = (): Snapshot =>
+  JSON.parse(readFileSync(root("app/public/data/snapshot.json"), "utf-8")) as Snapshot;
+
+describe("combine computation", () => {
+  it("acceptance combo is clean-ordered with an exceptional badge", () => {
+    const snap = loadSnapshotTest();
+    const set = snap.sets.find((s) => s.id === "lpo")!;
+    const ids = ["2", "3", "4.2", "6", "7", "8", "9"];
+    const got = combineSet(set, ids);
+    expect(got.status).toBe("clean-ordered"); // 2's sentence, then 9's new §6
+    expect(got.perDoc.bylaws!.soft).toHaveLength(1);
+    const baseLines = splitlines(set.documents.find((d) => d.id === "bylaws")!.base.text);
+    const edits: Edit[] = ids.flatMap(
+      (id) => (set.proposals.find((p) => p.id === id)!.edits.bylaws ?? []) as unknown as Edit[],
+    );
+    const touched = articlesTouched(baseLines, edits);
+    expect(touched.map((t) => t.article)).toContain("II"); // proposal 8
+    expect(procedureFor(set, "bylaws", touched).label).toMatch(/Exceptional/);
+  });
+
+  it("4.0 + 4.2 hard-conflicts; 4.0 + 4.1 warns alternatives but is clean", () => {
+    const snap = loadSnapshotTest();
+    const set = snap.sets.find((s) => s.id === "lpo")!;
+    const hard = combineSet(set, ["4.0", "4.2"]);
+    expect(hard.status).toBe("conflict");
+    const alts = combineSet(set, ["4.0", "4.1"]);
+    expect(alts.status).toBe("clean");
+    expect(alts.warnings.join("\n")).toMatch(/4\.0.*4\.1|alternatives/i);
+  });
+
+  it("order swap path reorders the tie-break and orderSwaps mirrors soft", () => {
+    const snap = loadSnapshotTest();
+    const set = snap.sets.find((s) => s.id === "lpo")!;
+    const ids = ["2", "3", "4.2", "6", "7", "8", "9"];
+    const plain = combineSet(set, ids);
+    const [a, b] = [plain.perDoc.bylaws!.soft[0]!.a, plain.perDoc.bylaws!.soft[0]!.b];
+    // Acceptance soft pair is plain text (#2) vs a heading block (#9): the
+    // heading rule dominates, so reversing positions leaves soft order as-is.
+    const swapped = combineSet(set, ids, [b, a]);
+    expect(swapped.status).toBe("clean-ordered");
+    expect(swapped.perDoc.bylaws!.soft.map((s) => [s.a, s.b])).toEqual([[a, b]]);
+    for (const got of [plain, swapped]) {
+      expect(got.orderSwaps).toEqual(
+        Object.entries(got.perDoc).flatMap(([doc, r]) => r.soft.map((s) => ({ doc, a: s.a, b: s.b }))),
+      );
+    }
+    // Same-kind inserts tie-break on selection order, so the swap flips them.
+    const prop = (id: string, rep: string[]): Proposal => ({
+      id, title: id, number: 1, url: "", state: "open", author: { name: "t", verified: false },
+      cycle: "c", labels: [], status: "s", statusHistory: [], depth: 0, alternatives: [],
+      blanks: {}, body: [], edits: { d: [[1, 1, rep]] }, comments: [],
+    });
+    const tiny: SetSnap = {
+      id: "t",
+      config: { id: "t", name: "t", short: "t", cycle: "c", statuses: [], template: [], documents: [{ id: "d", file: "d.md", title: "D" }] },
+      documents: [{ id: "d", base: { sha: "x", text: "line one.\nline two.\n" } }],
+      proposals: [prop("a", ["AAA."]), prop("b", ["BBB."])],
+    };
+    expect(combineSet(tiny, ["a", "b"]).perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["a", "b"]]);
+    const flipped = combineSet(tiny, ["a", "b"], ["b", "a"]);
+    expect(flipped.perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["b", "a"]]);
+    expect(flipped.orderSwaps).toEqual([{ doc: "d", a: "b", b: "a" }]);
+  });
+
+  it("wordDelta counts words", () => {
+    expect(wordDelta("a b c", "a b c d e")).toBe(2);
+  });
+});

@@ -7,11 +7,14 @@
     "dev": "vite",
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
-    "test": "vitest run"
+    "snapshot": "cd .. && uv run tools/build_snapshot_local.py seed/lpo-2027.yml texts/lpo seed/lp-national-2026-test.yml texts/lp-national --out app/public/data/snapshot.json",
+    "test": "npm run snapshot && vitest run"
   },
   "dependencies": {
+    "diff": "^9.0.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
