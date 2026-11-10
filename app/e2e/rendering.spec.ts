@@ -18,3 +18,9 @@ test("untrusted markup renders as text", async ({ page }) => {
   expect(csp).toContain("default-src 'self'");
   expect(csp).toContain("https://api.cloudflare.com");
 });
+
+test("unknown set shows the Nolan tribute", async ({ page }) => {
+  await page.goto("/#/nope");
+  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+  await expect(page.getByText(/David Nolan \(1943–2010\)/)).toBeVisible();
+});

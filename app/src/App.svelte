@@ -6,6 +6,7 @@
   import Join from "./screens/Join.svelte";
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
+  import NotFound from "./screens/NotFound.svelte";
   import { joined, route, snapshot } from "./core/state";
   import { init } from "./core/state";
   import { joinSet } from "./core/route";
@@ -59,7 +60,7 @@
   {:else}
     {@const set = snap.sets.find((s) => s.id === r.set)}
     {#if !set}
-      <p>Unknown set.</p>
+      <NotFound />
     {:else if r.kind === "set"}
       <Proposals {set} />
     {:else if r.kind === "combine"}
