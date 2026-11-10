@@ -16,7 +16,7 @@ import {
   unknownKeys,
   validateStatuses,
 } from "../admin";
-import { apiFetch } from "../api";
+import { apiFetch, UPDATE_BRANCH_INTERVAL_MS } from "../api";
 import { newBranchFor } from "../edit/split";
 import { b64ToUtf8, defaultStatusId, ensureFresh, prBodyFor, slugify, utf8ToB64 } from "../edit/save";
 import type { SetSnap } from "../snapshot";
@@ -25,6 +25,20 @@ const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "branch_prefix"
 
 type SeedEdit = { doc?: string; find: string; replace: string };
 type SeedProposal = { id: string; title: string; parent?: string; edits: SeedEdit[]; justification?: string };
+
+/** Default sleeper for seed pacing (injectable in tests). */
+export const sleep = (ms: number): Promise<void> =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * Space seed branch-creation calls like the Update-all 5 s rule: no wait before
+ * the first branch, then UPDATE_BRANCH_INTERVAL_MS between branches.
+ */
+export async function paceSeedBranch(index: number, sleepImpl: (ms: number) => Promise<void> = sleep): Promise<void> {
+  if (index > 0) await sleepImpl(UPDATE_BRANCH_INTERVAL_MS);
+}
 
 async function authed(token: string): Promise<Record<string, string>> {
   return { authorization: `Bearer ${token}` };
@@ -35,33 +49,55 @@ async function refExists(branch: string, headers: Record<string, string>): Promi
   return res.ok;
 }
 
+/** Named error for malformed ref-create/PR-create responses (never cast unchecked). */
+export class PrResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PrResponseError";
+  }
+}
+
 /** Commit files on a fresh branch from main, then open a PR (main is protected). */
-async function commitViaPr(args: {
+export async function commitViaPr(args: {
   token: string;
   branch: string;
   files: Array<{ path: string; text: string; message: string }>;
   pr: { title: string; body: string; labels?: string[] };
+  fetchImpl?: typeof fetch;
 }): Promise<number> {
-  await ensureFresh();
+  const fetchImpl = args.fetchImpl ?? fetch;
+  await ensureFresh(fetchImpl);
   const headers = await authed(args.token);
-  const mainRef = (await (await apiFetch(`/git/refs/heads/main`, { headers })).json()) as { object: { sha: string } };
-  await apiFetch(`/git/refs`, { method: "POST", headers, body: JSON.stringify({ ref: `refs/heads/${args.branch}`, sha: mainRef.object.sha }) });
+  const mainRes = await apiFetch(`/git/refs/heads/main`, { headers }, fetchImpl);
+  if (!mainRes.ok) throw new Error(`main ref lookup failed with ${mainRes.status}`);
+  const mainJson = (await mainRes.json()) as { object?: { sha?: unknown } };
+  const mainSha = mainJson.object?.sha;
+  if (typeof mainSha !== "string" || mainSha.length === 0) {
+    throw new PrResponseError("main ref lookup: missing object.sha in response.");
+  }
+  const refRes = await apiFetch(`/git/refs`, { method: "POST", headers, body: JSON.stringify({ ref: `refs/heads/${args.branch}`, sha: mainSha }) }, fetchImpl);
+  if (!refRes.ok) throw new Error(`branch create failed with ${refRes.status}`);
   for (const f of args.files) {
-    const existing = await apiFetch(`/contents/${f.path}?ref=${encodeURIComponent(args.branch)}`, { headers });
-    const sha = existing.ok ? ((await existing.json()) as { sha?: string }).sha : undefined;
+    const existing = await apiFetch(`/contents/${f.path}?ref=${encodeURIComponent(args.branch)}`, { headers }, fetchImpl);
+    const sha = existing.ok ? ((await existing.json()) as { sha?: unknown }).sha : undefined;
     const put = await apiFetch(`/contents/${f.path}`, {
       method: "PUT",
       headers,
-      body: JSON.stringify({ message: f.message, content: utf8ToB64(f.text), branch: args.branch, ...(sha ? { sha } : {}) }),
-    });
+      body: JSON.stringify({ message: f.message, content: utf8ToB64(f.text), branch: args.branch, ...(typeof sha === "string" ? { sha } : {}) }),
+    }, fetchImpl);
     if (!put.ok) throw new Error(`write ${f.path} failed with ${put.status}`);
   }
-  const pr = (await (await apiFetch(`/pulls`, {
+  const prRes = await apiFetch(`/pulls`, {
     method: "POST",
     headers,
     body: JSON.stringify({ title: args.pr.title, head: args.branch, base: "main", body: args.pr.body, ...(args.pr.labels ? { labels: args.pr.labels } : {}) }),
-  })).json()) as { number: number };
-  return pr.number;
+  }, fetchImpl);
+  if (!prRes.ok) throw new Error(`PR create failed with ${prRes.status}`);
+  const prJson = (await prRes.json()) as { number?: unknown };
+  if (typeof prJson.number !== "number" || !Number.isInteger(prJson.number)) {
+    throw new PrResponseError("PR create: missing or invalid number in response.");
+  }
+  return prJson.number;
 }
 
 async function fetchTextAt(path: string, ref: string, headers: Record<string, string>): Promise<string> {
@@ -180,7 +216,11 @@ export function Admin({ set }: { set: SetSnap }) {
         if (await refExists(branchOf(p), headers)) existing.add(p.id);
       }
       const created: string[] = [];
+      let branchIndex = 0;
       for (const id of seedBranchesToCreate(proposals.map((p) => p.id), existing)) {
+        // Same 5 s interval as Update-all (UPDATE_BRANCH_INTERVAL_MS): one seed
+        // branch costs several content writes, so pace branch creation.
+        await paceSeedBranch(branchIndex++);
         const p = proposals.find((q) => q.id === id)!;
         const docId = p.edits[0]?.doc ?? set.config.documents[0]!.id;
         const doc = docOf(docId)!;

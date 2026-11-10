@@ -124,8 +124,11 @@ export async function ensureFresh(fetchImpl: typeof fetch = fetch): Promise<void
   void SNAPSHOT_FORMAT_V;
 }
 
-const ok = async (res: Response, what: string): Promise<Record<string, unknown>> => {
-  if (res.status === 401) throw new Error("Unauthorized (401): join again.");
+const ok = async (res: Response, what: string, set?: string): Promise<Record<string, unknown>> => {
+  if (res.status === 401) {
+    if (set !== undefined) discardOn401(set, 401);
+    throw new Error("Unauthorized (401): join again.");
+  }
   if (!res.ok) throw new Error(`${what} failed with ${res.status}`);
   return (await res.json()) as Record<string, unknown>;
 };
@@ -135,20 +138,21 @@ export async function basePointers(
   ref: string,
   headers: Record<string, string>,
   fetchImpl: typeof fetch = fetch,
+  set?: string,
 ): Promise<{ head: string; tree: string }> {
-  const head = await refHead(ref, headers, fetchImpl);
-  const commit = await ok(await apiFetch(`/git/commits/${head}`, { headers }, fetchImpl), "commit lookup");
+  const head = await refHead(ref, headers, fetchImpl, set);
+  const commit = await ok(await apiFetch(`/git/commits/${head}`, { headers }, fetchImpl), "commit lookup", set);
   return { head, tree: (commit["tree"] as Record<string, unknown>)["sha"] as string };
 }
-const refHead = async (ref: string, headers: Record<string, string>, fetchImpl: typeof fetch): Promise<string> => {
+const refHead = async (ref: string, headers: Record<string, string>, fetchImpl: typeof fetch, set?: string): Promise<string> => {
   const res = await apiFetch(`/git/refs/heads/${ref}`, { headers }, fetchImpl);
-  const data = await ok(res, "ref lookup");
+  const data = await ok(res, "ref lookup", set);
   return (data["object"] as Record<string, unknown>)["sha"] as string;
 };
 
-const blobSha = async (path: string, ref: string, headers: Record<string, string>, fetchImpl: typeof fetch): Promise<string> => {
+const blobSha = async (path: string, ref: string, headers: Record<string, string>, fetchImpl: typeof fetch, set?: string): Promise<string> => {
   const res = await apiFetch(`/contents/${path}?ref=${encodeURIComponent(ref)}`, { headers }, fetchImpl);
-  const data = await ok(res, "blob lookup");
+  const data = await ok(res, "blob lookup", set);
   return data["sha"] as string;
 };
 /** Behind-first: rebase the branch text, then write the §5 merge commit (never edit onto the old branch). */
@@ -173,8 +177,8 @@ export async function rebaseThenUpdate(args: {
   }
   const fetchImpl = args.fetchImpl ?? fetch;
   const headers = auth(args.set);
-  const baseHead = args.baseHead ?? (await basePointers(args.baseRef, headers, fetchImpl)).head;
-  const baseTree = args.baseTree ?? (await basePointers(args.baseRef, headers, fetchImpl)).tree;
+  const baseHead = args.baseHead ?? (await basePointers(args.baseRef, headers, fetchImpl, args.set)).head;
+  const baseTree = args.baseTree ?? (await basePointers(args.baseRef, headers, fetchImpl, args.set)).tree;
   return updateBranch(
     { branch: args.branch, baseHead, branchHead: args.branchHead, baseTree, message: args.message, changes: [{ path: args.path, text: rebased.text }] },
     fetchImpl,
@@ -202,14 +206,15 @@ export async function saveNew(a: SaveNewArgs): Promise<number> {
   if (!access) throw new Error("Join first.");
   await ensureFresh(fetchImpl);
   const headers = auth(a.set);
-  const baseHead = a.baseHead ?? (await refHead(a.baseRef, headers, fetchImpl));
+  const baseHead = a.baseHead ?? (await refHead(a.baseRef, headers, fetchImpl, a.set));
   const branch = `${a.prefix}p/${a.id}-${slugify(a.title)}`;
   await ok(
     await apiFetch("/git/refs", { method: "POST", headers, body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: baseHead }) }, fetchImpl),
     "branch create",
+    a.set,
   );
   for (const f of a.files) {
-    const sha = f.sha ?? (await blobSha(f.path, a.baseRef, headers, fetchImpl));
+    const sha = f.sha ?? (await blobSha(f.path, a.baseRef, headers, fetchImpl, a.set));
     const res = await apiFetch(
       `/contents/${f.path}`,
       { method: "PUT", headers, body: JSON.stringify({ message: commitMessage(a.id, a.title, access.name()), content: utf8ToB64(f.text), sha, branch }) },
@@ -220,7 +225,7 @@ export async function saveNew(a: SaveNewArgs): Promise<number> {
       discardOn401(a.set, 401);
       throw new Error("Unauthorized (401): join again.");
     }
-    await ok(res, "file write");
+    await ok(res, "file write", a.set);
   }
   const pr = await ok(
     await apiFetch(
@@ -233,6 +238,7 @@ export async function saveNew(a: SaveNewArgs): Promise<number> {
       fetchImpl,
     ),
     "PR create",
+    a.set,
   );
   return pr["number"] as number;
 }
@@ -258,7 +264,7 @@ export async function editOnBranch(args: {
   const fetchImpl = args.fetchImpl ?? fetch;
   await ensureFresh(fetchImpl);
   const headers = auth(args.set);
-  const sha = args.sha ?? (await blobSha(args.path, args.branch, headers, fetchImpl));
+  const sha = args.sha ?? (await blobSha(args.path, args.branch, headers, fetchImpl, args.set));
   const res = await apiFetch(
     `/contents/${args.path}`,
     { method: "PUT", headers, body: JSON.stringify({ message: args.message, content: utf8ToB64(args.text), sha, branch: args.branch }) },
@@ -270,7 +276,7 @@ export async function editOnBranch(args: {
     const fresh = b64ToUtf8(data.content ?? "");
     throw new EditConflict(fresh);
   }
-  await ok(res, "file write");
+  await ok(res, "file write", args.set);
 }
 
 /** Keys the editor builder manages; everything else in the marker is preserved across patches (SPEC.md §15). */
@@ -313,6 +319,7 @@ export async function patchPr(args: { set: string; number: number; title?: strin
   await ok(
     await apiFetch(`/pulls/${args.number}`, { method: "PATCH", headers, body: JSON.stringify({ ...(args.title ? { title: args.title } : {}), ...(body !== undefined ? { body } : {}) }) }, fetchImpl),
     "PR update",
+    args.set,
   );
 }
 
@@ -327,6 +334,7 @@ export function postComment(args: { set: string; number: number; by?: string; qu
     await ok(
       await apiFetch(`/issues/${args.number}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `${marker}${q}${args.body}\n` }) }, fetchImpl),
       "comment",
+      args.set,
     );
   };
   return run();

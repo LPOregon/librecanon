@@ -1,6 +1,6 @@
 // Highlight-to-edit editor (Task 4): popover on selection + save flows (SPEC.md §9).
 import { useEffect, useMemo, useState } from "react";
-import { getAccess } from "../access";
+import { discardOn401, getAccess } from "../access";
 import { editsOf } from "../merge/difflib";
 import { mergeEdits, splitlines } from "../merge/merge";
 import { Redline } from "../redline";
@@ -208,7 +208,9 @@ export function Editor({
       }
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Save failed.");
+      const msg = e instanceof Error ? e.message : "Save failed.";
+      if (/401/.test(msg)) discardOn401(set.id, 401);
+      setError(msg);
     } finally {
       setBusy(false);
     }

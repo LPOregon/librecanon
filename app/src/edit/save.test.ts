@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { forgetAccess, saveAccess } from "../access";
+import { forgetAccess, getAccess, saveAccess } from "../access";
 import { resetBrokerRepo, setBrokerRepo } from "../api";
 import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../snapshot";
 
@@ -155,5 +155,22 @@ describe("buildFileText newline rule", () => {
 
   it("keeps the no-trailing-newline form", () => {
     expect(buildFileText("a", ["a", "b"])).toBe("a\nb");
+  });
+});
+
+describe("editor 401 handling (Proposal screen parity)", () => {
+  const versioned = (status: number): typeof fetch =>
+    (async (url: unknown) => {
+      if (String(url).endsWith("version.json")) {
+        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }), { status: 200 });
+      }
+      return new Response("{}", { status });
+    }) as typeof fetch;
+
+  it("a 401 in the editor save flow discards credentials", async () => {
+    setBrokerRepo("o", "r");
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    await expect(patchPr({ set: "lpo", number: 1, title: "#1 Thing", fetchImpl: versioned(401) })).rejects.toThrow(/401/);
+    expect(getAccess("lpo")).toBeNull();
   });
 });

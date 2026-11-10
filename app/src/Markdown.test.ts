@@ -9,7 +9,19 @@ describe("Markdown", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain('target="_blank"');
   });
+  it("leaves relative links plain", () => {
+    for (const href of ["#/lpo/join", "/texts/lpo/bylaws.md", "../other.md", "#section"]) {
+      const html = renderToStaticMarkup(createElement(Markdown, { children: `see [text](${href})` }));
+      expect(html).not.toContain("target=");
+      expect(html).not.toContain("rel=");
+    }
+  });
 
+  it("hardens http links too", () => {
+    const html = renderToStaticMarkup(createElement(Markdown, { children: "see [text](http://example.com/x)" }));
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('target="_blank"');
+  });
   it("does not render raw HTML", () => {
     const html = renderToStaticMarkup(createElement(Markdown, { children: "<script>alert(1)</script>" }));
     expect(html).not.toContain("<script>");
