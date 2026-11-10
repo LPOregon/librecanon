@@ -37,3 +37,14 @@ npm --prefix app run typecheck
 - `access/<set>.json` holds an encrypted token; never log or render the decrypted token.
 - Never render raw HTML from PR bodies or comments.
 - The Pages workflow uses `pull_request_target`; it must never check out PR code.
+- Pure logic goes in `app/src/core/`; core modules never import React (screens may import core, never the reverse). Applies to new code; existing pure modules stay where they are until a task moves them.
+- Framework-neutral core. Core stays plain TypeScript: merge, rebase, diff, the sentence
+  splitter, parsers, the snapshot builder, the GitHub client and passphrase handling live in
+  `app/src/core/` and never import React. App state lives outside React (a framework-neutral
+  store such as nanostores, not Redux or React-context-heavy patterns), so selection,
+  joined-member and rate-limit state survive a framework move unchanged.
+- No React-only component libraries (MUI, Chakra and the like). Plain CSS and semantic HTML.
+- Markdown rendering behind one component: a single wrapper owns the no-raw-HTML rule, so only
+  it changes if the framework changes.
+- Playwright end-to-end tests (the docs-video scripts, SPEC §18) are the migration safety net:
+  they test through the browser and pass regardless of framework.

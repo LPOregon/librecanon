@@ -1,17 +1,23 @@
-// Snapshot subset types (SPEC.md §7) + loader. The generator emits more proposal
-// fields than M1 needs; this module types what M1 reads and tolerates the rest.
+// Snapshot types (SPEC.md §7) + loader + version guard (§15, Format versions).
+// The local generator (tools/build_snapshot_local.py) and the later GitHub-API
+// reader both emit this shape; M1 screens only read a subset of it.
 export type EditTuple = [number, number, string[]];
 
 export type StatusDef = {
   id: string;
   label: string;
-  applies_to: string[];
+  applies_to: Array<"proposal" | "amendment">;
   default?: boolean;
   in_package?: boolean;
+  carry_forward?: boolean;
   enables_fold?: boolean;
 };
 
-export type TemplateEntry = { heading: string; role?: string; required?: boolean };
+export type TemplateEntry = {
+  heading: string;
+  role?: "rationale" | "proviso" | "notes";
+  required?: boolean;
+};
 
 export type AmendmentRule = { articles?: string[]; label: string; detail?: string };
 
@@ -25,28 +31,101 @@ export type DocDef = {
   default_rule?: { label: string; detail?: string };
 };
 
+export type Person = { name: string; login?: string; id?: number; verified: boolean };
+
+export type Recorded = {
+  date?: string;
+  by?: Person;
+  note?: string;
+  tally?: { yes: number; no: number; abstain: number };
+  ballot?: string;
+};
+
+export type StatusEntry = { status: string } & Recorded;
+
+export type ProposalComment = {
+  by: Person;
+  createdAt: string;
+  quote?: string;
+  body: string;
+  url: string;
+};
+
 export type Proposal = {
   id: string; title: string; number: number; url: string;
-  state: "open" | "closed"; author: { name: string; verified: boolean };
-  cycle: string; labels: string[]; status: string; statusHistory: never[];
-  parentId?: string; proposer?: string; depth: number; alternatives: string[];
+  state: "open" | "closed"; author: Person; proposer?: string;
+  cycle: string; labels: string[]; status: string; statusHistory: StatusEntry[];
+  merged: boolean; reportNumber?: string; origin?: string;
+  minorityReport?: { for: string; signers: string[] };
+  baseRef: string; headRef: string; headSha: string;
+  parentId?: string; depth: number; alternatives: string[];
   blanks: Record<string, { label: string; candidates: string[] }>;
   body: Array<{ heading: string; text: string }>;
-  edits: Record<string, EditTuple[]>; comments: never[];
+  edits: Record<string, EditTuple[]>;
+  behind?: { onto: "main" | string; result: "rebased" | "conflict" | "empty" };
+  comments: ProposalComment[];
+  updatedAt: string;
+};
+
+export type Skipped = { number: number; reason: string };
+
+export type Edition = {
+  slug: string; name: string; date: string; publishedBy: string;
+  notes?: string; url: string;
+};
+
+export type SetChange = {
+  kind: "first-passage" | "scheduled"; branch: string; effective?: string; pr?: number;
 };
 
 export type SetSnap = {
-  id: string; config: { id: string; name: string; short: string; cycle: string; statuses: StatusDef[]; template: TemplateEntry[]; documents: DocDef[]; amendment_rules?: never };
+  id: string;
+  config: {
+    id: string; name: string; short: string; cycle: string;
+    statuses: StatusDef[]; template: TemplateEntry[]; documents: DocDef[];
+    bots?: string[];
+  };
   documents: Array<{ id: string; base: { sha: string; text: string } }>;
   proposals: Proposal[];
+  skipped: Skipped[];
+  editions: Edition[];
+  changes: SetChange[];
 };
 
-export type Snapshot = { v: number; generatedAt: string; sets: SetSnap[] };
+export type Snapshot = {
+  v: number;
+  generatedAt: string;
+  repo: { owner: string; name: string };
+  access: "passphrase" | "personal-token";
+  sets: SetSnap[];
+};
+
+export type VersionInfo = { engine: string; formats: { snapshot: number } };
+
+// Build-time constants: what this tab was built with. The local generator
+// writes engine "0.0.0-local"; releases bump both sides together.
+export const ENGINE_VERSION = "0.0.0-local";
+export const SNAPSHOT_FORMAT_V = 1;
+
+/** A snapshot at or below our format version reads (older ones just work). */
+export function isSupported(snap: Snapshot): boolean {
+  return snap.v <= SNAPSHOT_FORMAT_V;
+}
+
+/**
+ * True when the tab is current: the deployed engine matches this build and
+ * every format `v` in version.json is one this build knows. Callers fetch
+ * `./data/version.json` with `{ cache: "no-store" }` on focus/before writes;
+ * false means "reload" + block saving (§15).
+ */
+export function checkVersion(deployed: VersionInfo): boolean {
+  return deployed.engine === ENGINE_VERSION && deployed.formats.snapshot <= SNAPSHOT_FORMAT_V;
+}
 
 export async function loadSnapshot(): Promise<Snapshot> {
   const res = await fetch("./data/snapshot.json");
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
-  if (snap.v > 1) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
+  if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
   return snap;
 }

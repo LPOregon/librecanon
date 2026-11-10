@@ -1,4 +1,4 @@
-import { combinedStatus, mergeEdits, splitlines, type Edit, type MergeResult } from "./merge/merge";
+import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult } from "./merge/merge";
 import type { SetSnap } from "./snapshot";
 
 export type OrderSwap = { doc: string; a: string; b: string };
@@ -106,4 +106,16 @@ export function combineSet(set: SetSnap, selIds: string[], order?: [string, stri
     }
   }
   return { perDoc, status: combinedStatus(Object.values(perDoc)), warnings, orderSwaps };
+}
+
+/** One document rebased onto its current base (SPEC.md §6, Inputs): string-text entry to the merge port. Callers pass full texts; `edits` are against the new base and rebuild `text`. `text` is null on conflict (as are `edits`). The trailing newline follows the inputs. */
+export function rebaseProposal(
+  oldText: string,
+  newBaseText: string,
+  proposalText: string,
+): { result: "rebased" | "conflict" | "empty"; text: string | null; edits: Edit[] | null } {
+  const got = rebase(splitlines(oldText), splitlines(newBaseText), splitlines(proposalText));
+  if (got.result === "conflict") return { result: got.result, text: null, edits: null };
+  const eol = oldText.endsWith("\n") || newBaseText.endsWith("\n") || proposalText.endsWith("\n") ? "\n" : "";
+  return { result: got.result, text: got.text.join("\n") + eol, edits: got.edits };
 }

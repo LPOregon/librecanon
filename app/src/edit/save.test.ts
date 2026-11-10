@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { forgetAccess, saveAccess } from "../access";
+import { resetBrokerRepo, setBrokerRepo } from "../api";
+import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../snapshot";
+
+import { rebaseProposal } from "../compute";
+import { prBody } from "../harness";
+import {
+  b64ToUtf8,
+  buildFileText,
+  commitMessage,
+  defaultStatusId,
+  parsePrBody,
+  patchPr,
+  postComment,
+  prBodyFor,
+  rejectNoOp,
+  slugify,
+  thirdDegreeWarning,
+  utf8ToB64,
+} from "./save";
+
+beforeEach(() => {
+  resetBrokerRepo();
+  forgetAccess("lpo");
+});
+
+const writeFetch = (bodies: string[]): typeof fetch =>
+  (async (url: unknown, init?: RequestInit) => {
+    if (String(url).endsWith("version.json")) {
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }) } as unknown as Response;
+    }
+    bodies.push(JSON.parse(init?.body as string).body as string);
+    return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as unknown as Response;
+  }) as typeof fetch;
+
+describe("rejectNoOp", () => {
+  it("throws when nothing changed", () => {
+    expect(() => rejectNoOp(["a"], ["a"])).toThrow(/no-op/i);
+  });
+});
+describe("utf8 base64", () => {
+  it("round-trips en-dashes without throwing", () => {
+    const text = "Article I – Name — “quoted”.\nSecond.\n";
+    expect(() => utf8ToB64(text)).not.toThrow();
+    expect(b64ToUtf8(utf8ToB64(text))).toBe(text);
+  });
+});
+
+describe("prBodyFor", () => {
+  it("matches the SPEC §5 shape", () => {
+    const body = prBodyFor(
+      { id: "4.1", set: "lpo", cycle: "2027", proposer: "Jane Doe", blanks: { X: { label: "Minimum", candidates: ["10"] } } },
+      [{ heading: "Justification", text: "Why." }],
+    );
+    expect(body).toContain("4.1");
+    expect(body).toContain("set: lpo");
+    expect(body).toContain("## Justification");
+    expect(body).toContain("Why.");
+  });
+});
+
+describe("helpers", () => {
+  it("slugifies titles", () => {
+    expect(slugify("Voting members seasoning requirement!")).toBe("voting-members-seasoning-requirement");
+  });
+
+  it("writes the commit message", () => {
+    expect(commitMessage("4.2", "Seasoning", "Jane")).toBe("#4.2 Seasoning — proposed by Jane via Bylaws Broker");
+  });
+
+  it("warns on a third-degree amendment only", () => {
+    expect(thirdDegreeWarning(1)).toBe(false);
+    expect(thirdDegreeWarning(2)).toBe(true);
+  });
+
+  it("picks the default status per kind", () => {
+    const statuses = [
+      { id: "discussing", label: "D", applies_to: ["proposal" as const], default: true },
+      { id: "pending", label: "P", applies_to: ["amendment" as const], default: true },
+    ];
+    expect(defaultStatusId(statuses, false)).toBe("discussing");
+    expect(defaultStatusId(statuses, true)).toBe("pending");
+  });
+});
+
+describe("comment marker (SPEC §10)", () => {
+  it("personal-token mode posts no by-marker", async () => {
+    setBrokerRepo("o", "r");
+    saveAccess("lpo", { mode: "personal-token", name: "Octocat", token: "t", fp: "x" }, false);
+    const bodies: string[] = [];
+    await postComment({ set: "lpo", number: 1, quote: undefined, body: "hello", fetchImpl: writeFetch(bodies) });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toContain("by:");
+    expect(bodies[0]).toContain("hello");
+  });
+  it("passphrase mode keeps the by-marker", async () => {
+    setBrokerRepo("o", "r");
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    const bodies: string[] = [];
+    await postComment({ set: "lpo", number: 1, by: "Jane", quote: "old", body: "agree", fetchImpl: writeFetch(bodies) });
+    expect(bodies[0]).toContain("<!-- by: Jane -->");
+    expect(bodies[0]).toContain("> old");
+  });
+});
+describe("prBodyFor unknown keys (SPEC §15)", () => {
+  it("round-trips report_number/origin/minority_report/future keys", () => {
+    const body = prBodyFor(
+      { id: "10", set: "lpo", cycle: "2027", report_number: "10", origin: "Proposal 10, 2024 report", minority_report: { for: "4", signers: ["Jane Doe"] }, future_key: "keep" },
+      [{ heading: "Justification", text: "Why." }],
+    );
+    const { meta } = parsePrBody(body);
+    expect(meta).toMatchObject({ report_number: "10", origin: "Proposal 10, 2024 report", future_key: "keep" });
+    expect(meta["minority_report"]).toMatchObject({ for: "4", signers: ["Jane Doe"] });
+  });
+});
+
+describe("patchPr unknown keys (SPEC §15)", () => {
+  it("novel key in the live body survives a title/body patch", async () => {
+    setBrokerRepo("o", "r");
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    const live = prBody(
+      { id: "10", set: "lpo", cycle: "2027", future_key: "keep" },
+      [{ heading: "Justification", text: "Old." }],
+    );
+    const patched: string[] = [];
+    const fetchImpl = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith("version.json")) {
+        return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }) } as unknown as Response;
+      }
+      if (!init?.body) {
+        return { ok: true, status: 200, headers: new Headers(), json: async () => ({ body: live }) } as unknown as Response;
+      }
+      patched.push(JSON.parse(init.body as string).body as string);
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as unknown as Response;
+    }) as typeof fetch;
+    const next = prBodyFor({ id: "10", set: "lpo", cycle: "2027", proposer: "Jane" }, [{ heading: "Justification", text: "New." }]);
+    await patchPr({ set: "lpo", number: 1, title: "#10 Thing", body: next, fetchImpl });
+    expect(patched).toHaveLength(1);
+    expect(patched[0]).toContain("future_key: keep");
+    expect(patched[0]).toContain("New.");
+  });
+});
+describe("buildFileText newline rule", () => {
+  it("equals rebaseProposal text on a behind case", () => {
+    // Base gains a new leading line on main; the proposal edits the old second line.
+    const oldText = "First.\nSecond.\n";
+    const newBaseText = "Zero.\nFirst.\nSecond.\n";
+    const proposalText = "First.\nSecond amended.\n";
+    const rebased = rebaseProposal(oldText, newBaseText, proposalText);
+    expect(rebased.result).toBe("rebased");
+    const editedLines = ["Zero.", "First.", "Second amended."];
+    expect(buildFileText(newBaseText, editedLines)).toBe(rebased.text);
+  });
+
+  it("keeps the no-trailing-newline form", () => {
+    expect(buildFileText("a", ["a", "b"])).toBe("a\nb");
+  });
+});

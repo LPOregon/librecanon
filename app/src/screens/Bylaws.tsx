@@ -1,7 +1,8 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { mergeEdits, splitlines, statusOf } from "../merge/merge";
 import { hashFor } from "../select";
 import type { SetSnap } from "../snapshot";
+import { Editor, EditPopover, type EditOpen } from "./Editor";
 import { IdChip, StatusChip } from "../ui";
 
 const slug = (heading: string): string =>
@@ -12,6 +13,7 @@ const slug = (heading: string): string =>
     .replace(/^-+|-+$/g, "");
 
 export function Bylaws({ set, doc }: { set: SetSnap; doc?: string }) {
+  const [edit, setEdit] = useState<EditOpen | null>(null);
   const linesByDoc = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const d of set.documents) m.set(d.id, splitlines(d.base.text));
@@ -66,6 +68,17 @@ export function Bylaws({ set, doc }: { set: SetSnap; doc?: string }) {
   };
   return (
     <main>
+      <EditPopover onPropose={(quote) => setEdit({ quote })} onComment={(quote) => setEdit({ quote, commentOnly: true })} />
+      {edit && (
+        <Editor
+          set={set}
+          docId={cur.id}
+          baseText={cur.base.text}
+          baseSha={cur.base.sha}
+          open={edit}
+          onClose={() => setEdit(null)}
+        />
+      )}
       <h1>{set.config.name}</h1>
       <ul>
         {set.documents.map((d) => (

@@ -7,8 +7,35 @@ export type Route =
   | { kind: "set"; set: string }
   | { kind: "combine"; set: string; sel: Selection }
   | { kind: "proposal"; set: string; id: string }
-  | { kind: "text"; set: string; doc?: string };
+  | { kind: "text"; set: string; doc?: string }
+  | { kind: "admin"; set: string };
 
+// SPEC.md §5 strict reading: closed without merge is withdrawn, except
+// `cycle-closed` (past cycle's view) and merged PRs (folded amendments,
+// certified packages — never withdrawn). Overrides the status label for
+// display and selection.
+export function isWithdrawn(p: Proposal): boolean {
+  return p.state === "closed" && !p.merged && !p.labels.includes("cycle-closed");
+}
+
+/** Proposals list filter: withdrawn appears only under Withdrawn. */
+export function visibleProposals(proposals: Proposal[], filter: string): Proposal[] {
+  if (filter === "all") return proposals.filter((p) => !isWithdrawn(p));
+  if (filter === "withdrawn") return proposals.filter(isWithdrawn);
+  return proposals.filter((p) => p.status === filter && !isWithdrawn(p));
+}
+
+/** Combine selection: withdrawn cannot be selected; the caller notices `dropped`. */
+export function dropWithdrawn(
+  byId: Map<string, Proposal>,
+  ids: string[],
+): { ids: string[]; dropped: string[] } {
+  const dropped = ids.filter((id) => {
+    const p = byId.get(id);
+    return p !== undefined && isWithdrawn(p);
+  });
+  return { ids: ids.filter((id) => !dropped.includes(id)), dropped };
+}
 // SPEC.md §6: a selected child pulls in its ancestors; an ancestor selected
 // alongside its own descendant is redundant, so only the child stays.
 export function closeSelection(byId: Map<string, Proposal>, ids: string[]): string[] {
@@ -79,6 +106,7 @@ export function parseHash(hash: string): Route {
   if (page === "combine") return { kind: "combine", set, sel: parseQuery(query) };
   if (page === "p" && arg !== undefined) return { kind: "proposal", set, id: arg };
   if (page === "text") return arg === undefined ? { kind: "text", set } : { kind: "text", set, doc: arg };
+  if (page === "admin") return { kind: "admin", set };
   return { kind: "set", set };
 }
 
@@ -87,6 +115,7 @@ export function hashFor(route: Route): string {
   if (route.kind === "set") return `#/${route.set}`;
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
   if (route.kind === "text") return route.doc === undefined ? `#/${route.set}/text` : `#/${route.set}/text/${route.doc}`;
+  if (route.kind === "admin") return `#/${route.set}/admin`;
   const parts = [`sel=${route.sel.ids.join(",")}`];
   if (route.sel.order) parts.push(`order=${route.sel.order[0]}>${route.sel.order[1]}`);
   for (const [pid, names] of Object.entries(route.sel.blanks)) {

@@ -2,12 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { articlesTouched, combineSet, procedureFor, wordDelta } from "../compute";
 import { mergedLines, splitlines, type Edit } from "../merge/merge";
 import { groupHunks, fillBlanks, Redline, type RedlineMode } from "../redline";
-import { closeSelection, hashFor, type Selection } from "../select";
+import { closeSelection, dropWithdrawn, hashFor, isWithdrawn, type Selection } from "../select";
 import type { Proposal, SetSnap } from "../snapshot";
-import { IdChip, ProcBadge } from "../ui";
+import { BehindBadge, IdChip, ProcBadge } from "../ui";
+import { Editor, EditPopover, type EditOpen } from "./Editor";
 
-type MaybeBehind = Proposal & { behind?: boolean };
-const isBehind = (p: Proposal): boolean => (p as MaybeBehind).behind === true;
+const quoteDoc = (set: SetSnap, quote: string) => {
+  const first = quote.trim().split("\n")[0] ?? "";
+  return set.documents.find((d) => first !== "" && d.base.text.includes(first));
+};
+
+const behindOf = (p: Proposal | undefined) => p?.behind;
 const docTitle = (set: SetSnap, docId: string): string =>
   set.config.documents.find((d) => d.id === docId)?.title ?? docId;
 
@@ -42,16 +47,34 @@ function Porcupine() {
   );
 }
 
+/** URL-sync notice: a link naming withdrawn proposals names them; a clean link clears the notice. */
+export function withdrawnNoteFor(dropped: string[]): string[] {
+  return [...dropped];
+}
+
 export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
   const [cur, setCur] = useState<Selection>(sel);
   const [mode, setMode] = useState<RedlineMode>("redline");
   const [notice, setNotice] = useState(false);
   const [toast, setToast] = useState(false);
+  const [withdrawnNote, setWithdrawnNote] = useState<string[]>([]);
+  const [edit, setEdit] = useState<EditOpen | null>(null);
 
   // Back/forward navigation re-parses the URL (source of truth); pick it up.
+  // Withdrawn PRs cannot be selected (SPEC.md §5): a shared link naming one
+  // drops it with a "#x was withdrawn" notice.
   useEffect(() => {
-    setCur((c) => (JSON.stringify(c) === JSON.stringify(sel) ? c : sel));
-  }, [sel]);
+    const bySel = new Map(set.proposals.map((p) => [p.id, p]));
+    const { ids: kept, dropped } = dropWithdrawn(bySel, sel.ids);
+    setWithdrawnNote(withdrawnNoteFor(dropped));
+    if (dropped.length > 0) {
+      const cleaned = { ...sel, ids: kept };
+      setCur(cleaned);
+      window.history.replaceState(null, "", hashFor({ kind: "combine", set: set.id, sel: cleaned }));
+    } else {
+      setCur((c) => (JSON.stringify(c) === JSON.stringify(sel) ? c : sel));
+    }
+  }, [sel, set]);
 
   const write = (next: Selection) => {
     setCur(next);
@@ -66,30 +89,42 @@ export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
   );
   const present = !!cur.present;
 
-  const effIds = useMemo(() => closeSelection(byId, cur.ids), [byId, cur.ids]);
+  // Withdrawn PRs never merge and never surface conflicts: excluded before closeSelection.
+  const effIds = useMemo(() => closeSelection(byId, dropWithdrawn(byId, cur.ids).ids), [byId, cur.ids]);
+  // Conflict-behind proposals are excluded from Combine (SPEC.md §5); their stored edits are empty.
+  const conflictedIds = useMemo(
+    () => effIds.filter((id) => behindOf(byId.get(id))?.result === "conflict"),
+    [byId, effIds],
+  );
+  const mergeIds = useMemo(
+    () => effIds.filter((id) => behindOf(byId.get(id))?.result !== "conflict"),
+    [byId, effIds],
+  );
   const combined = useMemo(
-    () => combineSet(set, effIds, cur.order),
+    () => combineSet(set, mergeIds, cur.order),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [set, JSON.stringify(effIds), cur.order && cur.order.join(">")],
+    [set, JSON.stringify(mergeIds), cur.order && cur.order.join(">")],
   );
 
   const blanks = useMemo(() => {
     const out: Record<string, { label: string; candidates: string[] }> = {};
-    for (const id of effIds) Object.assign(out, byId.get(id)?.blanks ?? {});
+    for (const id of mergeIds) Object.assign(out, byId.get(id)?.blanks ?? {});
     return out;
-  }, [byId, effIds]);
+  }, [byId, mergeIds]);
   const picks = useMemo(() => {
     const out: Record<string, string> = {};
-    for (const id of effIds) Object.assign(out, cur.blanks[id] ?? {});
+    for (const id of mergeIds) Object.assign(out, cur.blanks[id] ?? {});
     return out;
-  }, [cur.blanks, effIds]);
+  }, [cur.blanks, mergeIds]);
 
   const pick = (name: string, candidate: string) => {
-    const owner = effIds.find((id) => byId.get(id)?.blanks[name]) ?? effIds[0];
+    const owner = mergeIds.find((id) => byId.get(id)?.blanks[name]) ?? mergeIds[0];
     if (!owner) return;
     write({ ...cur, blanks: { ...cur.blanks, [owner]: { ...cur.blanks[owner], [name]: candidate } } });
   };
   const toggle = (id: string) => {
+    const target = byId.get(id);
+    if (target && isWithdrawn(target)) return;
     const next = cur.ids.includes(id) ? cur.ids.filter((x) => x !== id) : [...cur.ids, id];
     const ordered = set.proposals.map((p) => p.id).filter((pid) => next.includes(pid));
     write({ ...cur, ids: ordered });
@@ -103,13 +138,13 @@ export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
         const base = splitlines(d.base.text);
         const r = combined.perDoc[d.id]!;
         const merged = mergedLines(base, r);
-        const edits: Edit[] = effIds.flatMap(
+        const edits: Edit[] = mergeIds.flatMap(
           (id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[],
         );
         const touched = articlesTouched(base, edits);
         return { def: d, base, result: r, merged, touched, proc: procedureFor(set, d.id, touched) };
       }),
-    [set, byId, combined, effIds],
+    [set, byId, combined, mergeIds],
   );
   const ruleIndex = (label: string) => {
     const all = set.config.documents.flatMap((d) => (d.amendment_rules ?? []).map((r) => r.label));
@@ -201,15 +236,30 @@ export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
     await navigator.clipboard.writeText(window.location.href);
   };
 
-  // Notice print view: the in_package package as committed (M1 has no rebase).
+  // Notice print view: committed text only (SPEC.md §8). A behind package member blocks it.
   const pkgStatuses = new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id));
-  const pkg = set.proposals.filter((p) => pkgStatuses.has(p.status));
-  const behind = pkg.filter(isBehind);
+  const pkg = set.proposals.filter((p) => pkgStatuses.has(p.status) && !isWithdrawn(p));
+  const behind = pkg.filter((p) => behindOf(p));
   const singleOf = (id: string) => combineSet(set, [id]);
 
   return (
     <main style={present ? { fontSize: "1.4em", lineHeight: 1.6 } : undefined}>
       <style>{PRINT_CSS}</style>
+      <EditPopover onPropose={(quote) => setEdit({ quote })} onComment={(quote) => setEdit({ quote, commentOnly: true })} />
+      {edit &&
+        (() => {
+          const first = quoteDoc(set, edit.quote) ?? set.documents[0]!;
+          return (
+            <Editor
+              set={set}
+              docId={first.id}
+              baseText={first.base.text}
+              baseSha={first.base.sha}
+              open={edit}
+              onClose={() => setEdit(null)}
+            />
+          );
+        })()}
       {!present && (
         <aside className="no-print">
           <h2>Selection</h2>
@@ -217,9 +267,10 @@ export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
             {set.proposals.map((p) => (
               <li key={p.id}>
                 <label>
-                  <input type="checkbox" checked={cur.ids.includes(p.id)} onChange={() => toggle(p.id)} />{" "}
+                  <input type="checkbox" checked={cur.ids.includes(p.id)} disabled={isWithdrawn(p)} onChange={() => toggle(p.id)} />{" "}
                   <IdChip id={p.id} /> {p.title}{" "}
-                  <small>{statusLabel.get(p.status) ?? p.status}</small>
+                  <small>{isWithdrawn(p) ? "Withdrawn" : (statusLabel.get(p.status) ?? p.status)}</small>{" "}
+                  {behindOf(p) && <BehindBadge onto={p.behind!.onto} result={p.behind!.result} />}
                 </label>
               </li>
             ))}
@@ -277,6 +328,19 @@ export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
             {delta >= 0 ? `+${delta}` : `${delta}`} words vs base
           </span>{" "}
           {!present && delta < 0 && <Porcupine />}
+        </p>
+      )}
+      {withdrawnNote.length > 0 && (
+        <p>
+          <small>{withdrawnNote.map((id) => `#${id} was withdrawn`).join("; ")}.</small>
+        </p>
+      )}
+      {conflictedIds.length > 0 && (
+        <p>
+          <small>
+            Excluded from this combination (conflicts with newer base; update first):{" "}
+            {conflictedIds.map((id) => `#${id}`).join(", ")}.
+          </small>
         </p>
       )}
       {combined.warnings

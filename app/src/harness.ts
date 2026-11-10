@@ -1,0 +1,233 @@
+// Recorded-pair replay + snapshot assembly (M2 Task 2). Task 7 drives the
+// real client and real state functions through this harness — no stubbed UI.
+import { dump, load } from "js-yaml";
+import { parseStatusComment } from "./api";
+import type {
+  Person,
+  Proposal,
+  ProposalComment,
+  SetSnap,
+  StatusEntry,
+  StatusDef,
+} from "./snapshot";
+
+export type SetConfig = SetSnap["config"];
+
+export type Fixture = {
+  method: string;
+  path: string;
+  status: number;
+  headers?: Record<string, string>;
+  body?: unknown;
+  /** When set, the request's JSON body must deep-equal this (fails loudly). */
+  expectBody?: unknown;
+};
+
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Replay router: serves recorded pairs, fails loudly on unexpected requests. */
+export function harnessFetch(fixtures: Fixture[]): typeof fetch {
+  const queue = fixtures.map((f) => ({ ...f }));
+  return (async (url: unknown, init?: RequestInit) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const u = String(url);
+    const i = queue.findIndex((f) => f.method.toUpperCase() === method && u.endsWith(f.path));
+    if (i < 0) {
+      throw new Error(
+        `harness: unexpected request ${method} ${u}; remaining: ${queue.map((f) => `${f.method} ${f.path}`).join(", ") || "(none)"}`,
+      );
+    }
+    const f = queue.splice(i, 1)[0]!;
+    if (f.expectBody !== undefined) {
+      let actual: unknown;
+      if (typeof init?.body === "string") {
+        try {
+          actual = JSON.parse(init.body);
+        } catch {
+          actual = init.body;
+        }
+      } else {
+        actual = init?.body;
+      }
+      if (!sameJson(actual, f.expectBody)) {
+        throw new Error(`harness: body mismatch for ${method} ${f.path}: got ${JSON.stringify(actual)}`);
+      }
+    }
+    const body = f.body === undefined || f.body === null ? null : typeof f.body === "string" ? f.body : JSON.stringify(f.body);
+    return new Response(body, {
+      status: f.status,
+      headers: { "content-type": "application/json", ...(f.headers ?? {}) },
+    });
+  }) as typeof fetch;
+}
+
+export type PrMeta = Record<string, unknown>;
+export type PrSection = { heading: string; text: string };
+
+/** Build a PR body (SPEC.md §5): versioned YAML marker + `##` sections. */
+export function prBody(meta: PrMeta, sections: PrSection[]): string {
+  const data = { v: 1, ...meta };
+  const secs = sections.map((s) => `## ${s.heading}\n${s.text.trim()}\n`).join("\n");
+  return `<!-- proposal\n${dump(data).trimEnd()}\n-->\n\n${secs}`;
+}
+
+export function parsePrBody(text: string): { meta: PrMeta; sections: PrSection[] } {
+  const m = text.match(/<!-- proposal\n([\s\S]*?)\n-->/);
+  if (!m) throw new Error("no proposal marker");
+  const meta = load(m[1]!) as PrMeta;
+  if (typeof meta["v"] === "number" && (meta["v"] as number) > 1) throw new Error("unsupported block v");
+  const rest = text.slice((m.index ?? 0) + m[0].length);
+  const heads: Array<{ heading: string; start: number; bodyStart: number }> = [];
+  const re = /^## (.+)$/gm;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(rest)) !== null) {
+    heads.push({ heading: match[1]!, start: match.index, bodyStart: match.index + match[0].length });
+  }
+  const sections = heads.map((h, i) => ({
+    heading: h.heading,
+    text: rest.slice(h.bodyStart, i + 1 < heads.length ? heads[i + 1]!.start : rest.length).trim(),
+  }));
+  return { meta, sections };
+}
+
+export type PullRead = {
+  number: number;
+  title: string;
+  body: string | null;
+  state: "open" | "closed";
+  labels: string[];
+  baseRef: string;
+  headRef: string;
+  headSha: string;
+  author: { login: string; id: number };
+  updatedAt: string;
+  merged: boolean;
+  url: string;
+};
+
+export type IssueCommentRead = {
+  issueNumber: number;
+  comments: Array<{ body: string; login: string; id: number; createdAt: string; url: string; authorAssociation?: string }>;
+};
+
+export type HarnessReads = { pulls: PullRead[]; comments: IssueCommentRead[] };
+
+const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+const strArray = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+function defaultStatus(statuses: StatusDef[], kind: "proposal" | "amendment"): string {
+  return (
+    statuses.find((s) => s.applies_to.includes(kind) && s.default)?.id ??
+    statuses.find((s) => s.applies_to.includes(kind))?.id ??
+    "discussing"
+  );
+}
+
+function toPerson(name: string | undefined, login: string, id: number): Person {
+  return name ? { name, login, id, verified: false } : { name: login, login, id, verified: false };
+}
+
+function toComment(c: IssueCommentRead["comments"][number]): ProposalComment {
+  const byMark = c.body.match(/<!-- by: (.*?) -->/);
+  const quote = c.body.match(/^> (.+)$/m)?.[1];
+  const body = c.body
+    .replace(/<!-- by: .*? -->\n?/, "")
+    .replace(/^> .+$/gm, "")
+    .trim();
+  return { by: toPerson(byMark?.[1]?.trim(), c.login, c.id), createdAt: c.createdAt, quote, body, url: c.url };
+}
+
+function toStatusEntry(text: string, author?: { login: string; authorAssociation?: string }, bots: string[] = []): StatusEntry | null {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = parseStatusComment(text);
+  } catch {
+    return null;
+  }
+  const status = str(parsed["status"]);
+  if (!status) return null;
+  // SPEC.md §5: honor a status marker only from a listed bot or a Write account
+  // (author_association OWNER or MEMBER); anyone else's marker is an ordinary comment.
+  // NOTE: GitHub-App actors of type `Bot` that are not listed are not honored here:
+  // that classification needs GET /users/{login}, which HarnessReads does not carry,
+  // so it stays sandbox-unverified until wired through.
+  if (author) {
+    const listed = bots.includes(author.login);
+    const writer = author.authorAssociation === "OWNER" || author.authorAssociation === "MEMBER";
+    if (!listed && !writer) return null;
+  }
+  const by = str(parsed["by"]);
+  const tally = parsed["tally"] as { yes: number; no: number; abstain: number } | undefined;
+  return {
+    status,
+    ...(str(parsed["date"]) ? { date: str(parsed["date"])! } : {}),
+    ...(by ? { by: { name: by, verified: false } } : {}),
+    ...(str(parsed["note"]) ? { note: str(parsed["note"])! } : {}),
+    ...(tally ? { tally } : {}),
+    ...(str(parsed["ballot"]) ? { ballot: str(parsed["ballot"])! } : {}),
+  };
+}
+
+/** Fold recorded pulls/comments/labels into Snapshot-shape proposals. */
+export function assembleSnapshot(setId: string, config: SetConfig, reads: HarnessReads): Proposal[] {
+  const commentsByIssue = new Map(reads.comments.map((c) => [c.issueNumber, c.comments]));
+  return reads.pulls.map((pull) => {
+    const kind: "proposal" | "amendment" = pull.baseRef === "main" ? "proposal" : "amendment";
+    let meta: PrMeta = {};
+    let sections: PrSection[] = [];
+    if (pull.body) {
+      try {
+        ({ meta, sections } = parsePrBody(pull.body));
+      } catch {
+        // Non-conforming body: fall back to PR fields alone.
+      }
+    }
+    const id = str(meta["id"]) ?? String(pull.number);
+    const title = pull.title.replace(new RegExp(`^#${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+`), "") || pull.title;
+    const labelStatus = pull.labels
+      .map((l) => (l.startsWith("status:") ? l.slice("status:".length) : null))
+      .find((s): s is string => !!s && config.statuses.some((d) => d.id === s));
+    const comments = (commentsByIssue.get(pull.number) ?? []).map(toComment);
+    const issueComments = commentsByIssue.get(pull.number) ?? [];
+    const statusHistory = issueComments
+      .map((c) => toStatusEntry(c.body, { login: c.login, authorAssociation: c.authorAssociation }, config.bots ?? []))
+      .filter((e): e is StatusEntry => e !== null);
+    const status = statusHistory.length > 0 ? statusHistory[statusHistory.length - 1]!.status : (labelStatus ?? defaultStatus(config.statuses, kind));
+    const parentId = id.includes(".a") ? id.replace(/\.a\d+$/, "") : undefined;
+    const minority = meta["minority_report"] as { for: string; signers: string[] } | undefined;
+    return {
+      id,
+      title,
+      number: pull.number,
+      url: pull.url,
+      state: pull.state,
+      author: { name: pull.author.login, login: pull.author.login, id: pull.author.id, verified: false },
+      ...(str(meta["proposer"]) ? { proposer: str(meta["proposer"])! } : {}),
+      cycle: str(meta["cycle"]) ?? config.cycle,
+      labels: pull.labels,
+      status,
+      statusHistory,
+      merged: pull.merged,
+      ...(str(meta["report_number"]) ? { reportNumber: str(meta["report_number"])! } : {}),
+      ...(str(meta["origin"]) ? { origin: str(meta["origin"])! } : {}),
+      ...(minority ? { minorityReport: minority } : {}),
+      baseRef: pull.baseRef,
+      headRef: pull.headRef,
+      headSha: pull.headSha,
+      ...(parentId && parentId !== id ? { parentId } : {}),
+      depth: (id.match(/\.a\d+/g) ?? []).length,
+      alternatives: strArray(meta["alternatives"]),
+      blanks: (meta["blanks"] as Proposal["blanks"]) ?? {},
+      body: sections.map((s) => ({ heading: s.heading, text: s.text })),
+      edits: {},
+      comments,
+      updatedAt: pull.updatedAt,
+    } satisfies Proposal;
+  });
+}
+
+/** Replace a set's proposals with freshly recorded reads. */
+export function refreshFromLive(set: SetSnap, reads: HarnessReads): SetSnap {
+  return { ...set, proposals: assembleSnapshot(set.id, set.config, reads) };
+}

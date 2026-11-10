@@ -57,14 +57,18 @@ describe("combine computation", () => {
     // Same-kind inserts tie-break on selection order, so the swap flips them.
     const prop = (id: string, rep: string[]): Proposal => ({
       id, title: id, number: 1, url: "", state: "open", author: { name: "t", verified: false },
-      cycle: "c", labels: [], status: "s", statusHistory: [], depth: 0, alternatives: [],
+      cycle: "c", labels: [], status: "s", statusHistory: [], merged: false,
+      baseRef: "main", headRef: `t/p/${id}`, headSha: "x",
+      depth: 0, alternatives: [],
       blanks: {}, body: [], edits: { d: [[1, 1, rep]] }, comments: [],
+      updatedAt: "t",
     });
     const tiny: SetSnap = {
       id: "t",
       config: { id: "t", name: "t", short: "t", cycle: "c", statuses: [], template: [], documents: [{ id: "d", file: "d.md", title: "D" }] },
       documents: [{ id: "d", base: { sha: "x", text: "line one.\nline two.\n" } }],
       proposals: [prop("a", ["AAA."]), prop("b", ["BBB."])],
+      skipped: [], editions: [], changes: [],
     };
     expect(combineSet(tiny, ["a", "b"]).perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["a", "b"]]);
     const flipped = combineSet(tiny, ["a", "b"], ["b", "a"]);

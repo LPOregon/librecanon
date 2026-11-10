@@ -1,0 +1,9 @@
+[
+  { "method": "POST", "path": "/git/refs", "status": 201, "body": { "ref": "refs/heads/lpo/p/4.3-seasoning", "object": { "sha": "abc111" } } },
+  { "method": "PUT", "path": "/contents/texts/lpo/bylaws.md", "status": 201, "body": { "content": { "sha": "def222" }, "commit": { "sha": "def222" } } },
+  { "method": "POST", "path": "/pulls", "status": 201, "body": { "number": 43, "state": "open" } },
+  { "method": "POST", "path": "/issues/43/comments", "status": 201, "body": { "id": 101 } },
+  { "method": "POST", "path": "/issues/43/comments", "status": 201, "body": { "id": 102 } },
+  { "method": "POST", "path": "/issues/43/labels", "status": 200, "body": [{ "name": "status:discussing" }] },
+  { "method": "PUT", "path": "/pulls/43/merge", "status": 200, "body": { "merged": true, "sha": "def222", "message": "Merge #43" } }
+]

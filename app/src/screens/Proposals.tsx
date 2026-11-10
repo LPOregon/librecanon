@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { articlesTouched, procedureFor, type Touched } from "../compute";
 import { splitlines } from "../merge/merge";
-import { hashFor, parseHash } from "../select";
+import { hashFor, isWithdrawn, parseHash, visibleProposals } from "../select";
 import type { Proposal, SetSnap } from "../snapshot";
 import { IdChip, ProcBadge, StatusChip } from "../ui";
 
@@ -46,10 +46,10 @@ function Row({
   return (
     <li>
       <label>
-        <input type="checkbox" checked={checked} onChange={() => onToggle(p.id)} /> <IdChip id={p.id} />{" "}
+        <input type="checkbox" checked={checked} disabled={isWithdrawn(p)} onChange={() => onToggle(p.id)} /> <IdChip id={p.id} />{" "}
         <a href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
       </label>{" "}
-      <StatusChip label={statusLabel(p.status)} />
+      <StatusChip label={isWithdrawn(p) ? "Withdrawn" : statusLabel(p.status)} />
       {p.proposer ? <span> by {p.proposer}</span> : null}
       {p.parentId ? (
         <span>
@@ -103,6 +103,7 @@ export function Proposals({ set }: { set: SetSnap }) {
   );
 
   const toggle = (id: string) => {
+    if (set.proposals.some((p) => p.id === id && isWithdrawn(p))) return;
     const next = new Set(ids);
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -112,7 +113,7 @@ export function Proposals({ set }: { set: SetSnap }) {
     window.history.replaceState(null, "", `#/${set.id}${query}`);
   };
 
-  const visible = filter === "all" ? set.proposals : set.proposals.filter((p) => p.status === filter);
+  const visible = visibleProposals(set.proposals, filter);
   const docsById = useMemo(() => {
     const m = new Map<string, TouchedDoc[]>();
     for (const p of visible) m.set(p.id, touchedOf(set, linesByDoc, p));
@@ -162,12 +163,13 @@ export function Proposals({ set }: { set: SetSnap }) {
                 {s.label}
               </option>
             ))}
+            <option value="withdrawn">Withdrawn</option>
           </select>
         </label>{" "}
         <button
           type="button"
           onClick={() => {
-            const ordered = set.proposals.filter((p) => packageStatuses.has(p.status)).map((p) => p.id);
+            const ordered = set.proposals.filter((p) => packageStatuses.has(p.status) && !isWithdrawn(p)).map((p) => p.id);
             setIds(ordered);
             window.history.replaceState(null, "", `#/${set.id}?sel=${ordered.join(",")}`);
           }}

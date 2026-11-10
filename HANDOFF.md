@@ -4,13 +4,17 @@
 does not: where the work stands, what is unverified, and what to do next. Read `SPEC.md` and
 `CLAUDE.md` first.
 
-- **Done and verified (M1 read-only, local only):** snapshot build, all five screens, TS port vs
-  fixtures; acceptance 1, 2, 7, 8 verified on the local dev server (`npm test` 54/54, typecheck
-  clean, both `check_seed` regens byte-identical). Python reference merge as before.
-- **Not started:** every workflow, and everything in M2–M5 of `SPEC.md` §15.
+- **Done and verified (M2 committee work, local only):** snapshot build, all seven screens
+  (incl. `#/<set>/admin`: access/import/seed/config-check), TS port vs fixtures.
+  Acceptance 1, 2, 7, 8 hold against the local snapshot; 3–5 also run as
+  `app/src/acceptance.test.ts` through the replay harness driving the real client and
+  snapshot assembly (`npm test` green, typecheck clean, both `check_seed` regens
+  byte-identical). Acceptance 6 + the §10 attribution check need the sandbox.
+  Python reference merge as before.
+- **Not started:** Publish/minutes/reconciliation (M3/M4), and everything in M5 of `SPEC.md` §15.
 - **Local only for now, by decision: no remote** (plain `git add .` + `git commit`; the assistant
   never adds or commits). Sandbox repo, `nightly` publishing, Pages deploy, seeding PRs need an
-  operator remote; until then acceptance 1 holds against the local snapshot only.
+  operator remote; until then acceptance 1, 2, 7, 8 hold against the local snapshot only.
 
 ## Verify the baseline
 
@@ -27,8 +31,10 @@ Python first, regenerate, then mirror in TypeScript (`CLAUDE.md`).
 
 ## Next step
 
-M1 done locally (see State); next is operator remote decisions — sandbox repo, `nightly`
-publishing, Pages deploy, seeding PRs (M2+).
+M2 done locally (see State); next is operator remote decisions — sandbox repo, `nightly`
+publishing, Pages deploy, live seeding PRs (Task 7 step 5 stays a written procedure only:
+no remote exists, so no network op was attempted). Acceptance 6 + the §10 attribution check
+stay sandbox-unverified until then.
 
 ## Decisions made late (all recorded in the spec)
 

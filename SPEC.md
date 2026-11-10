@@ -257,10 +257,17 @@ statuses:
   The status comments in order are `statusHistory`; the latest is authoritative and the label
   mirrors it. Every field except `status` is optional, so a small committee records only a
   date and a name.
+- The build honors a status marker only on a comment authored by a listed bot (`bots`, §10) or by an account with Write access (`author_association` OWNER or MEMBER); a marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The app's Set-status action always posts as the token account, which satisfies this rule in both modes.
 - **Fold in:** only an amendment whose status has `enables_fold` shows "Fold into #parent",
   which merges its PR into the parent's branch (`PUT /pulls/{n}/merge`). Folded amendments
   show in the parent's history ("includes #4.0.a1, adopted 2026-11-08").
-- A PR closed without merge = withdrawn; shown only under a filter.
+- A PR closed without merge = withdrawn, except `cycle-closed` (closed at cycle close: shown in
+  the past cycle's view, not the Withdrawn filter) and merged PRs (folded amendments, certified
+  packages — never withdrawn). Withdrawn overrides the status label for display and selection:
+  the PR appears only under the Withdrawn filter (not All, not its stale status), cannot be
+  selected in Combine (drops out of a shared-link selection with a "#x was withdrawn" notice),
+  and never shows conflicts with other proposals. Its page stays reachable by direct link with a
+  Withdrawn banner; history and discussion remain part of the record.
 
 ### Relationships
 
@@ -700,8 +707,9 @@ optionally a note, a tally and a ballot reference; posts the status comment and 
 
 ### Committee passphrase
 
-- **Bot account:** a dedicated GitHub machine account (e.g. `lpo-bylaws-bot`), added to the
-  repo with Write access. In passphrase mode it authors every PR, commit and comment made
+**Bot account:** a dedicated GitHub machine account (e.g. `lpo-bylaws-bot`), added to the
+  repo with Write access as an organization member (fine-grained PATs cannot contribute as
+  outside collaborators). In passphrase mode it authors every PR, commit and comment made
   through the app.
 - **Token:** a fine-grained PAT for the bot, this repository only: Contents read/write, Pull
   requests read/write, Issues read/write, Metadata read. It has no Workflows permission, so
@@ -740,9 +748,14 @@ optionally a note, a tally and a ballot reference; posts the status comment and 
   forward to the admin** (a setup step, §15).
 - **Replace token, keep passphrase** (Admin › Committee access): re-encrypts a new token under
   the existing passphrase and updates `expires`. Used when a convention moves or a token is
-  suspected exposed; the committee notices nothing. The old token is revoked on GitHub.
+  suspected exposed; members rejoin once with the unchanged passphrase (see Generation check).
+  The old token is revoked on GitHub.
 - **Rotate passphrase:** new token and new passphrase, for a leaked passphrase or a change of
-  committee membership. Old devices fail to decrypt and are sent to Join.
+  committee membership. Old devices are sent to Join.
+- **Generation check.** The app stores a fingerprint (SHA-256 of the access file's `ct`) with the
+  cached token. On load and on regained focus it refetches `access/<set>.json` (no cache); on a
+  fingerprint mismatch it discards the cached token and routes to Join ("Committee access changed —
+  join again"). A 401 from any API call discards cached credentials the same way. Viewing is unaffected.
 - Expiry is a backstop. Closing a cycle (§11) revokes the token and deletes the access file
   explicitly, whatever the date.
 
@@ -1070,8 +1083,8 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
 
 ### Dev/test instance
 
-**Repo.** A public personal repo, such as `SatanicMechanic/bylaws-broker-sandbox`, created from
-the template once it exists. Until then it can be an empty repo with the instance layout.
+**Repo.** A public repo owned by an organization the sandbox owner controls (e.g.
+  `LPOregon/bylaws-broker-sandbox`), created from the template once it exists. Until then it can be an empty repo with the instance layout.
 Public, because GitHub Pages is free for public repos. `broker.yml` gets `dev: true`, which
 turns on the allowances below; a production instance with `dev: true` should fail validation
 in CI. Data: an `lpo` set seeded from `seed/lpo-2027.yml`, an `lp-national` set from the
@@ -1094,16 +1107,17 @@ national fixture, and a `scratch` set for experiments.
   a bypass actor, which `reset_sandbox` uses. The bot is never a bypass actor, so acceptance
   test 6 still means something in the sandbox.
 
-**Tokens and the bot.** For daily work, use `passphrase` mode with your own fine-grained token,
-limited to the sandbox repo. Its blast radius is just that repo. Every request counts against
-your personal 5,000 per hour, which you share with everything else you do on GitHub, so a
-runaway loop in dev will be noticed.
+**Tokens and the bot.** For daily work, use `passphrase` mode with a fine-grained token for the
+  bot account, which must be an organization member (never an outside collaborator: fine-grained
+  PATs cannot contribute as collaborators). Its blast radius is just that repo. Every request counts
+  against the token's 5,000 per hour; a runaway loop in dev will be noticed.
 
 To run acceptance test 6 (the shared token cannot get a PR into `main` without human review),
-you need a second account as the bot. You cannot approve your own PRs, so with your own token as
-the "bot" the test proves nothing. Creating the LPO bot account early and using it on the
-sandbox first is a good dry run. GitHub's terms allow one machine account per person. On a
-personal repo, no organization approval is needed for the fine-grained token.
+the bot must be a second account holding organization membership. You cannot approve your own PRs,
+so with your own token as the "bot" the test proves nothing. Creating the LPO bot account early and
+using it on the sandbox first is a good dry run. GitHub's terms allow one machine account per person.
+The sandbox organization approves the bot's fine-grained token the same way the production
+organization will, so the approval step is exercised too.
 
 **Attribution check.** Make a commit through the contents API with an explicit `author` field,
 then compare the resulting `committer`, `author.login` and `verification`. Record the result in
@@ -1265,7 +1279,10 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - **Publish** (any member with the passphrase, after a confirmation; the publisher is recorded as
   a claim, §10) writes `reports/<set>/<cycle-slug>/editions/<slug>.yml` (`v: 1`): name, date,
   published_by, notes, the package and its order, alternative picks for the Composite, each
-  proposal's head SHA and each document's base SHA. Refuses while any package proposal is
+  proposal's head SHA and each document's base SHA, plus a frozen copy of every other publication
+  input: each package proposal's PR body sections and its status record at publish time (status, date,
+  recorder, tally, ballot). `editions.yml` renders from these frozen copies, never from live PRs, so
+  later edits cannot change a published edition. Refuses while any package proposal is
   behind (§5, committed text only). Any member may publish: enough for a small committee, not for a
   larger body such as the national committee, which would need a second "chair" passphrase or the
   admin's personal token. The instance admin can change this, so it is not built in.

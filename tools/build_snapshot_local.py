@@ -12,11 +12,13 @@ Local-only defaults (a later GitHub-API reader fills the rest behind the same
 TS type): `number` = seed order (1-based, no PRs exist); `url` = ""; `state` =
 "open"; `merged` = false; `author` = {name: "seed import", verified: false};
 `status` = the proposal kind's `default` from config; `statusHistory` = [];
-`comments` = []; no `behind`; `baseRef` = "main"; `headRef` = ""; `headSha` =
-sha1 of the proposal's full text (docs concatenated); `body` = seed
+`comments` = []; no `behind`; `baseRef` = "main"; `headRef` =
+`branch_prefix` + "p/<id>" (no slug exists locally); `headSha` = sha1 of the
+proposal's full text (docs concatenated); `body` = seed
 justification/problems/notes (or problem/solution/benefit/proviso) mapped
 through the set template headings, only non-empty sections emitted;
-`alternatives`/`blanks`/`proposer` passed through; `updatedAt` = generatedAt.
+`alternatives`/`blanks`/`proposer`/`report_number`/`origin`/`minority_report`
+passed through when present; `updatedAt` = generatedAt.
 
 `generatedAt` is the newest mtime of the input files (not wall-clock) so
 reruns are byte-identical.
@@ -80,6 +82,7 @@ def build_set(seed_path, set_dir):
         edits = {d["id"]: ref.edits_of(base_lines[d["id"]], full_lines[d["id"]])
                  for d in docs if full_lines[d["id"]] != base_lines[d["id"]]}
         head_sha = sha1("".join(full[d] for d in sorted(full)))
+        prefix = config.get("branch_prefix", "")
         prop = {
             "id": str(p["id"]), "title": p["title"], "number": n, "url": "",
             "state": "open", "merged": False,
@@ -87,7 +90,7 @@ def build_set(seed_path, set_dir):
             "cycle": str(config.get("cycle", "")),
             "labels": [],
             "status": status, "statusHistory": [],
-            "baseRef": "main", "headRef": "", "headSha": head_sha,
+            "baseRef": "main", "headRef": f"{prefix}p/{p['id']}", "headSha": head_sha,
             "depth": 0, "alternatives": [str(a) for a in p.get("alternatives", [])],
             "blanks": p.get("blanks", {}),
             "body": body_of(p, config.get("template", [])),
@@ -96,6 +99,12 @@ def build_set(seed_path, set_dir):
         }
         if p.get("proposer"):
             prop["proposer"] = p["proposer"]
+        if p.get("report_number"):
+            prop["reportNumber"] = str(p["report_number"])
+        if p.get("origin"):
+            prop["origin"] = p["origin"]
+        if p.get("minority_report"):
+            prop["minorityReport"] = p["minority_report"]
         proposals.append(prop)
         print(f"ok #{p['id']}")
     return {

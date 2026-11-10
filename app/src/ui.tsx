@@ -15,3 +15,15 @@ export function ProcBadge({ label, detail }: { label: string; detail?: string })
     </span>
   );
 }
+
+/** SPEC.md §5 behind badge: rebased / empty ("Already in main") / conflict. */
+export function BehindBadge({ onto, result }: { onto: string; result: "rebased" | "conflict" | "empty" }) {
+  const where = onto === "main" ? "current main" : `#${onto}`;
+  const text =
+    result === "rebased"
+      ? `Shown rebased onto ${where}. Update to make this permanent.`
+      : result === "empty"
+        ? "Already in main."
+        : `Conflicts with newer ${where}: update needed.`;
+  return <small className="behind-badge">{text}</small>;
+}
