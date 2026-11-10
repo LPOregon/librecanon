@@ -149,7 +149,7 @@ def main():
         for prop in s["proposals"]:
             prop["updatedAt"] = generated_at
     snap = {"v": 1, "generatedAt": generated_at,
-            "repo": {"owner": "local", "name": "bylaws-broker"},
+            "repo": {"owner": "local", "name": "librecanon"},
             "access": "passphrase", "sets": sets}
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:

@@ -66,7 +66,7 @@ export function slugify(title: string): string {
 }
 
 export function commitMessage(id: string, title: string, by: string): string {
-  return `#${id} ${title} — proposed by ${by} via Bylaws Broker`;
+  return `#${id} ${title} — proposed by ${by} via LibreCanon`;
 }
 
 /** True when amending a proposal at `parentDepth` would exceed the allowed depth. */

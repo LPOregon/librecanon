@@ -44,10 +44,10 @@
     {/key}
   {:else if r.kind === "picker"}
     {#if snap.sets.length === 1}
-      <p>Bylaws Broker</p>
+      <p>LibreCanon</p>
     {:else}
       <main>
-        <h1>Bylaws Broker</h1>
+        <h1>LibreCanon</h1>
         <ul>
           {#each snap.sets as s (s.id)}
             <li>

@@ -30,7 +30,7 @@
     type PrSection,
   } from "../core/edit/save";
 
-  const draftKey = (set: string, doc: string, sha: string) => `bylaws-broker/draft/${set}/${doc}/${sha}`;
+  const draftKey = (set: string, doc: string, sha: string) => `bylaws-broker/draft/${set}/${doc}/${sha}`; // ponytail: pre-rename key kept; see access.ts
 
   let {
     set,
@@ -132,7 +132,7 @@
         if (mode === "edit") {
           const branch = proposal!.headRef;
           const doEdit = (sha: string | undefined, t: string) =>
-            editOnBranch({ set: set.id, branch, path: doc.file, text: t, sha, message: `#${proposal!.id} ${proposal!.title} — edited by ${access.name()} via Bylaws Broker` });
+            editOnBranch({ set: set.id, branch, path: doc.file, text: t, sha, message: `#${proposal!.id} ${proposal!.title} — edited by ${access.name()} via LibreCanon` });
           try {
             await doEdit(baseSha || undefined, text);
           } catch (e) {

@@ -66,7 +66,7 @@ describe("helpers", () => {
   });
 
   it("writes the commit message", () => {
-    expect(commitMessage("4.2", "Seasoning", "Jane")).toBe("#4.2 Seasoning — proposed by Jane via Bylaws Broker");
+  expect(commitMessage("4.2", "Seasoning", "Jane")).toBe("#4.2 Seasoning — proposed by Jane via LibreCanon");
   });
 
   it("warns on a third-degree amendment only", () => {

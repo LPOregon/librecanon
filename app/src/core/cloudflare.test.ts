@@ -14,7 +14,7 @@ const LIST = {
   result: [
     {
       id: "app-1",
-      name: "Bylaws Broker",
+      name: "LibreCanon",
       domain: "lpo.example.pages.dev",
       type: "self_hosted",
       policies: [
@@ -39,7 +39,7 @@ describe("accessAppBody", () => {
 
 describe("parseApps", () => {
   it("reads id/name/domain plus member emails", () => {
-    expect(parseApps(LIST)).toEqual([{ id: "app-1", name: "Bylaws Broker", domain: "lpo.example.pages.dev", emails: ["a@example.org", "x@example.org"] }]);
+    expect(parseApps(LIST)).toEqual([{ id: "app-1", name: "LibreCanon", domain: "lpo.example.pages.dev", emails: ["a@example.org", "x@example.org"] }]);
   });
   it("accepts legacy uid and skips malformed entries", () => {
     expect(parseApps({ success: true, errors: [], result: [{ uid: "u9", name: "N", domain: "d", policies: [] }, null, { name: "no-id" }] })).toEqual([

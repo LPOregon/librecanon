@@ -65,6 +65,7 @@ export function expiryMessage(expires: string): string {
 
 type Stored = { mode: AccessMode; name: string; token: string; fp: string };
 const memory = new Map<string, Stored>();
+// ponytail: pre-rename key kept so saved logins survive; rename with fallback reads if it ever changes.
 const keyOf = (set: string): string => `bylaws-broker/access/${set}`;
 
 function readLocal(set: string): Stored | null {

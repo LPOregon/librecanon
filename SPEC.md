@@ -1,17 +1,17 @@
-# Bylaws Broker — spec v1
+# LibreCanon — spec v1
 
-License: **CC0-1.0** (engine and the LPO instance). Repos: engine `LPOregon/bylaws-broker`
+License: **The Unlicense** (engine and the LPO instance). Repos: engine `LPOregon/librecanon`
 (also the instance template); LPO instance `LPOregon/lpo-bylaws` (name proposed).
 
-A small web app for a bylaws committee to draft, compare and combine proposed amendments,
+A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
 both between meetings and on a projector during them. Proposals live as git branches and
 pull requests in a GitHub repo; the app is a static Svelte site (§15). Committee
 members never touch GitHub: they join with their name and a committee passphrase. The two
 certifying officers are the one exception, and only to certify results (§19).
 
-Name: **Bylaws Broker**. Visual reference: the "Bylaws Broker mockup" design canvas on
+Name: **LibreCanon**. Visual reference: the "LibreCanon mockup" design canvas on
 claude.ai (combine workspace, proposal list, proposal detail, projector mode, editing).
-Bylaws Broker is built **once** as an engine and run by **many organizations**, each in a repo it
+LibreCanon is built **once** as an engine and run by **many organizations**, each in a repo it
 controls (state and local LP affiliates, the LP Radical Caucus, others). §15 defines that
 split; read it before §3. The first instance is the Libertarian Party of Oregon (2025 bylaws,
 2027 proposals), in a repo under the LPOregon org.
@@ -26,7 +26,7 @@ strikeouts, so:
 - proposals that restate the same section silently undo each other when combined, while
   proposals that only *look* like they collide (copied context) actually combine fine.
 
-Bylaws Broker fixes this by storing every proposal as a precise change to a single base text,
+LibreCanon fixes this by storing every proposal as a precise change to a single base text,
 and computing any combination on demand.
 
 ## 2. Decisions already made
@@ -709,7 +709,7 @@ publishes.
   rejects no-op changes, then:
   create branch from the base head (`POST /git/refs`), commit (`PUT /contents/{path}` with the
   current blob `sha`), open PR (`POST /pulls`) with title and §5 body, add the default label.
-  Commit message: `#<id> <title> — proposed by <name> via Bylaws Broker`.
+  Commit message: `#<id> <title> — proposed by <name> via LibreCanon`.
 - **Edit an existing proposal:** same flow on its text; commit to its branch with the known
   `sha`. A 409 means someone else changed it: reload and show the difference. Title/body via
   `PATCH /pulls/{n}`.
@@ -810,7 +810,7 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
 - **Evidence is PR authors and comment authors, and nothing else.** Status records are
   comments, so they count. A commit's author and committer names and emails are typed in by
   whoever makes the commit, and GitHub links a commit to an account by email match, which anyone
-  can fake. So commit attributions ("proposed by X via Bylaws Broker" in a message, and the
+  can fake. So commit attributions ("proposed by X via LibreCanon" in a message, and the
   history of a proposal's commits) are shown as claims. Whether commits made through the
   contents API with an explicit `author` field are recorded reliably is to be checked in the
   sandbox (§15); until it is confirmed, do not rely on it.
@@ -992,7 +992,7 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 |---|---|---|
 | Owner | Neutral owner (open question) | The organization |
 | Holds | App source, snapshot script, tools, instance template, docs | `broker.yml`, `texts/`, `access/`, the deploy and editions workflows |
-| Publishes | GitHub Release per version: `bylaws-broker-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare Pages behind Cloudflare Access |
+| Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare Pages behind Cloudflare Access |
 | Proposals | none | branches + PRs, as §5 |
 
 The instance's deploy workflow downloads the release **pinned in `broker.yml`**, verifies
@@ -1039,7 +1039,7 @@ branding:            # optional
   logo: assets/logo.svg      # in the instance repo
 engine:
   version: 1.0.0
-  sha256: <hash of bylaws-broker-1.0.0.tar.gz>
+  sha256: <hash of librecanon-1.0.0.tar.gz>
 sets: [lpo]          # folders under texts/
 access: passphrase   # optional: passphrase | personal-token, how members join (§10); default passphrase
 visibility: private  # who can read proposals and the site: public | private (see Visibility); default private
@@ -1180,7 +1180,7 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
 ### Dev/test instance
 
 **Repo.** A public repo owned by an organization the sandbox owner controls (e.g.
-  `LPOregon/bylaws-broker-sandbox`), created from the template once it exists. Until then it can be an empty repo with the instance layout.
+  `LPOregon/librecanon-sandbox`), created from the template once it exists. Until then it can be an empty repo with the instance layout.
 Gated by Cloudflare Access, so repo visibility is the org's choice, not a hosting requirement. `broker.yml` gets `dev: true`, which
 turns on the allowances below; a production instance with `dev: true` should fail validation
 in CI. Data: an `lpo` set seeded from `seed/lpo-2027.yml`, an `lp-national` set from the
@@ -1224,8 +1224,8 @@ Combined view shows the #4.0 / #4.2 and national #4 / #8 conflicts from the snap
 
 ### Licensing
 
-CC0-1.0 for the engine and the template (add the full CC0 legal code as `LICENSE` when the
-repo is created). Each instance chooses its own license for its data.
+The Unlicense for the engine and the template (a `LICENSE` file with the Unlicense text
+lives in the repo root). Each instance chooses its own license for its data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 
@@ -1304,7 +1304,7 @@ Two documents: `bylaws` (Article 15) and `special-rules` (Rule 8).
 
 | Selection | Result | Meaning |
 |---|---|---|
-| #4 + #8 | Article 15 Section 1: identical edit, applied once. Rule 8 Section 2: one **hard conflict** over the whole sub-item block | #4 deletes sub-items (a)–(c) that #8 rewrites. The report doesn't flag this; Bylaws Broker does. |
+| #4 + #8 | Article 15 Section 1: identical edit, applied once. Rule 8 Section 2: one **hard conflict** over the whole sub-item block | #4 deletes sub-items (a)–(c) that #8 rewrites. The report doesn't flag this; LibreCanon does. |
 | #4 + #1, #8 + #1 | clean | Different sections of Rule 8. |
 
 Other overlaps the report leaves to the reader: #4 and #8 also share Article 15; #10 and #13

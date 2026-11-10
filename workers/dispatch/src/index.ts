@@ -23,7 +23,7 @@ export default {
           headers: {
             Accept: "application/vnd.github+json",
             Authorization: `Bearer ${env.GH_TOKEN}`,
-            "User-Agent": "bylaws-broker-dispatch",
+            "User-Agent": "librecanon-dispatch",
           },
           body: JSON.stringify({ event_type: eventType }),
         });
