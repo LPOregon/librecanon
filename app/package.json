@@ -16,6 +16,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "diff": "^9.0.0",
     "js-yaml": "^5.5.0",
+    "mdast-util-from-markdown": "^2.1.0",
     "nanostores": "^1.5.5",
     "svelte": "^5.57.3"
   },
@@ -23,6 +24,7 @@
     "@nanostores/react": "^2.0.1",
     "@playwright/test": "^1.65.0",
     "@types/js-yaml": "^4.0.9",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",

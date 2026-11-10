@@ -7,7 +7,5 @@ export default defineConfig({
   plugins: [svelte()],
   test: {
     include: ["src/**/*.test.ts"],
-    // Markdown.test.ts is React-based until step 5 ports it to svelte/server.
-    exclude: ["**/node_modules/**", "**/dist/**", "src/Markdown.test.ts"],
   },
 });

@@ -129,3 +129,8 @@ export async function loadSnapshot(): Promise<Snapshot> {
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
   return snap;
 }
+
+/** SPEC.md §10: unverified names are claims; verified accounts show Name (@login). */
+export function displayName(by: Person): string {
+  return by.verified && by.login ? `${by.name} (@${by.login})` : by.name;
+}

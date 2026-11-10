@@ -1,36 +1,41 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Markdown } from "./Markdown";
+import { render } from "svelte/server";
+import Markdown from "./Markdown.svelte";
+
+const html = (text: string) => render(Markdown, { props: { text } }).body;
 
 describe("Markdown", () => {
   it("hardens links with rel=noopener", () => {
-    const html = renderToStaticMarkup(createElement(Markdown, { children: "see [text](https://example.com/x)" }));
-    expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain('target="_blank"');
+    const out = html("see [text](https://example.com/x)");
+    expect(out).toContain('rel="noopener noreferrer"');
+    expect(out).toContain('target="_blank"');
   });
   it("leaves relative links plain", () => {
     for (const href of ["#/lpo/join", "/texts/lpo/bylaws.md", "../other.md", "#section"]) {
-      const html = renderToStaticMarkup(createElement(Markdown, { children: `see [text](${href})` }));
-      expect(html).not.toContain("target=");
-      expect(html).not.toContain("rel=");
+      const out = html(`see [text](${href})`);
+      expect(out).not.toContain("target=");
+      expect(out).not.toContain("rel=");
     }
   });
-
   it("hardens http links too", () => {
-    const html = renderToStaticMarkup(createElement(Markdown, { children: "see [text](http://example.com/x)" }));
-    expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).toContain('target="_blank"');
+    const out = html("see [text](http://example.com/x)");
+    expect(out).toContain('rel="noopener noreferrer"');
+    expect(out).toContain('target="_blank"');
   });
   it("does not render raw HTML", () => {
-    const html = renderToStaticMarkup(createElement(Markdown, { children: "<script>alert(1)</script>" }));
-    expect(html).not.toContain("<script>");
+    const out = html("<script>alert(1)</script>");
+    expect(out).not.toContain("<script>");
   });
   it("strips unsafe schemes with no href", () => {
     for (const href of ["javascript:alert(1)", "data:text/html,<h1>x</h1>", "vbscript:msgbox(1)", "JAVASCRIPT:alert(1)"]) {
-      const html = renderToStaticMarkup(createElement(Markdown, { children: `see [text](${href})` }));
-      expect(html).not.toContain("href=");
-      expect(html).toContain("text");
+      const out = html(`see [text](${href})`);
+      expect(out).not.toContain("href=");
+      expect(out).toContain("text");
     }
+  });
+  it("renders images as alt text only", () => {
+    const out = html("see ![tracker](https://example.com/t.png)");
+    expect(out).not.toContain("<img");
+    expect(out).toContain("tracker");
   });
 });
