@@ -14,6 +14,7 @@
     unknownKeys,
     validateStatuses,
   } from "../core/admin";
+import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
   import { apiFetch } from "../core/api";
   import { newBranchFor } from "../core/edit/split";
   import { b64ToUtf8, defaultStatusId, ensureFresh, prBodyFor, slugify, utf8ToB64 } from "../core/edit/save";
@@ -75,6 +76,20 @@
     return s;
   };
 
+  let cfAccount = $state("");
+  let cfToken = $state("");
+  let cfDomain = $state("");
+  let cfMembers = $state("");
+  try {
+    const saved = JSON.parse(localStorage.getItem("bylaws-broker/cf-account") ?? "null") as { accountId?: unknown; domain?: unknown } | null;
+    if (saved) {
+      if (typeof saved.accountId === "string") cfAccount = saved.accountId;
+      if (typeof saved.domain === "string") cfDomain = saved.domain;
+    }
+  } catch {
+    /* ignore */
+  }
+
   const accessFile = (action: string) =>
     run(action, async () => {
       const file = await encryptAccessToken(botToken.trim(), passphrase, set.config.cycle, expires.trim());
@@ -85,6 +100,45 @@
         pr: { title: `${action} committee access`, body: `${action} for cycle ${set.config.cycle}.` },
       });
       return `Access PR #${n} opened.`;
+    });
+
+  const saveCfAccount = () => {
+    try {
+      localStorage.setItem("bylaws-broker/cf-account", JSON.stringify({ accountId: cfAccount.trim(), domain: cfDomain.trim() }));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const cfRun = async (label: string, fn: () => Promise<string>) => {
+    error = null;
+    notice = null;
+    if (!cfToken.trim()) {
+      error = "Enter the Cloudflare API token first (memory only, never stored).";
+      return;
+    }
+    busy = true;
+    try {
+      notice = await fn();
+    } catch (e) {
+      error = `${label} failed: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      busy = false;
+    }
+  };
+
+  const loadMembers = () =>
+    cfRun("Load members", async () => {
+      const emails = await loadAccessMembers({ accountId: cfAccount, token: cfToken, domain: cfDomain });
+      cfMembers = emails.join("\n");
+      return `Loaded ${emails.length} member${emails.length === 1 ? "" : "s"} guarding ${cfDomain.trim()}.`;
+    });
+
+  const applyPolicy = () =>
+    cfRun("Access policy", async () => {
+      saveCfAccount();
+      const emails = cfMembers.split("\n").map((e) => e.trim()).filter(Boolean);
+      return applyAccessPolicy({ accountId: cfAccount, token: cfToken, name: `${config.name} — bylaws`, domain: cfDomain, emails });
     });
 
   const importDocText = () =>
@@ -224,6 +278,30 @@
       <button disabled={busy} onclick={() => void accessFile("Rotate passphrase for")}>Rotate passphrase</button>
     </div>
     <p>Commits access/{set.id}.json via PR: main is protected.</p>
+  </section>
+  <section>
+    <h3>Site visibility (Cloudflare Access)</h3>
+    <label>
+      Cloudflare account ID
+      <input value={cfAccount} oninput={(e) => (cfAccount = e.currentTarget.value)} autocomplete="off" />
+    </label>
+    <label>
+      API token (memory only, never stored; needs Access: Apps and Policies Write)
+      <input type="password" value={cfToken} oninput={(e) => (cfToken = e.currentTarget.value)} autocomplete="off" />
+    </label>
+    <label>
+      Site hostname
+      <input value={cfDomain} oninput={(e) => (cfDomain = e.currentTarget.value)} placeholder="lpo.example.pages.dev" autocomplete="off" />
+    </label>
+    <label>
+      Member emails (one per line)
+      <textarea value={cfMembers} oninput={(e) => (cfMembers = e.currentTarget.value)} rows={6}></textarea>
+    </label>
+    <div>
+      <button disabled={busy} onclick={() => void loadMembers()}>Load members</button>
+      <button disabled={busy} onclick={() => void applyPolicy()}>Apply Access policy</button>
+    </div>
+    <p>Gates the published site; the GitHub repo stays as configured. Lines without @ are ignored.</p>
   </section>
   <section>
     <h3>Import one document</h3>

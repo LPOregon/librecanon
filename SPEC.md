@@ -837,8 +837,8 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
 
 ### General
 
-- Token sent only to `https://api.github.com`.
-- CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com;
+- API calls go only to `https://api.github.com` (GitHub token) and `https://api.cloudflare.com` (Cloudflare token, site visibility only).
+- CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com https://api.cloudflare.com;
   img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
   scripts or CDNs at runtime (fonts self-hosted).
 - PR bodies and comments are untrusted: `react-markdown`, **no raw HTML** (no `rehype-raw`),
@@ -1583,10 +1583,10 @@ human approvals.
     `html` AST nodes render as escaped text, unknown nodes render children only.
   - `href` allowlist: `http(s)` (new tab + `rel="noopener noreferrer"`) and relative /
     hash links only; anything else (`javascript:`, `data:`, `vbscript:`) renders as text
-    with no `href`. (Enforced in `Markdown.tsx` by `isSafeHref`, including the empty string
-    `react-markdown` leaves after stripping a dangerous scheme; carry it over to `Markdown.svelte`.)
+    with no `href`. (Enforced in `Markdown.svelte` via `core/markdown.ts`
+    `isSafeHref`, including the empty string left after stripping a dangerous scheme.)
   - CSP meta ships with the app (`default-src 'self'; connect-src 'self'
-    https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline';
-    script-src 'self'`, §10). Currently missing from `app/index.html`; add it and assert
-    it in the no-raw-HTML Playwright spec.
+    https://api.github.com https://api.cloudflare.com; img-src 'self' data:;
+    style-src 'self' 'unsafe-inline'; script-src 'self'`, §10), asserted in the
+    rendering Playwright spec.
 

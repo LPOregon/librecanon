@@ -4,7 +4,7 @@
   import Redline from "../Redline.svelte";
   import { type RedlineMode } from "../core/redline";
   import { fillBlanks, groupHunks } from "../core/redline";
-  import { closeSelection, dropWithdrawn, isWithdrawn, withdrawnNoteFor } from "../core/select";
+  import { closeSelection, dropWithdrawn, isWithdrawn, type Selection, withdrawnNoteFor } from "../core/select";
   import { selection } from "../core/state";
   import { hashFor } from "../core/route";
   import type { SetSnap } from "../core/snapshot";
@@ -28,8 +28,7 @@
   body, main, div, span, p, li, sup, del, ins { color: #000 !important; background: #fff !important; }
 }`;
 
-  let { set, sel }: { set: SetSnap; sel: import("../core/select").Selection } = $props();
-
+  let { set, sel }: { set: SetSnap; sel: Selection } = $props();
   const cur = $derived($selection);
   let mode = $state<RedlineMode>("redline");
   let notice = $state(false);
@@ -54,7 +53,7 @@
     }
   });
 
-  const write = (next: import("../core/select").Selection) => {
+  const write = (next: Selection) => {
     selection.set(next);
     window.history.replaceState(null, "", hashFor({ kind: "combine", set: set.id, sel: next }));
   };
