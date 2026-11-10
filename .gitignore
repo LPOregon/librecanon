@@ -13,3 +13,4 @@ dist/
 app/public/data/
 .superpowers/
 CLAUDE.md
+app/test-results/

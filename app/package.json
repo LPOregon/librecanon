@@ -8,21 +8,23 @@
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "snapshot": "cd .. && uv run tools/build_snapshot_local.py seed/lpo-2027.yml texts/lpo seed/lp-national-2026-test.yml texts/lp-national --out app/public/data/snapshot.json",
-    "test": "npm run snapshot && vitest run"
+    "test": "npm run snapshot && vitest run",
+    "preview": "vite preview",
+    "e2e": "playwright test"
   },
   "dependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "diff": "^9.0.0",
     "js-yaml": "^5.5.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-markdown": "^10.1.0"
+    "mdast-util-from-markdown": "^2.1.0",
+    "nanostores": "^1.5.5",
+    "svelte": "^5.57.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@types/js-yaml": "^4.0.9",
+    "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.2",
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.2.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"

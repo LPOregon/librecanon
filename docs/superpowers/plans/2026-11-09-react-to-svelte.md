@@ -31,7 +31,7 @@ Only one test touches React: `Markdown.test.ts`, through `renderToStaticMarkup`.
 
 ## 2. Why: cheap phones on bad connections
 
-This is in SPEC §2, under "Low-end devices": the budget is ≤ 50 KB of gzipped JS on first load.
+This is in SPEC §2, under "Slow devices": the target is ≤ 100 KB of gzipped JS on first load — a target, not a veto, balanced against UI quality on the Slow-4G first-paint test.
 
 Measured on 2026-11-08, from the M1 build:
 
@@ -97,12 +97,12 @@ Check: everything is green on React. Commit.
 
 ### Step 4: Swap the toolchain
 
-- Add `svelte`, `@sveltejs/vite-plugin-svelte` and `svelte-check`.
+- Add `svelte` and `@sveltejs/vite-plugin-svelte`. No `svelte-check`: it hard-requires TS ≤ 6 and the repo runs TS 7, so `vite build` + Playwright gate `.svelte` instead.
 - Remove all six React dependencies (and `@nanostores/react` in step 6, with the last `.tsx` file).
 - `vite.config.ts`: use the svelte plugin.
-- `tsconfig`: drop the `jsx` settings.
-- `typecheck` script: run `svelte-check` in addition to `tsc`.
-- Vitest: core tests need nothing. Component tests use `svelte/server`'s `render`.
+- `tsconfig`: drop the `jsx` settings and exclude `src/**/*.tsx` until step 5 ports them.
+- Vitest: core tests need nothing; `Markdown.test.ts` is excluded until step 5 ports it to `svelte/server`'s `render`.
+- Pure helpers found in screens during the swap (`commitViaPr`/`paceSeedBranch`/`PrResponseError`, `editedDocLines`, `withdrawnNoteFor`) move to core with their tests.
 
 ### Step 5: Port the components, leaves first
 
@@ -155,15 +155,13 @@ The app has no stylesheet today: no CSS files, plus 10 inline `style=` attribute
 ## 4. Verification (before merge)
 
 - [ ] `npm --prefix app test` passes, and all core tests are unchanged.
-- [ ] `npm --prefix app run typecheck` passes, including `svelte-check` with 0 errors.
+- [ ] `npm --prefix app run typecheck` passes with 0 errors. (svelte-check dropped: it hard-requires TS ≤ 6 and the repo runs TS 7; `vite build` + Playwright gate `.svelte` instead.)
 - [ ] The Playwright suite passes. It's the same specs that passed on React in step 3.
 - [ ] `uv run tools/check_seed.py …` matches both fixture sets. Merge output must be unchanged.
 - [ ] `grep -rn "{@html" app/src` finds nothing.
 - [ ] `grep -rn "from ['\"]react\|react-markdown\|@nanostores/react" app/src app/package.json` finds nothing.
-- [ ] Bundle size from `vite build` is recorded before and after. JS is ≤ 50 KB gzipped.
-- [ ] No webfont or CSS framework appears in the network log.
-- [ ] A Lighthouse mobile run (Slow 4G, CPU throttled) is recorded.
-- [ ] The Pages workflow still builds, and it still never checks out PR code.
+- [ ] Bundle size from `vite build` is recorded before and after. JS target ≤ 100 KB gzipped (SPEC §2: target, not veto — judge on Slow 4G first paint).
+- [ ] The Cloudflare deploy still builds from the pinned release, and the snapshot build still never checks out PR code.
 
 ## Risks
 

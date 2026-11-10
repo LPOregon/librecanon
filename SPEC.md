@@ -5,7 +5,7 @@ License: **CC0-1.0** (engine and the LPO instance). Repos: engine `LPOregon/byla
 
 A small web app for a bylaws committee to draft, compare and combine proposed amendments,
 both between meetings and on a projector during them. Proposals live as git branches and
-pull requests in a GitHub repo; the app is a static React site on GitHub Pages. Committee
+pull requests in a GitHub repo; the app is a static Svelte site (§15). Committee
 members never touch GitHub: they join with their name and a committee passphrase. The two
 certifying officers are the one exception, and only to certify results (§19).
 
@@ -37,7 +37,7 @@ and computing any combination on demand.
 | Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, bot and passphrase (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One branch + one pull request. |
 | Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
-| Hosting | GitHub Pages, public. Drafts are allowed to be public. |
+| Hosting | Cloudflare Pages behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | No account. Read from a static snapshot (§7). |
 | Committee members | Enter their name + the committee passphrase once; the passphrase unlocks a shared bot token (§10). No GitHub account needed. |
 | Admin | Uses a personal fine-grained token for setup and for merging to `main`. |
@@ -47,8 +47,8 @@ and computing any combination on demand.
 | Text format | Markdown, one sentence per line (§4). |
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
-| Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Migrating from React 19: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`. |
-| Low-end devices | Viewers may be on cheap phones with slow or patchy connections. Every dependency and byte must earn its place. Budget: ≤ 50 KB gzipped JS on first load; the snapshot is fetched once and shown before any API call. Measure with `vite build` on every release. |
+| Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Ported from React 19 (plan: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`). |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. This application must win design awards without crippling slow devices. |
 
 ## 3. Repo layout
 
@@ -596,7 +596,7 @@ Hash routes. Every screen works at phone width and on a projector.
 
 ### Visual design
 
-The interface should look current, but its cost goes in CSS, never in bytes or JS. The §2 low-end budget wins every conflict.
+The interface should look current, and its cost goes in CSS first — bytes and JS second. Against the §2 target, design and performance are balanced case by case: a heavier choice ships if it keeps first paint fast on Slow 4G.
 
 - **Plain CSS only.**
   - One `tokens.css` holds custom properties for color, space, type scale and radius. Svelte scoped styles cover the rest.
@@ -991,15 +991,30 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 | | Engine repo (one) | Instance repo (one per organization) |
 |---|---|---|
 | Owner | Neutral owner (open question) | The organization |
-| Holds | App source, snapshot script, tools, instance template, docs | `broker.yml`, `texts/`, `access/`, the Pages and editions workflows |
-| Publishes | GitHub Release per version: `bylaws-broker-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site on its own Pages |
+| Holds | App source, snapshot script, tools, instance template, docs | `broker.yml`, `texts/`, `access/`, the deploy and editions workflows |
+| Publishes | GitHub Release per version: `bylaws-broker-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare Pages behind Cloudflare Access |
 | Proposals | none | branches + PRs, as §5 |
 
-The instance's Pages workflow downloads the release **pinned in `broker.yml`**, verifies
+The instance's deploy workflow downloads the release **pinned in `broker.yml`**, verifies
 the SHA-256 before using it, runs the bundled snapshot script against the instance repo, adds
 `texts/`, `access/` and the snapshot, and deploys. Upgrading = changing the version and hash
 (a PR the instance's admin reviews). `editions.yml` (§18) is pinned the same way. An organization
 never runs code it did not pin.
+
+### Hosting and scheduling
+
+- The instance site deploys to **Cloudflare Pages** (not GitHub Pages), gated by
+  **Cloudflare Access**, so a private committee stays private; GitHub Pages cannot
+  gate viewers without a paid plan. The deploy workflow is pinned like the engine
+  release: same SHA-256 verification, same snapshot build, `wrangler pages deploy`
+  as the last step.
+- **Scheduling is a Worker cron; work stays on Actions.** Scheduled GitHub Actions
+  runs are flaky, so a small Cloudflare Worker holds the schedules (nightly engine
+  publish, token-expiry nudges) and fires `workflow_dispatch` into the repo, where
+  Actions does the heavy lifting (checkout, Python/Node build, Chromium PDFs). The
+  Worker needs one fine-grained PAT (Actions read/write on the repo) stored as a
+  Worker secret. Event-driven workflows (snapshot on push/PR/comment, editions on
+  tag) stay on Actions directly.
 
 The engine is also published as a GitHub **template repository** for instances: "Use this
 template" gives an organization the workflow, an example `broker.yml`, and `SETUP.md`.
@@ -1094,7 +1109,7 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
 
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
-1. Create the repo from the template; enable Pages (source: GitHub Actions).
+1. Create the repo from the template; connect Cloudflare Pages with Access turned on (per `SETUP.md`).
 2. Protect `main` with a repository ruleset: a pull request with 2 approving reviews (counted
    only from people with Write access), stale approvals dismissed when new commits are
    pushed, no bypass actors.
@@ -1116,7 +1131,7 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
 
 **Repo.** A public repo owned by an organization the sandbox owner controls (e.g.
   `LPOregon/bylaws-broker-sandbox`), created from the template once it exists. Until then it can be an empty repo with the instance layout.
-Public, because GitHub Pages is free for public repos. `broker.yml` gets `dev: true`, which
+Gated by Cloudflare Access, so repo visibility is the org's choice, not a hosting requirement. `broker.yml` gets `dev: true`, which
 turns on the allowances below; a production instance with `dev: true` should fail validation
 in CI. Data: an `lpo` set seeded from `seed/lpo-2027.yml`, an `lp-national` set from the
 national fixture, and a `scratch` set for experiments.
@@ -1160,7 +1175,7 @@ Combined view shows the #4.0 / #4.2 and national #4 / #8 conflicts from the snap
 ### Licensing
 
 CC0-1.0 for the engine and the template (add the full CC0 legal code as `LICENSE` when the
-repo is created). Each instance chooses its own license for its data; LPO's is CC0.
+repo is created). Each instance chooses its own license for its data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 
