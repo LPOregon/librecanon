@@ -1,0 +1,15 @@
+# Cron alarm clock (SPEC §15): fires repository_dispatch into GitHub on a
+# schedule. Secrets: `wrangler secret put GH_TOKEN` (fine-grained PAT with
+# Actions read/write on every repo in TARGETS). TARGETS lists
+# `owner/repo:event-type` pairs; the weekly snapshot dispatch doubles as a
+# pipeline heartbeat proving deploys still work.
+name = "bylaws-broker-dispatch"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["15 4 * * 1"]
+
+[vars]
+# TODO(org-setup): point at the real org/repo, e.g. "LPOregon/lpo-bylaws:snapshot".
+TARGETS = "OWNER/bylaws-broker:snapshot"

@@ -1016,6 +1016,12 @@ never runs code it did not pin.
   Worker secret. Event-driven workflows (snapshot on push/PR/comment, editions on
   tag) stay on Actions directly.
 
+Provisioning (all in the Cloudflare dashboard plus repo settings, none in git):
+`CLOUDFLARE_API_TOKEN` (repo secret: Pages deploy + Worker deploy),
+`CLOUDFLARE_ACCOUNT_ID` (repo variable), `GH_TOKEN` (Worker secret: fine-grained
+PAT with Actions read/write on every repo in the Worker's `TARGETS`), and one
+Cloudflare Access policy per private instance (committee emails or IdP group).
+
 The engine is also published as a GitHub **template repository** for instances: "Use this
 template" gives an organization the workflow, an example `broker.yml`, and `SETUP.md`.
 
