@@ -1084,6 +1084,16 @@ forks and search caches keep them public."*
   and GitHub-side names (commit messages, markers) never reach the public
   because the repo itself stays private.
 
+Member management lives in the app, not the dashboard. `Admin › Visibility`
+takes a Cloudflare API token (memory-only, never stored — the same pattern as
+the admin GitHub token) plus the account ID, then creates and updates the
+Access application and its email policy through the Zero Trust API: adding or
+removing a member is a text field. The dashboard keeps one short job: create
+the account and mint that token. A static app can write policies with a pasted
+token but cannot read who the visitor is — Access identity stays server-side —
+so per-member views and dropping the passphrase need the Worker broker
+(`worker` mode, Larger bodies).
+
 ### Making the engine generic
 
 - **Document kind:** each `documents:` entry in `texts/<set>/config.yml` gains `kind: bylaws |
