@@ -3,3 +3,10 @@
 </script>
 
 <code>#{id}</code>
+
+<style>
+  code {
+    color: var(--accent);
+    font-weight: 600;
+  }
+</style>

@@ -463,3 +463,16 @@
     </div>
   {/if}
 </main>
+
+<style>
+  aside ul {
+    list-style: none;
+    padding: 0;
+  }
+  aside li {
+    margin-bottom: var(--space-1);
+  }
+  section[id^="doc-"] {
+    margin-top: var(--space-3);
+  }
+</style>

@@ -291,3 +291,20 @@
     {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>Config OK.</p>{/if}
   </section>
 </main>
+
+<style>
+  label {
+    display: block;
+    margin: var(--space-1) 0;
+  }
+  input,
+  textarea,
+  select {
+    display: block;
+    margin-top: 0.25rem;
+    max-width: 100%;
+  }
+  section {
+    margin-top: var(--space-3);
+  }
+</style>

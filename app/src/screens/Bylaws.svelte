@@ -144,3 +144,14 @@
     {/if}
   {/each}
 </main>
+
+<style>
+  main > label {
+    display: inline-block;
+    margin: var(--space-1) var(--space-2) var(--space-1) 0;
+  }
+  h2[id],
+  h3[id] {
+    scroll-margin-top: var(--space-2);
+  }
+</style>

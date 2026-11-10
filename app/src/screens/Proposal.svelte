@@ -338,3 +338,12 @@
     </section>
   </main>
 {/if}
+
+<style>
+  section {
+    margin-top: var(--space-3);
+  }
+  li {
+    margin-bottom: var(--space-1);
+  }
+</style>

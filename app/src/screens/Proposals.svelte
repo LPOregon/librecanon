@@ -101,7 +101,7 @@
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
-  <li>
+  <li class="row">
     <label>
       <input type="checkbox" checked={checked.has(p.id)} disabled={isWithdrawn(p)} onchange={() => toggle(p.id)} />
       <IdChip id={p.id} />
@@ -132,7 +132,7 @@
 
 <main>
   <h1>{set.config.name}</h1>
-  <div>
+  <div class="filter-bar">
     <label>
       Status
       <select value={filter} oninput={(e) => (filter = e.currentTarget.value)}>
@@ -155,16 +155,15 @@
     >
       Select package
     </button>
-    <a href={combineHref}>Combine ({ids.length})</a>
   </div>
   {#each groups as g (g.key)}
     <section>
       <h2>Article {g.key}</h2>
-      <ul>
+      <ul class="rows">
         {#each g.proposals as p (p.id)}
           {@render row(p)}
           {#each childrenOf.get(p.id) ?? [] as c (c.id)}
-            <ul>
+            <ul class="children">
               {@render row(c)}
             </ul>
           {/each}
@@ -172,4 +171,65 @@
       </ul>
     </section>
   {/each}
+  <div class="combine-bar">
+    <a href={combineHref}>Combine ({ids.length})</a>
+  </div>
 </main>
+
+<style>
+  .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    align-items: end;
+    margin-bottom: var(--space-2);
+  }
+  .rows,
+  .children {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 var(--space-2);
+  }
+  .row {
+    padding: var(--space-1) 0;
+    border-top: 1px solid var(--border);
+  }
+  .row > label {
+    display: flex;
+    gap: var(--space-1);
+    align-items: flex-start;
+  }
+  .row input[type="checkbox"] {
+    width: 1.5rem;
+    height: 1.5rem;
+    margin-top: 0.125rem;
+    flex: none;
+  }
+  .children {
+    padding-left: var(--space-3);
+  }
+  section h2 {
+    font-size: var(--text-s);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-1);
+    margin: var(--space-3) 0 var(--space-1);
+  }
+  .combine-bar {
+    position: sticky;
+    bottom: 0;
+    padding: var(--space-1) 0 var(--space-2);
+    background: linear-gradient(to top, var(--bg) 70%, transparent);
+  }
+  .combine-bar a {
+    display: inline-block;
+    background: var(--accent);
+    color: var(--accent-ink);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius);
+    text-decoration: none;
+    font-weight: 600;
+  }
+</style>

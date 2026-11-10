@@ -118,3 +118,15 @@
     <button onclick={submit} disabled={busy}>Join</button>
   {/if}
 </main>
+
+<style>
+  label {
+    display: block;
+    margin: var(--space-1) 0;
+  }
+  input {
+    display: block;
+    margin-top: 0.25rem;
+    max-width: 100%;
+  }
+</style>

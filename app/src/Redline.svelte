@@ -32,10 +32,6 @@
     titles: Record<string, string>;
   } = $props();
 
-  const DEL_FG = "#9a3b00";
-  const DEL_BG = "#fdf0e6";
-  const INS_FG = "#0b4fb3";
-  const INS_BG = "#e8f0fd";
 </script>
 
 {#snippet blankChip(name: string)}
@@ -46,7 +42,7 @@
     if (value && !o.includes(value)) o.unshift(value);
     return o;
   })()}
-  <select aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => onPick(name, e.currentTarget.value)} style="max-width: 12em">
+  <select class="blank-pick" aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => onPick(name, e.currentTarget.value)}>
     <option value="" disabled>{`[[${b?.label ?? name}]]`}</option>
     {#each options as c (c)}
       <option value={c}>{c}</option>
@@ -63,28 +59,28 @@
 {#snippet wordDiff(oldLines: string[], newLines: string[])}
   {@const parts = diffWordsWithSpace(oldLines.join("\n"), newLines.join("\n"))}
   {#if oldLines.length > 0}
-    <div style="background: {DEL_BG}">
+    <div class="diff-old">
       {#each parts as p, i (i)}
-        {#if p.added}{:else if p.removed}<del style="color: {DEL_FG}; text-decoration: line-through">{p.value}</del>{:else}<span>{p.value}</span>{/if}
+        {#if p.added}{:else if p.removed}<del>{p.value}</del>{:else}<span>{p.value}</span>{/if}
       {/each}
     </div>
   {/if}
-  <div style="background: {INS_BG}">
+  <div class="diff-new">
     {#each parts as p, i (i)}
-      {#if p.removed}{:else if p.added}<ins style="color: {INS_FG}; text-decoration: underline">{p.value}</ins>{:else}<span>{p.value}</span>{/if}
+      {#if p.removed}{:else if p.added}<ins>{p.value}</ins>{:else}<span>{p.value}</span>{/if}
     {/each}
   </div>
 {/snippet}
 
 {#snippet hunkBadges(ids: string[])}
   {#each ids as id (id)}
-    <sup title={titles[id] ?? id} style="margin-right: 0.4em">#{id}</sup>
+    <sup class="hunk-id" title={titles[id] ?? id}>#{id}</sup>
   {/each}
 {/snippet}
 
 {#snippet changedSegment(seg: Changed)}
   {#if seg.kind === "conflict"}
-    <div style="border: 1px solid currentColor; margin: 0.5em 0">
+    <div class="conflict">
       <div>Conflict over base lines {seg.base[0] + 1}–{seg.base[1]}:</div>
       {#each base.slice(seg.base[0], seg.base[1]) as l, i (`b${i}`)}
         <div>{fillBlanks([l], picks)[0]}</div>
@@ -95,7 +91,7 @@
             <strong>{side.id}</strong>
             {titles[side.id] ? ` — ${titles[side.id]}` : ""}
             {#if onDrop}
-              <button type="button" onclick={() => onDrop(side.id)} style="margin-left: 0.5em">Drop</button>
+        <button type="button" class="drop" onclick={() => onDrop(side.id)}>Drop</button>
             {/if}
           </div>
           {#each side.lines as l, i (i)}
@@ -159,3 +155,33 @@
     {/each}
   </div>
 {/if}
+
+<style>
+  .blank-pick {
+    max-width: 12em;
+  }
+  .diff-old {
+    background: var(--del-bg);
+  }
+  .diff-old del {
+    color: var(--del-fg);
+    text-decoration: line-through;
+  }
+  .diff-new {
+    background: var(--ins-bg);
+  }
+  .diff-new ins {
+    color: var(--ins-fg);
+    text-decoration: underline;
+  }
+  .hunk-id {
+    margin-right: 0.4em;
+  }
+  .conflict {
+    border: 1px solid currentColor;
+    margin: 0.5em 0;
+  }
+  .drop {
+    margin-left: 0.5em;
+  }
+</style>

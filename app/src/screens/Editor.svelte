@@ -303,3 +303,17 @@
     <button type="button" onclick={onClose}>Cancel</button>
   </div>
 </section>
+
+<style>
+  label {
+    display: block;
+    margin: var(--space-1) 0;
+  }
+  input,
+  textarea {
+    display: block;
+    margin-top: 0.25rem;
+    width: 100%;
+    max-width: 100%;
+  }
+</style>
