@@ -1036,6 +1036,7 @@ engine:
   sha256: <hash of bylaws-broker-1.0.0.tar.gz>
 sets: [lpo]          # folders under texts/
 access: passphrase   # optional: passphrase | personal-token, how members join (§10); default passphrase
+visibility: private  # who can read proposals and the site: public | private (see Visibility); default private
 bots: [lpo-bylaws-bot]   # optional: accounts whose writes are claims, not evidence (§10); default []
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
 easter_eggs: true    # optional: false turns them off (§8)
@@ -1043,6 +1044,32 @@ easter_eggs: true    # optional: false turns them off (§8)
 
 Repo owner/name are read from the Actions environment (`GITHUB_REPOSITORY`) at snapshot
 time and written into the snapshot; the app never hardcodes them.
+
+### Visibility
+
+One question at setup, in plain language: **"Who can read the proposals?"**
+
+- `public` — the repo is public and the site is open: anyone can read
+  proposals, comments and history, on GitHub and on the site.
+- `private` (default) — the repo is private and the site sits behind
+  Cloudflare Access: only organization members and explicitly invited
+  readers get in.
+
+Setup asks it once (`SETUP.md`) and writes the answer to `broker.yml`. The
+two platforms enforce it independently: GitHub enforces repo visibility
+(branches, PRs, comments, history), while the deploy workflow reads
+`visibility` and turns the Cloudflare Access policy on or off accordingly.
+
+Direction matters, and setup says so verbatim: *"Start private — you can
+open up later. The reverse is not true: once proposals are public, mirrors,
+forks and search caches keep them public."*
+
+- A `dev: true` instance holds seed and fixture data only, never a real
+  committee's proposals.
+- Changing `public` → `private` later is allowed like any config change, but
+  it does not retract what was already public.
+- Reserved, not built: `redacted` — a private repo with a public,
+  authorship-stripped snapshot (needs the §10 identity work first).
 
 ### Making the engine generic
 
