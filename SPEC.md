@@ -1074,8 +1074,15 @@ forks and search caches keep them public."*
   committee's proposals.
 - Changing `public` → `private` later is allowed like any config change, but
   it does not retract what was already public.
-- Reserved, not built: `redacted` — a private repo with a public,
-  authorship-stripped snapshot (needs the §10 identity work first).
+- `redacted` — a private repo with a public, authorship-stripped snapshot.
+  The builder (`--redact-authors`; the API snapshot builder follows the same
+  rules) replaces every structured name — proposal authors, proposers,
+  commenters, status recorders, minority-report signers — with "Committee
+  member" and drops claims that go empty. Free prose is left untouched, so a
+  committee that wants this must keep names out of Justification and Notes
+  bodies. The app needs no changes: it renders whatever the snapshot says,
+  and GitHub-side names (commit messages, markers) never reach the public
+  because the repo itself stays private.
 
 ### Making the engine generic
 

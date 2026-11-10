@@ -63,7 +63,7 @@ def default_status(config):
     raise ValueError("no default proposal status in config")
 
 
-def build_set(seed_path, set_dir):
+def build_set(seed_path, set_dir, redact_authors=False):
     seed = yaml.safe_load(open(seed_path, encoding="utf-8"))
     config = yaml.safe_load(open(os.path.join(set_dir, "config.yml"), encoding="utf-8"))
     docs = ref.load_set(set_dir)
@@ -86,7 +86,7 @@ def build_set(seed_path, set_dir):
         prop = {
             "id": str(p["id"]), "title": p["title"], "number": n, "url": "",
             "state": "open", "merged": False,
-            "author": {"name": "seed import", "verified": False},
+            "author": {"name": "Committee member" if redact_authors else "seed import", "verified": False},
             "cycle": str(config.get("cycle", "")),
             "labels": [],
             "status": status, "statusHistory": [],
@@ -97,14 +97,17 @@ def build_set(seed_path, set_dir):
             "edits": edits,
             "comments": [],
         }
-        if p.get("proposer"):
+        if p.get("proposer") and not redact_authors:
             prop["proposer"] = p["proposer"]
         if p.get("report_number"):
             prop["reportNumber"] = str(p["report_number"])
         if p.get("origin"):
             prop["origin"] = p["origin"]
         if p.get("minority_report"):
-            prop["minorityReport"] = p["minority_report"]
+            mr = dict(p["minority_report"])
+            if redact_authors and isinstance(mr.get("signers"), list):
+                mr["signers"] = ["Committee member" for _ in mr["signers"]]
+            prop["minorityReport"] = mr
         proposals.append(prop)
         print(f"ok #{p['id']}")
     return {
@@ -131,6 +134,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("inputs", nargs="+", help="seed/set_dir pairs")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--redact-authors", action="store_true",
+                    help="replace structured names (author, proposer, signers) with 'Committee member'")
     a = ap.parse_args()
     if len(a.inputs) % 2:
         sys.exit("seed and set_dir arguments must pair up")
@@ -139,7 +144,7 @@ def main():
     generated_at = datetime.fromtimestamp(
         input_mtime([s for s, _ in pairs], [d for _, d in pairs]),
         timezone.utc).isoformat().replace("+00:00", "Z")
-    sets = [build_set(seed, set_dir) for seed, set_dir in pairs]
+    sets = [build_set(seed, set_dir, a.redact_authors) for seed, set_dir in pairs]
     for s in sets:
         for prop in s["proposals"]:
             prop["updatedAt"] = generated_at
