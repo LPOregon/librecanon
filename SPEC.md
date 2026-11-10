@@ -48,7 +48,7 @@ and computing any combination on demand.
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Migrating from React 19: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`. |
-| Low-end devices | Viewers may be on cheap phones with slow or patchy connections. Every dependency and byte must earn its place. Budget: ≤ 50 KB gzipped JS on first load; the snapshot is fetched once and shown before any API call. Measure with `vite build` on every release. |
+| Slow devices | Viewers may be on cheap phones with slow or patchy connections, and the hall projector may share that network. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. |
 
 ## 3. Repo layout
 
@@ -596,7 +596,7 @@ Hash routes. Every screen works at phone width and on a projector.
 
 ### Visual design
 
-The interface should look current, but its cost goes in CSS, never in bytes or JS. The §2 low-end budget wins every conflict.
+The interface should look current, and its cost goes in CSS first — bytes and JS second. Against the §2 target, design and performance are balanced case by case: a heavier choice ships if it keeps first paint fast on Slow 4G.
 
 - **Plain CSS only.**
   - One `tokens.css` holds custom properties for color, space, type scale and radius. Svelte scoped styles cover the rest.

@@ -31,7 +31,7 @@ Only one test touches React: `Markdown.test.ts`, through `renderToStaticMarkup`.
 
 ## 2. Why: cheap phones on bad connections
 
-This is in SPEC §2, under "Low-end devices": the budget is ≤ 50 KB of gzipped JS on first load.
+This is in SPEC §2, under "Slow devices": the target is ≤ 100 KB of gzipped JS on first load — a target, not a veto, balanced against UI quality on the Slow-4G first-paint test.
 
 Measured on 2026-11-08, from the M1 build:
 
@@ -160,7 +160,7 @@ The app has no stylesheet today: no CSS files, plus 10 inline `style=` attribute
 - [ ] `uv run tools/check_seed.py …` matches both fixture sets. Merge output must be unchanged.
 - [ ] `grep -rn "{@html" app/src` finds nothing.
 - [ ] `grep -rn "from ['\"]react\|react-markdown\|@nanostores/react" app/src app/package.json` finds nothing.
-- [ ] Bundle size from `vite build` is recorded before and after. JS is ≤ 50 KB gzipped.
+- [ ] Bundle size from `vite build` is recorded before and after. JS target ≤ 100 KB gzipped (SPEC §2: target, not veto — judge on Slow 4G first paint).
 - [ ] No webfont or CSS framework appears in the network log.
 - [ ] A Lighthouse mobile run (Slow 4G, CPU throttled) is recorded.
 - [ ] The Pages workflow still builds, and it still never checks out PR code.
