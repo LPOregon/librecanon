@@ -4,7 +4,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "jsx": "react-jsx",
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noEmit": true,
@@ -13,5 +12,7 @@
     "types": []
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  // Unported .tsx files are excluded until step 5 ports them; svelte-check
+  // is out (needs TS<=6, repo runs TS7) so vite build + Playwright gate .svelte.
+  "exclude": ["src/**/*.test.ts", "src/**/*.tsx"]
 }

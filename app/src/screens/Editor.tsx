@@ -5,7 +5,7 @@ import { editsOf } from "../core/merge/difflib";
 import { mergeEdits, splitlines } from "../core/merge/merge";
 import { Redline } from "../redline";
 import type { Proposal, SetSnap } from "../core/snapshot";
-import { isShortItem, normalizeBody, splitSentences } from "../core/edit/split";
+import { editedDocLines } from "../core/edit/split";
 import {
   buildFileText,
   defaultStatusId,
@@ -28,27 +28,6 @@ export type EditOpen = {
   /** Comment-only mode. */
   commentOnly?: boolean;
 };
-
-/** Whole-paragraph edit rebuilt to one-sentence-per-line lines. */
-export function editedDocLines(baseText: string, quote: string, paraText: string): { lines: string[]; range: [number, number] } {
-  const base = splitlines(baseText);
-  const qi = quote.trim() ? base.findIndex((l) => l.includes(quote.trim().split("\n")[0]!)) : -1;
-  const body = normalizeBody(
-    paraText.split("\n").flatMap((p) => {
-      if (p.trim() === "") return [""];
-      if (isShortItem(p.trim())) return [p.trim()];
-      return splitSentences(p.trim());
-    }),
-  );
-  if (qi < 0) return { lines: [...normalizeBody(base), "", ...body], range: [base.length, base.length] };
-  let end = qi + 1;
-  const qRest = quote.trim().split("\n").slice(1);
-  for (const q of qRest) {
-    if (q.trim() && end < base.length && base[end]!.includes(q.trim())) end++;
-    else break;
-  }
-  return { lines: [...base.slice(0, qi), ...body, ...base.slice(end)], range: [qi, end] };
-}
 
 const draftKey = (set: string, doc: string, sha: string) => `bylaws-broker/draft/${set}/${doc}/${sha}`;
 

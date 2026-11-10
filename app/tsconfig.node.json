@@ -1,6 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["src/**/*.test.ts", "src/merge/*.ts", "vite.config.ts"],
-  "exclude": []
+  "include": ["src/**/*.test.ts", "src/core/merge/*.ts", "vite.config.ts"],
+  "exclude": ["src/Markdown.test.ts"]
 }

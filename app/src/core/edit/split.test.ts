@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isShortItem, newBranchFor, normalizeBody, splitSentences } from "./split";
-import { editedDocLines } from "../../screens/Editor";
+import { editedDocLines, isShortItem, newBranchFor, normalizeBody, splitSentences } from "./split";
 describe("splitSentences", () => {
   it("keeps Sec. and U.S. together (bylaws2md.py cases)", () => {
     expect(splitSentences("See Sec. 5. Meetings convene.")).toEqual([

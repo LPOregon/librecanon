@@ -63,3 +63,7 @@ export function closeSelection(byId: Map<string, Proposal>, ids: string[]): stri
   return ordered.filter((id) => !explicit.has(id) || !isAncestorOfAnother(id));
 }
 
+/** URL-sync notice: a link naming withdrawn proposals names them; a clean link clears the notice. */
+export function withdrawnNoteFor(dropped: string[]): string[] {
+  return [...dropped];
+}

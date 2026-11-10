@@ -1160,7 +1160,7 @@ Combined view shows the #4.0 / #4.2 and national #4 / #8 conflicts from the snap
 ### Licensing
 
 CC0-1.0 for the engine and the template (add the full CC0 legal code as `LICENSE` when the
-repo is created). Each instance chooses its own license for its data; LPO's is CC0.
+repo is created). Each instance chooses its own license for its data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 

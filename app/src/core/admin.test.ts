@@ -12,7 +12,7 @@ import {
   validateStatuses,
 } from "./admin";
 import { resetBrokerRepo, setBrokerRepo, UPDATE_BRANCH_INTERVAL_MS } from "./api";
-import { commitViaPr, paceSeedBranch, PrResponseError } from "../screens/Admin";
+import { commitViaPr, paceSeedBranch, PrResponseError } from "./admin";
 import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "./snapshot";
 
 beforeEach(() => {

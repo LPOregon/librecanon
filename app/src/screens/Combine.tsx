@@ -5,7 +5,7 @@ import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/co
 import { mergedLines, splitlines, type Edit } from "../core/merge/merge";
 import { Redline, type RedlineMode } from "../redline";
 import { fillBlanks, groupHunks } from "../core/redline";
-import { closeSelection, dropWithdrawn, isWithdrawn, type Selection } from "../core/select";
+import { closeSelection, dropWithdrawn, isWithdrawn, type Selection, withdrawnNoteFor } from "../core/select";
 import { hashFor } from "../core/route";
 import type { Proposal, SetSnap } from "../core/snapshot";
 import { BehindBadge, IdChip, ProcBadge } from "../ui";
@@ -49,11 +49,6 @@ function Porcupine() {
       <circle cx="15.5" cy="11" r="0.9" fill="currentColor" />
     </svg>
   );
-}
-
-/** URL-sync notice: a link naming withdrawn proposals names them; a clean link clears the notice. */
-export function withdrawnNoteFor(dropped: string[]): string[] {
-  return [...dropped];
 }
 
 export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {

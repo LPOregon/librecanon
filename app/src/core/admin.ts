@@ -1,4 +1,6 @@
 // Admin pure logic (Task 7, SPEC.md §§4/11/12/15). React-free: screens may import this.
+import { apiFetch, UPDATE_BRANCH_INTERVAL_MS } from "./api";
+import { ensureFresh, utf8ToB64 } from "./edit/save";
 import { ITEM, splitSentences } from "./edit/split";
 
 /** SPEC.md §11: lowercase, any run of other characters becomes `-`. */
@@ -147,4 +149,69 @@ export async function encryptAccessToken(
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as unknown as ArrayBuffer }, key, new TextEncoder().encode(token));
   const b64 = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b)));
   return { v: 1, kdf: "PBKDF2-SHA256", iter: 600000, salt: b64(salt.buffer as ArrayBuffer), iv: b64(iv.buffer as ArrayBuffer), ct: b64(ct), cycle, expires };
+}
+
+/** Default sleeper for seed pacing (injectable in tests). */
+export const sleep = (ms: number): Promise<void> =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * Space seed branch-creation calls like the Update-all 5 s rule: no wait before
+ * the first branch, then UPDATE_BRANCH_INTERVAL_MS between branches.
+ */
+export async function paceSeedBranch(index: number, sleepImpl: (ms: number) => Promise<void> = sleep): Promise<void> {
+  if (index > 0) await sleepImpl(UPDATE_BRANCH_INTERVAL_MS);
+}
+
+/** Named error for malformed ref-create/PR-create responses (never cast unchecked). */
+export class PrResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PrResponseError";
+  }
+}
+
+/** Commit files on a fresh branch from main, then open a PR (main is protected). */
+export async function commitViaPr(args: {
+  token: string;
+  branch: string;
+  files: Array<{ path: string; text: string; message: string }>;
+  pr: { title: string; body: string; labels?: string[] };
+  fetchImpl?: typeof fetch;
+}): Promise<number> {
+  const fetchImpl = args.fetchImpl ?? fetch;
+  await ensureFresh(fetchImpl);
+  const headers = { authorization: `Bearer ${args.token}` };
+  const mainRes = await apiFetch(`/git/refs/heads/main`, { headers }, fetchImpl);
+  if (!mainRes.ok) throw new Error(`main ref lookup failed with ${mainRes.status}`);
+  const mainJson = (await mainRes.json()) as { object?: { sha?: unknown } };
+  const mainSha = mainJson.object?.sha;
+  if (typeof mainSha !== "string" || mainSha.length === 0) {
+    throw new PrResponseError("main ref lookup: missing object.sha in response.");
+  }
+  const refRes = await apiFetch(`/git/refs`, { method: "POST", headers, body: JSON.stringify({ ref: `refs/heads/${args.branch}`, sha: mainSha }) }, fetchImpl);
+  if (!refRes.ok) throw new Error(`branch create failed with ${refRes.status}`);
+  for (const f of args.files) {
+    const existing = await apiFetch(`/contents/${f.path}?ref=${encodeURIComponent(args.branch)}`, { headers }, fetchImpl);
+    const sha = existing.ok ? ((await existing.json()) as { sha?: unknown }).sha : undefined;
+    const put = await apiFetch(`/contents/${f.path}`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ message: f.message, content: utf8ToB64(f.text), branch: args.branch, ...(typeof sha === "string" ? { sha } : {}) }),
+    }, fetchImpl);
+    if (!put.ok) throw new Error(`write ${f.path} failed with ${put.status}`);
+  }
+  const prRes = await apiFetch(`/pulls`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ title: args.pr.title, head: args.branch, base: "main", body: args.pr.body, ...(args.pr.labels ? { labels: args.pr.labels } : {}) }),
+  }, fetchImpl);
+  if (!prRes.ok) throw new Error(`PR create failed with ${prRes.status}`);
+  const prJson = (await prRes.json()) as { number?: unknown };
+  if (typeof prJson.number !== "number" || !Number.isInteger(prJson.number)) {
+    throw new PrResponseError("PR create: missing or invalid number in response.");
+  }
+  return prJson.number;
 }

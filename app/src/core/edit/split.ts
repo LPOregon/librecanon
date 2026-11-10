@@ -1,6 +1,7 @@
 // Sentence splitting + branch naming for the editor (Task 4).
 // splitSentences ports tools/bylaws2md.py split_sentences: abbreviations whose
 // trailing period never ends a sentence.
+import { splitlines } from "../merge/merge";
 const ABBREV =
   /(?:\b(?:Sec|Art|Arts|No|Nos|St|Mr|Mrs|Ms|Dr|Inc|Co|Comm|vs|v|etc|e\.g|i\.e)|\b[A-Z]\.[A-Z])\.$/;
 
@@ -44,4 +45,25 @@ export function normalizeBody(lines: string[]): string[] {
 /** SPEC.md §5 branch name: `<prefix>p/<id>-<slug>`. */
 export function newBranchFor(_setId: string, prefix: string, id: string, slug: string): string {
   return `${prefix}p/${id}-${slug}`;
+}
+
+/** Whole-paragraph edit rebuilt to one-sentence-per-line lines. */
+export function editedDocLines(baseText: string, quote: string, paraText: string): { lines: string[]; range: [number, number] } {
+  const base = splitlines(baseText);
+  const qi = quote.trim() ? base.findIndex((l) => l.includes(quote.trim().split("\n")[0]!)) : -1;
+  const body = normalizeBody(
+    paraText.split("\n").flatMap((p) => {
+      if (p.trim() === "") return [""];
+      if (isShortItem(p.trim())) return [p.trim()];
+      return splitSentences(p.trim());
+    }),
+  );
+  if (qi < 0) return { lines: [...normalizeBody(base), "", ...body], range: [base.length, base.length] };
+  let end = qi + 1;
+  const qRest = quote.trim().split("\n").slice(1);
+  for (const q of qRest) {
+    if (q.trim() && end < base.length && base[end]!.includes(q.trim())) end++;
+    else break;
+  }
+  return { lines: [...base.slice(0, qi), ...body, ...base.slice(end)], range: [qi, end] };
 }
