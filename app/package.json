@@ -21,7 +21,6 @@
     "svelte": "^5.57.3"
   },
   "devDependencies": {
-    "@nanostores/react": "^2.0.1",
     "@playwright/test": "^1.65.0",
     "@types/js-yaml": "^4.0.9",
     "@types/mdast": "^4.0.4",

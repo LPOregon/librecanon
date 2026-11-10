@@ -161,7 +161,7 @@ The app has no stylesheet today: no CSS files, plus 10 inline `style=` attribute
 - [ ] `grep -rn "{@html" app/src` finds nothing.
 - [ ] `grep -rn "from ['\"]react\|react-markdown\|@nanostores/react" app/src app/package.json` finds nothing.
 - [ ] Bundle size from `vite build` is recorded before and after. JS target ≤ 100 KB gzipped (SPEC §2: target, not veto — judge on Slow 4G first paint).
-- [ ] The Pages workflow still builds, and it still never checks out PR code.
+- [ ] The Cloudflare deploy still builds from the pinned release, and the snapshot build still never checks out PR code.
 
 ## Risks
 
