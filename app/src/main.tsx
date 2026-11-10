@@ -1,27 +1,18 @@
 import { useEffect, useState } from "react";
 import { Admin } from "./screens/Admin";
 import { createRoot } from "react-dom/client";
-import { ACCESS_CHANGED_KEY, checkGenerations } from "./access";
-import { setBrokerRepo } from "./api";
-import { parseHash, type Route } from "./select";
+import { ACCESS_CHANGED_KEY, checkGenerations } from "./core/access";
+import { setBrokerRepo } from "./core/api";
+import { joinSet, parseHash, type Route } from "./core/route";
 import { Bylaws } from "./screens/Bylaws";
 import { Combine } from "./screens/Combine";
 import { Join } from "./screens/Join";
 import { Proposal } from "./screens/Proposal";
 import { Proposals } from "./screens/Proposals";
-import { loadSnapshot, type Snapshot } from "./snapshot";
+import { loadSnapshot, type Snapshot } from "./core/snapshot";
 
 function readRoute(): Route {
   return parseHash(window.location.hash || "#/");
-}
-
-/** `#/join` (single set) or `#/<set>/join`; null when this hash is not a join route. */
-export function joinSet(hash: string, sets: { id: string }[]): string | null {
-  const h = hash.startsWith("#") ? hash.slice(1) : hash;
-  const segs = h.split("/").filter((s) => s !== "");
-  if (segs.length === 1 && segs[0] === "join") return sets[0]?.id ?? null;
-  if (segs.length === 2 && segs[1] === "join" && sets.some((s) => s.id === segs[0])) return segs[0] as string;
-  return null;
 }
 
 function Shell({ snap, route }: { snap: Snapshot; route: Route }) {

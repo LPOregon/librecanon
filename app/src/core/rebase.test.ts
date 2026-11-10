@@ -11,7 +11,7 @@ import { splitlines, type Edit } from "./merge/merge";
 // the change (rebased), fix inside a rewritten sentence (conflict), identical
 // change (empty), adjacent-sentence edits (rebased), stacked child in the
 // same sentence as the parent revision (conflict).
-const root = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+const root = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
 const read = (p: string) => readFileSync(root(p), "utf-8");
 
 type RebaseFixture = { id: string; result: string; documents: Record<string, { result: string; edits: Edit[] | null }> };

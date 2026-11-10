@@ -7,7 +7,7 @@ import { combinedStatus, merge, mergeEdits, mergedLines, rebase, splitlines, sta
 
 // The Python reference (tools/check_seed.py) writes these fixtures; this test is the
 // contract that the TypeScript merge reproduces them exactly (SPEC.md §13).
-const root = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
+const root = (p: string) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 const read = (p: string) => readFileSync(root(p), "utf-8");
 
 type DocResult = { status: string; soft: SoftConflict[]; segments: Segment[]; merged: string | null };

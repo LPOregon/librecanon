@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withdrawnNoteFor } from "./screens/Combine";
+import { withdrawnNoteFor } from "../screens/Combine";
 import type { Proposal } from "./snapshot";
 import { dropWithdrawn, isWithdrawn, visibleProposals } from "./select";
 const p = (id: string, over: Partial<Proposal> = {}): Proposal =>

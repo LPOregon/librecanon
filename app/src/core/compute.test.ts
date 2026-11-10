@@ -5,9 +5,9 @@ import { splitlines, type Edit } from "./merge/merge";
 import type { Proposal, SetSnap, Snapshot } from "./snapshot";
 import { articlesTouched, combineSet, procedureFor, wordDelta } from "./compute";
 
-// Same root pattern as merge.test.ts; this file lives in app/src so the
-// relative path to the repo root is one level less deep.
-const root = (p: string) => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+// Same root pattern as merge.test.ts; this file lives in app/src/core so the
+// relative path climbs one more level than it did in app/src.
+const root = (p: string) => fileURLToPath(new URL(`../../../${p}`, import.meta.url));
 const loadSnapshotTest = (): Snapshot =>
   JSON.parse(readFileSync(root("app/public/data/snapshot.json"), "utf-8")) as Snapshot;
 

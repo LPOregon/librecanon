@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Markdown } from "../Markdown";
-import { discardOn401, getAccess } from "../access";
-import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../api";
-import { ensureFresh } from "../edit/save";
-import { mergedLines, mergeEdits, splitlines } from "../merge/merge";
+import { discardOn401, getAccess } from "../core/access";
+import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
+import { ensureFresh } from "../core/edit/save";
+import { mergedLines, mergeEdits, splitlines } from "../core/merge/merge";
 import { Redline } from "../redline";
-import { hashFor, isWithdrawn } from "../select";
-import type { Person, SetSnap } from "../snapshot";
+import { isWithdrawn } from "../core/select";
+import { hashFor } from "../core/route";
+import type { Person, SetSnap } from "../core/snapshot";
 import { BehindBadge, IdChip, StatusChip } from "../ui";
 import { Editor, type EditOpen } from "./Editor";
 

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { articlesTouched, combineSet, procedureFor, wordDelta } from "../compute";
-import { mergedLines, splitlines, type Edit } from "../merge/merge";
-import { groupHunks, fillBlanks, Redline, type RedlineMode } from "../redline";
-import { closeSelection, dropWithdrawn, hashFor, isWithdrawn, type Selection } from "../select";
-import type { Proposal, SetSnap } from "../snapshot";
+import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
+import { mergedLines, splitlines, type Edit } from "../core/merge/merge";
+import { Redline, type RedlineMode } from "../redline";
+import { fillBlanks, groupHunks } from "../core/redline";
+import { closeSelection, dropWithdrawn, isWithdrawn, type Selection } from "../core/select";
+import { hashFor } from "../core/route";
+import type { Proposal, SetSnap } from "../core/snapshot";
 import { BehindBadge, IdChip, ProcBadge } from "../ui";
 import { Editor, EditPopover, type EditOpen } from "./Editor";
 

@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { articlesTouched, procedureFor, type Touched } from "../compute";
-import { splitlines } from "../merge/merge";
-import { hashFor, isWithdrawn, parseHash, visibleProposals } from "../select";
-import type { Proposal, SetSnap } from "../snapshot";
+import { articlesTouched, procedureFor, type Touched } from "../core/compute";
+import { splitlines } from "../core/merge/merge";
+import { isWithdrawn, visibleProposals } from "../core/select";
+import { hashFor, parseHash } from "../core/route";
+import type { Proposal, SetSnap } from "../core/snapshot";
 import { IdChip, ProcBadge, StatusChip } from "../ui";
 
 type TouchedDoc = { docId: string; touched: Touched[] };

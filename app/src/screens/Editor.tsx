@@ -1,11 +1,11 @@
 // Highlight-to-edit editor (Task 4): popover on selection + save flows (SPEC.md §9).
 import { useEffect, useMemo, useState } from "react";
-import { discardOn401, getAccess } from "../access";
-import { editsOf } from "../merge/difflib";
-import { mergeEdits, splitlines } from "../merge/merge";
+import { discardOn401, getAccess } from "../core/access";
+import { editsOf } from "../core/merge/difflib";
+import { mergeEdits, splitlines } from "../core/merge/merge";
 import { Redline } from "../redline";
-import type { Proposal, SetSnap } from "../snapshot";
-import { isShortItem, normalizeBody, splitSentences } from "../edit/split";
+import type { Proposal, SetSnap } from "../core/snapshot";
+import { isShortItem, normalizeBody, splitSentences } from "../core/edit/split";
 import {
   buildFileText,
   defaultStatusId,
@@ -20,7 +20,7 @@ import {
   slugify,
   thirdDegreeWarning,
   type PrSection,
-} from "../edit/save";
+} from "../core/edit/save";
 
 export type EditOpen = {
   /** Quoted selection; matched to a paragraph of the doc, else appended. */

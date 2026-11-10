@@ -15,11 +15,11 @@ import {
   seedBranchesToCreate,
   unknownKeys,
   validateStatuses,
-} from "../admin";
-import { apiFetch, UPDATE_BRANCH_INTERVAL_MS } from "../api";
-import { newBranchFor } from "../edit/split";
-import { b64ToUtf8, defaultStatusId, ensureFresh, prBodyFor, slugify, utf8ToB64 } from "../edit/save";
-import type { SetSnap } from "../snapshot";
+} from "../core/admin";
+import { apiFetch, UPDATE_BRANCH_INTERVAL_MS } from "../core/api";
+import { newBranchFor } from "../core/edit/split";
+import { b64ToUtf8, defaultStatusId, ensureFresh, prBodyFor, slugify, utf8ToB64 } from "../core/edit/save";
+import type { SetSnap } from "../core/snapshot";
 
 const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "branch_prefix", "cycle", "convention", "documents", "statuses", "template"];
 

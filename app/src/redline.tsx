@@ -1,9 +1,9 @@
 // Redline renderer + blanks (M1 read-only). Merge treats blanks as ordinary
 // text (SPEC.md §4); picks substitute at render/export time via fillBlanks.
 import { diffWordsWithSpace } from "diff";
-import type { Segment } from "./merge/merge";
+import type { Segment } from "./core/merge/merge";
 
-export type BlankDef = { label: string; candidates: string[] };
+import { BLANK_SRC, fillBlanks, groupHunks, type BlankDef, type Changed, type Hunk } from "./core/redline";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
 
@@ -17,34 +17,6 @@ export type RedlineProps = {
   onDrop?: (id: string) => void;
   titles: Record<string, string>;
 };
-
-const BLANK_SRC = "\\[\\[([^\\[\\]]+)\\]\\]";
-
-/** Substitute picked blank values; unpicked `[[name]]` markers pass through. */
-export function fillBlanks(lines: string[], picks: Record<string, string>): string[] {
-  const re = new RegExp(BLANK_SRC, "g");
-  return lines.map((line) => line.replace(re, (m, name: string) => (name in picks ? picks[name]! : m)));
-}
-
-type Changed = Exclude<Segment, { kind: "base" }>;
-
-export type Hunk = { segments: Changed[]; baseStart: number; baseEnd: number };
-
-/** Group runs of consecutive changed (edit/conflict) segments into hunks. */
-export function groupHunks(_base: string[], segments: Segment[]): Hunk[] {
-  const hunks: Hunk[] = [];
-  for (const s of segments) {
-    if (s.kind === "base") continue;
-    const last = hunks[hunks.length - 1];
-    if (last && s.base[0] <= last.baseEnd) {
-      last.segments.push(s);
-      last.baseEnd = Math.max(last.baseEnd, s.base[1]);
-    } else {
-      hunks.push({ segments: [s], baseStart: s.base[0], baseEnd: s.base[1] });
-    }
-  }
-  return hunks;
-}
 
 const DEL_FG = "#9a3b00";
 const DEL_BG = "#fdf0e6";

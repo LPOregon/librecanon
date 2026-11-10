@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Proposal } from "./snapshot";
-import { closeSelection, parseHash, hashFor } from "./select";
+import { closeSelection } from "./select";
+import { hashFor, parseHash } from "./route";
 const p = (id: string, parentId?: string) => ({ id, parentId }) as Proposal;
 describe("closeSelection", () => {
   it("drops a redundant ancestor, keeps the child", () => {

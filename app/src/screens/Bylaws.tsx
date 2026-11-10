@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { mergeEdits, splitlines, statusOf } from "../merge/merge";
-import { hashFor } from "../select";
-import type { SetSnap } from "../snapshot";
+import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
+import { hashFor } from "../core/route";
+import type { SetSnap } from "../core/snapshot";
 import { Editor, EditPopover, type EditOpen } from "./Editor";
 import { IdChip, StatusChip } from "../ui";
 

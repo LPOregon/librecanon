@@ -11,7 +11,7 @@ import {
   loadAccess,
   loadAccessFile,
   type AccessMode,
-} from "../access";
+} from "../core/access";
 
 export function Join({ set, mode, onDone }: { set: string; mode: AccessMode; onDone: () => void }) {
   const [name, setName] = useState(() => loadAccess(set)?.name ?? "");
