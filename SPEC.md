@@ -48,7 +48,7 @@ and computing any combination on demand.
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Migrating from React 19: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`. |
-| Slow devices | Viewers may be on cheap phones with slow or patchy connections, and the hall projector may share that network. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. This application must win design awards without crippling slow devices. |
 
 ## 3. Repo layout
 
