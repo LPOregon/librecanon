@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useStore } from "@nanostores/react";
+import { selection } from "../core/state";
 import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
 import { mergedLines, splitlines, type Edit } from "../core/merge/merge";
 import { Redline, type RedlineMode } from "../redline";
@@ -55,7 +57,7 @@ export function withdrawnNoteFor(dropped: string[]): string[] {
 }
 
 export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
-  const [cur, setCur] = useState<Selection>(sel);
+  const cur = useStore(selection);
   const [mode, setMode] = useState<RedlineMode>("redline");
   const [notice, setNotice] = useState(false);
   const [toast, setToast] = useState(false);
@@ -71,15 +73,16 @@ export function Combine({ set, sel }: { set: SetSnap; sel: Selection }) {
     setWithdrawnNote(withdrawnNoteFor(dropped));
     if (dropped.length > 0) {
       const cleaned = { ...sel, ids: kept };
-      setCur(cleaned);
+      selection.set(cleaned);
       window.history.replaceState(null, "", hashFor({ kind: "combine", set: set.id, sel: cleaned }));
     } else {
-      setCur((c) => (JSON.stringify(c) === JSON.stringify(sel) ? c : sel));
+      const c = selection.get();
+      if (JSON.stringify(c) !== JSON.stringify(sel)) selection.set(sel);
     }
   }, [sel, set]);
 
   const write = (next: Selection) => {
-    setCur(next);
+    selection.set(next);
     window.history.replaceState(null, "", hashFor({ kind: "combine", set: set.id, sel: next }));
   };
 

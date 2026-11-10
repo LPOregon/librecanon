@@ -2,6 +2,7 @@
 // The token arrives via init.headers (Task 3 owns storage); this module never
 // stores it and never logs it.
 import { dump, load } from "js-yaml";
+import { rateLimit } from "./state";
 
 export const GITHUB_ACCEPT = "application/vnd.github+json";
 
@@ -17,6 +18,7 @@ export function resetRateState(): void {
   backoff.resetAt = 0;
   backoff.blockedUntil = 0;
   throttle.attempts = 0;
+  rateLimit.set({ ...backoff });
 }
 
 // Consecutive-throttle counter + exponential backoff with cap. The server's
@@ -45,6 +47,7 @@ export function trackLimits(res: Response): void {
     const n = Number(reset);
     if (!Number.isNaN(n)) backoff.resetAt = n * 1000;
   }
+  rateLimit.set({ ...backoff });
 }
 
 export class RateLimited extends Error {
@@ -106,6 +109,7 @@ export async function apiFetch(
     const now = Date.now();
     const retryAt = Math.max(retryAtFrom(res.headers, now), now + retryDelay(throttle.attempts));
     backoff.blockedUntil = retryAt;
+    rateLimit.set({ ...backoff });
     throw new RateLimited(retryAt);
   }
   throttle.attempts = 0;
