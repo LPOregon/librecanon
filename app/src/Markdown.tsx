@@ -6,11 +6,18 @@ export function isExternalHref(href: string | undefined): boolean {
   return /^https?:\/\//i.test(href ?? "");
 }
 
+export function isSafeHref(href: string | undefined): boolean {
+  if (!href) return true;
+  if (isExternalHref(href)) return true;
+  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href);
+}
+
 export function Markdown({ children }: { children: string }) {
   return (
     <ReactMarkdown
       components={{
         a: ({ href, children: linkChildren }) => {
+          if (!href || !isSafeHref(href)) return <span>{linkChildren}</span>;
           if (!isExternalHref(href)) return <a href={href}>{linkChildren}</a>;
           return (
             <a href={href} target="_blank" rel="noopener noreferrer">

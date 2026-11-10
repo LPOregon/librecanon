@@ -4,13 +4,13 @@ Status: draft, 2026-11-09. Target: Svelte 5 (runes), at the current stable versi
 
 ## 1. Inventory
 
-**React lives in 2,300 lines across 11 files.** The other 3,300 lines are pure TypeScript, and none of them changes.
+**React lives in ~2,600 lines across 11 files.** The other ~3,700 lines are pure TypeScript (tests included), and none of them changes.
 
 | File | Lines | Hook calls | Notes |
 |---|---|---|---|
 | `main.tsx` | 104 | 8 | Shell, hash routing, generation check on load and focus, `joinSet()` (pure) |
 | `ui.tsx` | 29 | 0 | 4 chips/badges |
-| `Markdown.tsx` | 26 | 0 | Wraps `react-markdown`; `isExternalHref()` (pure) |
+| `Markdown.tsx` | 33 | 0 | Wraps `react-markdown`; `isExternalHref()`/`isSafeHref()` (pure) |
 | `redline.tsx` | 302 | 0 | `fillBlanks`, `groupHunks` (pure) + `Redline` component |
 | `screens/Bylaws.tsx` | 145 | 5 | |
 | `screens/Join.tsx` | 125 | 11 | |
@@ -29,32 +29,41 @@ Only one test touches React: `Markdown.test.ts`, through `renderToStaticMarkup`.
 - State lives in React `useState` (`main.tsx`, the screens). There is no framework-neutral store.
 - There are no Playwright tests. The only mention is SPEC §18 docs videos, which are not written.
 
-The M2 work in the working tree is also uncommitted: about 20 files, modified and new.
+## 2. Why: cheap phones on bad connections
 
-## 2. Gate: should we migrate now?
+This is in SPEC §2, under "Low-end devices": the budget is ≤ 50 KB of gzipped JS on first load.
 
-Pushback: neither the request nor SPEC gives a reason to migrate. SPEC.md:50 still says React 19. React is working, and the screens are small. Write down the reason (bundle size, contributor preference, or something else) before spending a milestone on this.
+Measured on 2026-11-08, from the M1 build:
 
-If the answer is "later", still do steps 0–3 below. CLAUDE.md requires them anyway, and they make the eventual swap mechanical.
+| Asset | Raw | Gzipped |
+|---|---|---|
+| `index.js` | 377 KB | 116 KB |
+| `snapshot.json` | 60 KB | 13 KB |
+
+The JS is the problem, not the data. These sizes are estimates: `react-dom` is about 60 KB gzipped, and `react-markdown` with its unified/remark stack is roughly 30–40 KB more. The Svelte runtime is a few KB. Most of the 116 KB should go.
+
+Record the before and after numbers in step 6. If the result is over budget, look next at `js-yaml` (is it needed in the browser?) and `diff`.
+
+The plan can be executed now. Steps 1–3 are its first steps, not blockers.
 
 ## 3. Steps
 
 Each step is one commit on branch `svelte-migration`. Steps 0–3 keep React and change no behavior.
 
-### Step 0: Commit M2
+### Step 0: Commit M2 (done)
 
-The migration starts from a clean tree. Never mix the two diffs.
+M2 is in commits `81b2384` and `b346b81`.
 
 ### Step 1: Move pure code into `app/src/core/`
 
 - Move these, with their tests: `merge/`, `edit/`, `compute.ts`, `select.ts`, `snapshot.ts`, `api.ts`, `access.ts`, `admin.ts`, `harness.ts`.
 - Split the pure functions out of `.tsx` files:
   - `redline.tsx`: `fillBlanks`, `groupHunks` and the types go to `core/redline.ts`.
-  - `Markdown.tsx`: `isExternalHref` goes to `core/markdown.ts`.
-  - `main.tsx`: `joinSet` goes to `core/route.ts`, next to `parseHash` and `hashFor`.
+  - `Markdown.tsx`: `isExternalHref` and `isSafeHref` go to `core/markdown.ts`.
+  - Route helpers go to `core/route.ts`: `parseHash`/`hashFor` out of `select.ts`, `joinSet` out of `main.tsx`.
 - Fix the imports.
 
-Check: `grep -r "react" src/core` returns nothing, and `npm test` plus `npm run typecheck` pass.
+Check: `grep -rn "from ['\"]react" src/core` returns nothing, and `npm test` plus `npm run typecheck` pass.
 
 ### Step 2: Move state out of React
 
@@ -66,8 +75,8 @@ Check: `grep -r "react" src/core` returns nothing, and `npm test` plus `npm run 
   - `rateLimit`
   - `snapshot`
 - Move the `checkGenerations` and focus listener from `Shell`'s `useEffect` into an `init()` in core.
-- React reads the atoms through `useStore` from `@nanostores/react`. This is a temporary dev dependency, deleted in step 5.
-- Screen-local UI state, such as form fields and open/closed toggles, stays local. Only the four kinds of state CLAUDE.md names move.
+- React reads the atoms through `useStore` from `@nanostores/react`. This is a temporary dev dependency, deleted in step 6 with the last `.tsx` file.
+- Screen-local UI state, such as form fields and open/closed toggles, stays local. Only shared state moves: `route`, `selection`, `joined`, `rateLimit`, `snapshot`.
 
 ### Step 3: Playwright safety net (SPEC §18)
 
@@ -80,7 +89,7 @@ Check: `grep -r "react" src/core` returns nothing, and `npm test` plus `npm run 
   - Join: enter the passphrase. Mock the API with `page.route`.
   - Editor: edit and save, with the API mocked.
   - Admin: the main action, with the API mocked.
-- Add one spec for the no-raw-HTML rule: a PR body containing `<img onerror>` renders as text.
+- Add one spec for the no-raw-HTML rule: a PR body containing `<img onerror>` renders as text; `javascript:` links render with no `href`; the §10 CSP meta is present.
 - Select elements by role and text, never by component structure, so the specs pass on both frameworks.
 - Make these specs double as the docs-video scripts where possible, since SPEC §18 already wants those.
 
@@ -89,13 +98,15 @@ Check: everything is green on React. Commit.
 ### Step 4: Swap the toolchain
 
 - Add `svelte`, `@sveltejs/vite-plugin-svelte` and `svelte-check`.
-- Remove all six React dependencies (and `@nanostores/react` in step 5).
+- Remove all six React dependencies (and `@nanostores/react` in step 6, with the last `.tsx` file).
 - `vite.config.ts`: use the svelte plugin.
 - `tsconfig`: drop the `jsx` settings.
 - `typecheck` script: run `svelte-check` in addition to `tsc`.
 - Vitest: core tests need nothing. Component tests use `svelte/server`'s `render`.
 
 ### Step 5: Port the components, leaves first
+
+Gate: do not start step 5 until the SPEC §20 renderer and CSP decisions are in (href allowlist, no `{@html}`, CSP meta shipped + Playwright escape test).
 
 The order is `ui` → `Markdown` → `Redline` → Bylaws → Join → Proposals → Proposal → Editor → Admin → Combine → `App.svelte` + `main.ts`.
 
@@ -121,7 +132,7 @@ The branch does not run between the first screen and `App.svelte`. That's accept
 **Markdown (the one design decision):**
 - No `{@html}` anywhere. `marked` + `DOMPurify` + `{@html}` would bring raw HTML back in through the one door CLAUDE.md closes.
 - Instead, parse with `mdast-util-from-markdown`. It's already in `node_modules` as a dependency of `react-markdown`, so promote it to a direct dependency.
-- Render the tree with a recursive `Markdown.svelte` covering paragraph, heading, text, emphasis, strong, delete, inlineCode, code, link (through `isExternalHref`: `rel="noopener noreferrer" target="_blank"` on external links), list/listItem, blockquote, break and thematicBreak.
+- Render the tree with a recursive `Markdown.svelte` covering paragraph, heading, text, emphasis, strong, delete, inlineCode, code, link (through `isExternalHref`/`isSafeHref`: `rel="noopener noreferrer" target="_blank"` on external links, unsafe schemes render as text with no `href`), list/listItem, blockquote, break and thematicBreak.
 - Any `html` node renders as escaped text. Unknown nodes render their children.
 - Port the `Markdown.test.ts` cases to `svelte/server`. Add a test that raw `<script>` comes out as text.
 - `shortcut:` no GFM tables unless SPEC needs them. Add `mdast-util-gfm` if PR bodies use tables.
@@ -132,6 +143,15 @@ The branch does not run between the first screen and `App.svelte`. That's accept
 - Update SPEC.md:50 (Stack) and CLAUDE.md (the React wording becomes Svelte).
 - Note the move in HANDOFF.
 
+### Step 7: Design pass, after merge (SPEC §8 "Visual design")
+
+The app has no stylesheet today: no CSS files, plus 10 inline `style=` attributes, mostly in `redline.tsx`. Do it after the migration merges, so the port stays behavior-preserving.
+
+- Grow `src/tokens.css` from the Proposals screen: start with the palette and type/scale tokens it needs (`oklch()`, `light-dark()`, `clamp()`), add space and radius tokens when a later screen needs them. Import it once in `main.ts`.
+- Style each screen with its scoped `<style>`, replacing the inline `style=` attributes with classes.
+- Design one screen fully first: Proposals, the most-used screen. Review it on a real low-end Android phone and on a projector before doing the rest.
+- Add a Playwright check for `prefers-color-scheme: dark` and for 360 px width with no horizontal scroll.
+
 ## 4. Verification (before merge)
 
 - [ ] `npm --prefix app test` passes, and all core tests are unchanged.
@@ -139,12 +159,14 @@ The branch does not run between the first screen and `App.svelte`. That's accept
 - [ ] The Playwright suite passes. It's the same specs that passed on React in step 3.
 - [ ] `uv run tools/check_seed.py …` matches both fixture sets. Merge output must be unchanged.
 - [ ] `grep -rn "{@html" app/src` finds nothing.
-- [ ] `grep -rn "react" app/src app/package.json` finds nothing.
-- [ ] Bundle size from `vite build` is recorded before and after.
+- [ ] `grep -rn "from ['\"]react\|react-markdown\|@nanostores/react" app/src app/package.json` finds nothing.
+- [ ] Bundle size from `vite build` is recorded before and after. JS is ≤ 50 KB gzipped.
+- [ ] No webfont or CSS framework appears in the network log.
+- [ ] A Lighthouse mobile run (Slow 4G, CPU throttled) is recorded.
 - [ ] The Pages workflow still builds, and it still never checks out PR code.
 
 ## Risks
 
 - **Combine (529 lines, 21 hooks)** is where `useEffect` → `$effect` timing differences will show up. Port it last, and lean on its Playwright spec.
 - **The custom Markdown renderer** is new security-relevant code. It needs the escape test before merge.
-- **Uncommitted M2 work:** don't start until it's committed.
+- **The size estimate is unverified.** Rebuild the React bundle before step 1 to get a current baseline. The 116 KB number is from M1, and M2 added code.

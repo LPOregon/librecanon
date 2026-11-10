@@ -47,7 +47,8 @@ and computing any combination on demand.
 | Text format | Markdown, one sentence per line (§4). |
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
-| Stack | Vite, React 19, TypeScript, Vitest. Hash routing. No UI framework required. |
+| Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Migrating from React 19: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`. |
+| Low-end devices | Viewers may be on cheap phones with slow or patchy connections. Every dependency and byte must earn its place. Budget: ≤ 50 KB gzipped JS on first load; the snapshot is fetched once and shown before any API call. Measure with `vite build` on every release. |
 
 ## 3. Repo layout
 
@@ -592,6 +593,36 @@ each poll freely would exhaust it. So:
 ## 8. Screens
 
 Hash routes. Every screen works at phone width and on a projector.
+
+### Visual design
+
+The interface should look current, but its cost goes in CSS, never in bytes or JS. The §2 low-end budget wins every conflict.
+
+- **Plain CSS only.**
+  - One `tokens.css` holds custom properties for color, space, type scale and radius. Svelte scoped styles cover the rest.
+  - No CSS framework, no icon font and no animation library.
+- **No webfonts.**
+  - Use the system font stack (`system-ui`), plus `ui-monospace` for IDs.
+  - Inline SVG for the few icons.
+- **Color.**
+  - Define the palette in `oklch()`, with light and dark themes through `light-dark()` and `color-scheme`.
+  - Redline colors pass WCAG AA contrast in both themes, and never rely on color alone. Insertions are underlined and deletions struck through, as §6 already specifies.
+- **Layout.**
+  - Mobile first, with fluid type and spacing through `clamp()`.
+  - Container queries make components such as the proposal row and the redline adapt to their space, not the viewport.
+  - Touch targets are at least 44 px.
+  - The projector view gets large type, not a separate layout.
+- **Motion.**
+  - Use subtle transitions on state changes only.
+  - Route changes get same-document view transitions where supported.
+  - Respect `prefers-reduced-motion`.
+- **Support floor.**
+  - The core look uses only Baseline "widely available" features.
+  - Newer features (view transitions, `@starting-style`, anchor positioning) are progressive enhancement. Without them the page is still complete, just plainer.
+- **Perceived speed** matters more than looks on a bad connection.
+  - Paint the app shell immediately, with a skeleton for snapshot loading.
+  - Make no layout shift when data arrives.
+  - Show clear offline and rate-limit states, never a blank screen.
 
 1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata).
    Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
@@ -1401,3 +1432,96 @@ get `origin: floor` and are created as proposals with their adopted text.
   (§10); stale approvals are dismissed if the PR changes. Merging tags
   `adopted-<set>-<YYYY-MM-DD>` and publishes a **"Bylaws as amended <date>"** edition (§18),
   which serves as the promulgation document where the bylaws require one.
+
+## 20. Threat model
+
+Inventory: §10 (passphrase, token, identity), §7 (snapshot build + triggers), §5
+(status markers, fold, rebase/Update). All PR-controlled strings — titles, branch
+names, bodies, comments, status notes, labels — and all repo text that lands in the
+snapshot (PR titles, `proposer`/`by:` claims, body sections, edition notes, minutes
+excerpts) are **untrusted input**. Viewers are unauthenticated; members share one
+bot token; the adopted text on `main` is the asset that must not move without two
+human approvals.
+
+### Spoofing
+
+- Names are claims; only the GitHub account is evidence (§10). The build honors a
+  status marker only from a listed bot or a Write-access account (`author_association`
+  OWNER/MEMBER); any other marker renders as an ordinary comment. Key accounts by
+  numeric `id`, not login.
+- A passphrase holder can write any name into metadata, comments and commit messages
+  (including someone else's). Small committees accept this; larger bodies use
+  `personal-token` mode (§15), where the account is the evidence and no marker is written.
+- `ghost` (deleted account) shows as "former account", unverified.
+
+### Tampering
+
+- `main` is protected by a ruleset: PR + 2 approving reviews from Write-access humans,
+  stale approvals dismissed, no bypass actors; the bot is never a bypass actor. The bot
+  authors every passphrase-mode PR, and GitHub forbids self-approval, so shared-token
+  writes cannot reach `main` without human review (acceptance 6).
+- PR bodies are editable by anyone with Write access; `proposer` stays a claim and the
+  body never counts as the author's words. Editions freeze their inputs at publish time
+  (§18) so later edits cannot rewrite a published edition.
+- The snapshot/workflow layer: `pull_request_target` runs in `main` context, **never
+  checks out PR code**, reads everything through the API with `GITHUB_TOKEN`. No
+  PR-controlled string (title, branch, body, label) is interpolated into a shell
+  command or workflow `run:` block; pass values via env/inputs and quote. The instance
+  workflow runs only the pinned engine release after SHA-256 verification (§15).
+
+### Repudiation
+
+- Every write leaves GitHub history: PR authors, comments, labels, merges. Commit
+  `author`/message names are claims until the §15 attribution check confirms what the
+  contents API records reliably. Proposal pages show commit history as claims.
+
+### Information disclosure
+
+- Drafts are public by design. `access/<set>.json` is public, so the passphrase is the
+  only protection against offline guessing: $\ge$ 5 random words (diceware), PBKDF2-SHA256
+  600,000 iterations / 16-byte salt / AES-256-GCM enforced on both ends (`make_access.py`
+  refuses fewer; `decryptAccess` rejects any other `kdf`/`iter`). Assume guessing scales
+  with attacker budget: rotate on leak or membership change, expiry (`convention + 60d`)
+  is only a backstop, Close cycle revokes the token and deletes the file.
+- Token handling: sent only to `https://api.github.com`, never logged or rendered;
+  stored in `localStorage` only with "Remember this device", else memory; "Leave" clears
+  both. Generation check (SHA-256 of `ct`) plus 401 handling discard cached credentials;
+  viewing is unaffected throughout. Token-expiry emails forward to the admin (§10).
+- Errors shown to members never include raw GitHub output (post-expiry Join/save
+  messages name the date, not the API error).
+
+### Denial of service
+
+- Viewers make zero API calls (snapshot only). Members share the bot's 5,000/hour plus
+  secondary limits: live reads only for just-written proposals and explicit Refresh,
+  `per_page=100`, below 10% remaining stop live reads, 403/429 back off with the
+  `retry-after` → reset → +60 s rule and fall back to snapshot + banner (§7).
+- One unreadable proposal is skipped into `skipped`, never a failed build; a bad
+  `broker.yml`/`config.yml`/`access/*.json` fails CI before deploy, keeping the previous
+  site up (§15).
+
+### Elevation of privilege
+
+- Bot token scope (fine-grained, this repo only): Contents read/write, Pull requests
+  read/write, Issues read/write, Metadata read. No Workflows permission, so it cannot
+  change workflow files. A holder can create/edit branches (anyone's), open/close PRs,
+  comment, label and fold adopted amendments — but cannot touch `main` (§10 ruleset),
+  cannot change access without the admin's personal token (committed via PR), and cannot
+  mint tokens.
+- Revocation: delete the token on GitHub for immediate lockout; replace-token keeps the
+  passphrase, rotate-passphrase replaces both; both flip the `ct` fingerprint so old
+  devices drop to Join.
+- Renderer is the privilege boundary for theft: untrusted Markdown (bodies, comments,
+  titles rendered as text) must not execute script or exfiltrate the cached token.
+  Decisions, locked before the Svelte port (plan step 5):
+  - One Markdown component owns the no-raw-HTML rule: no `rehype-raw`, no `{@html}`;
+    `html` AST nodes render as escaped text, unknown nodes render children only.
+  - `href` allowlist: `http(s)` (new tab + `rel="noopener noreferrer"`) and relative /
+    hash links only; anything else (`javascript:`, `data:`, `vbscript:`) renders as text
+    with no `href`. (Enforced in `Markdown.tsx` by `isSafeHref`, including the empty string
+    `react-markdown` leaves after stripping a dangerous scheme; carry it over to `Markdown.svelte`.)
+  - CSP meta ships with the app (`default-src 'self'; connect-src 'self'
+    https://api.github.com; img-src 'self' data:; style-src 'self' 'unsafe-inline';
+    script-src 'self'`, §10). Currently missing from `app/index.html`; add it and assert
+    it in the no-raw-HTML Playwright spec.
+

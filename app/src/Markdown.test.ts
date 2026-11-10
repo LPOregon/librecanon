@@ -26,4 +26,11 @@ describe("Markdown", () => {
     const html = renderToStaticMarkup(createElement(Markdown, { children: "<script>alert(1)</script>" }));
     expect(html).not.toContain("<script>");
   });
+  it("strips unsafe schemes with no href", () => {
+    for (const href of ["javascript:alert(1)", "data:text/html,<h1>x</h1>", "vbscript:msgbox(1)", "JAVASCRIPT:alert(1)"]) {
+      const html = renderToStaticMarkup(createElement(Markdown, { children: `see [text](${href})` }));
+      expect(html).not.toContain("href=");
+      expect(html).toContain("text");
+    }
+  });
 });
