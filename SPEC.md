@@ -7,9 +7,8 @@ A small web app for platform and bylaws committees to draft, compare and combine
 both between meetings and on a projector during them. Proposals live as git branches and
 pull requests in a GitHub repo; the app is a static Svelte site (§15). Committee
 members never touch GitHub: they sign in with an emailed code and the instance's Worker writes
-for them (§10 Write broker; decided 2026-11-11, to build). The shared-passphrase mode built
-earlier is being removed. The two
-certifying officers are the one exception, and only to certify results (§19).
+for them (§10). Only the admin, who sets the instance up and imports adopted text, needs a
+GitHub account.
 
 Name: **LibreCanon**. Visual reference: the "LibreCanon mockup" design canvas on
 claude.ai (combine workspace, proposal list, proposal detail, projector mode, editing).
@@ -42,14 +41,14 @@ the labels.
 | Decision | Choice |
 |---|---|
 | Storage | GitHub only. No database. The one piece of server code is the instance's Worker, which brokers members' writes and stores nothing (§10 Write broker; decided 2026-11-11, replacing "no server"). |
-| Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, bot and passphrase (§15). Nothing is LPO-specific in the engine. |
+| Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, members file and GitHub App (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One branch + one pull request. |
 | Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
 | Hosting | Cloudflare (a Worker serving static assets) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | No account. Read from a static snapshot (§7). |
-| Committee members | No GitHub account needed. Decided: sign in through Cloudflare Access (emailed code); the Worker holds the GitHub credential and writes for them, so identity and roles are real (§10 Write broker; to build). The earlier shared-passphrase mode is removed (decided 2026-11-11; its code is still present until the removal is done). Someone with a GitHub account can also act as themselves (`personal-token`, §15). |
-| Admin | Uses a personal fine-grained token for setup and for merging to `main`. |
-| Discussion | In the app: comments are posted as PR comments, with the member's name (§9, §10). |
+| Committee members | No GitHub account. They sign in through Cloudflare Access with an emailed code; the instance's Worker holds the GitHub credential and writes for them, so identity and roles are real (§10). Someone with a GitHub account can also act as themselves (`personal-token`, §15). |
+| Admin | Flagged in the members file (§10). Imports adopted text and changes configuration through the Worker; uses a personal GitHub token only for first setup. |
+| Discussion | In the app: comments are posted as PR comments, with the member's assigned name (§9, §10). |
 | Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
 | Procedure model | Robert's Rules (LPO Art. XIX adopts the current RONR). §5. |
 | Text format | Markdown, one sentence per line (§4). |
@@ -70,13 +69,10 @@ texts/<set>/<file>.md      current adopted text (base) of each document in the s
                            per `documents:` entry of config.yml
 texts/<set>/config.yml     set metadata, current cycle, `documents:` with each one's rules
 librecanon.yml            (instance repos only, §15) instance configuration; this engine repo has none
-access/<set>.json          passphrase-encrypted bot token for the current committee; written by
-                           Admin › Committee access, so absent from this repo
+members.yml                (instance repos only) names, roles and email fingerprints (§10)
 reports/<set>/<cycle-slug>/front.md          report front matter: cover letter, members, process (§18)
 reports/<set>/<cycle-slug>/editions/<slug>.yml an edition's record, written when published (§18)
 reports/<set>/<cycle-slug>/editions/<slug>/    its PDFs and edition.json, rendered by editions.yml (§18)
-reports/<set>/<cycle-slug>/results.yml         convention results, built from the minutes (§19)
-reports/<set>/<cycle-slug>/minutes/            the convention minutes, draft and approved (§19)
                            (these live on the branch `reports/<set>/<cycle-slug>`, not on main)
 docs/                      (to build) end-user docs; docs/videos/*.spec.ts record the clips (§18);
                            docs/superpowers/ holds the working plans
@@ -86,7 +82,6 @@ fixtures/<set>/            <doc>/<id>.md (each proposal's full text of each docu
 tools/bylaws2md.py         PDF text -> Markdown importer (pdftotext -layout input)
 tools/check_seed.py        seed validator + reference merge; regenerates fixtures
 tools/test_merge.py        self-check of the reference merge on cases the seed does not reach
-tools/make_access.py       encrypts the bot token with a passphrase (§10)
 tools/build_snapshot_local.py  builds data/snapshot.json from the seeds (dev, tests, current deploy)
 tools/test_redact.py       self-check of --redact-authors (§15, Visibility)
 tools/reset_sandbox        (to build) resets a dev/test instance (§15)
@@ -102,13 +97,14 @@ app/scripts/build-snapshot.ts runs the reader in CI (`npm run snapshot:api`) and
 tools/seed_repo.py         seeds a dev instance repo with one PR per proposal (§12)
 tools/compare_snapshots.py the reader's parity check against the seed-built snapshot (§7, §13)
 .github/workflows/deploy.yml snapshot + build + deploy to Cloudflare (§15)
+app/worker/                the site Worker's script: `/api/*`, the write broker (§10)
 workers/dispatch/          Cloudflare Worker cron that fires `repository_dispatch` (§15)
 HANDOFF.md                 notes for the next session
 .github/workflows/editions.yml (to build) renders an edition's PDFs on its tag (§18)
 ```
 
-`main` always holds the **currently adopted** bylaws. It changes only when an adopted
-package is merged after a convention, or when a set is imported.
+`main` always holds the **currently adopted** text. It changes only when an admin imports a
+document: at setup, and after a convention (§19).
 
 ## 4. Text conventions
 
@@ -210,7 +206,7 @@ v: 1
 id: "4.1"
 set: lpo
 cycle: "2027"
-proposer: Jane Doe          # a claim, written only when the member joined with the passphrase (§10)
+proposer: Jane Doe          # written by the Worker from the member's sign-in (§10)
 alternatives: ["4.0"]       # optional; must be symmetric
 report_number: "10"         # optional; position in a report, sorted naturally (§17)
 origin: "Proposal 10, 2024 report"   # optional; a carried-over proposal (§17)
@@ -259,23 +255,24 @@ statuses:
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
   - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true }
   - { id: rejected, label: Rejected, applies_to: [amendment] }
-  - { id: adopted-on-floor, label: Adopted on the floor, applies_to: [amendment], enables_fold: true }
-  - { id: failed-on-floor, label: Failed on the floor, applies_to: [amendment] }
   - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true }
 ```
 
 - `applies_to`: a proposal is a PR based on `main`, an amendment one based on a proposal.
 - Roles, each optional: `default` (the status a new PR starts in; one per kind), `in_package`
   (proposals in it form the committee's package: "Select package", the Notice, §8),
-  `carry_forward` (Close cycle offers to carry these into the next cycle, §17) and
+  `carry_forward` (New term offers to carry these into the next cycle, §19) and
   `enables_fold` (an amendment in it shows "Fold into #parent").
 - An `id` is lowercase letters, digits and hyphens, unique in the list: it appears in GitHub
   label names. The PR carries the label `status:<id>`, which mirrors the newest history entry.
-- PR statuses record the committee's stage; after the convention `results.yml` is authoritative
-  for what passed (§19). Reconciliation sets `adopted-on-floor` and `failed-on-floor` on floor
-  amendments. Carry-forward sets `ratify` on a first-passage item (§19); it is not the kind's
-  `default`, which is where a new PR starts.
-- Setting a status posts a comment (by the token's account, §10): a `<!-- status ... -->`
+- PR statuses record the committee's stage. What the convention adopted is the text the
+  organization publishes (§19); a config may add outcome statuses ("adopted at convention",
+  "failed", "not reached") for the record. Carry-forward sets `ratify` on a first-passage item
+  (§19); it is not the kind's `default`, which is where a new PR starts.
+- A status may be **reserved**: `roles: [chair]` on its definition means only that role may
+  record it (§10). Without `roles`, any `member` or `chair` may. LPO reserves `recommended`,
+  `not-recommended`, `adopted` and `rejected` for the chair.
+- Setting a status posts a comment (by the instance's App, or the person's own account in `personal-token` mode, §10): a `<!-- status ... -->`
   marker, versioned like the PR block (§15), holding the `Recorded` fields (§7), then a
   readable line.
 
@@ -315,13 +312,13 @@ statuses:
   fewer signers shows "Needs N more signers" and is not printed as a minority report (§18).
   With a roster (`members.yml`, §10), each signer must be on it; when the `for` proposal has a roll call,
   a signer not recorded as voting against it is flagged, not refused.
-- The build honors a status marker only on a comment authored by a listed bot (`bots`, §10) or by an account whose permission on the repo is `write` or `admin` (`GET /collaborators/{login}/permission`, the highest grant across repo, teams and organization; `maintain` counts as write). `author_association` is not used: GitHub defines MEMBER by organization membership alone, so a read-only member would pass. A marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The app's Set-status action always posts as the token account, which satisfies this rule in both modes.
+- The build honors a status marker only on a comment authored by the instance's App (listed under `bots`, §10) or by an account whose permission on the repo is `write` or `admin` (`GET /collaborators/{login}/permission`, the highest grant across repo, teams and organization; `maintain` counts as write). `author_association` is not used: GitHub defines MEMBER by organization membership alone, so a read-only member would pass. A marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The Worker posts as the App, which is listed; a `personal-token` user must have write permission.
 - **Fold in:** only an amendment whose status has `enables_fold` shows "Fold into #parent",
   which merges its PR into the parent's branch (`PUT /pulls/{n}/merge`). Folded amendments
   show in the parent's history ("includes #4.0.a1, adopted 2026-11-08").
 - A PR closed without merge = withdrawn, except `cycle-closed` (closed at cycle close: shown in
-  the past cycle's view, not the Withdrawn filter) and merged PRs (folded amendments, certified
-  packages — never withdrawn). Withdrawn overrides the status label for display and selection:
+  the past cycle's view, not the Withdrawn filter) and merged PRs (folded amendments — never
+  withdrawn). Withdrawn overrides the status label for display and selection:
   the PR appears only under the Withdrawn filter (not All, not its stale status), cannot be
   selected in Combine (drops out of a shared-link selection with a "#x was withdrawn" notice),
   and never shows conflicts with other proposals. Its page stays reachable by direct link with a
@@ -522,8 +519,8 @@ type Snapshot = {
     proposals: Array<{
       id: string; title: string; number: number; url: string;
       state: "open" | "closed"; merged: boolean;
-      author: Person;                  // who opened the PR: evidence (§10)
-      proposer?: string;               // the name claimed in the PR block (§10)
+      author: Person;                  // who opened the PR (§10)
+      proposer?: string;               // the name in the PR block: Worker-attested when the App wrote it (§10)
       cycle: string;
       labels: string[];
       status?: string;                 // id in config.statuses: the newest history entry, else the kind's default
@@ -548,10 +545,7 @@ type Snapshot = {
     }>;
     skipped: Array<{ number: number; reason: string }>;  // PRs whose block could not be read (§15)
     editions: Array<{ slug: string; name: string; date: string; publishedBy: string;
-                      notes?: string; url: string }>;       // §18; publishedBy is a claim (§10)
-    results?: Results;                                      // §19
-    minutes?: { status: "draft" | "approved"; approved?: string };   // §19
-    changes: Array<{ kind: "first-passage" | "scheduled"; branch: string; effective?: string; pr?: number }>;  // §19
+                      notes?: string; url: string }>;       // §18; publishedBy is the member's assigned name (§10)
   }>;
 };
 ```
@@ -563,8 +557,7 @@ type SetConfig = {
   v: number;                       // absent in the file means 1
   id: string; name: string; short: string;
   cycle: string;                   // display text; cycle_slug is derived from it (§11)
-  convention?: { name: string; date: string };   // sets the access-token expiry (§10)
-  access_expires?: string;         // optional override of that expiry (§10)
+  convention?: { name: string; date: string };   // shown to members; drives reminders (§11)
   source?: string; branch_prefix?: string;
   statuses: StatusDef[]; template: TemplateEntry[];       // §5
   documents: Array<{
@@ -579,12 +572,13 @@ type Rule = { articles?: string[]; label: string; detail?: string };
 type StatusDef = {
   id: string; label: string; applies_to: Array<"proposal" | "amendment">;
   default?: boolean; in_package?: boolean; carry_forward?: boolean; enables_fold?: boolean;  // §5
+  roles?: Array<"member" | "chair">;   // who may record it; absent means member or chair (§5, §10)
 };
 type TemplateEntry = { heading: string; role?: "rationale" | "proviso" | "notes"; required?: boolean };
 
-// A person on a record (§10). `verified`: the account is the evidence, because it is neither a
-// listed bot nor of type Bot. `name` is the claimed name for an unverified record, the profile
-// name (else the login) for a verified one. A deleted account is { name: "former account",
+// A person on a record (§10). `verified` with a `login`: a GitHub account acting as itself; `name`
+// is its profile name (else the login). `verified` without a `login`: a member whose name the
+// Worker attested from their sign-in. Unverified: anything else, shown as the account is. A deleted account is { name: "former account",
 // login: "ghost", verified: false }.
 type Person = { name: string; login?: string; id?: number; verified: boolean };
 
@@ -598,22 +592,6 @@ type Recorded = {
 };
 type StatusEntry = { status: string } & Recorded;
 
-// results.yml as data (§19). It is authoritative for what passed; PR statuses are the stage.
-type Results = {
-  v: number;
-  proposals: Array<{
-    id: string;
-    outcome: "adopted" | "adopted-as-amended" | "failed" | "not-reached" | "withdrawn" | "referred" | "postponed";
-    stage?: "passed-first" | "adopted";
-    vote?: { tally: { yes: number; no: number; abstain: number }; threshold: string; met: boolean };
-    floor_amendments: Array<{ instruction: string; edits: Array<{ doc?: string; find: string; replace: string }>;
-                              vote?: { tally: { yes: number; no: number; abstain: number }; met: boolean };
-                              minutes_ref?: string; adopted: boolean }>;
-    effective?: string;            // a date, or "on adjournment"
-    minutes_ref?: string;
-    origin?: "floor";
-  }>;
-};
 ```
 
 The UI shows "Updated <relative time>" from `generatedAt`. `data/version.json` is deployed beside
@@ -671,10 +649,9 @@ request. To measure on the sandbox before relying on it: that validating the sig
 one proposal fit the free plan's 10 ms of compute per request. (To build: no screen calls it yet.
 In `personal-token` mode the app runs the same single-proposal read itself.)
 
-**Rate budget.** GitHub's authenticated limit is per *user*: every member using the
-passphrase shares the bot account's 5,000 requests/hour, and its secondary limits (900
-points/minute; 80 content-creating requests/minute and 500/hour). A meeting where ten members
-each poll freely would exhaust it. So:
+**Rate budget.** All members' writes and live reads go through the instance's App, which has one
+rate limit (and GitHub's secondary limits: 900 points/minute; 80 content-creating requests/minute
+and 500/hour). A meeting where ten members each poll freely would exhaust it. So:
 - The snapshot stays the default read path even when unlocked. Live reads happen only (a) for
   the proposals the member just wrote, and (b) on an explicit "Refresh now" — not on a timer.
   If polling is ever added: one request per 60 s at most, visible tabs only, only `pulls?
@@ -686,11 +663,11 @@ each poll freely would exhaust it. So:
 - On 403/429: stop all non-essential calls; honour `retry-after`, else `x-ratelimit-reset`,
   else wait 60 s, then exponential backoff with a retry cap (GitHub warns that continuing
   while limited can get the integration banned). Fall back to **read-only from the snapshot**
-  with a banner ("GitHub is rate-limiting the committee account; viewing is unaffected;
+  with a banner ("GitHub is rate-limiting this committee's writes; viewing is unaffected;
   saving resumes at hh:mm"). Unsaved edits stay in the editor (in memory + `localStorage`
   draft) until they can be saved.
-- `personal-token` instances have one budget per member and are less exposed, but use the
-  same code path.
+- The Worker tracks the budget and returns the same states to the app. `personal-token` users
+  have one budget each and are less exposed, but use the same rules.
 
 ## 8. Screens
 
@@ -741,18 +718,15 @@ The interface should look current, and its cost goes in CSS first — bytes and 
    Fold in (statuses with `enables_fold`), Withdraw.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the screen is labelled with the document's `kind`, e.g. Bylaws or Platform) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
-5. **Join** `#/join` — name + passphrase (§10). Shown when a member first tries to change
-   anything.
+5. **Join** `#/join` — the permanent-record notice (§10), and in `personal-token` mode the token
+   field. Shown when a person first tries to change anything.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest.
-7. **Results** `#/<set>/results` — convention results, imported from the minutes and
-   reconciled (§19).
-8. **Admin** `#/<set>/admin` — committee access (create, replace token, rotate passphrase);
-   import a document; seed; configuration check; publish an edition; minutes and
-   reconciliation; close cycle (§10, §11, §15, §18, §19). Each action says what it needs: the
-   admin's personal token for imports, committee access and close, and the members' passphrase
-   for publishing an edition and entering results.
+7. **Admin** `#/<set>/admin` — the committee's list (add, remove, change roles: the chair for
+   their set, an admin for any); and for an admin: import a document, seed, configuration
+   check, and New term (§10, §11, §15, §19). An action a person's role does not allow is not
+   shown, and the Worker refuses it regardless.
 
 Report, Composite and the formal Notice are published as **editions** (§18); the Export menu
 links to the latest edition and to "Publish an edition".
@@ -814,8 +788,10 @@ publishes.
   selected word into `[[X]]` and asks for a label and candidate values.
 - **Save** re-splits the paragraph into sentence lines and normalizes blank lines (§4),
   rejects no-op changes, then:
-  create branch from the base head (`POST /git/refs`), commit (`PUT /contents/{path}` with the
-  current blob `sha`), open PR (`POST /pulls`) with title and §5 body, add the default label.
+  the Worker (or the app itself in `personal-token` mode) creates the branch from the base head
+  (`POST /git/refs`), commits (`PUT /contents/{path}` with the current blob `sha`), opens the PR
+  (`POST /pulls`) with title and §5 body, and adds the default label. The proposal's id is the
+  next working letter (§5), assigned at this point.
   Commit message: `#<id> <title> — proposed by <name> via LibreCanon`.
 - **Edit an existing proposal:** same flow on its text; commit to its branch with the known
   `sha`. A 409 means someone else changed it: reload and show the difference. Title/body via
@@ -828,280 +804,230 @@ publishes.
 
 ### Comments
 
-- **Comment** posts a PR comment (by the bot in passphrase mode, by the member's own account
-  otherwise):
+- **Comment** posts a PR comment (by the App through the Worker, or by the person's own account
+  in `personal-token` mode):
   `<!-- by: Jane Doe -->` + `> quoted selection` (when there is one) + the comment.
-  The marker is written only when the member joined with the passphrase, and the build honors
-  it only on a comment by a bot account (§10); any other comment shows its GitHub author.
+  The Worker writes the marker from the member's sign-in; the build honors it only on a comment
+  by the instance's App (§10). Any other comment shows its GitHub author. An `alternate` or
+  `nonvoting` member may comment and do nothing else.
 - Comments render through the single Markdown component, no raw HTML (§10, §20).
 
 ### Status
 
-"Set status" (proposals and amendments alike): pick a status that applies to the kind, then
+"Set status" (proposals and amendments alike): pick a status that applies to the kind and that the
+person's role may record (§5), then
 optionally a note, a tally or a roll call (each member's vote, §5) and a ballot reference; posts
 the status comment and sets the label (§5). Shows who recorded it and when, and the roll when
 there is one. The app records results; it does not run ballots.
 
 ## 10. Access and security
 
-### Write broker (decided 2026-11-11; design pending, not built)
+Members write through the instance's Worker, the **write broker** (`access: worker`, the
+default). Someone with a GitHub account can instead act as themselves (`access: personal-token`,
+§15). Status: the sign-in check is built and proved (below); the write endpoints, the members
+file and the GitHub App are to build, and until they exist writes are made in `personal-token`
+mode.
 
-**Passphrase mode is removed** (decided 2026-11-11). The write broker is the way members write;
-`personal-token` (§15) remains for people acting with their own GitHub account. The subsections
-after this one (Committee passphrase, Expiry and rotation, What a passphrase holder can and cannot
-do) describe the removed mode and stay only until its code is deleted and this section is
-rewritten around the broker; Identity and attribution, and General, still apply. Why it went: it
-needed a second GitHub account for a bot, usually an organization, and a token re-issued yearly; it
-was sound only on a public repo, where a ruleset protects `main`; and its names were self-typed.
-It had more GitHub setup than the broker and saved only the Cloudflare account. The broker:
+### The write broker
 
-- The site is already a Cloudflare Worker serving static assets (§15). It gains an API route
-  (`run_worker_first` for `/api/*`); every other path stays a static asset.
-- A member signs in through Cloudflare Access with an emailed code. The Worker validates the
-  Access token on every API request (signature against the team's keys, audience tag, issuer,
-  expiry) and takes the verified email as the member's identity. It never trusts the header
-  unvalidated, and it fails closed.
-- The credential is a **GitHub App** (decided 2026-11-11) installed on the instance repo: it
-  belongs to the account that owns the repo, not to a person's login, its tokens are short-lived
-  and minted by the Worker on demand, and its permissions are fixed at install. The same design
-  serves an instance run under one personal account: an App can be owned by and installed on a
-  personal account as well as an organization (Solo operator, §15).
-- The Worker holds the GitHub credential as a secret. No member's browser ever holds a token,
-  so there is no passphrase, no access file to guess offline, and no token in `localStorage`.
-- The Worker applies the rules: each person's role (below), decision statuses recordable only by
-  the roles the config names, and no
-  write to workflow files. It writes to `main` for exactly three things: the members file, an
-  admin's configuration change, and an admin's import of a document (§19). It never writes
-  proposal text to `main`. Since no member holds a credential, the adopted text is
-  protected without a ruleset, which a private repo on a free plan cannot have (§15).
-- Names on records come from the verified sign-in, not from what a member types.
-- **Members file** (decided 2026-11-11). `members.yml` on `main` lists each person: display
-  `name`, a fingerprint `id`, an optional instance-wide `admin: true`, and a role per set:
+- **Where it runs.** The site is a Cloudflare Worker serving static assets (§15). Its script runs
+  for `/api/*` only (`run_worker_first`); every other path is a static file and runs no code.
+- **Sign-in.** A member signs in through Cloudflare Access with a code emailed to them; no
+  password and no GitHub account. The Worker validates the Access token on every API request
+  (signature against the team's published keys, a fixed algorithm, the application's audience
+  tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
+  member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
+  every failure, including missing configuration, is a refusal.
+- **Credential.** A **GitHub App** installed on the instance repo: it belongs to the account
+  that owns the repo, not to a person's login; the Worker mints its short-lived tokens on demand
+  from the App's private key; its permissions are fixed at install (Contents, Pull requests and
+  Issues read/write, Metadata read; no Workflows, no Administration). An App can be owned by and
+  installed on a personal account as well as an organization (Solo operator, §15). No member's
+  browser ever holds a GitHub token.
+- **Not a proxy.** The Worker exposes the app's own operations (create and edit a proposal,
+  comment, set a status, fold, withdraw, update a branch, publish an edition, change the members
+  file, an admin's import and configuration change, and the single-proposal read of §7), each
+  checking the caller's role for the set it touches. It never forwards an arbitrary GitHub
+  request. It writes only under `texts/<set>/` on that set's proposal branches and on the set's
+  reports branch (§18), never to workflow files, and to `main` for exactly three things: the
+  members file, an admin's configuration change, and an admin's import of a document (§19). It
+  never writes proposal text to `main`. Since no member holds a credential, the adopted text is
+  protected without a ruleset, which a private repo on a free GitHub plan cannot have.
+- **Nothing stored.** The Worker keeps no data. GitHub remains the only storage.
+- **Secrets** (Worker secrets, set at setup, never in git): the App's id and private key; the
+  key that fingerprints emails (Members and roles); and a Cloudflare API token limited to
+  **Access: Policies**. `TEAM_DOMAIN` and `POLICY_AUD` in `wrangler.toml` are identifiers, not
+  secrets.
 
-  ```yaml
-  v: 1
-  members:
-    - name: Jane Doe
-      id: 9f2c…            # HMAC-SHA-256 of the lower-cased email under the Worker's secret key
-      admin: true          # optional
-      roles: { lpo-bylaws: chair, lpo-platform: alternate }
-  ```
+Costs accepted with this design (§20): the Worker is security-critical server code; whoever
+controls the Cloudflare account controls every write; and an instance whose members write
+without GitHub accounts needs a Cloudflare account.
 
-  **No email address is ever written to the repo**, in any visibility mode: the repo may be
+Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
+static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
+(`app/worker/index.ts`) returned the signed-in member's verified email. From outside, a request
+with no sign-in, with a forged header or with a forged cookie is redirected to the Access login
+before it reaches the Worker. Not proved: that no other hostname reaches the Worker (preview
+URLs are off in `wrangler.toml`, and the validator refuses any token not issued for this
+application's audience tag either way).
+
+### Members and roles
+
+`members.yml` on `main` lists each person: a display `name`, a fingerprint `id`, an optional
+instance-wide `admin: true`, and a role per set.
+
+```yaml
+v: 1
+members:
+  - name: Jane Doe
+    id: 9f2c…            # HMAC-SHA-256 of the lower-cased email under the Worker's secret key
+    admin: true          # optional
+    roles: { lpo-bylaws: chair, lpo-platform: alternate }
+```
+
+- **No email address is ever written to the repo**, in any visibility mode: the repo may be
   public, and git history is permanent. Cloudflare Access holds the emails (it must, as the
-  sign-in allow-list). The Worker hashes the verified email with its key and looks the entry up;
+  sign-in list). The Worker hashes the verified email with its key and looks the entry up;
   without the key nobody can test a guessed address against the file. Losing the key costs
   re-entering the members' emails, nothing else.
+- **Names are assigned, not typed.** The name on a member's records is the `name` the chair or
+  admin entered for them, looked up from their verified sign-in.
 - **Roles, per set.**
+
   | Role | May |
   |---|---|
   | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member |
   | `member` | also propose, amend, edit, set ordinary statuses, sign a minority report, and be listed in a roll call |
   | `chair` | also record the decision statuses the config reserves, publish an edition, and add, remove and change the role of people in this set (alternate, nonvoting, member) |
-  | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, close a cycle; no committee rights unless also given a role |
+  | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term; no committee rights unless also given a role |
 
-  There is no reader role. On a `public` instance anyone views without signing in; on a `private`
-  one only the people in this file get in.
-
-  **The sign-in list follows the file.** Adding or removing a person must also change the
-  Cloudflare Access policy, and a chair does that without touching Cloudflare, so the Worker
-  holds a Cloudflare API token limited to **Access: Policies** (read and write, no applications,
-  no other product) and rewrites the instance's one committee policy from the file on every
-  change. This replaces the pasted Cloudflare token of Admin › Visibility (§15). Cloudflare offers
-  no token scoped to a single policy, so this token could change any Access policy in its
-  Cloudflare account (§20). An Access rule that asks the Worker at sign-in (External Evaluation)
-  would need no token, but was not chosen: the documentation does not say how it combines with
-  emailed codes, and a person who signs in uses one of the plan's seats even when refused.
-
-  Because the Worker checks the role for the set being written, two committees in one instance
-  are now separated for writing, which the shared token could not do (§15, Several sets).
+  There is no reader role. On a `public` instance anyone views without signing in; on a
+  `private` one only the people in this file get in. The Worker checks the role for the set
+  being written, so two committees in one instance are separated for writing (§15, Several sets).
+- **The sign-in list follows the file.** Adding or removing a person must also change the
+  Cloudflare Access policy, and a chair does that without touching Cloudflare: the Worker
+  rewrites the instance's one committee policy from the file on every change, with its
+  Access-policies token. Cloudflare offers no token scoped to a single policy, so this token
+  could change any Access policy in its Cloudflare account (§20). An Access rule that asks the
+  Worker at sign-in (External Evaluation) would need no token but was not chosen: the
+  documentation does not say how it combines with emailed codes, and a person who signs in uses
+  one of the plan's seats even when refused.
 - **Changes during a term.** Membership and roles change whenever the committee does: a new
-  chair, a resignation, an alternate promoted to member. Each change is one action by the chair (for
-  their set) or an admin in the Admin screen; the Worker commits the new `members.yml` and updates the Access allow-list together,
-  so they cannot drift. The change takes effect on the person's next request: the Worker reads
-  the current file, never a role cached in the browser. Records are judged by the role held when
-  they were made: a decision recorded by the chair stays valid after the chair changes, and the
-  file's history shows who held which role on any date. Removing someone refuses their writes at
-  once; their sign-in session for reading lasts until it expires (the Worker's token cannot revoke
-  sessions; an admin can, in the Cloudflare dashboard).
-- The roster for roll calls and minority-report signers (§5) is the set's `member` and `chair`
-  entries of this file.
-- The Worker stores nothing. GitHub remains the only storage.
+  chair, a resignation, an alternate promoted to member. Each change is one action by the chair
+  (for their set) or an admin in the Admin screen; the Worker commits the new `members.yml` and
+  updates the sign-in list together, so they cannot drift. The change takes effect on the
+  person's next request: the Worker reads the current file, never a role cached in the browser.
+  Records are judged by the role held when they were made: a decision recorded by the chair
+  stays valid after the chair changes, and the file's history shows who held which role on any
+  date. Removing someone refuses their writes at once; their sign-in session for reading lasts
+  until it expires (the Worker's token cannot revoke sessions; an admin can, in the Cloudflare
+  dashboard).
+- **Roster.** The roster for roll calls and minority-report signers (§5) is the set's `member`
+  and `chair` entries.
 
-Costs accepted with the decision: the Worker is security-critical server code; whoever controls
-the Cloudflare account controls every write (§20, personal account); every instance whose
-members write without GitHub accounts now needs a Cloudflare account; and the passphrase screens
-and tooling built in M2 are deleted.
+### Joining
 
-Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
-static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
-(`app/worker/index.ts`, validator `app/src/core/accessJwt.ts`) returned the signed-in member's
-verified email. From outside, a request with no sign-in, with a forged header or with a forged
-cookie is redirected to the Access login before it reaches the Worker. Not proved: that no other
-hostname reaches the Worker (preview URLs are off in `wrangler.toml`; the validator refuses any
-token not issued for this application's audience tag either way).
-
-### Committee passphrase
-
-**Bot account:** a dedicated GitHub machine account (e.g. `lpo-bylaws-bot`), added to the
-  repo with Write access as an organization member (fine-grained PATs cannot contribute as
-  outside collaborators). In passphrase mode it authors every PR, commit and comment made
-  through the app.
-- **Token:** a fine-grained PAT for the bot, this repository only: Contents read/write, Pull
-  requests read/write, Issues read/write, Metadata read. It has no Workflows permission, so
-  it cannot change workflow files. Expiration: the Admin page computes it when it creates the
-  token, from the cycle's `convention: { name, date }` in `config.yml` plus 60 days (so it
-  outlives results entry and certification, §19), or from an optional `access_expires`
-  override, and writes it into `access/<set>.json` as `expires`. At runtime that file's
-  `expires` is authoritative, because it is the date the token was actually minted for. LPOregon's org policy requires owner approval for
-  fine-grained tokens by default, once per token.
-- **Encryption** (the app's **Admin › Committee access** page, in the browser, so affiliate
-  admins need no local tooling; `tools/make_access` is the scripted equivalent): passphrase → PBKDF2-SHA256,
-  600,000 iterations, random 16-byte salt → AES-256-GCM key; random 12-byte IV. Writes
-  `access/<set>.json`:
-  `{ "v": 1, "kdf": "PBKDF2-SHA256", "iter": 600000, "salt": "<b64>", "iv": "<b64>",
-  "ct": "<b64>", "cycle": "2027", "expires": "2027-04-30" }`. The Admin page commits it to
-  `main` with the admin's personal token (through a PR, since `main` is protected).
-  The envelope binds no associated data: successful decryption proves the passphrase,
-  not which set or cycle the file belongs to. Token authority comes from repo-wide push
-  plus the `validatePush` check, so a swapped access file grants nothing new. Any future
-  per-set scoping must bind set and cycle (AAD) or use separate keys.
-- **Passphrase:** at least five random words (e.g. diceware). The ciphertext is readable by
-  everyone who can read the site or the repo (anyone, on a public instance), so the passphrase is
-  the only protection against offline guessing. Shared with the committee
-  out of band.
-- **Permanent record:** the Join screen states before anything is saved: "Your name,
-  proposals and comments are permanent and visible to everyone who can read this committee's
-  proposals. Comments can be removed on request by an admin; names in the change history
-  cannot." Joining requires ticking that box. The wording holds for every `visibility` value.
-- **Join:** member enters name + passphrase; the app decrypts with WebCrypto, validates with
-  `GET /repos/{o}/{r}` (`permissions.push`), and keeps the token and name in memory, and in
-  `localStorage` only when "Remember this device" is ticked (it defaults to off, so a shared or
-  borrowed device forgets them when the tab closes). "Leave" clears both.
-- **Identity with the shared passphrase is self-asserted.** Names go into metadata, comments
-  and commit messages. Fine for a small committee that knows each other; git history keeps every
-  change. What the app can and cannot vouch for is set out under Identity and attribution.
-
-### Expiry and rotation
-
-- The app reads `expires` from `access/<set>.json`. From 14 days before, members and the admin
-  see "Committee access ends <date>"; after it, Join and saving are disabled with that message
-  (never a raw GitHub error). Viewing is unaffected.
-- GitHub sends token-expiry emails to the token owner, so the **bot account's email must
-  forward to the admin** (a setup step, §15).
-- **Replace token, keep passphrase** (Admin › Committee access): re-encrypts a new token under
-  the existing passphrase and updates `expires`. Used when a convention moves or a token is
-  suspected exposed; members rejoin once with the unchanged passphrase (see Generation check).
-  The old token is revoked on GitHub.
-- **Rotate passphrase:** new token and new passphrase, for a leaked passphrase or a change of
-  committee membership. Old devices are sent to Join.
-- **Generation check.** The app stores a fingerprint (SHA-256 of the access file's `ct`) with the
-  cached token. On load and on regained focus it refetches `access/<set>.json` (no cache); on a
-  fingerprint mismatch it discards the cached token and routes to Join ("Committee access changed —
-  join again"). A 401 from any API call discards cached credentials the same way. Viewing is unaffected.
-- Expiry is a backstop. Closing a cycle (§11) revokes the token and deletes the access file
-  explicitly, whatever the date.
-
-### What a passphrase holder can and cannot do
-
-- Can: create and edit proposal branches (including someone else's — visible in history),
-  open/close PRs, comment, set labels, fold adopted amendments into proposal branches.
-- Cannot change the adopted bylaws: `main` is protected by a repository **ruleset** (which needs a
-  public repo or a paid GitHub plan, §15 setup step 2) (a pull
-  request with two approving reviews, because `main` changes only at certification (§19);
-  approvals count only from people with Write access; stale approvals are dismissed when new
-  commits are pushed; no bypass actors). Every PR a passphrase member makes is authored by the
-  bot and GitHub does not let an author approve their own PR, so nothing made with the shared
-  token can reach `main` without a human with their own account approving it.
-- Revocation: delete the bot's token on GitHub (immediate lockout); rotate by re-running
-  `make_access` with a new token and passphrase.
+- **Worker mode.** There is nothing to join: a signed-in person listed in the members file can
+  act within their role. The first time they change anything, the app shows the permanent-record
+  notice and requires ticking it: "Your name, proposals and comments are permanent and visible to
+  everyone who can read this committee's proposals. Comments can be removed on request by an
+  admin; names in the change history cannot." The wording holds for every `visibility` value.
+  A person who is signed in but not in the file sees "You are not on this committee's list; ask
+  the chair", never a GitHub or Cloudflare error.
+- **`personal-token` mode.** The person pastes a fine-grained token for their own GitHub
+  account (this repository only: Contents, Pull requests and Issues read/write). The app checks
+  it with `GET /repos/{o}/{r}` (`permissions.push`), shows the same notice, and keeps the token
+  in memory, and in `localStorage` only when "Remember this device" is ticked (off by default,
+  so a shared or borrowed device forgets it when the tab closes). "Leave" clears both, and a 401
+  from any call discards it. An admin acts the same way in either mode when working directly
+  with their own account.
 
 ### Identity and attribution
 
-A name is a **claim**; the GitHub account that acted is **evidence**.
+What a record's name rests on depends on who wrote it to GitHub.
 
-- **Evidence is PR authors and comment authors, and nothing else.** Status records are
-  comments, so they count. A commit's author and committer names and emails are typed in by
-  whoever makes the commit, and GitHub links a commit to an account by email match, which anyone
-  can fake. So commit attributions ("proposed by X via LibreCanon" in a message, and the
-  history of a proposal's commits) are shown as claims. Whether commits made through the
-  contents API with an explicit `author` field are recorded reliably is to be checked in the
-  sandbox (§15); until it is confirmed, do not rely on it.
-- **Classifying an actor.** `librecanon.yml` lists `bots: [login, …]`. An actor in that list, or
-  any account whose type is `Bot` (a GitHub App, such as a future Worker), is **unverified**:
-  its record shows the name in the marker the app wrote, and a record with no marker shows the
-  account as it is. Any other account is **verified**, and a name marker on its record is
-  ignored. A deleted account comes back as `ghost`; it shows as "former account", unverified.
-- **Writers.** The app writes a name marker (`proposer:`, `<!-- by: -->`, `by:`) only when the
-  member joined with the shared passphrase. With their own account (`personal-token`, or an
-  admin's pasted token) it writes none, and the account is the evidence. So the admin seeding
-  PRs for other people produces "proposed by Jane Doe, entered by @admin".
-- **Keying and display.** Compare and key accounts by the numeric `id`: logins can be renamed.
-  Show the verified login first and the profile name second, "Jane Doe (@jdoe)", or "@jdoe"
-  when the profile name is empty: the profile name is typed in by the account holder, so what
-  is verified is the account, not the name. A claim shows as "Jane Doe", with "entered by
-  @login" when its actor is a different, verified account.
+- **Written by the Worker.** The instance's App authors the pull request, comment or status
+  record, and the Worker adds a name marker (`proposer:`, `<!-- by: -->`, `by:`) holding the
+  member's assigned name. Only the Worker holds the App's key, so a marker on an App-authored
+  record is the Worker's attestation of a verified sign-in. `librecanon.yml` names the App's
+  account under `bots:`; the build honors a name marker only on a record authored by an account
+  in that list, and shows it as that member (`verified: true`, no GitHub login).
+- **Written with a person's own account** (`personal-token`, or an admin). No marker is written
+  and a marker is ignored: the GitHub account is the evidence. Show the login first and the
+  profile name second, "Jane Doe (@jdoe)", or "@jdoe" when the profile name is empty, because the
+  profile name is typed by the account holder. Compare and key accounts by the numeric `id`:
+  logins can be renamed.
+- **Anything else is unverified.** An account of type `Bot` that is not listed, or a listed
+  account's record with no marker, shows the account as it is. A deleted account comes back as
+  `ghost` and shows as "former account".
+- **Status records** count only from a listed account or from an account with `write` or `admin`
+  permission on the repo (§5). In Worker mode the Worker has already checked the recorder's role.
+- **Commits are never evidence.** A commit's author and committer names and emails are typed by
+  whoever makes the commit. The Worker writes the member's name into the commit message
+  ("proposed by X via LibreCanon"); a proposal's commit history is shown as claims.
 - **Lookup.** The build resolves each distinct account once (`GET /users/{login}` returns
-  `name`, `type` and `id`; `name` is empty when unset). It works for users and bots.
-- **PR bodies are editable** by anyone with write access, in either mode, including the
-  `proposer` claim. `author` is the PR's creator, so a claim stays a claim. The body is shown as
-  the proposal's text, never as the verified author's own words; `updatedAt` shows when
-  anything last changed.
+  `name`, `type` and `id`; `name` is empty when unset).
+- **PR bodies are editable** on GitHub by anyone with write access to the repo (owners and
+  admins, not members), including the `proposer` line. The body is shown as the proposal's text;
+  `updatedAt` shows when anything last changed.
 
 ### General
 
-- API calls go only to `https://api.github.com` (GitHub token) and `https://api.cloudflare.com` (Cloudflare token, site visibility only).
-- CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com https://api.cloudflare.com;
+- The browser calls only its own origin (`/api/*`, the snapshot) and, in `personal-token` mode,
+  `https://api.github.com`. It never calls Cloudflare's API: the Worker maintains the sign-in
+  list.
+- CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com;
   img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
   scripts, CDNs or webfonts at runtime (§8).
-- PR bodies and comments are untrusted: rendered by the single Markdown component, **no raw HTML** (no `{@html}`),
-  links `rel="noopener noreferrer"`.
-- The admin can also paste a personal token in Settings (same storage) for admin actions.
+- PR bodies and comments are untrusted: rendered by the single Markdown component, **no raw
+  HTML** (no `{@html}`), links `rel="noopener noreferrer"` (§20).
+- No secret or token value is ever logged or rendered, in the app, the Worker or a workflow.
 
 ## 11. Committee lifecycle
 
 - `texts/<set>/config.yml` has `cycle: "2027"`. New proposals carry it; the Proposals list
   shows the current cycle by default. `cycle` is display text: `cycle_slug` is derived from it
   (lowercase, `[a-z0-9-]`, any run of other characters becomes `-`), validated as unique within a
-  set, and used in branch, path and tag names.
-- **Start of a committee:** admin creates the bot token (expiring per §10), runs
-  `make_access`, shares the passphrase, optionally seeds existing proposals (§12).
-- **After the convention:** import the minutes and reconcile (§19). Certification merges the
-  in-force text to `main`; first-passage and scheduled changes wait on their own branches.
-- **Close cycle** (Admin), in order, each step confirmed:
-  1. results certified, or explicitly deferred;
-  2. carry forward (not reached, held, first-passage) or close the remaining PRs
-     (`cycle-closed`);
-  3. delete the cycle's proposal branches (GitHub keeps every PR's commits, so history and
+  set, and used in branch, path and tag names. `convention: { name, date }` is shown to members
+  and drives the reminders below; nothing expires on that date.
+- **During a term** the chair manages the committee's list (§10) and the committee works.
+- **New term** (Admin, after the convention; §19), in order, each step confirmed:
+  1. import the officially published text as the new base, or confirm that nothing changed;
+  2. optionally mark outcomes with ordinary statuses;
+  3. carry forward the unfinished proposals, or close them (`cycle-closed`);
+  4. delete the closed proposals' branches (GitHub keeps every PR's commits, so history and
      editions are unaffected);
-  4. check the adoption tag (`adopted-<set>-<YYYY-MM-DD>`) that certification created;
-  5. build the **cycle archive** (below) and attach it to a release;
-  6. revoke the bot token and delete `access/<set>.json`;
-  7. remind the admin to store the archive outside GitHub.
-- **Cycle archive:** one zip per cycle containing every edition's PDFs, the imported minutes,
-  `results.yml`, each proposal's final text, metadata, history and discussion (as Markdown), and
-  the bylaws in force after certification (Markdown and PDF). The record must not depend on a
-  single GitHub organization surviving.
-- **Between committees:** the site stays up read-only: bylaws in force, scheduled and
-  first-passage changes, past reports and results. With no access file, Join shows "No
-  committee is active".
-- **Starting a committee:** first step is **upgrade the engine** to the current release (a
-  pinned engine left for two years can stop deploying as GitHub retires old Actions runners;
-  the deploy workflow stays minimal for the same reason). Then: bot token (expiring per
-  the cycle's convention date, §10), committee access, seed or carry-forward import (§12).
-  Starting a committee also re-asks the organization's rules that may have changed since the
-  last one, each shown with its current value and basis: the minority-report minimum (§5) and
-  the amendment thresholds (`amendment_rules`, §15).
-- **Succession:** the instance's GitHub org must have at least two owners; the bot account's
-  credentials and recovery codes are held where the organization, not one person, controls
-  them; `SETUP.md` has a one-page handover (who holds what, how to rotate, where archives are).
+  5. build the **cycle archive** (below) and attach it to a release, with a reminder to store it
+     outside GitHub;
+  6. clear the set's roles in `members.yml`, which also removes sign-in for anyone with no
+     other role;
+  7. upgrade the engine to the current release (a pinned engine left for two years can stop
+     deploying as GitHub retires old Actions runners; the deploy workflow stays minimal for the
+     same reason);
+  8. set the new cycle and convention date, and re-confirm the organization's rules that may
+     have changed, each shown with its current value and basis: the minority-report minimum
+     (§5) and the amendment thresholds (`amendment_rules`, §15);
+  9. assign the new chair, who adds the members; seed if there is an outside document (§12).
+
+  An admin can do step 6 alone at any time to stop writing, for example at adjournment.
+- **Cycle archive:** one zip per cycle containing every edition's PDFs, each proposal's final
+  text, metadata, history and discussion (as Markdown), the members file as it stood, and the
+  text in force after the import (Markdown and PDF). The record must not depend on a single
+  GitHub organization surviving.
+- **Between committees:** the site stays up read-only: the text in force and past reports. With
+  no roles in the set, nobody can write.
+- **Succession:** the instance's GitHub organization should have at least two owners; the App's
+  key and the Worker's secrets are held where the organization, not one person, controls them;
+  `SETUP.md` has a one-page handover (who holds what, how to rotate, where archives are). Where
+  that is not true (Solo operator, §15; a personal Cloudflare account, §20), the cycle archive is
+  the organization's safeguard.
 - **Deleting the repo** is possible and the app cannot prevent it. `SETUP.md` says what is lost
   (amendment history, permanent edition links) and requires building the cycle archive first.
 - For LPO specifically, Art. XVIII requires adoption at two successive odd-year conventions,
-  so an amendment adopted in 2027 is only at first passage and is re-voted in 2029 (§19
-  stages). The 2029 cycle starts with the 2027 first-passage texts as proposals to ratify. Whether the 2029 convention may amend them beyond what
-  2027 adopted (scope of notice) is a question for the LPO Judicial Committee or a
-  parliamentarian, not the app.
+  so an amendment adopted in 2027 is only at first passage and is re-voted in 2029. The 2029
+  cycle starts with those items carried forward as proposals to ratify (§19). Whether the 2029
+  convention may amend them beyond what 2027 adopted (scope of notice) is a question for the LPO
+  Judicial Committee or a parliamentarian, not the app.
 
 ## 12. Seeding
 
@@ -1155,13 +1081,21 @@ blank `[[X]]` with candidate "10".
   must remain.
 - Unit tests: sentence splitter (abbreviations, quotes, `(a)` items), PR body parse/format
   round-trip (including blanks), selection closure (child pulls in ancestors; ancestor dropped
-  as redundant), depth/third-degree warning, `make_access` ↔ app decryption round-trip, comment
-  name-marker parsing, roll call (tally computed from the roll, a disagreeing stored tally ignored,
+  as redundant), depth/third-degree warning, comment
+  name-marker parsing, working-letter assignment (next unused, never reused, `Z` then `AA`), roll call (tally computed from the roll, a disagreeing stored tally ignored,
   `absent` uncounted), minority-report threshold (below, at and above `min_signers`, and the default of 1 when unset; a signer off the
   roster refused), format-version handling (absent `v` = 1, a newer `v` refused, unknown
   PR-block keys preserved on rewrite, an unreadable proposal skipped without failing the build), status-config validation (id
-  charset, unique ids, one default per kind), attribution (a listed bot, an App of type `Bot`, a
-  `ghost` and an ordinary account classified; a name marker honored only for bots), `cycle_slug` derivation and uniqueness within a set.
+  charset, unique ids, one default per kind), attribution (the listed App, an unlisted account of type `Bot`, a
+  `ghost` and an ordinary account classified; a name marker honored only on the listed App's records), `cycle_slug` derivation and uniqueness within a set.
+- Write broker (§10): the sign-in validator (every refusal: no token, wrong algorithm including
+  `none`, unknown key, bad signature, altered payload, wrong issuer, wrong audience, expired, no
+  email, missing configuration); role checks per operation and per set (an `alternate` may only
+  comment; a `member` cannot record a reserved status; a chair cannot change another set, assign
+  a chair or grant admin); the email fingerprint (same email in any letter case matches, another
+  key does not); a write to a path outside the set's branches is refused; a request without a
+  same-origin `Origin` is refused; and a members-file change that fails to update the sign-in
+  list is reported, not half-applied.
 - Interim record (§18): the zip's manifest hashes match its files and its commit ids match the repo;
   the approved package lists exactly the `in_package` proposals; a status marker the build ignored is
   listed in the header; and the same snapshot always yields the same zip bytes except the timestamp.
@@ -1173,13 +1107,16 @@ blank `[[X]]` with candidate "10".
   1. A viewer opens the site on a phone and a projector; no API calls in the network log.
   2. Selecting 2 + 3 + 4.2 + 6 + 7 + 8 + 9 shows the merged text with one soft-conflict notice
      and an "exceptional procedure" badge (Art. II).
-  3. A member with no GitHub account joins with name + passphrase, highlights a sentence in
-     #4.0's change, chooses "Amend #4.0", edits it to the reconciled wording, saves. After the
-     snapshot rebuilds, selecting the amendment + #4.2 gives clean text.
-  4. Setting that amendment to "adopted" (a status with `enables_fold`) enables Fold in; folding updates #4.0's text.
+  3. A member with no GitHub account signs in with an emailed code, highlights a sentence in
+     #4.0's change, chooses "Amend #4.0", edits it to the reconciled wording, saves, and sees it
+     at once. After the snapshot rebuilds, selecting the amendment + #4.2 gives clean text for
+     everyone. The pull request on GitHub is authored by the App and carries the member's name.
+  4. The chair sets that amendment to "adopted" (a reserved status with `enables_fold`), which
+     enables Fold in; folding updates #4.0's text. A member trying the same status is refused.
   5. Editing #4.0 marks its other amendments behind: they show as rebased onto the new #4.0
      (its revision in their text, no reversion), and Update commits that.
-  6. The bot token cannot get a PR into `main` without a human review.
+  6. No member action changes `main`: a request to the Worker to write proposal text there, or
+     to a workflow file, is refused, and an `alternate` can comment but not propose.
   7. Selecting #4.1 shows the blank; choosing "10" fills it in the Clean view and Export.
   8. Print of the Redline view is legible in black and white; Notice export lists blanks and
      alternatives.
@@ -1188,22 +1125,19 @@ blank `[[X]]` with candidate "10".
      PDF page footer names its edition and date. Draft 1's PDF and page are unchanged.
   10. The Composite refuses while the package has a hard conflict and names it; with a
       conflict-free package it renders, watermarked "Unofficial composite" on every page.
-  11. Importing sample minutes (one proposal adopted, one adopted after a floor amendment
-      "strike 'thirty' and insert 'forty-five'", one failed, one not reached, one floor-origin
-      proposal) produces those five records with minutes references; the floor amendment
-      becomes an amendment branch with status `adopted-on-floor`; certification opens a PR to
-      `main` with exactly the in-force texts; Close cycle offers to carry forward the
-      not-reached proposal.
-  12. An ambiguous minutes instruction (its quoted text occurs twice) is listed for manual
-      entry beside the minutes excerpt; nothing is applied until a person resolves it.
-  13. Two adopted proposals that conflict stop reconciliation at that point and require a
-      conforming resolution with its authority recorded.
-  14. LPO stages: a 2027 adoption records `passed-first`, leaves `main` unchanged, and appears
-      as a proposal to ratify in the 2029 cycle; a proviso-delayed change waits on a scheduled
-      branch with its effective date shown on the affected sections.
-  15. Token expiry: with `expires` 10 days away members see the warning; after it Join and
-      save are disabled; Replace token keeps the passphrase working.
-  16. Close cycle produces an archive whose contents match the list in §11.
+  11. New term: the admin imports an amended text in which one proposal was adopted as written,
+      one was adopted with a changed word, and one was not reached. The first shows "already in"
+      and is closed, the second shows a conflict, and the third is carried forward into the new
+      cycle with `origin:` set. `main` holds exactly the imported text, tagged.
+  12. The chair adds a member by email: the person can sign in and propose within a minute, the
+      repo shows their name and role and no email address, and removing them refuses their next
+      write.
+  13. Two committees in one instance: a member of one cannot write in the other, and can read it.
+  14. LPO's two-convention rule: an item passed in 2027 is absent from the imported text and
+      appears as a proposal to ratify in the 2029 cycle.
+  15. A person signed in but not on the list sees the "not on this committee's list" message and
+      can change nothing.
+  16. New term produces an archive whose contents match the list in §11.
   17. The docs clips re-record from a reset sandbox without manual steps.
 
 ## 14. Not in v1
@@ -1219,13 +1153,13 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 | | Engine repo (one) | Instance repo (one per organization) |
 |---|---|---|
 | Owner | Neutral owner (open question) | The organization |
-| Holds | App source, snapshot script, tools, instance template, docs | `librecanon.yml`, `texts/`, `access/`, the deploy and editions workflows |
+| Holds | App source, Worker script, snapshot script, tools, instance template, docs | `librecanon.yml`, `members.yml`, `texts/`, the deploy and editions workflows |
 | Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | branches + PRs, as §5 |
 
 The instance's deploy workflow downloads the release **pinned in `librecanon.yml`**, verifies
 the SHA-256 before using it, runs the bundled snapshot script against the instance repo, adds
-`texts/`, `access/` and the snapshot, and deploys. Upgrading = changing the version and hash
+the snapshot, and deploys the site and its Worker script. Upgrading = changing the version and hash
 (a PR the instance's admin reviews). `editions.yml` (§18) is pinned the same way. An organization
 never runs code it did not pin.
 
@@ -1272,7 +1206,7 @@ engine:
 sets: [lpo]          # folders under texts/
 access: worker       # optional: worker | personal-token, how members write (§10); default worker
 visibility: private  # who can read proposals and the site: public | private | redacted (see Visibility); default private
-bots: [lpo-bylaws-bot]   # optional: accounts whose writes are claims, not evidence (§10); default []
+bots: ["librecanon-lpo[bot]"]   # the instance's GitHub App: its records carry Worker-attested names (§10)
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
 easter_eggs: true    # optional: false turns them off (§8)
 minority_report:     # optional: the organization's rule for committee minority reports (§5)
@@ -1304,8 +1238,10 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 
 Setup asks it once (`SETUP.md`) and writes the answer to `librecanon.yml`. The
 two platforms enforce it independently: GitHub enforces repo visibility
-(branches, PRs, comments, history), while the deploy workflow reads
-`visibility` and turns the Cloudflare Access policy on or off accordingly.
+(branches, PRs, comments, history), and Cloudflare Access gates the site. On a
+`private` instance the Access application covers the whole site. On a `public`
+or `redacted` one it covers only `/api/*`, so anyone reads and a member is asked
+to sign in when they first act.
 
 Direction matters, and setup says so verbatim: *"Start private — you can
 open up later. The reverse is not true: once proposals are public, mirrors,
@@ -1316,15 +1252,10 @@ forks and search caches keep them public."*
 - Changing `public` → `private` later is allowed like any config change, but
   it does not retract what was already public.
 
-Member management lives in the app, not the dashboard. `Admin › Visibility`
-takes a Cloudflare API token (memory-only, never stored — the same pattern as
-the admin GitHub token) plus the account ID, then creates and updates the
-Access application and its email policy through the Zero Trust API: adding or
-removing a member is a text field. The dashboard keeps one short job: create
-the account and mint that token. A static app can write policies with a pasted
-token but cannot read who the visitor is — Access identity stays server-side —
-so per-member views and dropping the passphrase need the Worker
-(`worker` mode, Larger bodies).
+Member management lives in the app, not the dashboard: the chair or an admin
+changes the committee's list in the Admin screen, and the Worker updates the
+members file and the Access policy together (§10). The dashboard keeps the
+one-time jobs of setup: the account, the Access application and the tokens.
 
 ### Making the engine generic
 
@@ -1351,21 +1282,20 @@ so per-member views and dropping the passphrase need the Worker
   `tools/bylaws2md.py` remains for anyone with `pdftotext`.
 - **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and creates the
   branches/PRs with the admin's token, after the same exactly-once check.
-- **Versioned formats:** the snapshot, `config.yml`, `librecanon.yml`, `access/*.json`, the PR
+- **Versioned formats:** the snapshot, `config.yml`, `librecanon.yml`, `members.yml`, the PR
   block, the status-comment marker and the publication files each carry a `v` (see Format
   versions below).
 
 ### Format versions
 
 These formats carry an integer `v`, starting at 1: the snapshot, `texts/<set>/config.yml`,
-`librecanon.yml`, `access/*.json`, the PR metadata block and the status-comment marker (§5), and the
-publication files: an edition's record and `edition.json` (§18), `results.yml` and the minutes'
-metadata (§19). `data/version.json` is deployed with the site and records the engine version and the `v` each format has in that release.
+`librecanon.yml`, `members.yml`, the PR metadata block and the status-comment marker (§5), and the
+publication files: an edition's record and `edition.json` (§18). `data/version.json` is deployed with the site and records the engine version and the `v` each format has in that release.
 
 - **Reading.** A reader accepts any `v` up to the highest it knows (an older one goes through
   an upgrade step, once one exists) and refuses a higher one. An absent `v` means 1 in the
   places people edit by hand: `config.yml`, `librecanon.yml` and a PR block (a PR body can be
-  edited on GitHub). The snapshot, `access/*.json` and the publication files are always written with `v`.
+  edited on GitHub). The snapshot, `members.yml` and the publication files are always written with `v`.
 - **Bump only for a breaking change:** a field's meaning changes, a field becomes required, or
   a field is removed. Adding an optional field is not a bump. Readers ignore unknown keys, and
   the Admin page lists them as warnings so typos get noticed. Otherwise every new option would
@@ -1387,7 +1317,7 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
   whose block it cannot parse, or whose `v` is too new, and lists it under the set's
   `skipped: [{number, reason}]`. The Proposals screen shows "1 proposal couldn't be read" with
   a link to the PR.
-- **Config files are different.** `librecanon.yml`, `config.yml` or `access/*.json` failing
+- **Config files are different.** `librecanon.yml`, `config.yml` or `members.yml` failing
   validation (including a `v` too new for the pinned engine) fails the workflow before
   deployment. Cloudflare then keeps serving the previous site, and the Actions log names the file,
   both versions and the fix.
@@ -1396,115 +1326,93 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
 
 An instance may list several sets (`sets: [lpo-bylaws, lpo-platform]`), for example a bylaws
 committee and a platform committee. Each set has its own folder, `config.yml` (cycle, convention
-date, statuses, template), branch prefix, `access/<set>.json` with its own passphrase, and
-`reports/<set>/…` paths, so the committees run on separate timelines and close their cycles
-separately.
+date, statuses, template), branch prefix, roles in the members file and `reports/<set>/…` paths,
+so the committees run on separate timelines and start new terms separately.
 
-What they share is the repo, not a security boundary:
+- **Separate: writing.** The Worker checks a person's role for the set being written (§10), so a
+  member of one committee cannot change the other's proposals. One person may hold different
+  roles in each.
+- **Shared: reading.** `visibility` and the sign-in list cover the whole instance, so everyone
+  listed for either committee can read both.
+- **Shared: admins, the App and its rate limit** (§7), and the repo's GitHub owners.
 
-- **Write access.** Every set's token is the bot's repo-wide token. Someone with one committee's
-  passphrase can edit the other's proposals (visible in history, not blocked). GitHub fine-grained
-  tokens scope to a repo, not to a branch prefix, so per-set tokens would not change this.
-- **Certifiers and `main`.** The ruleset and the two certifying officers (§19) belong to the
-  instance.
-- **Readers.** `visibility` and the Cloudflare Access policy cover the whole instance.
-- **Admin and rate limit.** One admin token and one bot account; the bot's request budget (§7) is
-  shared.
-
-Committees that trust each other and share readers and officers can share an instance. Committees
-that need different readers, officers or write isolation run separate instances; that is the only
-hard partition.
+Committees that need different readers run separate instances.
 
 ### Solo operator (an instance under one personal account)
 
 An organization may run its instance from one person's GitHub account, with no GitHub
-organization. The engine does not care who owns the repo, and with the write broker (§10) members
-and the chair never need GitHub access, so nothing else in the design changes. What is weaker, and
-`SETUP.md` must say so before the choice is made:
+organization. The engine does not care who owns the repo, the App can be owned by and installed
+on a personal account, and members and the chair never need GitHub access, so nothing else in
+the design changes. What is weaker, and `SETUP.md` must say so before the choice is made:
 
 - **Succession.** §11 asks for two owners; a personal account has one. If that person leaves or
   is lost, the repo, the App and its key go with the account unless transferred first. The cycle
   archive (§11) kept outside GitHub is then the organization's only copy, so a solo instance
-  builds it at every edition, not only at cycle close.
-- **Certification.** The two certifying officers (§19) must be added as collaborators, and a
-  personal repo gives every collaborator write access.
-- **No ruleset on a private repo**, as for a free organization (setup step 2).
+  builds it at every edition, not only at a new term.
+- **No second pair of eyes on GitHub.** The one owner can change anything directly.
 
 An instance never needs its own fork of the engine: it pins an engine release (Split, above).
 
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
-1. Create the repo from the template; deploy to Cloudflare with Access turned on (per `SETUP.md`).
-2. Check the plan first: rulesets work on a public repo, but a private repo needs a paid GitHub plan
-   (the rulesets API answers 403 "Upgrade to GitHub Pro or make this repository public" on a free
-   organization). Setup refuses to continue until `GET /repos/{o}/{r}/rulesets` returns 200. Then
-   protect `main` with a repository ruleset: a pull request with 2 approving reviews (counted
-   only from people with Write access), stale approvals dismissed when new commits are
-   pushed, no bypass actors.
-3. Create the bot account; add it to the repo with Write access.
-4. Create the bot's fine-grained token (repo-only scopes in §10); approve it if the org
-   requires approval.
-5. Give the two certifying officers (secretary and chair, or whoever the organization
-   designates) their own GitHub accounts with Write access. GitHub counts approvals only from
-   people with write permission; they need the accounts only to certify (§19).
-6. Open the site, paste the admin's own token, Admin › Import the document, Admin ›
-   Committee access: set the convention date — this sets the committee term, i.e. the
-   access-token expiry — and the passphrase. Then set the minority-report minimum (§5): the
-   page searches the imported documents for "minority report" and shows each passage beside
-   the field, so the admin reads the number off the bylaws; if nothing is found (or the
-   instance holds no bylaws, as for a platform-only instance, where the admin enters it from
-   the bylaws by hand), it proposes the parliamentary authority's rule, 1 for RONR. Either
-   way the admin confirms it and its basis is recorded. Share the site link and passphrase
-   with the committee.
-7. Make the bot account's email forward to the admin (token-expiry notices, §10).
-8. Write the handover page (§11 Succession); ensure the org has two owners.
-9. After the convention: import the minutes and reconcile (§19), then Admin › Close cycle
-   (§11). Before ever deleting the repo, build the cycle archive.
+The aim is a short setup: the GitHub App is created from a prepared manifest in a couple of
+clicks, and the Cloudflare side is scripted (both to build). The steps:
+
+1. Create the repo from the template: private, unless the instance is to be `public`.
+2. Cloudflare: an account used for nothing else (§20); the Access application for the site with
+   emailed codes as the sign-in method; a deploy token for the site Worker. Put the deploy token
+   and account id in the repo's Actions secrets and variables.
+3. GitHub App: create it from the manifest and install it on this repo only. Store its id and
+   private key, a freshly generated fingerprint key, and an Access-policies token as the Worker's
+   secrets (§10). Keep a copy of the fingerprint key where the organization controls it.
+4. Fill in `librecanon.yml`: organization, `visibility`, the App's account under `bots:`, the
+   Access team domain and audience tag.
+5. Create the first admin: the setup tool writes `members.yml` with the admin's name and the
+   fingerprint of their email, and adds that email to the sign-in policy. Every later change to
+   the list is made in the app.
+6. The admin signs in on the site and, in Admin: imports the document(s); sets the cycle and
+   convention date; sets the minority-report minimum (§5): the page searches the imported
+   documents for "minority report" and shows each passage beside the field, so the admin reads
+   the number off the bylaws; if nothing is found (or the instance holds no bylaws, as for a
+   platform-only instance, where the admin enters it by hand), it proposes the parliamentary
+   authority's rule, 1 for RONR. Either way the admin confirms it and its basis is recorded.
+7. The admin assigns the chair; the chair adds the members and shares the site link.
+8. Write the handover page (§11 Succession); give the GitHub organization a second owner.
+9. Optional, where GitHub allows it (a public repo, or a paid plan): a ruleset on `main` that
+   admits only the App and the owners. A private repo on a free plan cannot have one (the
+   rulesets API answers 403), and the design does not depend on it (§20).
+10. After each convention: Admin › New term (§11, §19). Before ever deleting the repo, build the
+    cycle archive.
 
 ### Dev/test instance
 
-**Repo.** A public repo owned by an organization the sandbox owner controls (e.g.
-  `LPOregon/librecanon-sandbox`), created from the template once it exists. Until then it can be an empty repo with the instance layout.
-Gated by Cloudflare Access, so repo visibility is the org's choice, not a hosting requirement. `librecanon.yml` gets `dev: true`, which
-turns on the allowances below; a production instance with `dev: true` should fail validation
-in CI. Data: an `lpo` set seeded from `seed/lpo-2027.yml`, an `lp-national` set from the
-national fixture, and a `scratch` set for experiments.
+**Repo.** A private repo (`LPOregon/librecanon-sandbox`): the seeds hold unpublished committee
+work. Its site is behind Cloudflare Access. `librecanon.yml` gets `dev: true`, which turns on the
+allowances below; a production instance with `dev: true` should fail validation in CI. Data: an
+`lpo` set seeded from `seed/lpo-2027.yml` and an `lp-national` set from the national fixture.
 
 **Dev-only allowances.**
 
-- **Unpinned engine.** Engine CI publishes a rolling `nightly` prerelease on every push to the
-  engine's `main`. A dev instance may set `engine: { version: nightly }` without a SHA-256. The
-  site shows a DEV banner. Production instances still require a pinned version and hash.
-- **Local loop.** `npm run dev` with `LIBRECANON_REPO=<owner>/<repo>` and a token in `.env.local`.
-  It builds the snapshot locally against the sandbox repo, with no deploy in the loop, so
-  most iteration never waits on Actions.
-- **Reset.** `tools/reset_sandbox` closes every proposal PR, deletes every `*/p/*` branch,
-  restores `main`'s texts and re-seeds. It refuses unless `librecanon.yml` has `dev: true` and the
-  repo name matches what was passed on the command line. It writes `main` as the sandbox
-  owner, who is the dev ruleset's one bypass actor.
-- **Protection.** Repository rulesets, not classic branch protection, everywhere. Production:
-  two approvals and nobody can bypass. Dev instance: the same rules, plus the sandbox owner as
-  a bypass actor, which `reset_sandbox` uses. The bot is never a bypass actor, so acceptance
-  test 6 still means something in the sandbox.
+- **Unpinned engine.** A dev instance pins an engine commit in its workflow (`ENGINE_SHA`) and
+  may move it freely; once releases exist it may set `engine: { version: nightly }` without a
+  SHA-256, and the site shows a DEV banner. Production instances require a pinned release and
+  hash.
+- **Local loop.** `npm run dev` with `LIBRECANON_REPO=<owner>/<repo>` and a token in `.env.local`
+  builds the snapshot locally against the sandbox repo, with no deploy in the loop.
+- **Seeding and scenarios.** `tools/seed_repo.py` and `tools/exercise_sandbox.py` (§12) refuse
+  unless the repo is private and says `dev: true`.
+- **Reset** (to build). `tools/reset_sandbox` closes every proposal PR, deletes every `*/p/*`
+  branch, restores `main`'s texts and re-seeds, under the same guards, as the repo's owner.
 
-**Tokens and the bot.** For daily work, use `passphrase` mode with a fine-grained token for the
-  bot account, which must be an organization member (never an outside collaborator: fine-grained
-  PATs cannot contribute as collaborators). Its blast radius is just that repo. Every request counts
-  against the token's 5,000 per hour; a runaway loop in dev will be noticed.
-
-To run acceptance test 6 (the shared token cannot get a PR into `main` without human review),
-the bot must be a second account holding organization membership. You cannot approve your own PRs,
-so with your own token as the "bot" the test proves nothing. Creating the LPO bot account early and
-using it on the sandbox first is a good dry run. GitHub's terms allow one machine account per person.
-The sandbox organization approves the bot's fine-grained token the same way the production
-organization will, so the approval step is exercised too.
+**State (2026-11-11).** The sandbox deploys from its own workflow, reading its real pull requests
+with the reader (§7): 24 proposals across the two sets, including amendments that are behind
+their parent in all three ways. Writes there are made with the owner's own account until the
+write broker exists. Still to exercise: a fork pull request (needs a second account and the
+organization's permission to fork a private repo).
 
 **Attribution check.** Make a commit through the contents API with an explicit `author` field,
-then compare the resulting `committer`, `author.login` and `verification`. Record the result in
-§10; until then commits are claims.
-
-**First milestone.** The sandbox deploys from `nightly` with the two seeded sets, and the
-Combined view shows the #4.0 / #4.2 and national #4 / #8 conflicts from the snapshot.
+then compare the resulting `committer`, `author.login` and `verification`. Commits are claims
+either way (§10); this only records what GitHub shows.
 
 ### Licensing
 
@@ -1514,16 +1422,14 @@ licenses its own data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 
-- **Identity:** `access` has two modes, chosen per instance in `librecanon.yml` (a third, a
-  shared passphrase with self-typed names, was removed 2026-11-11, §10):
-  - `personal-token`: every member uses their own GitHub account and fine-grained token;
-    PR authors and comments are real GitHub identities (no `bots` entry, so every actor is
-    verified, §10);
-  - `worker`: the instance's Worker holds the GitHub credential and each member signs in
-    through Cloudflare Access (§10 Write broker). Decided 2026-11-11 as the default
-    mode; to build. The app talks to an `AccessProvider` interface so screens do
-    not change with the mode. The credential's writes are claims on GitHub (§10); the
-    Worker-attested identity is the evidence.
+- **Identity:** `access` has two modes, chosen per instance in `librecanon.yml`:
+  - `worker` (default): the instance's Worker holds the GitHub credential and each member signs
+    in through Cloudflare Access (§10). A large body gets real identity and roles without anyone
+    needing a GitHub account.
+  - `personal-token`: every member uses their own GitHub account and fine-grained token; PR
+    authors and comments are real GitHub identities. For bodies whose members all have accounts
+    and prefer GitHub's own record.
+  The app talks to an `AccessProvider` interface so screens do not change with the mode.
   `personal-token` is built; `worker` is next.
 - **Scale:** paginate every list API call; snapshot stores edits, not full texts (§7);
   Proposals list virtualizes long lists and filters by article; Combined view renders
@@ -1534,32 +1440,34 @@ licenses its own data.
 
 ### Order of work
 
-Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.yml` from the start.
-
-1. **M1, read-only.** The sandbox deploys; snapshot; Proposals, Combined, Proposal, Bylaws and
-   Present screens; both test-data sets. Acceptance 1, 2, 7 and 8. Useful on its own: once the
-   2027 proposals are seeded, the committee can view and combine them at the next meeting
-   before editing exists.
-2. **M2, committee work.** Passphrase Join; highlight-to-edit; comments; statuses with tallies;
-   fold-in; rebase and Update; the Admin access, import and seed actions. Acceptance 3–6.
-3. **M3, publishing.** Editions; Report, Notice and Composite; history and compare. Acceptance
+1. **M1, read-only.** Done: snapshot; Proposals, Combined, Proposal, Text and Present screens;
+   both test sets; the reader, and a sandbox deploying from real pull requests.
+2. **M2, committee work.** The editor, comments, statuses with tallies, fold-in, rebase and
+   Update, import and seed are built and run in `personal-token` mode. To build: the write
+   broker (the App, the Worker's endpoints, the members file and roles, §10), working letters and
+   location labels (§5), roll calls and minority reports (§5), live reads (§7), and the removal
+   of the earlier shared-passphrase code. Acceptance 3–6, 12, 13 and 15.
+3. **Interim record** (§18): needs only the snapshot, so it comes before editions.
+4. **M3, publishing.** Editions; Report, Notice and Composite; history and compare. Acceptance
    9 and 10.
-4. **M4, a new term** (shrunk 2026-11-11, §19). Import the official text as the new base; carry
-   forward; optional outcome statuses; close cycle and archive. Acceptance 11–16 are to be
-   rewritten for this.
-5. **M5, 1.0.** Engine/instance split, template, `SETUP.md`, docs and videos (acceptance 17),
-   and moving LPO's data to `LPOregon/lpo-bylaws`. Before inviting a second organization: cut
-   release 1.0.0 and check the setup steps by creating a second test instance from the template.
+5. **M4, a new term** (§19). Import the official text as the new base; outcomes; carry forward;
+   archive. Acceptance 11, 14 and 16.
+6. **M5, 1.0.** Engine/instance split, template, `SETUP.md` with the scripted setup, docs and
+   videos (acceptance 17), and moving LPO's data to a private `LPOregon/lpo-bylaws`; the engine
+   repo then loses its LPO data and history and becomes public. Before inviting a second
+   organization: cut release 1.0.0 and check the setup steps by creating a second test instance.
+
+A threat-model pass (§20) and a UI redesign (§8) come before M3.
 
 ## 16. Open questions
 
-- LPO instance repo name (`lpo-bylaws` proposed); bot account name; who holds admin.
-- How `main` is protected in a private instance without a paid GitHub plan: public instance repos, or
-  a private repo with detection only (a workflow that flags any push to `main` not made by a merged,
-  twice-approved PR). Rulesets need a public repo or a paid plan (§15 setup step 2).
+- LPO instance repo name (`lpo-bylaws` proposed); the App's name; who holds admin.
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
   Dev/test instance).
+- Whether a request to the Worker fits Cloudflare's free plan (10 ms of compute, 50 outgoing
+  calls): to measure on the sandbox once the first write endpoint exists (§7).
+- Whether a workflow should flag commits to `main` not made by the App (§20, Tampering).
 
 ## 17. Lessons from the LP national Bylaws Committee
 
@@ -1620,10 +1528,10 @@ v1:
 - **Cross-reference warnings:** when a proposal deletes or renumbers an article, section or
   rule, list every citation of it ("Article 8", "Rule 8 Section 2") in the merged documents
   and in other proposals.
-- Close cycle offers **Carry forward** (unconsidered or held proposals move to the next cycle
-  with `origin:` set) as well as close. Carried proposals are rebased onto the new cycle's `main`
+- New term offers **Carry forward** (unconsidered or held proposals move to the next cycle
+  with `origin:` set) as well as close (§19). Carried proposals are rebased onto the new cycle's `main`
   (§5); one that comes out `empty` is suggested for closing as "already adopted".
-- Identity: the national committee should use `personal-token` mode (§15), not a passphrase.
+- Identity: real sign-in and roles for every member (§10), which the national committee needs.
 
 v1.1:
 - **Floor sequence** view: apply the package in report order and show, after each adoption,
@@ -1654,7 +1562,6 @@ v2:
 | **Committee Report** | delegates, members | Front matter from `reports/<set>/<cycle-slug>/front.md` (cover letter, committee members, process summary); formatting key; thresholds; the package in report order, each proposal with computed section tags, template sections, proviso, marked text, committee vote (latest status record with tally), minority reports; **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
 | **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. |
 | **Composite** | delegates | Each document as it would read if the whole package passed: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. Refuses while the package has a hard conflict and lists the conflicts; where the package holds alternatives, the publisher picks one per pair for the composite and the choice is printed in its header. |
-| **Floor results** (after the convention) | the body, the next committee | Built from the convention minutes (§19): per proposal its outcome, stage, vote and every floor amendment; drives certification, scheduled changes and carry-forward. Published as a "Bylaws as amended <date>" edition at certification. |
 
 Front matter is edited in the app (plain section editor, same save path as proposals) and is
 the only free text the publication adds.
@@ -1667,24 +1574,23 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   for corrections after Final. The app suggests the next name; slugs are `draft-1`, `final`,
   `supplement-1`.
 - One edition = Report + Notice + Composite published together, from the same frozen state.
-- **Publish** (any member with the passphrase, after a confirmation; the publisher is recorded as
-  a claim, §10) writes `reports/<set>/<cycle-slug>/editions/<slug>.yml` (`v: 1`): name, date,
+- **Publish** (the chair, after a confirmation; the publisher's name comes from their sign-in,
+  §10) writes `reports/<set>/<cycle-slug>/editions/<slug>.yml` (`v: 1`): name, date,
   published_by, notes, the package and its order, alternative picks for the Composite, each
   proposal's head SHA and each document's base SHA, plus a frozen copy of every other publication
-  input: each package proposal's PR body sections and its status record at publish time (status, date,
-  recorder, tally, ballot). `editions.yml` renders from these frozen copies, never from live PRs, so
-  later edits cannot change a published edition. Refuses while any package proposal is
-  behind (§5, committed text only). Any member may publish: enough for a small committee, not for a
-  larger body such as the national committee, which would need a second "chair" passphrase or the
-  admin's personal token. The instance admin can change this, so it is not built in.
-- These files live on the branch `reports/<set>/<cycle-slug>`, which the bot may write (`main`
-  stays protected). Publishing also creates the tag `report-<set>-<cycle-slug>-<slug>`, pushed
-  with the bot's token: a tag pushed with `GITHUB_TOKEN` would not start the next workflow.
+  input: each package proposal's PR body sections and its status record at publish time (status,
+  date, recorder, tally, roll call, ballot). `editions.yml` renders from these frozen copies,
+  never from live PRs, so later edits cannot change a published edition. Refuses while any
+  package proposal is behind (§5, committed text only).
+- These files live on the branch `reports/<set>/<cycle-slug>`, which the Worker writes for the
+  chair (§10). Publishing also creates the tag `report-<set>-<cycle-slug>-<slug>`, pushed by the
+  App: a tag pushed with a workflow's `GITHUB_TOKEN` would not start the next workflow, and one
+  pushed by an App should (to confirm on the sandbox).
 - **Frozen output:** a separate workflow, `editions.yml`, runs on an edition tag. Like the deploy
-  workflow it runs only the pinned engine release (§15), and the bot token cannot change workflow
+  workflow it runs only the pinned engine release (§15), and the App cannot change workflow
   files (§10). It renders the three documents' print views to PDF with headless Chromium,
   commits them and `edition.json` (`v: 1`) to `reports/<set>/<cycle-slug>/editions/<slug>/` on
-  the reports branch with the workflow's own `GITHUB_TOKEN`, so no bot secret is stored in
+  the reports branch with the workflow's own `GITHUB_TOKEN`, so no App secret is stored in
   Actions, and attaches the same files to a GitHub Release for the tag as the archive copy. A
   commit pushed with `GITHUB_TOKEN` starts no other workflow (only `workflow_dispatch` and
   `repository_dispatch` are exempt), so it finishes by dispatching the deploy workflow (§7). The deploy build copies editions from the branch
@@ -1730,8 +1636,8 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 
 - `docs/` in the engine: task pages written for non-technical members — viewing and
   presenting; joining; proposing; amending; commenting; setting status and recording votes;
-  publishing an edition; entering results; and an admin set: instance setup (§15), committee
-  access, closing a cycle. Each screen's "?" links to its page.
+  publishing an edition; keeping an interim record; managing the committee's list; and an admin
+  set: instance setup (§15) and starting a new term. Each screen's "?" links to its page.
 - **Videos:** one task per clip, 30–90 s, 1280×720. Each is a Playwright script
   (`docs/videos/<task>.spec.ts`) run against a freshly reset sandbox (§15) with
   `recordVideo`; every step declares caption text, and the runner writes timestamps into a
@@ -1746,244 +1652,173 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 
 ## 19. After the convention: a new term
 
-**Decided 2026-11-11: reconciliation and certification are dropped.** The formal act happens at
-the convention, outside the app; by the time the minutes are published the committee has
-disbanded and a new one is forming. The organization already produces the authoritative result,
-the amended text its secretary publishes, and the app adds no authority to it. So:
+The formal act happens at the convention, outside the app, and by the time the minutes are
+published the committee has disbanded and a new one is forming. The organization already
+produces the authoritative result, the amended text its secretary publishes, and the app adds no
+authority to it. So there is no reconciliation, no certification and no minutes import. The
+steps, in the order of §11:
 
 1. **Import the official text.** The admin imports the published amended document as the new
    base of each document, with the same import and word-count check as at setup (§4, §15). The
-   Worker commits it to `main`; the redline against the previous text is the history. One person
-   does this, and it is a visible commit; there is no certifier role and no second approval.
-2. **Carry forward.** Each unfinished proposal is rebased onto the new text (§5, §17). One adopted
-   as written comes out `empty` ("already in") and is closed; one adopted with floor changes, or
-   colliding with something else that passed, shows as a conflict for a person to close or
-   rework; the rest continue. Under a two-convention rule (LPO Art. XVIII), an item passed once is
-   carried forward with the `ratify` status.
-3. **Outcomes, if wanted.** Before closing the cycle the chair may mark each proposal with an
-   ordinary status from the config ("adopted at convention", "failed", "not reached"). There are
-   no results records, no minutes import and no floor-amendment branches; the minutes remain the
+   Worker commits it to `main` and tags `adopted-<set>-<YYYY-MM-DD>`; the redline against the
+   previous text is the history. One person does this, as a visible commit; there is no
+   certifier role and no second approval. If the convention adopted nothing, the admin confirms
+   that and the base stays.
+2. **Outcomes, if wanted.** The chair or admin may mark each proposal with an ordinary status
+   from the config ("adopted at convention", "failed", "not reached"). The minutes remain the
    record of what happened on the floor.
+3. **Carry forward.** Each unfinished proposal is rebased onto the new text (§5, §17). One
+   adopted as written comes out `empty` ("already in") and is closed; one adopted with floor
+   changes, or colliding with something else that passed, shows as a conflict for a person to
+   close or rework; the rest continue into the new cycle with `origin:` set.
 
-Given up: floor changes traced inside the tool, and a two-person check on the adopted text.
+**What the import means.** The imported text is the text in force as the organization published
+it. Two cases need a person's judgement, and the app models neither:
 
-*The rest of this section describes the dropped design and is kept only until the cleanup pass
-(HANDOFF.md) deletes it, together with its references in §3, §7, §8, §11, §13, §15, §17 and §18.*
+- **Two-convention rules** (LPO Art. XVIII). An item passed once is not yet in the published
+  text. It is carried forward with the `ratify` status and `origin: passed-first <cycle>`.
+- **Delayed effect** (a proviso, or LPO Art. XV's four-year delay). The secretary's published
+  text decides whether the change appears yet; if it does not, the proposal is carried forward
+  with a note of its effective date.
 
-### Dropped design
-
-The convention minutes are the authority for what passed. Reconciliation turns them into the
-bylaws in force, keeping every floor change as traceable as a committee change.
-
-### Importing the minutes
-
-- **Input (v1):** the minutes as pasted text or a `.md`/`.txt` file; a secretary can copy the
-  text out of a PDF. PDF import (pdf.js) arrives in v2 together with redline-PDF import (§17),
-  so the v1 security policy (§10) is unchanged. Stored under
-  `reports/<set>/<cycle-slug>/minutes/` with its status (`v: 1`): `draft` (reconcile from it) or
-  `approved` with the approval date (certify from it). Importing the approved minutes re-runs
-  the comparison and flags any difference from the draft.
-- **Parser (v1):** finds every motion that touches a proposal or the documents, and extracts:
-  - the proposal reference (`Proposal 4`, `#4.2`, a working letter, or "from the floor");
-  - the motion: adopt, amend, substitute, fill a blank, divide, refer, postpone, withdraw;
-  - the RONR amendment forms with quoted text: strike "A"; insert "B" after/before "A";
-    strike "A" and insert "B"; substitute (section/paragraph) with the quoted new text; fill
-    the blank with "10";
-  - the result: adopted / failed, tally, required threshold and whether it was met;
-  - a minutes reference (page and line, or the quoted excerpt).
-- Each amendment instruction becomes a find/replace edit in the seed format (§12) against the
-  proposal's text **as it stood at that point on the floor**, with the same exactly-once rule.
-  Anything unparsed, ambiguous (quoted text found zero or several times) or unmatched to a
-  proposal is listed for **manual entry beside the minutes excerpt**; nothing ambiguous is
-  applied automatically.
-- A person confirms every record before it counts (recorded with `Recorded`, §7). If the
-  minutes contain the full adopted text of a proposal, the app compares it with the computed
-  text and flags any difference.
-
-### Results records (`reports/<set>/<cycle-slug>/results.yml`, `v: 1`)
-
-`results.yml` is authoritative for what passed; PR statuses record the committee's stage (§5).
-
-Per proposal: `outcome` (adopted, adopted-as-amended, failed, not-reached, withdrawn,
-referred, postponed), `stage` (below), `vote` (tally, threshold, met), `floor_amendments`
-(each with instruction text, edits, vote, minutes reference, adopted or failed),
-`effective` (date or "on adjournment"), `minutes_ref`. Proposals that originated on the floor
-get `origin: floor` and are created as proposals with their adopted text.
-
-### Applying
-
-- Adopted floor amendments become amendment branches on their proposals (depth as RONR,
-  status `adopted-on-floor`) and are folded in, so the final text is computed by the merge and
-  each floor change stays visible in history and redlines. Failed floor amendments are kept in
-  `results.yml` only.
-- Adopted proposals are applied **in the order the floor adopted them**, each rebased onto the
-  previous result (§5). If two adopted items conflict, reconciliation stops there and asks for
-  the conforming wording, recorded with its authority (a conforming-changes motion or the
-  secretary's authority, with the minutes reference). Renumbering and cross-reference fixes
-  (§17 warnings) are handled the same way.
-- Entering final text by hand remains a fallback for a proposal whose floor history the
-  minutes do not give; it is marked as such.
-
-### Stages and what changes `main`
-
-- `passed-first`: adopted where the bylaws require a second passage (LPO Art. XVIII). Stored on
-  `first-passage/<set>/<cycle-slug>`; carried into the next cycle as proposals with status
-  `ratify` (set by carry-forward) and `origin: passed-first <cycle>`. `main` does not change.
-- `adopted` with a later `effective` date (a proviso, or LPO Art. XV's four-year delay): stored
-  on `scheduled/<set>/<date>` with an open PR; the affected sections show "Scheduled change,
-  effective <date>". The certifiers approve it together with certification (the same two approvals, §10);
-  the admin merges it on or after that date (the app reminds; there is no server to do it
-  automatically).
-- `adopted`, effective now: goes into the certification PR.
-- **Certification:** one PR to `main` with the in-force text, a full redline against the
-  previous `main`, and the results summary. Two human approvals (the certifying officers, e.g. secretary and chair, with their own
-  accounts and Write access, checking against the approved minutes) are required by the ruleset
-  (§10); stale approvals are dismissed if the PR changes. Merging tags
-  `adopted-<set>-<YYYY-MM-DD>` and publishes a **"Bylaws as amended <date>"** edition (§18),
-  which serves as the promulgation document where the bylaws require one.
+Given up, knowingly: floor changes traced inside the tool, and a two-person check on the adopted
+text (§20).
 
 ## 20. Threat model
 
-Inventory: §10 (passphrase, token, identity), §7 (snapshot build + triggers), §5
-(status markers, fold, rebase/Update). All PR-controlled strings — titles, branch
-names, bodies, comments, status notes, labels — and all repo text that lands in the
-snapshot (PR titles, `proposer`/`by:` claims, body sections, edition notes, minutes
-excerpts) are **untrusted input**. Viewers have no accounts (open on a `public` instance, behind Cloudflare Access on a `private` one); members share one
-bot token; the adopted text on `main` is the asset that must not move without two
-human approvals.
+This section states the model the design rests on. A full pass with STRIDE and LINDDUN against
+this spec is still to be run (HANDOFF.md); the 2026-11-11 run in `threat-model/` predates the
+write broker.
+
+Inventory: §10 (sign-in, the Worker, the members file, identity), §7 (snapshot build and its
+triggers), §5 (status markers, fold, rebase and Update), §18 (editions), §19 (import). All
+PR-controlled strings (titles, branch names, bodies, comments, status notes, labels) and all
+repo text that lands in the snapshot are **untrusted input**. Assets: the adopted text on
+`main`; the record of decisions; the members' email addresses; the Worker's secrets.
+
+Actors: a viewer (anonymous on a `public` instance, signed in on a `private` one); a signed-in
+person with a role; a chair; an admin; a GitHub owner of the repo; whoever controls the
+Cloudflare account; and an outsider.
 
 ### Spoofing
 
-- Names are claims; only the GitHub account is evidence (§10). The build honors a
-  status marker only from a listed bot or an account with write or admin permission
-  (§5; not `author_association`, which a read-only org member also has); any other marker renders as an ordinary comment. Key accounts by
-  numeric `id`, not login.
-- A passphrase holder can write any name into metadata, comments and commit messages
-  (including someone else's). Small committees accept this; larger bodies use
-  `personal-token` mode (§15), where the account is the evidence and no marker is written.
-- `ghost` (deleted account) shows as "former account", unverified.
+- A member's identity is their Cloudflare Access sign-in, validated by the Worker on every
+  request (§10). Whoever controls a member's mailbox can sign in as them: the emailed code is
+  the only factor.
+- A name on a Worker-written record is the name assigned in the members file, attested by the
+  Worker; a name marker on any other account's record is ignored (§10). Key accounts by numeric
+  `id`, not login. `ghost` (a deleted account) shows as "former account".
+- A status marker counts only from the instance's App or an account with write or admin
+  permission (§5), never from organization membership alone.
+- In `personal-token` mode the GitHub account is the identity.
 
 ### Tampering
 
-- `main` is protected by a ruleset: PR + 2 approving reviews from Write-access humans,
-  stale approvals dismissed, no bypass actors; the bot is never a bypass actor. The bot
-  authors every passphrase-mode PR, and GitHub forbids self-approval, so shared-token
-  writes cannot reach `main` without human review (acceptance 6).
-- PR bodies are editable by anyone with Write access; `proposer` stays a claim and the
-  body never counts as the author's words. Editions freeze their inputs at publish time
-  (§18) so later edits cannot rewrite a published edition.
-- The snapshot/workflow layer: `pull_request_target` runs in `main` context, **never
-  checks out PR code**, reads everything through the API with `GITHUB_TOKEN`. No
-  PR-controlled string (title, branch, body, label) is interpolated into a shell
-  command or workflow `run:` block; pass values via env/inputs and quote. The instance
-  workflow runs only the pinned engine release after SHA-256 verification (§15).
+- No member holds a GitHub credential. The Worker checks the caller's role for the set, writes
+  only where §10 allows, and never forwards an arbitrary request. It writes to `main` only for
+  the members file, an admin's configuration change and an admin's import.
+- **Who can still change `main` directly:** the repo's GitHub owners and anyone given write
+  access on GitHub, and anyone who obtains the App's key. A private repo on a free plan has no
+  ruleset to stop them (§15); every such change is a commit in history. A workflow that flags any
+  commit to `main` not made by the App is a possible later detection control.
+- A chair can add or remove members of their own set and record decisions; the members file's
+  history and the status history show each act.
+- Editions freeze their inputs at publish time (§18), so later edits cannot rewrite one. The
+  interim record (§18) lets any member hold a copy the system cannot alter.
+- The workflow layer: `pull_request_target` runs in `main` context, **never checks out PR
+  code**, and reads everything through the API with `GITHUB_TOKEN`. No PR-controlled string is
+  interpolated into a shell command or a `run:` block. Deploy steps run only for the
+  repository's own events, never a fork's. The instance workflow runs only the pinned engine
+  (§15).
 
 ### Repudiation
 
-- Every write leaves GitHub history: PR authors, comments, labels, merges. Commit
-  `author`/message names are claims until the §15 attribution check confirms what the
-  contents API records reliably. Proposal pages show commit history as claims.
+- Every write leaves GitHub history: PRs, comments, labels, merges, the members file. The Worker
+  writes the acting member's name into each record; there is no separate audit log, so "who did
+  this" rests on the Worker having written the right name. Commit author fields and messages are
+  claims.
 
 ### Information disclosure
 
-- Drafts are readable by everyone on a `public` instance and by Access-admitted readers on a
-  `private` one. `access/<set>.json` is readable by every reader, so the passphrase is the
-  only protection against offline guessing: $\ge$ 5 random words (diceware), PBKDF2-SHA256
-  600,000 iterations / 16-byte salt / AES-256-GCM enforced on both ends (`make_access.py`
-  refuses fewer; `decryptAccess` rejects any other `kdf`/`iter`). Assume guessing scales
-  with attacker budget: rotate on leak or membership change, expiry (`convention + 60d`)
-  is only a backstop, Close cycle revokes the token and deletes the file.
-- Token handling: sent only to `https://api.github.com`, never logged or rendered;
-  stored in `localStorage` only with "Remember this device" (default off), else memory; "Leave" clears
-  both. Generation check (SHA-256 of `ct`) plus 401 handling discard cached credentials;
-  viewing is unaffected throughout. Token-expiry emails forward to the admin (§10).
-- Errors shown to members never include raw GitHub output (post-expiry Join/save
-  messages name the date, not the API error).
+- On a `private` instance the site, the snapshot and the API are behind Cloudflare Access, and
+  the repo is private. On a `public` one everything in the repo is public by design. `redacted`
+  publishes a snapshot with structured names removed; names in free prose leak (§15).
+- Email addresses exist only in Cloudflare Access. The repo holds a keyed fingerprint, useless
+  without the Worker's key (§10). Names and roles are in the repo, so they are public on a
+  `public` instance.
+- Worker secrets (the App key, the fingerprint key, the Access-policies token) are never in git,
+  never logged and never sent to the browser. A `personal-token` user's token goes only to
+  `https://api.github.com`, is never logged or rendered, and is stored in `localStorage` only
+  with "Remember this device" (default off).
+- Errors shown to people never include raw GitHub or Cloudflare output.
+- Access's login page does not reveal whether an address is on the list (it says a code was sent
+  either way), which protects a private committee's membership and can confuse a person who is
+  not listed; the onboarding text says so.
 
 ### Denial of service
 
-- Viewers make zero API calls (snapshot only). Members share the bot's 5,000/hour plus
-  secondary limits: live reads only for just-written proposals and explicit Refresh,
-  `per_page=100`, below 10% remaining stop live reads, 403/429 back off with the
-  `retry-after` → reset → +60 s rule and fall back to snapshot + banner (§7).
+- Viewers make no GitHub calls (snapshot only). Members' writes go through the App, which has
+  its own rate limit; the Worker serves one proposal per live read and never rebuilds the
+  snapshot (§7). The free Cloudflare plan caps requests per day, compute per request and
+  outgoing calls per request; a request over a cap fails closed, with a plain message.
 - One unreadable proposal is skipped into `skipped`, never a failed build; a bad
-  `librecanon.yml`/`config.yml`/`access/*.json` fails CI before deploy, keeping the previous
-  site up (§15).
+  `librecanon.yml`, `config.yml` or `members.yml` fails CI before deploy, keeping the previous
+  site up (§15). A transient GitHub error is retried (§7).
 
 ### Elevation of privilege
 
-- Bot token scope (fine-grained, this repo only): Contents read/write, Pull requests
-  read/write, Issues read/write, Metadata read. No Workflows permission, so it cannot
-  change workflow files. A holder can create/edit branches (anyone's), open/close PRs,
-  comment, label and fold adopted amendments — but cannot touch `main` (§10 ruleset),
-  cannot change access without the admin's personal token (committed via PR), and cannot
-  mint tokens.
-- Revocation: delete the token on GitHub for immediate lockout; replace-token keeps the
-  passphrase, rotate-passphrase replaces both; both flip the `ct` fingerprint so old
-  devices drop to Join.
-- Renderer is the privilege boundary for theft: untrusted Markdown (bodies, comments,
-  titles rendered as text) must not execute script or exfiltrate the cached token.
-  Decisions, locked before the Svelte port (plan step 5):
-  - One Markdown component owns the no-raw-HTML rule: no `rehype-raw`, no `{@html}`;
-    `html` AST nodes render as escaped text, unknown nodes render children only.
-  - `href` allowlist: `http(s)` (new tab + `rel="noopener noreferrer"`) and relative /
-    hash links only; anything else (`javascript:`, `data:`, `vbscript:`) renders as text
-    with no `href`. (Enforced in `Markdown.svelte` via `core/markdown.ts`
-    `isSafeHref`, including the empty string left after stripping a dangerous scheme.)
-  - CSP meta ships with the app (`default-src 'self'; connect-src 'self'
-    https://api.github.com https://api.cloudflare.com; img-src 'self' data:;
-    style-src 'self' 'unsafe-inline'; script-src 'self'`, §10), asserted in the
-    rendering Playwright spec.
+- Roles are checked by the Worker against the current members file on every request, per set;
+  nothing in the browser decides a permission. A chair cannot assign a chair or an admin.
+- The App's permissions exclude Workflows and Administration, so even its key cannot change
+  workflow files or repo settings.
+- The Worker's Access-policies token can change any Access policy in its Cloudflare account
+  (accepted below).
+- The renderer is the boundary against script injection: untrusted Markdown must not execute
+  script, which in Worker mode could act as the signed-in member through `/api/*`, and in
+  `personal-token` mode could take the token.
+  - One Markdown component owns the no-raw-HTML rule: no `{@html}`; `html` nodes render as
+    escaped text, unknown nodes render children only.
+  - `href` allowlist: `http(s)` (new tab, `rel="noopener noreferrer"`) and relative or hash
+    links only; anything else (`javascript:`, `data:`, `vbscript:`) renders as text with no
+    `href` (`core/markdown.ts` `isSafeHref`).
+  - The CSP of §10 ships with the app and is asserted in the rendering Playwright spec.
+  - The Worker accepts a write only with a JSON content type and a same-origin `Origin`, so
+    another site cannot make a signed-in member's browser write.
 
 ### Accepted risks and decisions (2026-11-11)
 
-Recorded after the first threat-model run (`threat-model/`, not yet redone against this spec).
-
-- **Shared write identity** (one bot token, no per-proposal ACL): accepted earlier the same day
-  for LPO's small committee; **superseded** by the removal of passphrase mode below.
-- **Token in `localStorage`:** kept as an opt-in, default off ("Remember this device", §10).
-- **Several sets in one instance share one repo-wide token** (§15, Several sets in one instance):
-  the partition between committees is by convention and UI, not enforced. Separate instances are
-  the hard boundary.
-- **Cloudflare account is personal, single-owner** (2026-11-11): the first deployment runs on the
-  operator's own Cloudflare account with no second administrator, which breaks the succession rule in
-  §11 for the hosting layer. If the operator is lost, the site, Access policy and dispatch Worker must
-  be reprovisioned from `SETUP.md`; the data (repo, proposals, history) is unaffected. Accepted until a
-  people exist to share the burden; then migrate to an organization-controlled account (no one else
-  is added to the personal account). What moves: the site Worker and its secrets (the GitHub App
-  key, the members-file hashing key, the Access-policies token), the dispatch Worker and its token,
-  the Access application and policy, and the deploy token and account id in each repo. The hashing
-  key must move unchanged, or the members' emails are re-entered (§10). Revisit before the first real committee depends on the site and
-  before a second organization is invited.
-- **The dispatch token is a personal fine-grained token** (2026-11-11): the Worker's `GH_TOKEN`
-  belongs to the operator's own GitHub account (Contents read/write on this repo only, one-year
-  expiry), not to the bot account. It can fire `repository_dispatch` and, as Contents write, push
-  to branches the ruleset does not protect. Move it to the bot account at step 8 of the setup.
-- **The GitHub organization does not require two-factor authentication** (2026-11-11): accepted by the
-  operator. Members, the bot account and the certifying officers may have accounts without 2FA, which
-  weakens the human-approval control on `main` (§10) and the bot token's protection.
-- **No paid GitHub plan** (2026-11-11): the operator has ruled out upgrading the organization, so a
-  private repo cannot have a ruleset (§15 setup step 2). How `main` is protected for a private instance
-  is open (SPEC §16).
-- **A server, after all** (2026-11-11): the founding rule "no backend, no server" is replaced by
-  "no database; one write-brokering Worker" (§10 Write broker). The operator chose it for real
-  identity, roles, and protection of `main` on a free private repo, accepting a security-critical
-  server component on the personal Cloudflare account.
-- **The sandbox reads the private engine with a personal fine-grained token** (2026-11-11): deploy keys are
-  disabled for the engine repo, so the sandbox's workflow checks the engine out with a token of the
-  operator's own account (Contents read-only, this repo only, one-year expiry) stored as the sandbox secret
-  `ENGINE_TOKEN`. It disappears when the engine repo is public (§16, the split); until then it can read all
-  of the engine's code and history.
-- **Passphrase mode removed; one model** (2026-11-11): members write through the broker, or as
-  themselves with their own GitHub account. Accepted cost: an affiliate that wants every member
-  editing must use Cloudflare. A hosted option, where one trusted body runs instances for affiliates
-  that ask, is a possible later answer to "easy mode" and is not designed.
-- **The Worker holds a Cloudflare token for Access policies** (2026-11-11): so that a chair can add
-  and remove members. It is limited to Access policies, but to every such policy in its Cloudflare
-  account, so a compromised Worker could open other Access-protected sites on the same account.
-  Accepted by the operator: the Cloudflare account in use holds nothing but this project (the site
-  and its sandbox), so the exposure is the sandbox only. It returns if the account is ever used for
-  anything else; keep the account for LibreCanon alone.
-- **No reconciliation, no certification** (2026-11-11): a new term starts from an admin's import of
-  the officially published text (§19). Accepted: one person, not two, changes the adopted text in
+- **A server, after all.** The founding rule "no backend, no server" became "no database; one
+  write-brokering Worker" (§10), for real identity, roles, and protection of `main` on a free
+  private repo. The Worker is security-critical code, and whoever controls the Cloudflare account
+  controls every write.
+- **One model.** The shared-passphrase mode was removed. An affiliate that wants every member
+  editing must use Cloudflare. A hosted option, where one trusted body runs instances for
+  affiliates that ask, is a possible later "easy mode" and is not designed.
+- **No reconciliation, no certification** (§19). One person, not two, changes the adopted text in
   the instance, and floor changes are not traced in the tool.
+- **The Worker holds a Cloudflare token for Access policies**, so that a chair can add and remove
+  members. It reaches every Access policy in its Cloudflare account. Accepted because the account
+  in use holds nothing but this project (the site and its sandbox); keep the account for
+  LibreCanon alone.
+- **The Cloudflare account is personal, single-owner.** The first deployment runs on the
+  operator's own Cloudflare account, which breaks the succession rule of §11 for the hosting
+  layer. Accepted until people exist to share the burden; then migrate to an
+  organization-controlled account (no one else is added to the personal account). What moves: the
+  site Worker and its secrets (the App key, the fingerprint key, the Access-policies token), the
+  dispatch Worker and its token, the Access application and policy, and the deploy token and
+  account id in each repo. The fingerprint key must move unchanged, or the members' emails are
+  re-entered (§10).
+- **No paid GitHub plan.** A private repo therefore has no ruleset; `main` is protected from
+  members by the Worker, and from GitHub owners by nothing but history (Tampering, above).
+- **The GitHub organization does not require two-factor authentication.** This now concerns only
+  the people with GitHub access (owners and admins), since members have no GitHub accounts.
+- **The dispatch token is a personal fine-grained token.** The cron Worker's `GH_TOKEN` belongs
+  to the operator's own GitHub account (Contents read/write on one repo, one-year expiry). Replace
+  it with the App once the App exists.
+- **The sandbox reads the private engine with a personal fine-grained token** (`ENGINE_TOKEN`,
+  Contents read-only, one-year expiry), because deploy keys are disabled for the engine repo. It
+  disappears when the engine repo is public.
+- **Several sets in one instance** share readers, admins and the repo, but not write access
+  (§15).
+- **A `personal-token` user's token may sit in `localStorage`**, as an opt-in that is off by
+  default.

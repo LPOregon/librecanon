@@ -57,45 +57,39 @@ whether the workflow's `GITHUB_TOKEN` (contents: read) may call that endpoint; t
 New proposals get an automatic, permanent working letter (A, B, … AA); the editor no longer asks for an id.
 The location label beside every id and the section/plank filter are also to build. Seeded ids are kept.
 
-## Decided 2026-11-11: passphrase mode is removed (SPEC §10)
-Spec says so; the code is still there. Removal (a Sonnet job, mostly deletion, do it with the broker build or
-just before): `core/access.ts` passphrase parts (decrypt, access file, generation check, expiry), `Join.svelte`
-passphrase flow, `core/admin.ts` `encryptAccessToken` and Admin › Committee access, `tools/make_access.py`,
-`access/` handling in the workflows, name markers written "only when joined with the passphrase", the
-`bots:` passphrase wording, their unit and e2e tests (`join.spec`, `admin.spec`, the golden vector), the
-snapshot `access: "passphrase"` value in both builders and both test instances' `librecanon.yml`, and
-CLAUDE.md's passphrase lines. Then rewrite SPEC §10 around the broker and sweep §5/§7/§9/§11/§13/§15/§20 for
-passphrase references. `personal-token` stays and is how writes are tested until the broker exists.
+## Spec rewritten around the decisions: 2026-11-11
+SPEC.md §10, §11, §19 and §20 are rewritten and every other section is swept: write broker (GitHub App,
+members file, roles, sign-in list), no passphrase mode, no reconciliation or certification, working letters,
+reserved statuses (`roles:` on a status), interim record. **The spec is now ahead of the code.** Code still to
+change, all Sonnet work:
+- Delete the passphrase mode: `core/access.ts` passphrase parts (decrypt, access file, generation check,
+  expiry), the passphrase flow in `Join.svelte`, `encryptAccessToken` and Admin › Committee access,
+  `tools/make_access.py`, the `access/` copy step in the sandbox workflow, their tests (`join.spec`,
+  `admin.spec`, the golden vector), and the passphrase lines in CLAUDE.md. `personal-token` stays.
+- Delete `core/cloudflare.ts` and Admin › Visibility (the Worker will maintain the sign-in list), and drop
+  `https://api.cloudflare.com` from the CSP in `app/index.html` and the rendering spec.
+- Snapshot: `access: "worker" | "personal-token"` in both builders and both instances' `librecanon.yml`;
+  drop `changes`; a marker on the listed App's record is `verified: true` without a login (today it is
+  `verified: false`); `StatusDef.roles`.
+- Remove `adopted-on-floor`/`failed-on-floor` from `texts/*/config.yml`; add `roles: [chair]` to LPO's
+  decision statuses.
+- Build: the broker (App, endpoints, members file, roles, Origin check), working letters, location labels,
+  roll calls, minority reports, live reads, interim record, New term.
 
-## Decided 2026-11-11: no reconciliation, no certification (SPEC §19)
-A new term = admin imports the published text, carry-forward shows what was adopted. Cleanup pass (with the
-passphrase removal and the §10 rewrite): delete §19's "Dropped design", the certifying officers (setup step
-5, §10, §11), `results.yml`/minutes/`changes` in the §7 types and the snapshot, the Results screen, Floor
-results and the "Bylaws as amended" edition in §18, `adopted-on-floor`/`failed-on-floor` statuses, and
-acceptance 11-14. Roles, members file, GitHub App and the Worker's Cloudflare token are in §10 Write broker.
-
-## Order of work (agreed 2026-11-11)
-1. Spec repair (done; the operator should read the diff).
-2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in
-   scope. The 2026-11-11 run in `threat-model/` ran no methods and is input only.
-3. Sandbox live: Cloudflare (site Worker) + Access, bot account, secrets, `TARGETS` in
-   `workers/dispatch/wrangler.toml` (still a placeholder), CI snapshot builder, first Actions run.
-4. Aggressive UI redesign, before M3/M4 add screens.
-5. Code review (security, quality, style); then M3 editions, M4 reconciliation (needs real minutes), M5.
+## Order of work (as of 2026-11-11, end of day)
+1. Code cleanup to match the spec (list above): deletion first. Sonnet.
+2. Threat-model redo against the rewritten spec (STRIDE + LINDDUN; SPEC §20 states the model). Fable.
+3. Build the write broker on the sandbox; measure the free-plan limits (SPEC §16). Sonnet, design questions to Fable.
+4. Aggressive UI redesign (SPEC §8), including location labels and the section/plank filter.
+5. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 ## Waiting on the human
--1. **Decide how `main` gets protected.** `LPOregon/librecanon` is private on a free org plan, so GitHub
-   refuses rulesets (SPEC §15 setup step 2). A paid plan is ruled out (operator, 2026-11-11). Options left: make instance repos public,
-   or, for the dev repo only, make it public after removing LPO's seed proposals, or run a private
-   instance with no enforced protection on `main`. Until then do not create
-   the bot token.
-0. **Review SPEC §15 "Several sets in one instance" and the matching §20 bullet** (added 2026-11-11 at the
-   operator's request; the wording and the "separate instances" advice are unreviewed).
-1. Cloudflare and bot-account setup (step 3).
-   Known gap, accepted (SPEC §20): Cloudflare runs on the operator's personal account with no backup
-   admin. Migrate to an organization account when someone reliable exists (no one is added to the personal account).
-2. Phone + projector review, dark-mode glance.
-3. The Access API field names are doc-verified and mocked only; re-check on first real use.
+1. Read the SPEC.md diff of the rewrite: §10 and §20 in full. Three things in it were not discussed
+   one by one: statuses reserved to the chair by `roles:` on the status (§5); a marker on the App's record
+   counts as a verified name (§10); the Worker refuses writes without a same-origin `Origin` (§20).
+2. Cloudflare stays on the operator's personal account until others share the burden (SPEC §20).
+3. A second GitHub account, to exercise a fork pull request on the sandbox.
+4. Phone and projector look at the sandbox site.
 
 ## Traps
 - Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.
