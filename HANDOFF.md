@@ -11,7 +11,9 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
   (`app/src/core/read.ts`, SPEC §7, "The reader"; CI entry `npm run snapshot:api`) and passes its
   unit tests, but no screen calls it yet (live mode) and no workflow runs it. It is verified on the
   private sandbox `LPOregon/librecanon-sandbox` by seeding it (`tools/seed_repo.py`) and comparing
-  (`tools/compare_snapshots.py`); that check is pending the seed being run.
+  (`tools/compare_snapshots.py`). 2026-11-11: the LPO set (15 proposals, one document each) came back
+  IDENTICAL. Not yet exercised on real GitHub: a two-document proposal (seed the national set), a
+  behind proposal (rebased/conflict/empty), amendments, comments and status records.
 - After the reader: split LPO's data into a private `LPOregon/lpo-bylaws`, replace the LPO fixtures in
   the engine with public ones, rewrite the engine's history, then make the engine public (free rulesets).
 - Spec repaired for: Cloudflare hosting, private-by-default visibility, Svelte, the LibreCanon rename and
