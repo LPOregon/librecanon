@@ -299,7 +299,7 @@ statuses:
   mirrors it. Every field except `status` is optional, so a small committee records only a
   date and a name.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
-  set's `members:` roster when the config has one, else they are typed. When a roll is present
+  set's roster in `members.yml` (§10) when the instance has one, else they are typed. When a roll is present
   the tally is computed from it (`absent` counts toward none of the three) and a stored `tally`
   that disagrees is ignored. The roll is what the recorder entered, a claim like every name
   (§10); the app still runs no ballot. In-app ballots, one vote per signed-in member, are a later
@@ -313,7 +313,7 @@ statuses:
   setup and confirmed when each committee starts, in case the bylaws changed (§11, §15). A
   proposal whose `minority_report` has
   fewer signers shows "Needs N more signers" and is not printed as a minority report (§18).
-  With a `members:` roster, each signer must be on it; when the `for` proposal has a roll call,
+  With a roster (`members.yml`, §10), each signer must be on it; when the `for` proposal has a roll call,
   a signer not recorded as voting against it is flagged, not refused.
 - The build honors a status marker only on a comment authored by a listed bot (`bots`, §10) or by an account whose permission on the repo is `write` or `admin` (`GET /collaborators/{login}/permission`, the highest grant across repo, teams and organization; `maintain` counts as write). `author_association` is not used: GitHub defines MEMBER by organization membership alone, so a read-only member would pass. A marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The app's Set-status action always posts as the token account, which satisfies this rule in both modes.
 - **Fold in:** only an amendment whose status has `enables_fold` shows "Fold into #parent",
@@ -566,7 +566,6 @@ type SetConfig = {
   convention?: { name: string; date: string };   // sets the access-token expiry (§10)
   access_expires?: string;         // optional override of that expiry (§10)
   source?: string; branch_prefix?: string;
-  members?: Array<{ name: string }>;             // committee roster: roll calls and signers (§5)
   statuses: StatusDef[]; template: TemplateEntry[];       // §5
   documents: Array<{
     id: string; file: string; title: string; kind?: string;
@@ -662,10 +661,15 @@ seed file, then require the reader's `edits` for every proposal and document to 
 
 ### Live mode (members)
 
-Once unlocked, the app can read the same data live from the API with the reader above (the
-same function CI runs), so a member sees their own change immediately; everyone else
-sees it when the Action finishes (~1–2 min). The app runs it after the member saves and on
-"Refresh now" (to build: no screen calls it yet).
+A member sees their own change immediately; everyone else sees it when the Action finishes
+(~1–2 min). Decided 2026-11-11: after a save, the app asks the Worker for **the one proposal just
+written** (`GET /api/proposal/<number>`); the Worker reads it from GitHub with the reader above,
+limited to that pull request, and the app patches it into the snapshot it holds. "Refresh now"
+re-fetches the deployed snapshot. The Worker never rebuilds the whole snapshot: a full read is
+about three GitHub calls per proposal, and Cloudflare's free plan allows 50 outgoing calls per
+request. To measure on the sandbox before relying on it: that validating the sign-in and reading
+one proposal fit the free plan's 10 ms of compute per request. (To build: no screen calls it yet.
+In `personal-token` mode the app runs the same single-proposal read itself.)
 
 **Rate budget.** GitHub's authenticated limit is per *user*: every member using the
 passphrase shares the bot account's 5,000 requests/hour, and its secondary limits (900
@@ -864,11 +868,64 @@ It had more GitHub setup than the broker and saved only the Cloudflare account. 
   personal account as well as an organization (Solo operator, §15).
 - The Worker holds the GitHub credential as a secret. No member's browser ever holds a token,
   so there is no passphrase, no access file to guess offline, and no token in `localStorage`.
-- The Worker applies the rules: roles (reader, member, chair, admin) listed by email in the
-  instance config, decision statuses recordable only by the roles the config names, and no
-  write to `main` or to workflow files. Since no member holds a credential, the adopted text is
+- The Worker applies the rules: each person's role (below), decision statuses recordable only by
+  the roles the config names, and no
+  write to workflow files. It writes to `main` for exactly three things: the members file, an
+  admin's configuration change, and an admin's import of a document (§19). It never writes
+  proposal text to `main`. Since no member holds a credential, the adopted text is
   protected without a ruleset, which a private repo on a free plan cannot have (§15).
 - Names on records come from the verified sign-in, not from what a member types.
+- **Members file** (decided 2026-11-11). `members.yml` on `main` lists each person: display
+  `name`, a fingerprint `id`, an optional instance-wide `admin: true`, and a role per set:
+
+  ```yaml
+  v: 1
+  members:
+    - name: Jane Doe
+      id: 9f2c…            # HMAC-SHA-256 of the lower-cased email under the Worker's secret key
+      admin: true          # optional
+      roles: { lpo-bylaws: chair, lpo-platform: alternate }
+  ```
+
+  **No email address is ever written to the repo**, in any visibility mode: the repo may be
+  public, and git history is permanent. Cloudflare Access holds the emails (it must, as the
+  sign-in allow-list). The Worker hashes the verified email with its key and looks the entry up;
+  without the key nobody can test a guessed address against the file. Losing the key costs
+  re-entering the members' emails, nothing else.
+- **Roles, per set.**
+  | Role | May |
+  |---|---|
+  | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member |
+  | `member` | also propose, amend, edit, set ordinary statuses, sign a minority report, and be listed in a roll call |
+  | `chair` | also record the decision statuses the config reserves, publish an edition, and add, remove and change the role of people in this set (alternate, nonvoting, member) |
+  | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, close a cycle; no committee rights unless also given a role |
+
+  There is no reader role. On a `public` instance anyone views without signing in; on a `private`
+  one only the people in this file get in.
+
+  **The sign-in list follows the file.** Adding or removing a person must also change the
+  Cloudflare Access policy, and a chair does that without touching Cloudflare, so the Worker
+  holds a Cloudflare API token limited to **Access: Policies** (read and write, no applications,
+  no other product) and rewrites the instance's one committee policy from the file on every
+  change. This replaces the pasted Cloudflare token of Admin › Visibility (§15). Cloudflare offers
+  no token scoped to a single policy, so this token could change any Access policy in its
+  Cloudflare account (§20). An Access rule that asks the Worker at sign-in (External Evaluation)
+  would need no token, but was not chosen: the documentation does not say how it combines with
+  emailed codes, and a person who signs in uses one of the plan's seats even when refused.
+
+  Because the Worker checks the role for the set being written, two committees in one instance
+  are now separated for writing, which the shared token could not do (§15, Several sets).
+- **Changes during a term.** Membership and roles change whenever the committee does: a new
+  chair, a resignation, an alternate promoted to member. Each change is one action by the chair (for
+  their set) or an admin in the Admin screen; the Worker commits the new `members.yml` and updates the Access allow-list together,
+  so they cannot drift. The change takes effect on the person's next request: the Worker reads
+  the current file, never a role cached in the browser. Records are judged by the role held when
+  they were made: a decision recorded by the chair stays valid after the chair changes, and the
+  file's history shows who held which role on any date. Removing someone refuses their writes at
+  once; their sign-in session for reading lasts until it expires (the Worker's token cannot revoke
+  sessions; an admin can, in the Cloudflare dashboard).
+- The roster for roll calls and minority-report signers (§5) is the set's `member` and `chair`
+  entries of this file.
 - The Worker stores nothing. GitHub remains the only storage.
 
 Costs accepted with the decision: the Worker is security-critical server code; whoever controls
@@ -1233,8 +1290,7 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 - `public` — the repo is public and the site is open: anyone can read
   proposals, comments and history, on GitHub and on the site.
 - `private` (default) — the repo is private and the site sits behind
-  Cloudflare Access: only organization members and explicitly invited
-  readers get in.
+  Cloudflare Access: only the people in the members file (§10) get in.
 - `redacted` — the repo is private and the site is open, but its snapshot is
   authorship-stripped. The builder (`--redact-authors`; the API snapshot builder follows the
   same rules) replaces every structured name — proposal authors, proposers,
@@ -1488,8 +1544,9 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
    fold-in; rebase and Update; the Admin access, import and seed actions. Acceptance 3–6.
 3. **M3, publishing.** Editions; Report, Notice and Composite; history and compare. Acceptance
    9 and 10.
-4. **M4, after the convention.** Minutes import; reconciliation; stages; certification; expiry;
-   close cycle and archive. Acceptance 11–16.
+4. **M4, a new term** (shrunk 2026-11-11, §19). Import the official text as the new base; carry
+   forward; optional outcome statuses; close cycle and archive. Acceptance 11–16 are to be
+   rewritten for this.
 5. **M5, 1.0.** Engine/instance split, template, `SETUP.md`, docs and videos (acceptance 17),
    and moving LPO's data to `LPOregon/lpo-bylaws`. Before inviting a second organization: cut
    release 1.0.0 and check the setup steps by creating a second test instance from the template.
@@ -1500,14 +1557,9 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
 - How `main` is protected in a private instance without a paid GitHub plan: public instance repos, or
   a private repo with detection only (a workflow that flags any push to `main` not made by a merged,
   twice-approved PR). Rulesets need a public repo or a paid plan (§15 setup step 2).
-- Write broker (§10): where roles
-  live and who edits them; whether the certifying officers can also act through the Worker; how
-  live reads are served (through the Worker, or snapshot only).
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
   Dev/test instance).
-- Minutes formats differ by organization and secretary. Collect real LPO and national
-  convention minutes before building the §19 parser, and add them as fixtures.
 
 ## 17. Lessons from the LP national Bylaws Committee
 
@@ -1579,6 +1631,8 @@ v1.1:
   passes.
 - Member ranking: each member ranks proposals in the app; mean and median shown; the chair
   sets the report order.
+- **Seating an alternate for one vote** without promoting them (the national committee's practice
+  when a member is absent). Until then the recorder notes it in the roll call.
 - **In-app ballots** (needs the write broker, §10): the chair opens and closes a ballot on a
   proposal; each signed-in member votes once; the app tallies and records the result with its roll
   call. Every vote is a roll-call vote (the repo is readable by the committee, so no secret
@@ -1690,7 +1744,33 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - Captions only in v1 (accessible and usable with sound off); a human voice-over track can be
   added later without re-recording.
 
-## 19. Reconciliation after the convention
+## 19. After the convention: a new term
+
+**Decided 2026-11-11: reconciliation and certification are dropped.** The formal act happens at
+the convention, outside the app; by the time the minutes are published the committee has
+disbanded and a new one is forming. The organization already produces the authoritative result,
+the amended text its secretary publishes, and the app adds no authority to it. So:
+
+1. **Import the official text.** The admin imports the published amended document as the new
+   base of each document, with the same import and word-count check as at setup (§4, §15). The
+   Worker commits it to `main`; the redline against the previous text is the history. One person
+   does this, and it is a visible commit; there is no certifier role and no second approval.
+2. **Carry forward.** Each unfinished proposal is rebased onto the new text (§5, §17). One adopted
+   as written comes out `empty` ("already in") and is closed; one adopted with floor changes, or
+   colliding with something else that passed, shows as a conflict for a person to close or
+   rework; the rest continue. Under a two-convention rule (LPO Art. XVIII), an item passed once is
+   carried forward with the `ratify` status.
+3. **Outcomes, if wanted.** Before closing the cycle the chair may mark each proposal with an
+   ordinary status from the config ("adopted at convention", "failed", "not reached"). There are
+   no results records, no minutes import and no floor-amendment branches; the minutes remain the
+   record of what happened on the floor.
+
+Given up: floor changes traced inside the tool, and a two-person check on the adopted text.
+
+*The rest of this section describes the dropped design and is kept only until the cleanup pass
+(HANDOFF.md) deletes it, together with its references in §3, §7, §8, §11, §13, §15, §17 and §18.*
+
+### Dropped design
 
 The convention minutes are the authority for what passed. Reconciliation turns them into the
 bylaws in force, keeping every floor change as traceable as a committee change.
@@ -1869,8 +1949,11 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
   operator's own Cloudflare account with no second administrator, which breaks the succession rule in
   §11 for the hosting layer. If the operator is lost, the site, Access policy and dispatch Worker must
   be reprovisioned from `SETUP.md`; the data (repo, proposals, history) is unaffected. Accepted until a
-  reliable second person exists; then migrate to an organization-controlled account (no one else
-  is added to the personal account). Revisit before the first real committee depends on the site and
+  people exist to share the burden; then migrate to an organization-controlled account (no one else
+  is added to the personal account). What moves: the site Worker and its secrets (the GitHub App
+  key, the members-file hashing key, the Access-policies token), the dispatch Worker and its token,
+  the Access application and policy, and the deploy token and account id in each repo. The hashing
+  key must move unchanged, or the members' emails are re-entered (§10). Revisit before the first real committee depends on the site and
   before a second organization is invited.
 - **The dispatch token is a personal fine-grained token** (2026-11-11): the Worker's `GH_TOKEN`
   belongs to the operator's own GitHub account (Contents read/write on this repo only, one-year
@@ -1895,3 +1978,12 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
   themselves with their own GitHub account. Accepted cost: an affiliate that wants every member
   editing must use Cloudflare. A hosted option, where one trusted body runs instances for affiliates
   that ask, is a possible later answer to "easy mode" and is not designed.
+- **The Worker holds a Cloudflare token for Access policies** (2026-11-11): so that a chair can add
+  and remove members. It is limited to Access policies, but to every such policy in its Cloudflare
+  account, so a compromised Worker could open other Access-protected sites on the same account.
+  Accepted by the operator: the Cloudflare account in use holds nothing but this project (the site
+  and its sandbox), so the exposure is the sandbox only. It returns if the account is ever used for
+  anything else; keep the account for LibreCanon alone.
+- **No reconciliation, no certification** (2026-11-11): a new term starts from an admin's import of
+  the officially published text (§19). Accepted: one person, not two, changes the adopted text in
+  the instance, and floor changes are not traced in the tool.

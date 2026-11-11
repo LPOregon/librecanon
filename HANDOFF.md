@@ -67,6 +67,13 @@ snapshot `access: "passphrase"` value in both builders and both test instances' 
 CLAUDE.md's passphrase lines. Then rewrite SPEC §10 around the broker and sweep §5/§7/§9/§11/§13/§15/§20 for
 passphrase references. `personal-token` stays and is how writes are tested until the broker exists.
 
+## Decided 2026-11-11: no reconciliation, no certification (SPEC §19)
+A new term = admin imports the published text, carry-forward shows what was adopted. Cleanup pass (with the
+passphrase removal and the §10 rewrite): delete §19's "Dropped design", the certifying officers (setup step
+5, §10, §11), `results.yml`/minutes/`changes` in the §7 types and the snapshot, the Results screen, Floor
+results and the "Bylaws as amended" edition in §18, `adopted-on-floor`/`failed-on-floor` statuses, and
+acceptance 11-14. Roles, members file, GitHub App and the Worker's Cloudflare token are in §10 Write broker.
+
 ## Order of work (agreed 2026-11-11)
 1. Spec repair (done; the operator should read the diff).
 2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in
