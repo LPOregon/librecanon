@@ -1,42 +1,39 @@
-# Handoff — bylaws-broker, end of day
+# Handoff — LibreCanon
 
-Everything below is committed on `main` (tip: `797c927`). Branch
-`svelte-migration` is fully merged and can be deleted. Tree clean, all suites
-green at close: `tsc` 0, 167 unit, 16 e2e, fixtures byte-identical,
-bundle 81.9 KB gz (target 100 KB).
+State at 2026-11-11, after the spec repair pass. Tree is uncommitted (the operator commits).
+Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 
-## What shipped this session
-- React 19 → Svelte 5 port (steps 1–7 + cleanup), nanostores state, Playwright net.
-- SPEC §20 threat model; §2 Slow-devices softened to a 100 KB target; §8 balance rule.
-- Cloudflare direction: Pages + Access instead of GitHub Pages (private by
-  default); Worker cron dispatches `workflow_dispatch`/`repository_dispatch`
-  into Actions (scheduled Actions are flaky; heavy work stays on Actions).
-- `visibility: public | private` in broker.yml (+ `redacted` reserved, then
-  built: `--redact-authors` builder flag + test, names → "Committee member").
-- Admin › Visibility: manage the Access app (member emails) from the UI with a
-  memory-only Cloudflare token (`core/cloudflare.ts`, mocked e2e).
-- Design tokens (oklch, measured AA), per-screen styles, dark + 360px e2e.
-- 404: Nolan photo tribute (CC BY-SA, credited).
+## Where things stand
+- M1 (read-only) and M2 (committee work) are built and tested **locally only**. Nothing has run against
+  real GitHub or Cloudflare yet.
+- The deploy workflow (`.github/workflows/deploy.yml`) builds the snapshot from the **seeds**
+  (`tools/build_snapshot_local.py`). The CI snapshot builder that reads real PRs through the GitHub API
+  (SPEC §7) does not exist yet; it is the first thing the sandbox needs.
+- Spec repaired for: Cloudflare hosting, private-by-default visibility, Svelte, the LibreCanon rename and
+  the Unlicense, platform documents, `librecanon.yml` (was `broker.yml`), `redacted` as a third
+  visibility value, "Remember this device" defaulting off.
 
-## Waiting on the human / outside world (nothing local can advance these)
-1. Phone + projector review (Proposals, Combine), dark-mode glance.
-2. Cloudflare: create Pages project + Access app, add `CLOUDFLARE_API_TOKEN`,
-   `CLOUDFLARE_ACCOUNT_ID`, worker `GH_TOKEN`; point worker `TARGETS` at the
-   real org/repo. First Actions run is the end-to-end proof.
-3. The Access API shapes are doc-verified + mocked only — re-check field names
-   against the live API on first real use (`core/cloudflare.ts` says so too).
+## Order of work (agreed 2026-11-11)
+1. Spec repair (done; the operator should read the diff).
+2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in
+   scope. The 2026-11-11 run in `threat-model/` ran no methods and is input only.
+3. Sandbox live: Cloudflare Pages + Access, bot account, secrets, `TARGETS` in
+   `workers/dispatch/wrangler.toml` (still a placeholder), CI snapshot builder, first Actions run.
+4. Aggressive UI redesign, before M3/M4 add screens.
+5. Code review (security, quality, style); then M3 editions, M4 reconciliation (needs real minutes), M5.
 
-## Next work (all local-testable when asked for)
-- M3 editions, M4 reconciliation, `SETUP.md`, 1.0 instance split.
-- Worker-broker identity (the only path to dropping the passphrase).
-- Second design pass on Combine/Proposal/Admin if the showcase bar rises.
+## Waiting on the human
+0. **Review SPEC §15 "Several sets in one instance" and the matching §20 bullet** (added 2026-11-11 at the
+   operator's request; the wording and the "separate instances" advice are unreviewed).
+1. Cloudflare and bot-account setup (step 3).
+2. Phone + projector review, dark-mode glance.
+3. The Access API field names are doc-verified and mocked only; re-check on first real use.
 
-## Traps for the next session (learned the hard way)
-- Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)` or
-  templates go stale with zero errors. (Broke Combine routing once.)
-- `npm run typecheck | tail` masks failures — always check the real exit code
-  (`set -o pipefail`). A masked failure once shipped a broken main.ts import.
-- vite preview holds its port; kill the service before Playwright runs.
-- `pull_request_target` workflows must pin `ref: main` — never check out PR code.
-- CSP allowlist lives in three places: `app/index.html`, SPEC §10, SPEC §20.
+## Traps
+- Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.
+- `npm run typecheck | tail` masks failures; check the real exit code (`set -o pipefail`).
+- vite preview holds its port; kill it before Playwright runs.
+- `pull_request_target` workflows must pin `ref: main`; never check out PR code.
+- The CSP allowlist lives in three places: `app/index.html`, SPEC §10, SPEC §20.
 - Test commands: `npm test` (snapshot + vitest), `npx playwright test`.
+- Browser storage keys are `librecanon/…` (renamed from `bylaws-broker/…`; nothing was deployed).

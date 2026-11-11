@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import {
   apiFetch,
   backoff,
-  brokerBase,
+  instanceBase,
   buildIssueComment,
   buildStatusComment,
   canFold,
@@ -11,10 +11,10 @@ import {
   parseStatusComment,
   postComment,
   RateLimited,
-  resetBrokerRepo,
+  resetInstanceRepo,
   resetRateState,
   retryDelay,
-  setBrokerRepo,
+  setInstanceRepo,
   setStatus,
   shouldStopLive,
   throttle,
@@ -25,7 +25,7 @@ import {
 
 beforeEach(() => {
   resetRateState();
-  resetBrokerRepo();
+  resetInstanceRepo();
 });
 
 describe("issue comments", () => {
@@ -79,7 +79,7 @@ describe("task 5: comment / status / fold", () => {
   });
 
   it("posts comment, status + labels, merge PUT, withdraw PATCH", async () => {
-    setBrokerRepo("owner", "repo");
+    setInstanceRepo("owner", "repo");
     const calls: Array<{ method: string; path: string; body: unknown }> = [];
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
       const base = "https://api.github.com/repos/owner/repo";
@@ -136,7 +136,7 @@ describe("rate budget", () => {
   });
 
   it("stops GET reads under 10% of the shared budget but lets writes through", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     try {
       trackLimits(
         new Response(null, {
@@ -147,7 +147,7 @@ describe("rate budget", () => {
       await expect(apiFetch("/pulls", {}, fetchImpl)).rejects.toBeInstanceOf(RateLimited);
       await expect(apiFetch("/pulls", { method: "POST" }, fetchImpl)).resolves.toBeInstanceOf(Response);
     } finally {
-      resetBrokerRepo();
+      resetInstanceRepo();
     }
   });
 
@@ -163,11 +163,11 @@ describe("rate budget", () => {
 
   it("throws without a configured repo, never a relative URL", async () => {
     await expect(apiFetch("/pulls")).rejects.toThrow("no repo configured");
-    expect(brokerBase).toThrow("no repo configured");
+    expect(instanceBase).toThrow("no repo configured");
   });
 
   it("prefers retry-after on 403", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     const before = Date.now();
     const reset = Math.floor(before / 1000) + 999;
     const fetchImpl = (async () =>
@@ -181,7 +181,7 @@ describe("rate budget", () => {
   });
 
   it("falls back to x-ratelimit-reset, then +60s", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     const reset = 1_800_000_000;
     const f1 = (async () =>
       new Response(null, { status: 429, headers: { "x-ratelimit-reset": String(reset) } })) as typeof fetch;
@@ -203,7 +203,7 @@ describe("rate budget", () => {
   });
 
   it("raises the floor across consecutive throttles, resets on success", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     const throttled = (async () =>
       new Response(null, { status: 429, headers: { "retry-after": "1" } })) as typeof fetch;
     const ok = (async () => new Response("{}", { status: 200 })) as typeof fetch;
@@ -218,7 +218,7 @@ describe("rate budget", () => {
   });
 
   it("sends base URL + auth passthrough + accept", async () => {
-    setBrokerRepo("owner", "repo");
+    setInstanceRepo("owner", "repo");
     let gotUrl = "";
     let gotInit: RequestInit = {};
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
@@ -245,7 +245,7 @@ describe("updateBranch", () => {
   };
 
   it("commits blobs → tree on the new base tree → merge commit → ref move", async () => {
-    setBrokerRepo("owner", "repo");
+    setInstanceRepo("owner", "repo");
     const calls: Array<{ url: string; init: RequestInit }> = [];
     const shas = { blob: "blob-sha", tree: "tree-sha", commit: "commit-sha" };
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
@@ -273,7 +273,7 @@ describe("updateBranch", () => {
   });
 
   it("refuses an empty change list instead of committing an empty merge", async () => {
-    setBrokerRepo("owner", "repo");
+    setInstanceRepo("owner", "repo");
     const fetchImpl = (async () => new Response("{}", { status: 201 })) as typeof fetch;
     await expect(updateBranch({ ...args, changes: [] }, fetchImpl)).rejects.toThrow("at least one changed document");
   });

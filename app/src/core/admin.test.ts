@@ -11,12 +11,12 @@ import {
   unknownKeys,
   validateStatuses,
 } from "./admin";
-import { resetBrokerRepo, setBrokerRepo, UPDATE_BRANCH_INTERVAL_MS } from "./api";
+import { resetInstanceRepo, setInstanceRepo, UPDATE_BRANCH_INTERVAL_MS } from "./api";
 import { commitViaPr, paceSeedBranch, PrResponseError } from "./admin";
 import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "./snapshot";
 
 beforeEach(() => {
-  resetBrokerRepo();
+  resetInstanceRepo();
 });
 
 describe("cycleSlug (SPEC §11)", () => {
@@ -126,18 +126,18 @@ describe("commitViaPr response validation", () => {
   });
 
   it("passes a valid PR number through", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     await expect(commitViaPr(args(stubFetch({ number: 7 })))).resolves.toBe(7);
   });
 
   it("throws a named error on a malformed PR response", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     await expect(commitViaPr(args(stubFetch({})))).rejects.toMatchObject({ name: "PrResponseError" });
     await expect(commitViaPr(args(stubFetch({ number: "7" })))).rejects.toBeInstanceOf(PrResponseError);
   });
 
   it("throws a named error on a malformed main-ref response", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     await expect(commitViaPr(args(stubFetch({ number: 7 }, {})))).rejects.toBeInstanceOf(PrResponseError);
   });
 });

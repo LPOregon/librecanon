@@ -18,7 +18,7 @@ export type AccessProvider = {
 
 export const ACCESS_CHANGED_MSG = "Committee access changed — join again";
 export const JOIN_COPY =
-  "Your name, proposals and comments are public and permanent. " +
+  "Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. " +
   "Comments can be removed on request by an admin; names in the change history cannot.";
 const b64 = (s: string): Uint8Array<ArrayBuffer> => {
   const bin = atob(s);
@@ -65,8 +65,7 @@ export function expiryMessage(expires: string): string {
 
 type Stored = { mode: AccessMode; name: string; token: string; fp: string; expires: string };
 const memory = new Map<string, Stored>();
-// ponytail: pre-rename key kept so saved logins survive; rename with fallback reads if it ever changes.
-const keyOf = (set: string): string => `bylaws-broker/access/${set}`;
+const keyOf = (set: string): string => `librecanon/access/${set}`;
 
 function readLocal(set: string): Stored | null {
   try {
@@ -211,7 +210,7 @@ export async function checkGeneration(set: string, fetchImpl?: typeof fetch): Pr
 }
 
 /** Session flag so Join can name the rotation after Shell routes there. */
-export const ACCESS_CHANGED_KEY = "bylaws-broker/access-changed";
+export const ACCESS_CHANGED_KEY = "librecanon/access-changed";
 
 /** Run the generation check over every joined set; `onChanged` gets each rotated one. */
 export async function checkGenerations(

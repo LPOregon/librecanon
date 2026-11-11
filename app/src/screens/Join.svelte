@@ -18,7 +18,7 @@
   let name = $state(loadAccess(set)?.name ?? "");
   let secret = $state("");
   let ack = $state(false);
-  let remember = $state(true);
+  let remember = $state(false);
   let expires = $state<string | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);

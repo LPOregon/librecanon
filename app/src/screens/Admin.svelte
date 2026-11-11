@@ -81,7 +81,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
   let cfDomain = $state("");
   let cfMembers = $state("");
   try {
-    const saved = JSON.parse(localStorage.getItem("bylaws-broker/cf-account") ?? "null") as { accountId?: unknown; domain?: unknown } | null; // ponytail: pre-rename key kept; see access.ts
+    const saved = JSON.parse(localStorage.getItem("librecanon/cf-account") ?? "null") as { accountId?: unknown; domain?: unknown } | null;
     if (saved) {
       if (typeof saved.accountId === "string") cfAccount = saved.accountId;
       if (typeof saved.domain === "string") cfDomain = saved.domain;
@@ -104,7 +104,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
 
   const saveCfAccount = () => {
     try {
-      localStorage.setItem("bylaws-broker/cf-account", JSON.stringify({ accountId: cfAccount.trim(), domain: cfDomain.trim() }));
+      localStorage.setItem("librecanon/cf-account", JSON.stringify({ accountId: cfAccount.trim(), domain: cfDomain.trim() }));
     } catch {
       /* ignore */
     }
@@ -138,7 +138,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
     cfRun("Access policy", async () => {
       saveCfAccount();
       const emails = cfMembers.split("\n").map((e) => e.trim()).filter(Boolean);
-      return applyAccessPolicy({ accountId: cfAccount, token: cfToken, name: `${config.name} — bylaws`, domain: cfDomain, emails });
+      return applyAccessPolicy({ accountId: cfAccount, token: cfToken, name: `${config.name} — LibreCanon`, domain: cfDomain, emails });
     });
 
   const importDocText = () =>

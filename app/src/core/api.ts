@@ -74,21 +74,21 @@ export function retryAtFrom(headers: Headers, now: number): number {
   return now + 60_000;
 }
 
-let brokerRepo: { owner: string; name: string } | null = null;
+let instanceRepo: { owner: string; name: string } | null = null;
 
-/** Runtime wiring (BROKER_REPO=<owner>/<repo>); never hardcoded. */
-export function setBrokerRepo(owner: string, name: string): void {
-  brokerRepo = { owner, name };
+/** Set from the snapshot's `repo` field; never hardcoded. */
+export function setInstanceRepo(owner: string, name: string): void {
+  instanceRepo = { owner, name };
 }
 
 /** Tests-only reset. */
-export function resetBrokerRepo(): void {
-  brokerRepo = null;
+export function resetInstanceRepo(): void {
+  instanceRepo = null;
 }
 
-export function brokerBase(): string {
-  if (!brokerRepo) throw new Error("no repo configured");
-  return `https://api.github.com/repos/${brokerRepo.owner}/${brokerRepo.name}`;
+export function instanceBase(): string {
+  if (!instanceRepo) throw new Error("no repo configured");
+  return `https://api.github.com/repos/${instanceRepo.owner}/${instanceRepo.name}`;
 }
 
 export async function apiFetch(
@@ -96,7 +96,7 @@ export async function apiFetch(
   init: RequestInit = {},
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
-  const base = brokerBase(); // throws before any relative-URL call
+  const base = instanceBase(); // throws before any relative-URL call
   // SPEC.md §7: below 10% of the shared budget, stop live reads (writes still go through).
   if ((init.method ?? "GET").toUpperCase() === "GET" && backoff.remaining / 5000 < 0.1) {
     throw new RateLimited(Math.max(Date.now(), backoff.resetAt));

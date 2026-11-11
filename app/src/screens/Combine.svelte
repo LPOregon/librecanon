@@ -458,7 +458,7 @@
   {/if}
   {#if !present && toast}
     <div class="no-print easter-egg" role="status" aria-live="polite">
-      There ain&apos;t no such thing as a free lunch — but there are free bylaws.
+      There ain&apos;t no such thing as a free lunch. (This software is, though: public domain.)
     </div>
   {/if}
 </main>

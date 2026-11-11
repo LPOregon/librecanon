@@ -30,7 +30,7 @@
     type PrSection,
   } from "../core/edit/save";
 
-  const draftKey = (set: string, doc: string, sha: string) => `bylaws-broker/draft/${set}/${doc}/${sha}`; // ponytail: pre-rename key kept; see access.ts
+  const draftKey = (set: string, doc: string, sha: string) => `librecanon/draft/${set}/${doc}/${sha}`;
 
   let {
     set,

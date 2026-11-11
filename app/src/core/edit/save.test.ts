@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { forgetAccess, getAccess, saveAccess } from "../access";
-import { resetBrokerRepo, setBrokerRepo } from "../api";
+import { resetInstanceRepo, setInstanceRepo } from "../api";
 import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../snapshot";
 
 import { rebaseProposal } from "../compute";
@@ -20,7 +20,7 @@ import {
 } from "./save";
 
 beforeEach(() => {
-  resetBrokerRepo();
+  resetInstanceRepo();
   forgetAccess("lpo");
 });
 
@@ -88,7 +88,7 @@ describe("helpers", () => {
 
 describe("comment marker (SPEC §10)", () => {
   it("personal-token mode posts no by-marker", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     saveAccess("lpo", { mode: "personal-token", name: "Octocat", token: "t", fp: "x", expires: FUTURE }, false);
     const bodies: string[] = [];
     await postComment({ set: "lpo", number: 1, quote: undefined, body: "hello", fetchImpl: writeFetch(bodies) });
@@ -97,7 +97,7 @@ describe("comment marker (SPEC §10)", () => {
     expect(bodies[0]).toContain("hello");
   });
   it("passphrase mode keeps the by-marker", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     const bodies: string[] = [];
     await postComment({ set: "lpo", number: 1, by: "Jane", quote: "old", body: "agree", fetchImpl: writeFetch(bodies) });
@@ -119,7 +119,7 @@ describe("prBodyFor unknown keys (SPEC §15)", () => {
 
 describe("patchPr unknown keys (SPEC §15)", () => {
   it("novel key in the live body survives a title/body patch", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     const live = prBody(
       { id: "10", set: "lpo", cycle: "2027", future_key: "keep" },
@@ -170,7 +170,7 @@ describe("editor 401 handling (Proposal screen parity)", () => {
     }) as typeof fetch;
 
   it("a 401 in the editor save flow discards credentials", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     await expect(patchPr({ set: "lpo", number: 1, title: "#1 Thing", fetchImpl: versioned(401) })).rejects.toThrow(/401/);
     expect(getAccess("lpo")).toBeNull();

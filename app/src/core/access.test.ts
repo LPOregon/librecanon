@@ -13,9 +13,9 @@ import {
   saveAccess,
   type AccessFile,
 } from "./access";
-import { resetBrokerRepo, setBrokerRepo } from "./api";
+import { resetInstanceRepo, setInstanceRepo } from "./api";
 beforeEach(() => {
-  resetBrokerRepo();
+  resetInstanceRepo();
   forgetAccess("lpo");
 });
 
@@ -99,19 +99,19 @@ describe("review fixes", () => {
   });
 
   it("checkGeneration fails closed on an expired file", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     try {
       saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: await ctFingerprint(GOLDEN.ct), expires: "2099-12-31" }, false);
       const fetchImpl = (async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ content: btoa(JSON.stringify({ ...GOLDEN, expires: "2020-01-01" })) }) }) as unknown as Response) as typeof fetch;
       await expect(checkGeneration("lpo", fetchImpl)).resolves.toBe(false);
       expect(getAccess("lpo")).toBeNull();
     } finally {
-      resetBrokerRepo();
+      resetInstanceRepo();
     }
   });
 
   it("joinWithPassphrase fetches the access file once", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     try {
       let accessFetches = 0;
       const fetchImpl = (async (url: unknown) => {
@@ -128,17 +128,17 @@ describe("review fixes", () => {
       expect(loadAccess("lpo")).toMatchObject({ expires: GOLDEN.expires });
       forgetAccess("lpo");
     } finally {
-      resetBrokerRepo();
+      resetInstanceRepo();
     }
   });
 
   it("missing access file says no committee is active (SPEC §11)", async () => {
-    setBrokerRepo("o", "r");
+    setInstanceRepo("o", "r");
     try {
       const fetchImpl = (async () => ({ ok: false, status: 404, headers: new Headers(), json: async () => ({}) }) as unknown as Response) as typeof fetch;
       await expect(loadAccessFile("lpo", fetchImpl)).rejects.toThrow("No committee is active.");
     } finally {
-      resetBrokerRepo();
+      resetInstanceRepo();
     }
   });
 

@@ -4,7 +4,7 @@
 // apiFetch, saveNew/setStatus/foldIn/rebaseThenUpdate, closeSelection/canFold
 // and assembleSnapshot/refreshFromLive, driven by the replay harness.
 import { describe, expect, it, beforeEach } from "vitest";
-import { apiFetch, canFold, foldIn, resetBrokerRepo, resetRateState, setBrokerRepo, setStatus } from "./api";
+import { apiFetch, canFold, foldIn, resetInstanceRepo, resetRateState, setInstanceRepo, setStatus } from "./api";
 import { joinWithToken } from "./access";
 import { rebaseThenUpdate, saveNew } from "./edit/save";
 import { assembleSnapshot, harnessFetch, prBody, refreshFromLive, type HarnessReads, type SetConfig } from "./harness";
@@ -55,12 +55,12 @@ const fixtures = [
 
 beforeEach(() => {
   resetRateState();
-  resetBrokerRepo();
+  resetInstanceRepo();
 });
 
 describe("acceptance 3-5", () => {
   it("join, amend, adopt, fold, rebase, update", async () => {
-    setBrokerRepo("lpo-org", "lpo-bylaws");
+    setInstanceRepo("lpo-org", "lpo-bylaws");
     const seen: string[] = [];
     const blobs: unknown[] = [];
     const inner = harnessFetch(fixtures);

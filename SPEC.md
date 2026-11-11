@@ -29,6 +29,12 @@ strikeouts, so:
 LibreCanon fixes this by storing every proposal as a precise change to a single base text,
 and computing any combination on demand.
 
+The documents can be bylaws, rules or a party platform. A platform differs in shape, not in
+kind: its amendments are whole-plank additions and deletions, or sentence-level edits within a
+plank, and both are ordinary edits to the same line-based merge (a plank is a block of lines).
+Nothing in the engine changes for it; the document's `kind` and `structure` (§15) only choose
+the labels.
+
 ## 2. Decisions already made
 
 | Decision | Choice |
@@ -61,27 +67,36 @@ CLAUDE.md                  working notes for coding sessions
 texts/<set>/<file>.md      current adopted text (base) of each document in the set, one file
                            per `documents:` entry of config.yml
 texts/<set>/config.yml     set metadata, current cycle, `documents:` with each one's rules
-access/<set>.json          (to build) passphrase-encrypted bot token for the current committee
+librecanon.yml            (instance repos only, §15) instance configuration; this engine repo has none
+access/<set>.json          passphrase-encrypted bot token for the current committee; written by
+                           Admin › Committee access, so absent from this repo
 reports/<set>/<cycle-slug>/front.md          report front matter: cover letter, members, process (§18)
 reports/<set>/<cycle-slug>/editions/<slug>.yml an edition's record, written when published (§18)
 reports/<set>/<cycle-slug>/editions/<slug>/    its PDFs and edition.json, rendered by editions.yml (§18)
 reports/<set>/<cycle-slug>/results.yml         convention results, built from the minutes (§19)
 reports/<set>/<cycle-slug>/minutes/            the convention minutes, draft and approved (§19)
                            (these live on the branch `reports/<set>/<cycle-slug>`, not on main)
-docs/                      (to build) end-user docs; docs/videos/*.spec.ts record the clips (§18)
+docs/                      (to build) end-user docs; docs/videos/*.spec.ts record the clips (§18);
+                           docs/superpowers/ holds the working plans
 seed/lpo-2027.yml          the committee's existing proposals as exact edits
 fixtures/<set>/            <doc>/<id>.md (each proposal's full text of each document)
                            + combos.json (expected merges per document); generated
 tools/bylaws2md.py         PDF text -> Markdown importer (pdftotext -layout input)
 tools/check_seed.py        seed validator + reference merge; regenerates fixtures
 tools/test_merge.py        self-check of the reference merge on cases the seed does not reach
-tools/seed.(ts|py)         (to build) creates branches/PRs from a seed file
-tools/make_access.(ts|py)  (to build) encrypts the bot token with a passphrase (§10)
+tools/make_access.py       encrypts the bot token with a passphrase (§10)
+tools/build_snapshot_local.py  builds data/snapshot.json from the seeds (dev, tests, current deploy)
+tools/test_redact.py       self-check of --redact-authors (§15, Visibility)
 tools/reset_sandbox        (to build) resets a dev/test instance (§15)
 tools/verify_import.py     (to build) word-sequence check of an import against its PDF text
-app/                       (to build) the Vite React app
-scripts/build-snapshot.ts  (to build) writes data/snapshot.json and data/version.json in CI
-.github/workflows/pages.yml (to build) snapshot + deploy
+app/                       the Vite + Svelte app; `src/core/` is framework-free (CLAUDE.md)
+                           (seeding is Admin › Seed in the app, §12; there is no seed CLI)
+app/e2e/                   Playwright end-to-end tests
+CI snapshot builder        (to build) writes data/snapshot.json and data/version.json from the real
+                           PRs through the GitHub API (§7); until then the deploy builds from the seeds
+.github/workflows/deploy.yml snapshot + build + deploy to Cloudflare Pages (§15)
+workers/dispatch/          Cloudflare Worker cron that fires `repository_dispatch` (§15)
+HANDOFF.md                 notes for the next session
 .github/workflows/editions.yml (to build) renders an edition's PDFs on its tag (§18)
 ```
 
@@ -345,7 +360,7 @@ each change would miss the §15 time budget on a 60-page document.
 ### Algorithm (port of `merge()` in `tools/check_seed.py`)
 
 1. For each proposal, line-diff base → proposal with a port of Python's
-   `difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()` (`app/src/merge/difflib.ts`).
+   `difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()` (`app/src/core/merge/difflib.ts`).
    Myers and patience are **not** substitutes: they can choose different, equally short edit
    ranges, and conflict detection runs on those ranges. Each edit = base range `[i1, i2)` +
    replacement lines + proposal id.
@@ -443,13 +458,12 @@ Triggers:
 - `workflow_dispatch`
 - `repository_dispatch` (type `snapshot`), sent by `editions.yml` when it finishes and by the app
   after it writes to `reports/**`, `first-passage/**` or `scheduled/**`. A push to those branches
-  would run the workflow on a ref the `main`-only Pages deployment rule refuses; a dispatch
-  always runs on `main`.
+  does not run the workflow (`push` is limited to `main`); a dispatch always runs on `main`.
 
-`pull_request_target` runs in the context of `main`, so the Pages environment's
-`main`-only deployment rule still passes. **The workflow must never check out PR code**; it
-reads everything through the API with `GITHUB_TOKEN`. Verify the deployment rule on the first
-run; the fallback is allowing all branches on the `github-pages` environment.
+`pull_request_target` runs in the context of `main`. **The workflow must never check out PR
+code** (it checks out `ref: main`); it reads everything through the API with `GITHUB_TOKEN`.
+The deploy and Worker-deploy steps skip a PR from a fork, so a fork PR builds but never
+deploys and never sees the Cloudflare secrets. Verify both on the first run.
 
 Shape (per set):
 
@@ -458,7 +472,7 @@ type Snapshot = {
   v: number;                       // format version (§15)
   generatedAt: string;
   repo: { owner: string; name: string };
-  access: "passphrase" | "personal-token";   // from broker.yml: selects the Join flow (§10, §15)
+  access: "passphrase" | "personal-token";   // from librecanon.yml: selects the Join flow (§10, §15)
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
@@ -633,11 +647,11 @@ The interface should look current, and its cost goes in CSS first — bytes and 
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
    hidden, `n`/`p` jump between changes). Text is selectable for highlight-to-edit (§9).
 3. **Proposal** `#/<set>/p/<id>` — metadata, justification/problems/notes, its own redline
-   (**vs parent / vs current bylaws**), blanks and candidates, amendments with their
+   (**vs parent / vs current text**), blanks and candidates, amendments with their
    decisions, alternatives, comments, and actions: Amend, Edit, Comment, Set status,
    Fold in (statuses with `enables_fold`), Withdraw.
-4. **Bylaws** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
-   set has several) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
+4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
+   set has several; the screen is labelled with the document's `kind`, e.g. Bylaws or Platform) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
 5. **Join** `#/join` — name + passphrase (§10). Shown when a member first tries to change
    anything.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
@@ -672,7 +686,7 @@ Set picker at `#/` once there is more than one set.
 ### Easter eggs
 
 Small, original, and never in the way. Off in Present mode, exports, prints and the Notice;
-an instance can disable them with `easter_eggs: false` in `broker.yml`.
+an instance can disable them with `easter_eggs: false` in `librecanon.yml`.
 
 - **The porcupine.** The Combined view always shows a word-count change chip ("+48 words" /
   "−312 words" vs current text; useful on its own). When the selection makes the document
@@ -681,7 +695,7 @@ an instance can disable them with `easter_eggs: false` in `broker.yml`.
   no animation under `prefers-reduced-motion`.
 - **TANSTAAFL.** Typing `tanstaafl` (case-insensitive) anywhere outside an input or the
   editor shows a dismissible toast for 6 s: "There ain't no such thing as a free lunch.
-  (This software is, though: CC0.)" Implemented as a key-sequence listener that ignores
+  (This software is, though: public domain.)" Implemented as a key-sequence listener that ignores
   events from editable elements; no sound; announced via `aria-live="polite"`.
 - **Voluntary exchange.** When a selection of five or more proposals combines with no hard
   or soft conflicts, the status chip reads "Combined cleanly: no coercion required" instead
@@ -726,7 +740,7 @@ publishes.
   `<!-- by: Jane Doe -->` + `> quoted selection` (when there is one) + the comment.
   The marker is written only when the member joined with the passphrase, and the build honors
   it only on a comment by a bot account (§10); any other comment shows its GitHub author.
-- Comments render with `react-markdown`, no raw HTML (§10).
+- Comments render through the single Markdown component, no raw HTML (§10, §20).
 
 ### Status
 
@@ -761,15 +775,18 @@ optionally a note, a tally and a ballot reference; posts the status comment and 
   not which set or cycle the file belongs to. Token authority comes from repo-wide push
   plus the `validatePush` check, so a swapped access file grants nothing new. Any future
   per-set scoping must bind set and cycle (AAD) or use separate keys.
-- **Passphrase:** at least five random words (e.g. diceware). The ciphertext is public, so
-  the passphrase is the only protection against offline guessing. Shared with the committee
+- **Passphrase:** at least five random words (e.g. diceware). The ciphertext is readable by
+  everyone who can read the site or the repo (anyone, on a public instance), so the passphrase is
+  the only protection against offline guessing. Shared with the committee
   out of band.
-- **Public and permanent:** the Join screen states before anything is saved: "Your name,
-  proposals and comments are public and permanent. Comments can be removed on request by an
-  admin; names in the change history cannot." Joining requires ticking that box.
+- **Permanent record:** the Join screen states before anything is saved: "Your name,
+  proposals and comments are permanent and visible to everyone who can read this committee's
+  proposals. Comments can be removed on request by an admin; names in the change history
+  cannot." Joining requires ticking that box. The wording holds for every `visibility` value.
 - **Join:** member enters name + passphrase; the app decrypts with WebCrypto, validates with
-  `GET /repos/{o}/{r}` (`permissions.push`), and stores the token and name in `localStorage`
-  ("Remember this device", default on; otherwise memory only). "Leave" clears both.
+  `GET /repos/{o}/{r}` (`permissions.push`), and keeps the token and name in memory, and in
+  `localStorage` only when "Remember this device" is ticked (it defaults to off, so a shared or
+  borrowed device forgets them when the tab closes). "Leave" clears both.
 - **Identity with the shared passphrase is self-asserted.** Names go into metadata, comments
   and commit messages. Fine for a small committee that knows each other; git history keeps every
   change. What the app can and cannot vouch for is set out under Identity and attribution.
@@ -818,7 +835,7 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
   history of a proposal's commits) are shown as claims. Whether commits made through the
   contents API with an explicit `author` field are recorded reliably is to be checked in the
   sandbox (§15); until it is confirmed, do not rely on it.
-- **Classifying an actor.** `broker.yml` lists `bots: [login, …]`. An actor in that list, or
+- **Classifying an actor.** `librecanon.yml` lists `bots: [login, …]`. An actor in that list, or
   any account whose type is `Bot` (a GitHub App, such as a future Worker), is **unverified**:
   its record shows the name in the marker the app wrote, and a record with no marker shows the
   account as it is. Any other account is **verified**, and a name marker on its record is
@@ -844,8 +861,8 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
 - API calls go only to `https://api.github.com` (GitHub token) and `https://api.cloudflare.com` (Cloudflare token, site visibility only).
 - CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com https://api.cloudflare.com;
   img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
-  scripts or CDNs at runtime (fonts self-hosted).
-- PR bodies and comments are untrusted: `react-markdown`, **no raw HTML** (no `rehype-raw`),
+  scripts, CDNs or webfonts at runtime (§8).
+- PR bodies and comments are untrusted: rendered by the single Markdown component, **no raw HTML** (no `{@html}`),
   links `rel="noopener noreferrer"`.
 - The admin can also paste a personal token in Settings (same storage) for admin actions.
 
@@ -878,7 +895,7 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
   committee is active".
 - **Starting a committee:** first step is **upgrade the engine** to the current release (a
   pinned engine left for two years can stop deploying as GitHub retires old Actions runners;
-  the Pages workflow stays minimal for the same reason). Then: bot token (expiring per
+  the deploy workflow stays minimal for the same reason). Then: bot token (expiring per
   the cycle's convention date, §10), committee access, seed or carry-forward import (§12).
 - **Succession:** the instance's GitHub org must have at least two owners; the bot account's
   credentials and recovery codes are held where the organization, not one person, controls
@@ -995,11 +1012,11 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 | | Engine repo (one) | Instance repo (one per organization) |
 |---|---|---|
 | Owner | Neutral owner (open question) | The organization |
-| Holds | App source, snapshot script, tools, instance template, docs | `broker.yml`, `texts/`, `access/`, the deploy and editions workflows |
+| Holds | App source, snapshot script, tools, instance template, docs | `librecanon.yml`, `texts/`, `access/`, the deploy and editions workflows |
 | Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare Pages behind Cloudflare Access |
 | Proposals | none | branches + PRs, as §5 |
 
-The instance's deploy workflow downloads the release **pinned in `broker.yml`**, verifies
+The instance's deploy workflow downloads the release **pinned in `librecanon.yml`**, verifies
 the SHA-256 before using it, runs the bundled snapshot script against the instance repo, adds
 `texts/`, `access/` and the snapshot, and deploys. Upgrading = changing the version and hash
 (a PR the instance's admin reviews). `editions.yml` (§18) is pinned the same way. An organization
@@ -1027,9 +1044,9 @@ PAT with Actions read/write on every repo in the Worker's `TARGETS`), and one
 Cloudflare Access policy per private instance (committee emails or IdP group).
 
 The engine is also published as a GitHub **template repository** for instances: "Use this
-template" gives an organization the workflow, an example `broker.yml`, and `SETUP.md`.
+template" gives an organization the workflow, an example `librecanon.yml`, and `SETUP.md`.
 
-### `broker.yml` (instance root)
+### `librecanon.yml` (instance root)
 
 ```yaml
 v: 1
@@ -1046,7 +1063,7 @@ engine:
   sha256: <hash of librecanon-1.0.0.tar.gz>
 sets: [lpo]          # folders under texts/
 access: passphrase   # optional: passphrase | personal-token, how members join (§10); default passphrase
-visibility: private  # who can read proposals and the site: public | private (see Visibility); default private
+visibility: private  # who can read proposals and the site: public | private | redacted (see Visibility); default private
 bots: [lpo-bylaws-bot]   # optional: accounts whose writes are claims, not evidence (§10); default []
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
 easter_eggs: true    # optional: false turns them off (§8)
@@ -1064,8 +1081,18 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 - `private` (default) — the repo is private and the site sits behind
   Cloudflare Access: only organization members and explicitly invited
   readers get in.
+- `redacted` — the repo is private and the site is open, but its snapshot is
+  authorship-stripped. The builder (`--redact-authors`; the API snapshot builder follows the
+  same rules) replaces every structured name — proposal authors, proposers,
+  commenters, status recorders, minority-report signers — with "Committee
+  member" and drops claims that go empty. Free prose is left untouched, so a
+  committee that wants this must keep names out of Justification and Notes
+  bodies. The app needs no changes: it renders whatever the snapshot says,
+  and GitHub-side names (commit messages, markers) never reach the public
+  because the repo itself stays private. The deploy workflow passes the flag when
+  `visibility` is `redacted` (to build; the builder flag exists).
 
-Setup asks it once (`SETUP.md`) and writes the answer to `broker.yml`. The
+Setup asks it once (`SETUP.md`) and writes the answer to `librecanon.yml`. The
 two platforms enforce it independently: GitHub enforces repo visibility
 (branches, PRs, comments, history), while the deploy workflow reads
 `visibility` and turns the Cloudflare Access policy on or off accordingly.
@@ -1078,15 +1105,6 @@ forks and search caches keep them public."*
   committee's proposals.
 - Changing `public` → `private` later is allowed like any config change, but
   it does not retract what was already public.
-- `redacted` — a private repo with a public, authorship-stripped snapshot.
-  The builder (`--redact-authors`; the API snapshot builder follows the same
-  rules) replaces every structured name — proposal authors, proposers,
-  commenters, status recorders, minority-report signers — with "Committee
-  member" and drops claims that go empty. Free prose is left untouched, so a
-  committee that wants this must keep names out of Justification and Notes
-  bodies. The app needs no changes: it renders whatever the snapshot says,
-  and GitHub-side names (commit messages, markers) never reach the public
-  because the repo itself stays private.
 
 Member management lives in the app, not the dashboard. `Admin › Visibility`
 takes a Cloudflare API token (memory-only, never stored — the same pattern as
@@ -1095,7 +1113,7 @@ Access application and its email policy through the Zero Trust API: adding or
 removing a member is a text field. The dashboard keeps one short job: create
 the account and mint that token. A static app can write policies with a pasted
 token but cannot read who the visitor is — Access identity stays server-side —
-so per-member views and dropping the passphrase need the Worker broker
+so per-member views and dropping the passphrase need the Worker
 (`worker` mode, Larger bodies).
 
 ### Making the engine generic
@@ -1103,6 +1121,9 @@ so per-member views and dropping the passphrase need the Worker broker
 - **Document kind:** each `documents:` entry in `texts/<set>/config.yml` gains `kind: bylaws |
   constitution | platform | rules | resolutions` (its `title` is already there). UI strings say "the document"/its title, not "bylaws".
   Platforms (planks) use the same mechanism, and caucuses or parties may use it for those too.
+  A platform's amendments are whole-plank additions and deletions or sentence-level edits; both
+  are plain edits to the line-based merge, and its `default_rule` carries whatever vote the
+  organization requires.
 - **Structure labels:** each document's `structure: { level1: Article | Rule, level2: Section,
   numbering: roman | arabic | decimal, level2_marker: "Sec. N." | "N.", item_markers: ["(a)",
   "a.", "o"] }`. National documents write sections as bare `1.` items under `ARTICLE 15:` /
@@ -1120,20 +1141,20 @@ so per-member views and dropping the passphrase need the Worker broker
   `tools/bylaws2md.py` remains for anyone with `pdftotext`.
 - **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and creates the
   branches/PRs with the admin's token, after the same exactly-once check.
-- **Versioned formats:** the snapshot, `config.yml`, `broker.yml`, `access/*.json`, the PR
+- **Versioned formats:** the snapshot, `config.yml`, `librecanon.yml`, `access/*.json`, the PR
   block, the status-comment marker and the publication files each carry a `v` (see Format
   versions below).
 
 ### Format versions
 
 These formats carry an integer `v`, starting at 1: the snapshot, `texts/<set>/config.yml`,
-`broker.yml`, `access/*.json`, the PR metadata block and the status-comment marker (§5), and the
+`librecanon.yml`, `access/*.json`, the PR metadata block and the status-comment marker (§5), and the
 publication files: an edition's record and `edition.json` (§18), `results.yml` and the minutes'
 metadata (§19). `data/version.json` is deployed with the site and records the engine version and the `v` each format has in that release.
 
 - **Reading.** A reader accepts any `v` up to the highest it knows (an older one goes through
   an upgrade step, once one exists) and refuses a higher one. An absent `v` means 1 in the
-  places people edit by hand: `config.yml`, `broker.yml` and a PR block (a PR body can be
+  places people edit by hand: `config.yml`, `librecanon.yml` and a PR block (a PR body can be
   edited on GitHub). The snapshot, `access/*.json` and the publication files are always written with `v`.
 - **Bump only for a breaking change:** a field's meaning changes, a field becomes required, or
   a field is removed. Adding an optional field is not a bump. Readers ignore unknown keys, and
@@ -1151,15 +1172,38 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
   it knows ("Reload to edit this proposal").
 - **Data ahead of the engine.** If `version.json` is unchanged and a file's `v` is still higher
   than the app knows, the data was written for a newer engine than the one pinned in
-  `broker.yml`. The message names the file, both versions and the fix: upgrade the engine.
+  `librecanon.yml`. The message names the file, both versions and the fix: upgrade the engine.
 - **One unreadable proposal must not break the site.** The snapshot build skips a proposal
   whose block it cannot parse, or whose `v` is too new, and lists it under the set's
   `skipped: [{number, reason}]`. The Proposals screen shows "1 proposal couldn't be read" with
   a link to the PR.
-- **Config files are different.** `broker.yml`, `config.yml` or `access/*.json` failing
+- **Config files are different.** `librecanon.yml`, `config.yml` or `access/*.json` failing
   validation (including a `v` too new for the pinned engine) fails the workflow before
   deployment. Pages then keeps serving the previous site, and the Actions log names the file,
   both versions and the fix.
+
+### Several sets in one instance
+
+An instance may list several sets (`sets: [lpo-bylaws, lpo-platform]`), for example a bylaws
+committee and a platform committee. Each set has its own folder, `config.yml` (cycle, convention
+date, statuses, template), branch prefix, `access/<set>.json` with its own passphrase, and
+`reports/<set>/…` paths, so the committees run on separate timelines and close their cycles
+separately.
+
+What they share is the repo, not a security boundary:
+
+- **Write access.** Every set's token is the bot's repo-wide token. Someone with one committee's
+  passphrase can edit the other's proposals (visible in history, not blocked). GitHub fine-grained
+  tokens scope to a repo, not to a branch prefix, so per-set tokens would not change this.
+- **Certifiers and `main`.** The ruleset and the two certifying officers (§19) belong to the
+  instance.
+- **Readers.** `visibility` and the Cloudflare Access policy cover the whole instance.
+- **Admin and rate limit.** One admin token and one bot account; the bot's request budget (§7) is
+  shared.
+
+Committees that trust each other and share readers and officers can share an instance. Committees
+that need different readers, officers or write isolation run separate instances; that is the only
+hard partition.
 
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
@@ -1186,7 +1230,7 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
 
 **Repo.** A public repo owned by an organization the sandbox owner controls (e.g.
   `LPOregon/librecanon-sandbox`), created from the template once it exists. Until then it can be an empty repo with the instance layout.
-Gated by Cloudflare Access, so repo visibility is the org's choice, not a hosting requirement. `broker.yml` gets `dev: true`, which
+Gated by Cloudflare Access, so repo visibility is the org's choice, not a hosting requirement. `librecanon.yml` gets `dev: true`, which
 turns on the allowances below; a production instance with `dev: true` should fail validation
 in CI. Data: an `lpo` set seeded from `seed/lpo-2027.yml`, an `lp-national` set from the
 national fixture, and a `scratch` set for experiments.
@@ -1196,11 +1240,11 @@ national fixture, and a `scratch` set for experiments.
 - **Unpinned engine.** Engine CI publishes a rolling `nightly` prerelease on every push to the
   engine's `main`. A dev instance may set `engine: { version: nightly }` without a SHA-256. The
   site shows a DEV banner. Production instances still require a pinned version and hash.
-- **Local loop.** `npm run dev` with `BROKER_REPO=<owner>/<repo>` and a token in `.env.local`.
+- **Local loop.** `npm run dev` with `LIBRECANON_REPO=<owner>/<repo>` and a token in `.env.local`.
   It builds the snapshot locally against the sandbox repo, with no Pages deploy in the loop, so
   most iteration never waits on Actions.
 - **Reset.** `tools/reset_sandbox` closes every proposal PR, deletes every `*/p/*` branch,
-  restores `main`'s texts and re-seeds. It refuses unless `broker.yml` has `dev: true` and the
+  restores `main`'s texts and re-seeds. It refuses unless `librecanon.yml` has `dev: true` and the
   repo name matches what was passed on the command line. It writes `main` as the sandbox
   owner, who is the dev ruleset's one bypass actor.
 - **Protection.** Repository rulesets, not classic branch protection, everywhere. Production:
@@ -1237,7 +1281,7 @@ licenses its own data.
 
 - **Identity:** a shared passphrase with self-asserted names suits a small committee that
   knows each other; it does not suit a large or contentious body. `access` therefore has
-  modes, chosen per instance in `broker.yml`:
+  modes, chosen per instance in `librecanon.yml`:
   - `passphrase` (§10, default);
   - `personal-token`: every member uses their own GitHub account and fine-grained token;
     PR authors and comments are real GitHub identities (no `bots` entry, so every actor is
@@ -1256,7 +1300,7 @@ licenses its own data.
 
 ### Order of work
 
-Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `broker.yml` from the start.
+Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.yml` from the start.
 
 1. **M1, read-only.** The sandbox deploys; snapshot; Proposals, Combined, Proposal, Bylaws and
    Present screens; both test-data sets. Acceptance 1, 2, 7 and 8. Useful on its own: once the
@@ -1275,6 +1319,7 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `broker.yml` f
 ## 16. Open questions
 
 - LPO instance repo name (`lpo-bylaws` proposed); bot account name; who holds admin.
+- Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - Proposal numbering convention going forward (free-form ids are supported).
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
   Dev/test instance).
@@ -1391,16 +1436,16 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - These files live on the branch `reports/<set>/<cycle-slug>`, which the bot may write (`main`
   stays protected). Publishing also creates the tag `report-<set>-<cycle-slug>-<slug>`, pushed
   with the bot's token: a tag pushed with `GITHUB_TOKEN` would not start the next workflow.
-- **Frozen output:** a separate workflow, `editions.yml`, runs on an edition tag. Like the Pages
+- **Frozen output:** a separate workflow, `editions.yml`, runs on an edition tag. Like the deploy
   workflow it runs only the pinned engine release (§15), and the bot token cannot change workflow
   files (§10). It renders the three documents' print views to PDF with headless Chromium,
   commits them and `edition.json` (`v: 1`) to `reports/<set>/<cycle-slug>/editions/<slug>/` on
   the reports branch with the workflow's own `GITHUB_TOKEN`, so no bot secret is stored in
   Actions, and attaches the same files to a GitHub Release for the tag as the archive copy. A
   commit pushed with `GITHUB_TOKEN` starts no other workflow (only `workflow_dispatch` and
-  `repository_dispatch` are exempt), so it finishes by dispatching the Pages workflow (§7). The Pages build copies editions from the branch
+  `repository_dispatch` are exempt), so it finishes by dispatching the deploy workflow (§7). The deploy build copies editions from the branch
   into the site, so the site never fetches release assets (they send no CORS headers) and the CSP
-  is unchanged. Chromium lives only in `editions.yml`: the Pages workflow stays minimal, and if
+  is unchanged. Chromium lives only in `editions.yml`: the deploy workflow stays minimal, and if
   rendering ever breaks the site still deploys. An edition never changes even if branches are
   later edited, rebased or deleted.
 - **Every PDF page** has a footer: "<organization> <body> Report <cycle> — <edition> —
@@ -1510,7 +1555,7 @@ Inventory: §10 (passphrase, token, identity), §7 (snapshot build + triggers), 
 (status markers, fold, rebase/Update). All PR-controlled strings — titles, branch
 names, bodies, comments, status notes, labels — and all repo text that lands in the
 snapshot (PR titles, `proposer`/`by:` claims, body sections, edition notes, minutes
-excerpts) are **untrusted input**. Viewers are unauthenticated; members share one
+excerpts) are **untrusted input**. Viewers have no accounts (open on a `public` instance, behind Cloudflare Access on a `private` one); members share one
 bot token; the adopted text on `main` is the asset that must not move without two
 human approvals.
 
@@ -1548,14 +1593,15 @@ human approvals.
 
 ### Information disclosure
 
-- Drafts are public by design. `access/<set>.json` is public, so the passphrase is the
+- Drafts are readable by everyone on a `public` instance and by Access-admitted readers on a
+  `private` one. `access/<set>.json` is readable by every reader, so the passphrase is the
   only protection against offline guessing: $\ge$ 5 random words (diceware), PBKDF2-SHA256
   600,000 iterations / 16-byte salt / AES-256-GCM enforced on both ends (`make_access.py`
   refuses fewer; `decryptAccess` rejects any other `kdf`/`iter`). Assume guessing scales
   with attacker budget: rotate on leak or membership change, expiry (`convention + 60d`)
   is only a backstop, Close cycle revokes the token and deletes the file.
 - Token handling: sent only to `https://api.github.com`, never logged or rendered;
-  stored in `localStorage` only with "Remember this device", else memory; "Leave" clears
+  stored in `localStorage` only with "Remember this device" (default off), else memory; "Leave" clears
   both. Generation check (SHA-256 of `ct`) plus 401 handling discard cached credentials;
   viewing is unaffected throughout. Token-expiry emails forward to the admin (§10).
 - Errors shown to members never include raw GitHub output (post-expiry Join/save
@@ -1568,7 +1614,7 @@ human approvals.
   `per_page=100`, below 10% remaining stop live reads, 403/429 back off with the
   `retry-after` → reset → +60 s rule and fall back to snapshot + banner (§7).
 - One unreadable proposal is skipped into `skipped`, never a failed build; a bad
-  `broker.yml`/`config.yml`/`access/*.json` fails CI before deploy, keeping the previous
+  `librecanon.yml`/`config.yml`/`access/*.json` fails CI before deploy, keeping the previous
   site up (§15).
 
 ### Elevation of privilege
@@ -1596,3 +1642,14 @@ human approvals.
     style-src 'self' 'unsafe-inline'; script-src 'self'`, §10), asserted in the
     rendering Playwright spec.
 
+### Accepted risks and decisions (2026-11-11)
+
+Recorded after the first threat-model run (`threat-model/`, not yet redone against this spec).
+
+- **Shared write identity** (one bot token, no per-proposal ACL): accepted for LPO's small
+  committee, with `personal-token` mode for larger bodies (§15). Rotating the passphrase on a
+  membership change is the mitigation.
+- **Token in `localStorage`:** kept as an opt-in, default off ("Remember this device", §10).
+- **Several sets in one instance share one repo-wide token** (§15, Several sets in one instance):
+  the partition between committees is by convention and UI, not enforced. Separate instances are
+  the hard boundary.

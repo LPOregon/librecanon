@@ -4,9 +4,9 @@ import {
   apiFetch,
   buildIssueComment,
   buildStatusComment,
-  resetBrokerRepo,
+  resetInstanceRepo,
   resetRateState,
-  setBrokerRepo,
+  setInstanceRepo,
 } from "./api";
 import {
   assembleSnapshot,
@@ -36,12 +36,12 @@ const config: SetConfig = {
 
 beforeEach(() => {
   resetRateState();
-  resetBrokerRepo();
+  resetInstanceRepo();
 });
 
 describe("harness replay", () => {
   it("drives create-branch -> commit -> pr -> comment -> status -> merge", async () => {
-    setBrokerRepo("lpo-org", "lpo-bylaws");
+    setInstanceRepo("lpo-org", "lpo-bylaws");
     const seen: Array<{ method: string; url: string; body: unknown }> = [];
     const inner = harnessFetch(flow as Fixture[]);
     const fetchImpl: typeof fetch = (async (url: string, init?: RequestInit) => {

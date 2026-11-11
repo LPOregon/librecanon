@@ -3,7 +3,7 @@
 // never imports React; window/sessionStorage use is framework-neutral.
 import { atom } from "nanostores";
 import { ACCESS_CHANGED_KEY, checkGenerations } from "./access";
-import { setBrokerRepo, type Limits } from "./api";
+import { setInstanceRepo, type Limits } from "./api";
 import { parseHash, type Route } from "./route";
 import type { Selection } from "./select";
 import { loadSnapshot, type Snapshot } from "./snapshot";
@@ -23,7 +23,7 @@ export function init(): Promise<void> {
   route.set(parseHash(window.location.hash || "#/"));
   window.addEventListener("hashchange", () => route.set(parseHash(window.location.hash || "#/")));
   return loadSnapshot().then((snap) => {
-    setBrokerRepo(snap.repo.owner, snap.repo.name);
+    setInstanceRepo(snap.repo.owner, snap.repo.name);
     snapshot.set(snap);
     // `#/` with a single set goes straight to that set.
     const only = snap.sets.length === 1 ? snap.sets[0] : undefined;
