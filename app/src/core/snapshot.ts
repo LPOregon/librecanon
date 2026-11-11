@@ -97,6 +97,8 @@ export type Snapshot = {
   generatedAt: string;
   repo: { owner: string; name: string };
   access: "passphrase" | "personal-token";
+  /** From librecanon.yml (SPEC.md §5, §15); absent in a seed-built snapshot, which means 1. */
+  minorityReport?: { minSigners: number; basis?: string };
   sets: SetSnap[];
 };
 

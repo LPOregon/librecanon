@@ -7,9 +7,11 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 - M1 (read-only) and M2 (committee work) are built and tested **locally only**. Nothing has run against
   real GitHub or Cloudflare yet.
 - The deploy workflow (`.github/workflows/deploy.yml`) builds the snapshot from the **seeds**
-  (`tools/build_snapshot_local.py`). Nothing reads real PRs yet: neither CI nor the app's live mode.
-  The fix is designed (SPEC §7, "The reader": one function, two callers) and not built. It is verified
-  on a private sandbox repo, `LPOregon/librecanon-sandbox` (not created yet), by the parity check.
+  (`tools/build_snapshot_local.py`). The reader that builds one from real PRs now exists
+  (`app/src/core/read.ts`, SPEC §7, "The reader"; CI entry `npm run snapshot:api`) and passes its
+  unit tests, but no screen calls it yet (live mode) and no workflow runs it. It is verified on the
+  private sandbox `LPOregon/librecanon-sandbox` by seeding it (`tools/seed_repo.py`) and comparing
+  (`tools/compare_snapshots.py`); that check is pending the seed being run.
 - After the reader: split LPO's data into a private `LPOregon/lpo-bylaws`, replace the LPO fixtures in
   the engine with public ones, rewrite the engine's history, then make the engine public (free rulesets).
 - Spec repaired for: Cloudflare hosting, private-by-default visibility, Svelte, the LibreCanon rename and

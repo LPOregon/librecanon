@@ -92,11 +92,15 @@ tools/test_redact.py       self-check of --redact-authors (§15, Visibility)
 tools/reset_sandbox        (to build) resets a dev/test instance (§15)
 tools/verify_import.py     (to build) word-sequence check of an import against its PDF text
 app/                       the Vite + Svelte app; `src/core/` is framework-free (CLAUDE.md)
-                           (seeding is Admin › Seed in the app, §12; there is no seed CLI)
+                           (seeding: Admin › Seed in the app, one document per proposal; and
+                           `tools/seed_repo.py` for a dev instance, §12)
 app/e2e/                   Playwright end-to-end tests
-app/src/core/read.ts       (to build) the reader: real PRs to a Snapshot through the GitHub API (§7)
-app/scripts/build-snapshot.ts (to build) runs the reader in CI and writes data/snapshot.json and
-                           data/version.json; until then the deploy builds from the seeds
+app/src/core/read.ts       the reader: real PRs to a Snapshot through the GitHub API (§7)
+app/scripts/build-snapshot.ts runs the reader in CI (`npm run snapshot:api`) and writes data/snapshot.json
+                           and data/version.json; the deploy workflow still builds from the seeds until
+                           an instance repo runs it (§15)
+tools/seed_repo.py         seeds a dev instance repo with one PR per proposal (§12)
+tools/compare_snapshots.py the reader's parity check against the seed-built snapshot (§7, §13)
 .github/workflows/deploy.yml snapshot + build + deploy to Cloudflare (§15)
 workers/dispatch/          Cloudflare Worker cron that fires `repository_dispatch` (§15)
 HANDOFF.md                 notes for the next session
@@ -1005,12 +1009,18 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
 
 ## 12. Seeding
 
-`tools/seed.(ts|py)` reads `seed/<set>-<year>.yml` and, for each proposal in order: creates
+Seeding reads `seed/<set>-<year>.yml` and, for each proposal in order: creates
 the branch from `main` (or the parent's branch when `parent:` is set), applies the edits,
 commits, opens the PR with the §5 body and default label. Idempotent: skip proposals whose
 branch exists. Each edit names its document with `doc:` (optional with one document). Run
 `tools/check_seed.py` first; it fails on any `find` that does not occur exactly once in its
 document, and on any base or resulting text that breaks the blank-line rule (§4).
+
+There are two seeders. **Admin › Seed** (in the app, with the admin's token) writes one document
+per proposal and supports `parent:`. **`tools/seed_repo.py`** (a script, with a token in
+`GH_TOKEN`) writes every document a proposal changes but not `parent:`; it is for dev instances
+only and refuses unless the repo is private, its `librecanon.yml` says `dev: true` and lists the
+set, and its `main` texts equal the local set folder. Without `--apply` it only reports.
 
 `seed/lpo-2027.yml` encodes the 2026-09-27 committee doc. Where the doc restated a whole
 section, only the sentences it changed are encoded. Discrepancies found while encoding are in
