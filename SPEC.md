@@ -1,6 +1,6 @@
 # LibreCanon — spec v1
 
-License: **The Unlicense** (engine and the LPO instance). Repos: engine `LPOregon/librecanon`
+License: **The Unlicense** (engine code only; texts and seed data belong to their organizations). Repos: engine `LPOregon/librecanon`
 (also the instance template); LPO instance `LPOregon/lpo-bylaws` (name proposed).
 
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
@@ -757,6 +757,10 @@ optionally a note, a tally and a ballot reference; posts the status comment and 
   `{ "v": 1, "kdf": "PBKDF2-SHA256", "iter": 600000, "salt": "<b64>", "iv": "<b64>",
   "ct": "<b64>", "cycle": "2027", "expires": "2027-04-30" }`. The Admin page commits it to
   `main` with the admin's personal token (through a PR, since `main` is protected).
+  The envelope binds no associated data: successful decryption proves the passphrase,
+  not which set or cycle the file belongs to. Token authority comes from repo-wide push
+  plus the `validatePush` check, so a swapped access file grants nothing new. Any future
+  per-set scoping must bind set and cycle (AAD) or use separate keys.
 - **Passphrase:** at least five random words (e.g. diceware). The ciphertext is public, so
   the passphrase is the only protection against offline guessing. Shared with the committee
   out of band.
@@ -1170,7 +1174,8 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
    designates) their own GitHub accounts with Write access. GitHub counts approvals only from
    people with write permission; they need the accounts only to certify (§19).
 6. Open the site, paste the admin's own token, Admin › Import the document, Admin ›
-   Committee access to set the passphrase. Share the site link and passphrase with the
+   Committee access: set the convention date — this sets the committee term, i.e. the
+   access-token expiry — and the passphrase. Share the site link and passphrase with the
    committee.
 7. Make the bot account's email forward to the admin (token-expiry notices, §10).
 8. Write the handover page (§11 Succession); ensure the org has two owners.
@@ -1224,8 +1229,9 @@ Combined view shows the #4.0 / #4.2 and national #4 / #8 conflicts from the snap
 
 ### Licensing
 
-The Unlicense for the engine and the template (a `LICENSE` file with the Unlicense text
-lives in the repo root). Each instance chooses its own license for its data.
+The Unlicense covers the engine code and the template only — never the texts or seed
+data, which remain under the control of their respective organizations. Each instance
+licenses its own data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 
