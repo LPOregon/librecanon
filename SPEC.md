@@ -1844,3 +1844,8 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
   "no database; one write-brokering Worker" (§10 Write broker). The operator chose it for real
   identity, roles, and protection of `main` on a free private repo, accepting a security-critical
   server component on the personal Cloudflare account.
+- **The sandbox reads the private engine with a personal fine-grained token** (2026-11-11): deploy keys are
+  disabled for the engine repo, so the sandbox's workflow checks the engine out with a token of the
+  operator's own account (Contents read-only, this repo only, one-year expiry) stored as the sandbox secret
+  `ENGINE_TOKEN`. It disappears when the engine repo is public (§16, the split); until then it can read all
+  of the engine's code and history.
