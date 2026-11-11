@@ -291,7 +291,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
     </label>
     <label>
       Site hostname
-      <input value={cfDomain} oninput={(e) => (cfDomain = e.currentTarget.value)} placeholder="lpo.example.pages.dev" autocomplete="off" />
+      <input value={cfDomain} oninput={(e) => (cfDomain = e.currentTarget.value)} placeholder="lpo.example.workers.dev" autocomplete="off" />
     </label>
     <label>
       Member emails (one per line)

@@ -1,0 +1,7 @@
+# The site: a Worker serving the built static app (SPEC §15). `wrangler deploy` creates it on first run.
+# The app uses hash routing, so no single-page-app fallback is needed.
+name = "librecanon"
+compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./dist"

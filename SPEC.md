@@ -43,7 +43,7 @@ the labels.
 | Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, bot and passphrase (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One branch + one pull request. |
 | Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
-| Hosting | Cloudflare Pages behind Cloudflare Access (private by default; a public committee can open it). |
+| Hosting | Cloudflare (a Worker serving static assets) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | No account. Read from a static snapshot (§7). |
 | Committee members | Enter their name + the committee passphrase once; the passphrase unlocks a shared bot token (§10). No GitHub account needed. |
 | Admin | Uses a personal fine-grained token for setup and for merging to `main`. |
@@ -94,7 +94,7 @@ app/                       the Vite + Svelte app; `src/core/` is framework-free 
 app/e2e/                   Playwright end-to-end tests
 CI snapshot builder        (to build) writes data/snapshot.json and data/version.json from the real
                            PRs through the GitHub API (§7); until then the deploy builds from the seeds
-.github/workflows/deploy.yml snapshot + build + deploy to Cloudflare Pages (§15)
+.github/workflows/deploy.yml snapshot + build + deploy to Cloudflare (§15)
 workers/dispatch/          Cloudflare Worker cron that fires `repository_dispatch` (§15)
 HANDOFF.md                 notes for the next session
 .github/workflows/editions.yml (to build) renders an edition's PDFs on its tag (§18)
@@ -1013,7 +1013,7 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 |---|---|---|
 | Owner | Neutral owner (open question) | The organization |
 | Holds | App source, snapshot script, tools, instance template, docs | `librecanon.yml`, `texts/`, `access/`, the deploy and editions workflows |
-| Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare Pages behind Cloudflare Access |
+| Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | branches + PRs, as §5 |
 
 The instance's deploy workflow downloads the release **pinned in `librecanon.yml`**, verifies
@@ -1024,11 +1024,12 @@ never runs code it did not pin.
 
 ### Hosting and scheduling
 
-- The instance site deploys to **Cloudflare Pages** (not GitHub Pages), gated by
+- The instance site deploys to **Cloudflare** as a Worker serving static assets (`app/wrangler.toml`),
+  not Cloudflare Pages (whose dashboard now labels it "legacy") and not GitHub Pages, gated by
   **Cloudflare Access**, so a private committee stays private; GitHub Pages cannot
-  gate viewers without a paid plan. The deploy workflow is pinned like the engine
-  release: same SHA-256 verification, same snapshot build, `wrangler pages deploy`
-  as the last step.
+  gate viewers without a paid plan. Access must cover the Worker's `workers.dev` and
+  preview URLs as well as any custom domain. The deploy workflow is pinned like the engine
+  release: same SHA-256 verification, same snapshot build, `wrangler deploy` as the last step.
 - **Scheduling is a Worker cron; work stays on Actions.** Scheduled GitHub Actions
   runs are flaky, so a small Cloudflare Worker holds the schedules (nightly engine
   publish, token-expiry nudges) and fires `workflow_dispatch` into the repo, where
@@ -1038,7 +1039,7 @@ never runs code it did not pin.
   tag) stay on Actions directly.
 
 Provisioning (all in the Cloudflare dashboard plus repo settings, none in git):
-`CLOUDFLARE_API_TOKEN` (repo secret: Pages deploy + Worker deploy),
+`CLOUDFLARE_API_TOKEN` (repo secret: Workers Scripts edit, for the site and the dispatch Worker),
 `CLOUDFLARE_ACCOUNT_ID` (repo variable), `GH_TOKEN` (Worker secret: fine-grained
 PAT with Actions read/write on every repo in the Worker's `TARGETS`), and one
 Cloudflare Access policy per private instance (committee emails or IdP group).
@@ -1179,7 +1180,7 @@ metadata (§19). `data/version.json` is deployed with the site and records the e
   a link to the PR.
 - **Config files are different.** `librecanon.yml`, `config.yml` or `access/*.json` failing
   validation (including a `v` too new for the pinned engine) fails the workflow before
-  deployment. Pages then keeps serving the previous site, and the Actions log names the file,
+  deployment. Cloudflare then keeps serving the previous site, and the Actions log names the file,
   both versions and the fix.
 
 ### Several sets in one instance
@@ -1207,7 +1208,7 @@ hard partition.
 
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
-1. Create the repo from the template; connect Cloudflare Pages with Access turned on (per `SETUP.md`).
+1. Create the repo from the template; deploy to Cloudflare with Access turned on (per `SETUP.md`).
 2. Protect `main` with a repository ruleset: a pull request with 2 approving reviews (counted
    only from people with Write access), stale approvals dismissed when new commits are
    pushed, no bypass actors.
@@ -1241,7 +1242,7 @@ national fixture, and a `scratch` set for experiments.
   engine's `main`. A dev instance may set `engine: { version: nightly }` without a SHA-256. The
   site shows a DEV banner. Production instances still require a pinned version and hash.
 - **Local loop.** `npm run dev` with `LIBRECANON_REPO=<owner>/<repo>` and a token in `.env.local`.
-  It builds the snapshot locally against the sandbox repo, with no Pages deploy in the loop, so
+  It builds the snapshot locally against the sandbox repo, with no deploy in the loop, so
   most iteration never waits on Actions.
 - **Reset.** `tools/reset_sandbox` closes every proposal PR, deletes every `*/p/*` branch,
   restores `main`'s texts and re-seeds. It refuses unless `librecanon.yml` has `dev: true` and the
@@ -1653,3 +1654,10 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
 - **Several sets in one instance share one repo-wide token** (§15, Several sets in one instance):
   the partition between committees is by convention and UI, not enforced. Separate instances are
   the hard boundary.
+- **Cloudflare account is personal, single-owner** (2026-11-11): the first deployment runs on the
+  operator's own Cloudflare account with no second administrator, which breaks the succession rule in
+  §11 for the hosting layer. If the operator is lost, the site, Access policy and dispatch Worker must
+  be reprovisioned from `SETUP.md`; the data (repo, proposals, history) is unaffected. Accepted until a
+  reliable second person exists; then migrate to an organization-controlled account (no one else
+  is added to the personal account). Revisit before the first real committee depends on the site and
+  before a second organization is invited.

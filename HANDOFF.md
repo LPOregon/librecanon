@@ -17,7 +17,7 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 1. Spec repair (done; the operator should read the diff).
 2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in
    scope. The 2026-11-11 run in `threat-model/` ran no methods and is input only.
-3. Sandbox live: Cloudflare Pages + Access, bot account, secrets, `TARGETS` in
+3. Sandbox live: Cloudflare (site Worker) + Access, bot account, secrets, `TARGETS` in
    `workers/dispatch/wrangler.toml` (still a placeholder), CI snapshot builder, first Actions run.
 4. Aggressive UI redesign, before M3/M4 add screens.
 5. Code review (security, quality, style); then M3 editions, M4 reconciliation (needs real minutes), M5.
@@ -26,6 +26,8 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 0. **Review SPEC §15 "Several sets in one instance" and the matching §20 bullet** (added 2026-11-11 at the
    operator's request; the wording and the "separate instances" advice are unreviewed).
 1. Cloudflare and bot-account setup (step 3).
+   Known gap, accepted (SPEC §20): Cloudflare runs on the operator's personal account with no backup
+   admin. Migrate to an organization account when someone reliable exists (no one is added to the personal account).
 2. Phone + projector review, dark-mode glance.
 3. The Access API field names are doc-verified and mocked only; re-check on first real use.
 
