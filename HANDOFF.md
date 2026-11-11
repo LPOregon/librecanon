@@ -16,6 +16,16 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
   the Unlicense, platform documents, `librecanon.yml` (was `broker.yml`), `redacted` as a third
   visibility value, "Remember this device" defaulting off.
 
+## Decided 2026-11-11: a write-brokering Worker (SPEC §10 Write broker)
+Members will sign in through Cloudflare Access; the site Worker validates the login, holds the GitHub
+credential and writes for them. Replaces the founding "no server" rule. Design pending; nothing built.
+First step is a live proof that the Access token header reaches the Worker script.
+
+## Specified 2026-11-11, not built (SPEC §5)
+- Roll call on a status record (`roll`), with the tally computed from it; `members:` roster in config.
+- Minority reports: `min_signers` per organization in `librecanon.yml` (asked at setup, re-confirmed when a
+  committee starts; LPO's bylaws are silent, so 1 by RONR), entry in the editor, display on the proposal page.
+
 ## Order of work (agreed 2026-11-11)
 1. Spec repair (done; the operator should read the diff).
 2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in

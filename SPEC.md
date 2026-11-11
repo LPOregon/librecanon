@@ -6,7 +6,9 @@ License: **The Unlicense** (engine code only; texts and seed data belong to thei
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
 both between meetings and on a projector during them. Proposals live as git branches and
 pull requests in a GitHub repo; the app is a static Svelte site (§15). Committee
-members never touch GitHub: they join with their name and a committee passphrase. The two
+members never touch GitHub. As built today they join with their name and a committee
+passphrase; the decided direction (2026-11-11, §10 Write broker) is that they sign in with an
+emailed code and the instance's Worker writes for them. The two
 certifying officers are the one exception, and only to certify results (§19).
 
 Name: **LibreCanon**. Visual reference: the "LibreCanon mockup" design canvas on
@@ -39,13 +41,13 @@ the labels.
 
 | Decision | Choice |
 |---|---|
-| Storage | GitHub only. No database, no server. |
+| Storage | GitHub only. No database. The one piece of server code is the instance's Worker, which brokers members' writes and stores nothing (§10 Write broker; decided 2026-11-11, replacing "no server"). |
 | Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, bot and passphrase (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One branch + one pull request. |
 | Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
 | Hosting | Cloudflare (a Worker serving static assets) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | No account. Read from a static snapshot (§7). |
-| Committee members | Enter their name + the committee passphrase once; the passphrase unlocks a shared bot token (§10). No GitHub account needed. |
+| Committee members | No GitHub account needed. Decided: sign in through Cloudflare Access (emailed code); the Worker holds the GitHub credential and writes for them, so identity and roles are real (§10 Write broker; to build). Built today: name + committee passphrase, which unlocks a shared bot token (§10). |
 | Admin | Uses a personal fine-grained token for setup and for merging to `main`. |
 | Discussion | In the app: comments are posted as PR comments, with the member's name (§9, §10). |
 | Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
@@ -194,7 +196,8 @@ proposer: Jane Doe          # a claim, written only when the member joined with 
 alternatives: ["4.0"]       # optional; must be symmetric
 report_number: "10"         # optional; position in a report, sorted naturally (§17)
 origin: "Proposal 10, 2024 report"   # optional; a carried-over proposal (§17)
-minority_report:            # optional; this proposal substitutes for `for` (§17)
+minority_report:            # optional; this proposal substitutes for `for` (§17). It counts as a
+                            # minority report only with at least the organization's `min_signers` (below)
   for: "4"
   signers: [Jane Doe]
 blanks:                     # optional
@@ -266,6 +269,9 @@ statuses:
   by: Jane Doe
   note: Reconciles 4.0 and 4.2
   tally: {yes: 5, no: 1, abstain: 0}   # optional
+  roll:                                # optional roll call; when present the tally is computed from it
+    - {member: Jane Doe, vote: yes}    # vote: yes | no | abstain | absent
+    - {member: Sam Roe, vote: no}
   ballot: "2026-11 #7"                 # optional
   -->
   Committee status (2026-11-08): adopted — Reconciles 4.0 and 4.2 — recorded by Jane Doe
@@ -274,6 +280,23 @@ statuses:
   The status comments in order are `statusHistory`; the latest is authoritative and the label
   mirrors it. Every field except `status` is optional, so a small committee records only a
   date and a name.
+- **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
+  set's `members:` roster when the config has one, else they are typed. When a roll is present
+  the tally is computed from it (`absent` counts toward none of the three) and a stored `tally`
+  that disagrees is ignored. The roll is what the recorder entered, a claim like every name
+  (§10); the app still runs no ballot. In-app ballots, one vote per signed-in member, are a later
+  version and depend on the write broker (§10, §17).
+- **Minority reports.** The minimum number of dissenting members needed to file a minority
+  report is the organization's rule, so it is set once per organization, in `librecanon.yml`:
+  `minority_report: { min_signers: 2, basis: "Bylaws Art. X Sec. Y" }` (§15). Where the bylaws
+  are silent, the parliamentary authority governs: RONR sets no minimum, so the default is 1,
+  with `basis: RONR`. (Under RONR, presenting a minority report is by the assembly's leave; that
+  is the convention's business and the app does not model it.) The rule is asked at instance
+  setup and confirmed when each committee starts, in case the bylaws changed (§11, §15). A
+  proposal whose `minority_report` has
+  fewer signers shows "Needs N more signers" and is not printed as a minority report (§18).
+  With a `members:` roster, each signer must be on it; when the `for` proposal has a roll call,
+  a signer not recorded as voting against it is flagged, not refused.
 - The build honors a status marker only on a comment authored by a listed bot (`bots`, §10) or by an account with Write access (`author_association` OWNER or MEMBER); a marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The app's Set-status action always posts as the token account, which satisfies this rule in both modes.
 - **Fold in:** only an amendment whose status has `enables_fold` shows "Fold into #parent",
   which merges its PR into the parent's branch (`PUT /pulls/{n}/merge`). Folded amendments
@@ -474,6 +497,7 @@ type Snapshot = {
   generatedAt: string;
   repo: { owner: string; name: string };
   access: "passphrase" | "personal-token";   // from librecanon.yml: selects the Join flow (§10, §15)
+  minorityReport: { minSigners: number; basis?: string };   // from librecanon.yml; 1 when unset (§5)
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
@@ -524,6 +548,7 @@ type SetConfig = {
   convention?: { name: string; date: string };   // sets the access-token expiry (§10)
   access_expires?: string;         // optional override of that expiry (§10)
   source?: string; branch_prefix?: string;
+  members?: Array<{ name: string }>;             // committee roster: roll calls and signers (§5)
   statuses: StatusDef[]; template: TemplateEntry[];       // §5
   documents: Array<{
     id: string; file: string; title: string; kind?: string;
@@ -548,9 +573,11 @@ type Person = { name: string; login?: string; id?: number; verified: boolean };
 
 // A recorded change of status (§5). Every field is optional except the status in StatusEntry.
 // The tally can gain fields later (an `absent` count, say) without a version bump.
+// With a `roll`, the tally is computed from it (§5).
 type Recorded = {
   date?: string; by?: Person; note?: string;
   tally?: { yes: number; no: number; abstain: number }; ballot?: string;
+  roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
 };
 type StatusEntry = { status: string } & Recorded;
 
@@ -779,10 +806,40 @@ publishes.
 ### Status
 
 "Set status" (proposals and amendments alike): pick a status that applies to the kind, then
-optionally a note, a tally and a ballot reference; posts the status comment and sets the label
-(§5). Shows who recorded it and when. The app records results; it does not run ballots.
+optionally a note, a tally or a roll call (each member's vote, §5) and a ballot reference; posts
+the status comment and sets the label (§5). Shows who recorded it and when, and the roll when
+there is one. The app records results; it does not run ballots.
 
 ## 10. Access and security
+
+### Write broker (decided 2026-11-11; design pending, not built)
+
+The rest of this section describes passphrase mode, which is what is built. The decided
+direction for private instances replaces it as the main mode:
+
+- The site is already a Cloudflare Worker serving static assets (§15). It gains an API route
+  (`run_worker_first` for `/api/*`); every other path stays a static asset.
+- A member signs in through Cloudflare Access with an emailed code. The Worker validates the
+  Access token on every API request (signature against the team's keys, audience tag, issuer,
+  expiry) and takes the verified email as the member's identity. It never trusts the header
+  unvalidated, and it fails closed.
+- The Worker holds the GitHub credential as a secret. No member's browser ever holds a token,
+  so there is no passphrase, no access file to guess offline, and no token in `localStorage`.
+- The Worker applies the rules: roles (reader, member, chair, admin) listed by email in the
+  instance config, decision statuses recordable only by the roles the config names, and no
+  write to `main` or to workflow files. Since no member holds a credential, the adopted text is
+  protected without a ruleset, which a private repo on a free plan cannot have (§15).
+- Names on records come from the verified sign-in, not from what a member types.
+- The Worker stores nothing. GitHub remains the only storage.
+
+Costs accepted with the decision: the Worker is security-critical server code; whoever controls
+the Cloudflare account controls every write (§20, personal account); the passphrase screens
+built in M2 become a fallback mode or are removed.
+
+To prove before the design is fixed: that the `Cf-Access-Jwt-Assertion` header reaches a
+static-assets Worker's script on the `workers.dev` hostname (the documentation implies it and
+does not state it), and that a request sent to any other hostname of the Worker cannot carry a
+token that validates.
 
 ### Committee passphrase
 
@@ -932,6 +989,9 @@ A name is a **claim**; the GitHub account that acted is **evidence**.
   pinned engine left for two years can stop deploying as GitHub retires old Actions runners;
   the deploy workflow stays minimal for the same reason). Then: bot token (expiring per
   the cycle's convention date, §10), committee access, seed or carry-forward import (§12).
+  Starting a committee also re-asks the organization's rules that may have changed since the
+  last one, each shown with its current value and basis: the minority-report minimum (§5) and
+  the amendment thresholds (`amendment_rules`, §15).
 - **Succession:** the instance's GitHub org must have at least two owners; the bot account's
   credentials and recovery codes are held where the organization, not one person, controls
   them; `SETUP.md` has a one-page handover (who holds what, how to rotate, where archives are).
@@ -990,7 +1050,9 @@ blank `[[X]]` with candidate "10".
 - Unit tests: sentence splitter (abbreviations, quotes, `(a)` items), PR body parse/format
   round-trip (including blanks), selection closure (child pulls in ancestors; ancestor dropped
   as redundant), depth/third-degree warning, `make_access` ↔ app decryption round-trip, comment
-  name-marker parsing, format-version handling (absent `v` = 1, a newer `v` refused, unknown
+  name-marker parsing, roll call (tally computed from the roll, a disagreeing stored tally ignored,
+  `absent` uncounted), minority-report threshold (below, at and above `min_signers`, and the default of 1 when unset; a signer off the
+  roster refused), format-version handling (absent `v` = 1, a newer `v` refused, unknown
   PR-block keys preserved on rewrite, an unreadable proposal skipped without failing the build), status-config validation (id
   charset, unique ids, one default per kind), attribution (a listed bot, an App of type `Bot`, a
   `ghost` and an ordinary account classified; a name marker honored only for bots), `cycle_slug` derivation and uniqueness within a set.
@@ -1037,10 +1099,7 @@ blank `[[X]]` with candidate "10".
 
 ## 14. Not in v1
 
-Logins for viewers; per-person sign-in for people without GitHub accounts (would need a small
-server, e.g. a Cloudflare Worker holding a GitHub App key — the upgrade path if this serves
-committees whose members don't know each other; `personal-token` mode, §15, already covers
-members who have accounts); real-time co-editing; automatic renumbering of sections; floor-procedure
+Logins for viewers on a `public` instance; real-time co-editing; automatic renumbering of sections; floor-procedure
 ordering (secondary before primary, perfecting before substituting) for the convention
 itself; fork-based proposals; narrated (voice-over) videos — clips are captioned only.
 
@@ -1107,6 +1166,9 @@ visibility: private  # who can read proposals and the site: public | private | r
 bots: [lpo-bylaws-bot]   # optional: accounts whose writes are claims, not evidence (§10); default []
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
 easter_eggs: true    # optional: false turns them off (§8)
+minority_report:     # optional: the organization's rule for committee minority reports (§5)
+  min_signers: 1     # default 1: RONR sets no minimum
+  basis: RONR        # where the number comes from: a bylaws citation, or the parliamentary authority
 ```
 
 Repo owner/name are read from the Actions environment (`GITHUB_REPOSITORY`) at snapshot
@@ -1262,8 +1324,13 @@ hard partition.
    people with write permission; they need the accounts only to certify (§19).
 6. Open the site, paste the admin's own token, Admin › Import the document, Admin ›
    Committee access: set the convention date — this sets the committee term, i.e. the
-   access-token expiry — and the passphrase. Share the site link and passphrase with the
-   committee.
+   access-token expiry — and the passphrase. Then set the minority-report minimum (§5): the
+   page searches the imported documents for "minority report" and shows each passage beside
+   the field, so the admin reads the number off the bylaws; if nothing is found (or the
+   instance holds no bylaws, as for a platform-only instance, where the admin enters it from
+   the bylaws by hand), it proposes the parliamentary authority's rule, 1 for RONR. Either
+   way the admin confirms it and its basis is recorded. Share the site link and passphrase
+   with the committee.
 7. Make the bot account's email forward to the admin (token-expiry notices, §10).
 8. Write the handover page (§11 Succession); ensure the org has two owners.
 9. After the convention: import the minutes and reconcile (§19), then Admin › Close cycle
@@ -1329,11 +1396,12 @@ licenses its own data.
   - `personal-token`: every member uses their own GitHub account and fine-grained token;
     PR authors and comments are real GitHub identities (no `bots` entry, so every actor is
     verified, §10);
-  - `worker` (v2): a small server (e.g. Cloudflare Worker) holding a GitHub App key, with
-    per-person sign-in. The app talks to an `AccessProvider` interface so this can be added
-    without touching screens. An App's writes are claims (type `Bot`, §10), and a
-    server-attested identity fits the `Person` shape (`login`, `id`) without another change.
-  Build v1 with the interface and the first two modes.
+  - `worker`: the instance's Worker holds the GitHub credential and each member signs in
+    through Cloudflare Access (§10 Write broker). Decided 2026-11-11 as the main mode for
+    private instances; to build. The app talks to an `AccessProvider` interface so screens do
+    not change with the mode. The credential's writes are claims on GitHub (§10); the
+    Worker-attested identity is the evidence.
+  The first two modes are built; `worker` is next.
 - **Scale:** paginate every list API call; snapshot stores edits, not full texts (§7);
   Proposals list virtualizes long lists and filters by article; Combined view renders
   collapsed sections lazily. Acceptance includes a synthetic test: a 60-page document with
@@ -1365,6 +1433,10 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
 - How `main` is protected in a private instance without a paid GitHub plan: public instance repos, or
   a private repo with detection only (a workflow that flags any push to `main` not made by a merged,
   twice-approved PR). Rulesets need a public repo or a paid plan (§15 setup step 2).
+- Write broker (§10): keep passphrase mode as a fallback for instances without Cloudflare, or
+  remove it; the credential (a bot account's fine-grained token, or a GitHub App); where roles
+  live and who edits them; whether the certifying officers can also act through the Worker; how
+  live reads are served (through the Worker, or snapshot only).
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - Proposal numbering convention going forward (free-form ids are supported).
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
@@ -1418,7 +1490,9 @@ v1:
 - Status changes record tallies (yes / no / abstain), a ballot reference, and an optional
   rationale (`Recorded`, §7); the app records results, it does not run ballots.
 - Minority reports: `minority_report: {for, signers}` in the PR block, a substitute for the
-  proposal `for`; exports print it under that proposal.
+  proposal `for`; exports print it under that proposal once it has the organization's minimum
+  number of signers (`min_signers`, §5). The editor can declare one and the proposal page shows
+  it with its signers (to build: today the field is only carried through).
 - Proposal template per instance (`template`, §5; e.g. Problem / Solution / Benefit / Proviso,
   or Justification / Problems / Notes) plus `origin:` (carried over from an earlier report).
 - **Report export** (built as the Report edition, §18) in the national shape: formatting key, thresholds header, per proposal
@@ -1440,6 +1514,11 @@ v1.1:
   passes.
 - Member ranking: each member ranks proposals in the app; mean and median shown; the chair
   sets the report order.
+- **In-app ballots** (needs the write broker, §10): the chair opens and closes a ballot on a
+  proposal; each signed-in member votes once; the app tallies and records the result with its roll
+  call. Every vote is a roll-call vote (the repo is readable by the committee, so no secret
+  ballot). Quorum, who may open a ballot, how long it stays open and whether alternates vote are
+  per-instance config.
 
 v2:
 - Import proposals from a published redline PDF. Feasible: in the 2026 report, additions are
@@ -1716,3 +1795,7 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
 - **No paid GitHub plan** (2026-11-11): the operator has ruled out upgrading the organization, so a
   private repo cannot have a ruleset (§15 setup step 2). How `main` is protected for a private instance
   is open (SPEC §16).
+- **A server, after all** (2026-11-11): the founding rule "no backend, no server" is replaced by
+  "no database; one write-brokering Worker" (§10 Write broker). The operator chose it for real
+  identity, roles, and protection of `main` on a free private repo, accepting a security-critical
+  server component on the personal Cloudflare account.
