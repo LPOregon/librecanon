@@ -2,6 +2,8 @@
 # The app uses hash routing, so no single-page-app fallback is needed.
 name = "librecanon"
 compatibility_date = "2026-11-01"
+# No Version/Preview URLs: each would be another public hostname that Access must also cover (SPEC §15).
+preview_urls = false
 
 [assets]
 directory = "./dist"
