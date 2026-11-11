@@ -57,6 +57,16 @@ whether the workflow's `GITHUB_TOKEN` (contents: read) may call that endpoint; t
 New proposals get an automatic, permanent working letter (A, B, … AA); the editor no longer asks for an id.
 The location label beside every id and the section/plank filter are also to build. Seeded ids are kept.
 
+## Decided 2026-11-11: passphrase mode is removed (SPEC §10)
+Spec says so; the code is still there. Removal (a Sonnet job, mostly deletion, do it with the broker build or
+just before): `core/access.ts` passphrase parts (decrypt, access file, generation check, expiry), `Join.svelte`
+passphrase flow, `core/admin.ts` `encryptAccessToken` and Admin › Committee access, `tools/make_access.py`,
+`access/` handling in the workflows, name markers written "only when joined with the passphrase", the
+`bots:` passphrase wording, their unit and e2e tests (`join.spec`, `admin.spec`, the golden vector), the
+snapshot `access: "passphrase"` value in both builders and both test instances' `librecanon.yml`, and
+CLAUDE.md's passphrase lines. Then rewrite SPEC §10 around the broker and sweep §5/§7/§9/§11/§13/§15/§20 for
+passphrase references. `personal-token` stays and is how writes are tested until the broker exists.
+
 ## Order of work (agreed 2026-11-11)
 1. Spec repair (done; the operator should read the diff).
 2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in

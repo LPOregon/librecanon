@@ -6,9 +6,9 @@ License: **The Unlicense** (engine code only; texts and seed data belong to thei
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
 both between meetings and on a projector during them. Proposals live as git branches and
 pull requests in a GitHub repo; the app is a static Svelte site (§15). Committee
-members never touch GitHub. As built today they join with their name and a committee
-passphrase; the decided direction (2026-11-11, §10 Write broker) is that they sign in with an
-emailed code and the instance's Worker writes for them. The two
+members never touch GitHub: they sign in with an emailed code and the instance's Worker writes
+for them (§10 Write broker; decided 2026-11-11, to build). The shared-passphrase mode built
+earlier is being removed. The two
 certifying officers are the one exception, and only to certify results (§19).
 
 Name: **LibreCanon**. Visual reference: the "LibreCanon mockup" design canvas on
@@ -47,7 +47,7 @@ the labels.
 | Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
 | Hosting | Cloudflare (a Worker serving static assets) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | No account. Read from a static snapshot (§7). |
-| Committee members | No GitHub account needed. Decided: sign in through Cloudflare Access (emailed code); the Worker holds the GitHub credential and writes for them, so identity and roles are real (§10 Write broker; to build). Built today: name + committee passphrase, which unlocks a shared bot token (§10). |
+| Committee members | No GitHub account needed. Decided: sign in through Cloudflare Access (emailed code); the Worker holds the GitHub credential and writes for them, so identity and roles are real (§10 Write broker; to build). The earlier shared-passphrase mode is removed (decided 2026-11-11; its code is still present until the removal is done). Someone with a GitHub account can also act as themselves (`personal-token`, §15). |
 | Admin | Uses a personal fine-grained token for setup and for merging to `main`. |
 | Discussion | In the app: comments are posted as PR comments, with the member's name (§9, §10). |
 | Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
@@ -514,7 +514,7 @@ type Snapshot = {
   v: number;                       // format version (§15)
   generatedAt: string;
   repo: { owner: string; name: string };
-  access: "passphrase" | "personal-token";   // from librecanon.yml: selects the Join flow (§10, §15)
+  access: "worker" | "personal-token";       // from librecanon.yml: how members write (§10, §15)
   minorityReport: { minSigners: number; basis?: string };   // from librecanon.yml; 1 when unset (§5)
   sets: Array<{
     id: string; config: SetConfig;
@@ -842,8 +842,14 @@ there is one. The app records results; it does not run ballots.
 
 ### Write broker (decided 2026-11-11; design pending, not built)
 
-The rest of this section describes passphrase mode, which is what is built. The decided
-direction for private instances replaces it as the main mode:
+**Passphrase mode is removed** (decided 2026-11-11). The write broker is the way members write;
+`personal-token` (§15) remains for people acting with their own GitHub account. The subsections
+after this one (Committee passphrase, Expiry and rotation, What a passphrase holder can and cannot
+do) describe the removed mode and stay only until its code is deleted and this section is
+rewritten around the broker; Identity and attribution, and General, still apply. Why it went: it
+needed a second GitHub account for a bot, usually an organization, and a token re-issued yearly; it
+was sound only on a public repo, where a ruleset protects `main`; and its names were self-typed.
+It had more GitHub setup than the broker and saved only the Cloudflare account. The broker:
 
 - The site is already a Cloudflare Worker serving static assets (§15). It gains an API route
   (`run_worker_first` for `/api/*`); every other path stays a static asset.
@@ -866,8 +872,9 @@ direction for private instances replaces it as the main mode:
 - The Worker stores nothing. GitHub remains the only storage.
 
 Costs accepted with the decision: the Worker is security-critical server code; whoever controls
-the Cloudflare account controls every write (§20, personal account); the passphrase screens
-built in M2 become a fallback mode or are removed.
+the Cloudflare account controls every write (§20, personal account); every instance whose
+members write without GitHub accounts now needs a Cloudflare account; and the passphrase screens
+and tooling built in M2 are deleted.
 
 Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
 static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
@@ -1206,7 +1213,7 @@ engine:
   version: 1.0.0
   sha256: <hash of librecanon-1.0.0.tar.gz>
 sets: [lpo]          # folders under texts/
-access: passphrase   # optional: passphrase | personal-token, how members join (§10); default passphrase
+access: worker       # optional: worker | personal-token, how members write (§10); default worker
 visibility: private  # who can read proposals and the site: public | private | redacted (see Visibility); default private
 bots: [lpo-bylaws-bot]   # optional: accounts whose writes are claims, not evidence (§10); default []
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
@@ -1451,19 +1458,17 @@ licenses its own data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 
-- **Identity:** a shared passphrase with self-asserted names suits a small committee that
-  knows each other; it does not suit a large or contentious body. `access` therefore has
-  modes, chosen per instance in `librecanon.yml`:
-  - `passphrase` (§10, default);
+- **Identity:** `access` has two modes, chosen per instance in `librecanon.yml` (a third, a
+  shared passphrase with self-typed names, was removed 2026-11-11, §10):
   - `personal-token`: every member uses their own GitHub account and fine-grained token;
     PR authors and comments are real GitHub identities (no `bots` entry, so every actor is
     verified, §10);
   - `worker`: the instance's Worker holds the GitHub credential and each member signs in
-    through Cloudflare Access (§10 Write broker). Decided 2026-11-11 as the main mode for
-    private instances; to build. The app talks to an `AccessProvider` interface so screens do
+    through Cloudflare Access (§10 Write broker). Decided 2026-11-11 as the default
+    mode; to build. The app talks to an `AccessProvider` interface so screens do
     not change with the mode. The credential's writes are claims on GitHub (§10); the
     Worker-attested identity is the evidence.
-  The first two modes are built; `worker` is next.
+  `personal-token` is built; `worker` is next.
 - **Scale:** paginate every list API call; snapshot stores edits, not full texts (§7);
   Proposals list virtualizes long lists and filters by article; Combined view renders
   collapsed sections lazily. Acceptance includes a synthetic test: a 60-page document with
@@ -1495,8 +1500,7 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
 - How `main` is protected in a private instance without a paid GitHub plan: public instance repos, or
   a private repo with detection only (a workflow that flags any push to `main` not made by a merged,
   twice-approved PR). Rulesets need a public repo or a paid plan (§15 setup step 2).
-- Write broker (§10): keep passphrase mode as a fallback for instances without Cloudflare, or
-  remove it; where roles
+- Write broker (§10): where roles
   live and who edits them; whether the certifying officers can also act through the Worker; how
   live reads are served (through the Worker, or snapshot only).
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
@@ -1855,9 +1859,8 @@ human approvals.
 
 Recorded after the first threat-model run (`threat-model/`, not yet redone against this spec).
 
-- **Shared write identity** (one bot token, no per-proposal ACL): accepted for LPO's small
-  committee, with `personal-token` mode for larger bodies (§15). Rotating the passphrase on a
-  membership change is the mitigation.
+- **Shared write identity** (one bot token, no per-proposal ACL): accepted earlier the same day
+  for LPO's small committee; **superseded** by the removal of passphrase mode below.
 - **Token in `localStorage`:** kept as an opt-in, default off ("Remember this device", §10).
 - **Several sets in one instance share one repo-wide token** (§15, Several sets in one instance):
   the partition between committees is by convention and UI, not enforced. Separate instances are
@@ -1888,3 +1891,7 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
   operator's own account (Contents read-only, this repo only, one-year expiry) stored as the sandbox secret
   `ENGINE_TOKEN`. It disappears when the engine repo is public (§16, the split); until then it can read all
   of the engine's code and history.
+- **Passphrase mode removed; one model** (2026-11-11): members write through the broker, or as
+  themselves with their own GitHub account. Accepted cost: an affiliate that wants every member
+  editing must use Cloudflare. A hosted option, where one trusted body runs instances for affiliates
+  that ask, is a possible later answer to "easy mode" and is not designed.
