@@ -187,7 +187,21 @@ hand-edit without re-running the comparison.
   the files `config.yml` lists under `documents:`, §4).
 - PR base: `main` for a proposal, or the parent's branch for an amendment.
 - PR title: `#<id> <title>`, e.g. `#4.2 Voting members seasoning requirement`.
-- Amendment ids: `<parent id>.a<n>`, e.g. `4.0.a1`, `4.0.a1.a1` (editable).
+- **Proposal ids are working letters.** The app assigns a new proposal the next unused letter of
+  its set and cycle (`A` … `Z`, `AA`, `AB`, …). The letter is permanent: never edited, never reused
+  after a withdrawal, never renumbered, and it carries no meaning. Numbers are kept for the
+  **report number** (`report_number`, §17), the order the committee wants proposals considered,
+  which may change between drafts: "Proposal C is item 3". Relationships live in metadata
+  (alternatives, parent), not in the id. Letters restart each cycle; a carried-forward proposal
+  gets a new letter and its `origin` records the old one ("C, 2027").
+- **Location is a label, not part of the id.** Wherever an id is shown, the sections or planks the
+  proposal touches are shown beside it ("C · Art. VII §5", "C · Art. VII §2–3"), computed from its
+  text, so the label stays true when the proposal changes (§8). A section-based id was considered
+  and rejected (2026-11-11): about a third of the test proposals touch several sections or
+  documents or add a new one, and an id that names a section goes stale when the text changes.
+- **Imported ids are kept.** Ids are free-form strings, so proposals seeded from an existing
+  document keep the ids the committee knows (LPO 2027: `1a`, `4.2`, `5-alt`).
+- Amendment ids: `<parent id>.a<n>`, e.g. `C.a1`, `C.a1.a1`, assigned the same way (not editable).
 - PR body:
 
 ```
@@ -708,7 +722,8 @@ The interface should look current, and its cost goes in CSS first — bytes and 
   - Make no layout shift when data arrives.
   - Show clear offline and rate-limit states, never a blank screen.
 
-1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata).
+1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata), with a
+   filter by section or plank.
    Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
    selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`).
@@ -1460,7 +1475,6 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
   live and who edits them; whether the certifying officers can also act through the Worker; how
   live reads are served (through the Worker, or snapshot only).
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
-- Proposal numbering convention going forward (free-form ids are supported).
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
   Dev/test instance).
 - Minutes formats differ by organization and secretary. Collect real LPO and national

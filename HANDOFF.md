@@ -52,6 +52,10 @@ permission endpoint), not `author_association` (org MEMBER does not mean write).
 whether the workflow's `GITHUB_TOKEN` (contents: read) may call that endpoint; the first CI run will say, and a
 403 fails the build with a message naming it.
 
+## Specified 2026-11-11, not built: proposal ids (SPEC §5)
+New proposals get an automatic, permanent working letter (A, B, … AA); the editor no longer asks for an id.
+The location label beside every id and the section/plank filter are also to build. Seeded ids are kept.
+
 ## Order of work (agreed 2026-11-11)
 1. Spec repair (done; the operator should read the diff).
 2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in
