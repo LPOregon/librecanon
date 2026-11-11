@@ -39,7 +39,8 @@ jobs:
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
       - name: Deploy site to Cloudflare
-        # Fork PRs have no secrets: build (validates) but do not deploy.
+        # pull_request_target hands secrets to fork PRs too, so this condition is the gate: only this
+        # repository's own events deploy. Nothing from the PR is ever checked out or run.
         if: github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: app
         run: npx wrangler deploy

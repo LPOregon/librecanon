@@ -118,7 +118,17 @@ export type AccountInfo = { name?: string | null; type?: string; id: number };
  * pre-lookup behavior); when present, accounts are classified per SPEC.md §10 and an account
  * missing from it is treated as unverified.
  */
-export type HarnessReads = { pulls: PullRead[]; comments: IssueCommentRead[]; accounts?: Record<string, AccountInfo> };
+export type HarnessReads = {
+  pulls: PullRead[];
+  comments: IssueCommentRead[];
+  accounts?: Record<string, AccountInfo>;
+  /**
+   * Logins with write or admin permission on the repo (SPEC.md §5): the accounts whose status
+   * markers count. When absent, the older approximation applies (author_association OWNER or
+   * MEMBER), which GitHub defines by org membership, not by permission.
+   */
+  writers?: string[];
+};
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const strArray = (v: unknown): string[] =>
@@ -169,6 +179,7 @@ function toStatusEntry(
   author?: { login: string; id: number; authorAssociation?: string },
   bots: string[] = [],
   personOf?: PersonOf,
+  writers?: string[],
 ): StatusEntry | null {
   let parsed: Record<string, unknown>;
   try {
@@ -184,7 +195,7 @@ function toStatusEntry(
   // association): the §5 rule is "listed bot or Write account", and type Bot only affects display (§10).
   if (author) {
     const listed = bots.includes(author.login);
-    const writer = author.authorAssociation === "OWNER" || author.authorAssociation === "MEMBER";
+    const writer = writers ? writers.includes(author.login) : author.authorAssociation === "OWNER" || author.authorAssociation === "MEMBER";
     if (!listed && !writer) return null;
   }
   const by = str(parsed["by"]);
@@ -222,7 +233,7 @@ export function assembleSnapshot(setId: string, config: SetConfig, reads: Harnes
     const comments = (commentsByIssue.get(pull.number) ?? []).map((c) => toComment(c, personOf));
     const issueComments = commentsByIssue.get(pull.number) ?? [];
     const statusHistory = issueComments
-      .map((c) => toStatusEntry(c.body, { login: c.login, id: c.id, authorAssociation: c.authorAssociation }, config.bots ?? [], reads.accounts ? personOf : undefined))
+      .map((c) => toStatusEntry(c.body, { login: c.login, id: c.id, authorAssociation: c.authorAssociation }, config.bots ?? [], reads.accounts ? personOf : undefined, reads.writers))
       .filter((e): e is StatusEntry => e !== null);
     // Display-spoof guard: an unknown marker status id never becomes the
     // displayed status (it stays visible in statusHistory as recorded).

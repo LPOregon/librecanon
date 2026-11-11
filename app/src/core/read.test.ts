@@ -73,6 +73,8 @@ type World = {
   compares?: Record<string, Route>;
   comments?: Array<Record<string, unknown>>;
   users?: Record<string, Record<string, unknown>>;
+  /** login -> what GET /collaborators/{login}/permission answers (a status, or a permission string). */
+  permissions?: Record<string, number | string>;
   instance?: string | null;
   config?: string;
 };
@@ -110,6 +112,11 @@ function fakeGithub(w: World): { fetchImpl: typeof fetch; calls: Array<{ url: st
     }
     if (p === "/repos/o/r/issues/comments") {
       return reply({ json: u.searchParams.get("page") === "2" ? [] : (w.comments ?? []) });
+    }
+    if ((m = p.match(/^\/repos\/o\/r\/collaborators\/(.+)\/permission$/))) {
+      const v = w.permissions?.[m[1]!];
+      if (typeof v === "number") return reply({ status: v, json: { message: "no" } });
+      return reply(v === undefined ? { status: 404, json: { message: "Not Found" } } : { json: { permission: v, role_name: v } });
     }
     if ((m = p.match(/^\/users\/(.+)$/))) {
       const user = w.users?.[m[1]!];
@@ -334,14 +341,54 @@ describe("readSnapshot: people and comments", () => {
     expect(by).toEqual({ name: "Mallory", login: "mallory", id: 3, verified: true });
   });
 
-  it("honors a status marker only from a listed bot or a Write account", async () => {
-    const { snap } = read(world([
-      c(10, "mallory", 3, stamp("recommended")),
+  it("honors a status marker only from a listed bot or an account with write or admin permission", async () => {
+    const w = world([
+      c(10, "mallory", 3, stamp("recommended")), // no permission at all
       c(11, "alice", 1, stamp("recommended"), "MEMBER"),
-    ]));
+    ]);
+    w.permissions = { alice: "write" };
+    const { snap } = read(w);
     const p = (await snap).sets[0]!.proposals[0]!;
     expect(p.statusHistory).toHaveLength(1);
     expect(p.status).toBe("recommended");
+    expect(p.statusHistory[0]!.by).toMatchObject({ login: "alice", verified: true });
+  });
+
+  it("ignores a marker from an org MEMBER who only has read access", async () => {
+    const w = world([c(10, "alice", 1, stamp("recommended"), "MEMBER")]);
+    w.permissions = { alice: "read" };
+    const { snap } = read(w);
+    const p = (await snap).sets[0]!.proposals[0]!;
+    expect(p.statusHistory).toEqual([]);
+    expect(p.status).toBe("discussing");
+  });
+
+  it("honors admin, and a listed bot without looking its permission up", async () => {
+    const w = world([c(10, "alice", 1, stamp("recommended")), c(11, "the-bot", 2, stamp("recommended"))]);
+    w.permissions = { alice: "admin" };
+    const { gh, snap } = read(w);
+    expect((await snap).sets[0]!.proposals[0]!.statusHistory).toHaveLength(2);
+    const asked = gh.calls.filter((k) => k.url.includes("/collaborators/")).map((k) => k.url);
+    expect(asked).toEqual(["/repos/o/r/collaborators/alice/permission"]);
+  });
+
+  it("asks about a commenter only when the comment carries a status marker, and once per account", async () => {
+    const w = world([
+      c(10, "mallory", 3, "just a comment"),
+      c(11, "alice", 1, stamp("recommended")),
+      c(12, "alice", 1, stamp("discussing")),
+    ]);
+    w.permissions = { alice: "write" };
+    const { gh, snap } = read(w);
+    await snap;
+    expect(gh.calls.filter((k) => k.url.includes("/collaborators/")).map((k) => k.url)).toEqual(["/repos/o/r/collaborators/alice/permission"]);
+  });
+
+  it("fails the build, naming the permission, when the token cannot read permissions", async () => {
+    const w = world([c(10, "alice", 1, stamp("recommended"))]);
+    w.permissions = { alice: 403 };
+    const { snap } = read(w);
+    await expect(snap).rejects.toThrow(/collaborator permission/i);
   });
 
   it("shows a deleted account as a former account, unverified", async () => {

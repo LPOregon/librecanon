@@ -232,6 +232,32 @@ async function lookupAccounts(gh: Client, logins: Set<string>): Promise<Record<s
   return out;
 }
 
+/** A status marker (SPEC.md §5) at the start of a comment; only these comments need their author's permission checked. */
+const hasStatusMarker = (body: string): boolean => /<!-- status\n/.test(body);
+
+/**
+ * Who may record a status (SPEC.md §5): an account with write or admin permission, which the permission
+ * endpoint reports as the highest grant across repo, teams and org (maintain counts as write). A 404 means
+ * no access at all. A refusal fails the build loudly: silently honoring nobody would make decisions vanish.
+ */
+async function lookupWriters(gh: Client, logins: Set<string>): Promise<string[]> {
+  const out: string[] = [];
+  for (const login of logins) {
+    try {
+      const r = rec(await gh.json(`${gh.repo}/collaborators/${encodeURIComponent(login)}/permission`));
+      const level = str(r["permission"]);
+      if (level === "admin" || level === "write") out.push(login);
+    } catch (e) {
+      if (e instanceof ReadError && e.status === 404) continue;
+      if (e instanceof ReadError && e.status === 403) {
+        throw new Error("the token cannot read collaborator permissions (GET /collaborators/{login}/permission answered 403), which the build needs to tell who may record a status");
+      }
+      throw e;
+    }
+  }
+  return out;
+}
+
 const linesToText = (lines: string[], like: string): string => lines.join("\n") + (like.endsWith("\n") ? "\n" : "");
 
 type Effective = Map<string, string[] | null>; // document id -> its text as this proposal leaves it (null: conflict); absent = same as main
@@ -250,6 +276,7 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
 
   const sets: SetSnap[] = [];
   const accountLogins = new Set<string>();
+  const markerAuthors = new Set<string>();
   type Found = { edits: Record<string, EditTuple[]>; depth: number; behind?: { ontoPr?: number; result: "rebased" | "conflict" | "empty" } };
   const perSet: Array<{ id: string; config: SetConfig; docs: Doc[]; proposals: Pr[]; skipped: Skipped[]; found: Map<number, Found> }> = [];
 
@@ -344,11 +371,15 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
     }
     for (const pr of s.proposals) {
       accountLogins.add(pr.author.login);
-      for (const c of comments.find((x) => x.issueNumber === pr.number)?.comments ?? []) accountLogins.add(c.login);
+      for (const c of comments.find((x) => x.issueNumber === pr.number)?.comments ?? []) {
+        accountLogins.add(c.login);
+        if (hasStatusMarker(c.body) && !instance.bots.includes(c.login)) markerAuthors.add(c.login);
+      }
     }
   }
 
   const accounts = await lookupAccounts(gh, accountLogins);
+  const writers = await lookupWriters(gh, markerAuthors);
 
   for (const s of perSet) {
     const ordered = [...s.proposals].sort((a, b) => a.number - b.number);
@@ -360,6 +391,7 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
       })),
       comments,
       accounts,
+      writers,
     };
     const assembled = assembleSnapshot(s.id, s.config, reads);
     const idOf = new Map(ordered.map((p, i) => [p.number, assembled[i]!.id]));

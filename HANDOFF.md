@@ -31,6 +31,17 @@ First step is a live proof that the Access token header reaches the Worker scrip
 - Minority reports: `min_signers` per organization in `librecanon.yml` (asked at setup, re-confirmed when a
   committee starts; LPO's bylaws are silent, so 1 by RONR), entry in the editor, display on the proposal page.
 
+## Specified 2026-11-11, not built: interim record (SPEC §18)
+Any member can download a zip of everything approved so far (report, snapshot, manifest with commit ids
+and hashes) at any time, built in the browser from the snapshot. Needs only the snapshot, so it can come
+before M3's editions.
+
+## Status markers (SPEC §5): done 2026-11-11
+The reader honors a status marker only from a listed bot or an account with write/admin permission (the
+permission endpoint), not `author_association` (org MEMBER does not mean write). Checked on the sandbox. Open:
+whether the workflow's `GITHUB_TOKEN` (contents: read) may call that endpoint; the first CI run will say, and a
+403 fails the build with a message naming it.
+
 ## Order of work (agreed 2026-11-11)
 1. Spec repair (done; the operator should read the diff).
 2. Redo the threat model against the repaired spec with STRIDE + LINDDUN, M3–M5 and instance config in

@@ -301,7 +301,7 @@ statuses:
   fewer signers shows "Needs N more signers" and is not printed as a minority report (§18).
   With a `members:` roster, each signer must be on it; when the `for` proposal has a roll call,
   a signer not recorded as voting against it is flagged, not refused.
-- The build honors a status marker only on a comment authored by a listed bot (`bots`, §10) or by an account with Write access (`author_association` OWNER or MEMBER); a marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The app's Set-status action always posts as the token account, which satisfies this rule in both modes.
+- The build honors a status marker only on a comment authored by a listed bot (`bots`, §10) or by an account whose permission on the repo is `write` or `admin` (`GET /collaborators/{login}/permission`, the highest grant across repo, teams and organization; `maintain` counts as write). `author_association` is not used: GitHub defines MEMBER by organization membership alone, so a read-only member would pass. A marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The app's Set-status action always posts as the token account, which satisfies this rule in both modes.
 - **Fold in:** only an amendment whose status has `enables_fold` shows "Fold into #parent",
   which merges its PR into the parent's branch (`PUT /pulls/{n}/merge`). Folded amendments
   show in the parent's history ("includes #4.0.a1, adopted 2026-11-08").
@@ -629,7 +629,9 @@ Steps:
    compute `edits` with `editsOf` (§6). For a proposal that is behind, also fetch each changed
    document at the merge base and run `rebaseProposal` (§5, §6).
 4. Read every comment with one paginated repo-wide call (`GET /issues/comments`), and look up
-   each distinct account once (§10, Lookup).
+   each distinct account once (§10, Lookup). For each distinct account (other than a listed bot)
+   that posted a status marker, read its permission once (§5); a 404 means no access, and any other
+   refusal, such as a token that cannot read permissions, fails the build with that explanation.
 5. Assemble the proposals (`assembleSnapshot`). **Parent** is the PR's base branch (§5), never
    a pattern in the id.
 
@@ -743,6 +745,10 @@ current text, proposed text, redline, and blanks with every candidate value. Its
 notes that under RONR, floor amendments to a noticed bylaw amendment cannot exceed the scope
 of the notice, so ranges and alternatives the committee wants available on the floor must be
 in it.
+
+**Interim record** (any member, any time): Export also offers the record of everything the
+committee has approved so far, as one downloaded zip that a member can keep (§18, Interim
+record). Unlike an edition it is not published and not frozen in the repo.
 
 **Committed text only.** Notice and Report are the published record, so they refuse a package
 containing a proposal that is behind (rebased only in memory) and offer "Update all in
@@ -1069,6 +1075,9 @@ blank `[[X]]` with candidate "10".
   PR-block keys preserved on rewrite, an unreadable proposal skipped without failing the build), status-config validation (id
   charset, unique ids, one default per kind), attribution (a listed bot, an App of type `Bot`, a
   `ghost` and an ordinary account classified; a name marker honored only for bots), `cycle_slug` derivation and uniqueness within a set.
+- Interim record (§18): the zip's manifest hashes match its files and its commit ids match the repo;
+  the approved package lists exactly the `in_package` proposals; a status marker the build ignored is
+  listed in the header; and the same snapshot always yields the same zip bytes except the timestamp.
 - Reader (§7): replayed API responses cover pagination, a fork PR skipped with its reason, a
   behind proposal (rebased, conflict, empty), a changed and an untouched document, and the parent
   taken from the base branch. On the sandbox, the parity check: the reader's `edits` equal the seed
@@ -1588,6 +1597,29 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   later edited, rebased or deleted.
 - **Every PDF page** has a footer: "<organization> <body> Report <cycle> — <edition> —
   <date> — page x of y". Drafts also carry "DRAFT — not for adoption" in the header.
+- **Interim record.** The record of everything approved so far, available to any member at any
+  time from the Reports screen and the Export menu, built in the browser from the snapshot the page
+  already holds (no GitHub call, no workflow, no publishing step), so it works at a meeting and still
+  works if GitHub or the site is unreachable the next hour. A member keeps the file; nothing about the
+  committee's work then depends on the system staying up or staying honest. It is a zip:
+  - `report.md` (and a print view to PDF): first the **approved package** (proposals whose status has
+    `in_package`, in report order), each with its id, title, status, the vote with its roll call and
+    tally, who recorded it and when, the full text of its change against the current text, its
+    justification, its comments, and any minority report with its signers; then every other proposal
+    and amendment briefly, with its status, so nothing is silently omitted.
+  - `snapshot.json`: the exact data the report was made from.
+  - `manifest.json`: when it was made, the repository, the commit id of `main`, and for every
+    proposal its pull request number, branch, head commit id and base commit id, plus the SHA-256 of
+    every other file in the zip. Each commit id can be looked up in the repository by anyone with
+    access, and a copy of the repository (`git clone`) holds the same history, so the record can be
+    checked against git itself, not just against this tool.
+  - A header on `report.md` says it is **interim and unofficial**, names the moment and the
+    snapshot's age, lists any proposal that was behind (and shown rebased) and any status record the
+    build ignored (§5), and states that the signed-in names on it are claims (§10).
+  What it does not claim: it is a record of what the system showed, not a signed document. For a
+  tamper-evident copy, publish an edition (below), which is frozen in the repository and tagged. An
+  interim record taken by several members at different times is also a check on the system: their
+  manifests must agree about commits they share.
 - **Report history** (`#/<set>/reports`): editions newest first, each with date, publisher,
   notes, PDF downloads, a permanent link, and an automatic plain-English changelog against
   the previous edition: proposals added to or dropped from the package, status changes,
@@ -1700,8 +1732,8 @@ human approvals.
 ### Spoofing
 
 - Names are claims; only the GitHub account is evidence (§10). The build honors a
-  status marker only from a listed bot or a Write-access account (`author_association`
-  OWNER/MEMBER); any other marker renders as an ordinary comment. Key accounts by
+  status marker only from a listed bot or an account with write or admin permission
+  (§5; not `author_association`, which a read-only org member also has); any other marker renders as an ordinary comment. Key accounts by
   numeric `id`, not login.
 - A passphrase holder can write any name into metadata, comments and commit messages
   (including someone else's). Small committees accept this; larger bodies use
