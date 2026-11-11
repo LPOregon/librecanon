@@ -851,6 +851,11 @@ direction for private instances replaces it as the main mode:
   Access token on every API request (signature against the team's keys, audience tag, issuer,
   expiry) and takes the verified email as the member's identity. It never trusts the header
   unvalidated, and it fails closed.
+- The credential is a **GitHub App** (decided 2026-11-11) installed on the instance repo: it
+  belongs to the account that owns the repo, not to a person's login, its tokens are short-lived
+  and minted by the Worker on demand, and its permissions are fixed at install. The same design
+  serves an instance run under one personal account: an App can be owned by and installed on a
+  personal account as well as an organization (Solo operator, §15).
 - The Worker holds the GitHub credential as a secret. No member's browser ever holds a token,
   so there is no passphrase, no access file to guess offline, and no token in `localStorage`.
 - The Worker applies the rules: roles (reader, member, chair, admin) listed by email in the
@@ -864,10 +869,13 @@ Costs accepted with the decision: the Worker is security-critical server code; w
 the Cloudflare account controls every write (§20, personal account); the passphrase screens
 built in M2 become a fallback mode or are removed.
 
-To prove before the design is fixed: that the `Cf-Access-Jwt-Assertion` header reaches a
-static-assets Worker's script on the `workers.dev` hostname (the documentation implies it and
-does not state it), and that a request sent to any other hostname of the Worker cannot carry a
-token that validates.
+Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
+static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
+(`app/worker/index.ts`, validator `app/src/core/accessJwt.ts`) returned the signed-in member's
+verified email. From outside, a request with no sign-in, with a forged header or with a forged
+cookie is redirected to the Access login before it reaches the Worker. Not proved: that no other
+hostname reaches the Worker (preview URLs are off in `wrangler.toml`; the validator refuses any
+token not issued for this application's audience tag either way).
 
 ### Committee passphrase
 
@@ -1344,6 +1352,23 @@ Committees that trust each other and share readers and officers can share an ins
 that need different readers, officers or write isolation run separate instances; that is the only
 hard partition.
 
+### Solo operator (an instance under one personal account)
+
+An organization may run its instance from one person's GitHub account, with no GitHub
+organization. The engine does not care who owns the repo, and with the write broker (§10) members
+and the chair never need GitHub access, so nothing else in the design changes. What is weaker, and
+`SETUP.md` must say so before the choice is made:
+
+- **Succession.** §11 asks for two owners; a personal account has one. If that person leaves or
+  is lost, the repo, the App and its key go with the account unless transferred first. The cycle
+  archive (§11) kept outside GitHub is then the organization's only copy, so a solo instance
+  builds it at every edition, not only at cycle close.
+- **Certification.** The two certifying officers (§19) must be added as collaborators, and a
+  personal repo gives every collaborator write access.
+- **No ruleset on a private repo**, as for a free organization (setup step 2).
+
+An instance never needs its own fork of the engine: it pins an engine release (Split, above).
+
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
 1. Create the repo from the template; deploy to Cloudflare with Access turned on (per `SETUP.md`).
@@ -1471,7 +1496,7 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
   a private repo with detection only (a workflow that flags any push to `main` not made by a merged,
   twice-approved PR). Rulesets need a public repo or a paid plan (§15 setup step 2).
 - Write broker (§10): keep passphrase mode as a fallback for instances without Cloudflare, or
-  remove it; the credential (a bot account's fine-grained token, or a GitHub App); where roles
+  remove it; where roles
   live and who edits them; whether the certifying officers can also act through the Worker; how
   live reads are served (through the Worker, or snapshot only).
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.

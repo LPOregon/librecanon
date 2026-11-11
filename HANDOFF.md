@@ -24,7 +24,8 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 ## Decided 2026-11-11: a write-brokering Worker (SPEC §10 Write broker)
 Members will sign in through Cloudflare Access; the site Worker validates the login, holds the GitHub
 credential and writes for them. Replaces the founding "no server" rule. Design pending; nothing built.
-First step is a live proof that the Access token header reaches the Worker script.
+The live proof passed 2026-11-11: `/api/whoami` on the deployed site returns the verified email (SPEC §10).
+Next is the Worker design (the open questions in SPEC §16), then the threat-model redo.
 
 ## Specified 2026-11-11, not built (SPEC §5)
 - Roll call on a status record (`roll`), with the tally computed from it; `members:` roster in config.
