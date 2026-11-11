@@ -374,6 +374,48 @@ describe("readSnapshot: people and comments", () => {
   });
 });
 
+describe("readSnapshot: transient failures", () => {
+  const flaky = (failures: number, status = 503): { fetchImpl: typeof fetch; hits: () => number } => {
+    const gh = fakeGithub({ pulls: [] });
+    let seen = 0;
+    let failed = 0;
+    const fetchImpl = (async (u: unknown, i?: RequestInit) => {
+      seen++;
+      if (String(u).endsWith("/pulls?state=all&per_page=100") && failed < failures) {
+        failed++;
+        return new Response("{}", { status });
+      }
+      return gh.fetchImpl(u as string, i);
+    }) as typeof fetch;
+    return { fetchImpl, hits: () => seen };
+  };
+  const opts = (fetchImpl: typeof fetch, waits: number[] = []) => ({ owner: "o", name: "r", token: "tok", fetchImpl, sleep: (ms: number) => { waits.push(ms); return Promise.resolve(); } });
+
+  it("retries a 503 with growing waits and then succeeds", async () => {
+    const waits: number[] = [];
+    const f = flaky(2);
+    const snap = await readSnapshot(opts(f.fetchImpl, waits));
+    expect(snap.sets[0]!.proposals).toEqual([]);
+    expect(waits).toEqual([1000, 2000]);
+  });
+
+  it("gives up after three retries and says so", async () => {
+    const waits: number[] = [];
+    const f = flaky(99, 502);
+    await expect(readSnapshot(opts(f.fetchImpl, waits))).rejects.toThrow(/502/);
+    expect(waits).toEqual([1000, 2000, 4000]);
+  });
+
+  it("does not retry a 404 or a 403", async () => {
+    for (const status of [404, 403]) {
+      const waits: number[] = [];
+      const f = flaky(99, status);
+      await expect(readSnapshot(opts(f.fetchImpl, waits))).rejects.toThrow(new RegExp(String(status)));
+      expect(waits).toEqual([]);
+    }
+  });
+});
+
 describe("readSnapshot: errors", () => {
   it("says what is missing when there is no librecanon.yml", async () => {
     const { snap } = read({ instance: null });

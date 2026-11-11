@@ -35,6 +35,8 @@ import check_seed as ref  # noqa: E402
 
 API = "https://api.github.com"
 PACE = 1.5  # seconds between writes, under GitHub's 80 content-creating requests a minute
+RETRY_STATUSES = {502, 503, 504}
+MAX_RETRIES = 3
 
 
 class Gh:
@@ -51,14 +53,18 @@ class Gh:
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "librecanon-seed",
         })
-        try:
-            with urllib.request.urlopen(req, timeout=30) as res:
-                text = res.read().decode("utf-8")
-        except urllib.error.HTTPError as e:
-            if e.code == 404 and missing_ok:
-                return None
-            sys.exit(f"GitHub answered {e.code} for {method} {path.split('?')[0]}")
-        return text if raw else (json.loads(text) if text else None)
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as res:
+                    text = res.read().decode("utf-8")
+                return text if raw else (json.loads(text) if text else None)
+            except urllib.error.HTTPError as e:
+                if e.code == 404 and missing_ok:
+                    return None
+                if e.code in RETRY_STATUSES and attempt < MAX_RETRIES:
+                    time.sleep(2 ** attempt)  # 1 s, 2 s, 4 s: GitHub answering "try again"
+                    continue
+                sys.exit(f"GitHub answered {e.code} for {method} {path.split('?')[0]}")
 
 
 def slugify(title):

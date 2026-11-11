@@ -15,6 +15,8 @@ export const INSTANCE_FORMAT_V = 1;
 const API = "https://api.github.com";
 const MAX_PAGES = 100; // 10,000 items per list: a runaway Link chain fails loudly instead of looping
 const GHOST_ID = 10137; // GitHub's id for the deleted-user placeholder
+const RETRY_STATUSES = new Set([502, 503, 504]); // GitHub answering "try again": retried with 1 s, 2 s, 4 s waits
+const MAX_RETRIES = 3;
 
 export type ReadOptions = {
   owner: string;
@@ -23,6 +25,8 @@ export type ReadOptions = {
   fetchImpl?: typeof fetch;
   /** Injected for tests: the snapshot's `generatedAt`. */
   now?: () => Date;
+  /** Injected for tests: the wait between retries. */
+  sleep?: (ms: number) => Promise<void>;
 };
 
 type Rec = Record<string, unknown>;
@@ -40,13 +44,20 @@ class ReadError extends Error {
 function client(o: ReadOptions) {
   const fetchImpl = o.fetchImpl ?? fetch;
   const repo = `/repos/${encodeURIComponent(o.owner)}/${encodeURIComponent(o.name)}`;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const get = async (path: string, accept = "application/vnd.github+json"): Promise<Response> => {
-    const res = await fetchImpl(`${API}${path}`, {
-      headers: { accept, "x-github-api-version": "2022-11-28", ...(o.token ? { authorization: `Bearer ${o.token}` } : {}) },
-    });
-    // The message names the status and the path, never a header or the body.
-    if (!res.ok) throw new ReadError(res.status, `GitHub answered ${res.status} for GET ${path.split("?")[0]}`);
-    return res;
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetchImpl(`${API}${path}`, {
+        headers: { accept, "x-github-api-version": "2022-11-28", ...(o.token ? { authorization: `Bearer ${o.token}` } : {}) },
+      });
+      if (res.ok) return res;
+      if (RETRY_STATUSES.has(res.status) && attempt < MAX_RETRIES) {
+        await sleep(1000 * 2 ** attempt);
+        continue;
+      }
+      // The message names the status and the path, never a header or the body.
+      throw new ReadError(res.status, `GitHub answered ${res.status} for GET ${path.split("?")[0]}`);
+    }
   };
   const encodePath = (p: string): string => p.split("/").map(encodeURIComponent).join("/");
   return {

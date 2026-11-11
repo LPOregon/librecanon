@@ -633,6 +633,9 @@ Steps:
 5. Assemble the proposals (`assembleSnapshot`). **Parent** is the PR's base branch (§5), never
    a pattern in the id.
 
+A 502, 503 or 504 answer is retried three times (1 s, 2 s, 4 s) before the build fails; any other
+error status fails it at once, naming the status and the path, never the token.
+
 Cost: about 3 requests per proposal plus a handful per build, so roughly 40 for a dozen
 proposals. Every PR and comment event starts a build; the operator judged the workflow token's
 hourly limit ample for a committee (2026-11-11). Measure the real figure on the sandbox.
