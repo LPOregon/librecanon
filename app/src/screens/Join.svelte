@@ -113,6 +113,7 @@
     <label>
       <input type="checkbox" checked={remember} onchange={(e) => (remember = e.currentTarget.checked)} />
       Remember this device
+      <small>keeps the committee token in this browser even after the tab closes{expires ? `, until ${expiryMessage(expires).toLowerCase()}` : ""}</small>
     </label>
     {#if error}<p role="alert">{error}</p>{/if}
     <button onclick={submit} disabled={busy}>Join</button>

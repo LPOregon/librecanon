@@ -126,6 +126,31 @@ describe("rate budget", () => {
     expect(shouldStopLive({ remaining: 5000, resetAt: 0, blockedUntil: now + 1000 }, now)).toBe(true);
   });
 
+  it("clamps a negative remaining header to zero", () => {
+    trackLimits(
+      new Response(null, {
+        headers: { "x-ratelimit-remaining": "-5", "x-ratelimit-reset": "1234567890" },
+      }),
+    );
+    expect(backoff.remaining).toBe(0);
+  });
+
+  it("stops GET reads under 10% of the shared budget but lets writes through", async () => {
+    setBrokerRepo("o", "r");
+    try {
+      trackLimits(
+        new Response(null, {
+          headers: { "x-ratelimit-remaining": "400", "x-ratelimit-reset": "1234567890" },
+        }),
+      );
+      const fetchImpl = (async () => new Response("{}", { status: 200 })) as typeof fetch;
+      await expect(apiFetch("/pulls", {}, fetchImpl)).rejects.toBeInstanceOf(RateLimited);
+      await expect(apiFetch("/pulls", { method: "POST" }, fetchImpl)).resolves.toBeInstanceOf(Response);
+    } finally {
+      resetBrokerRepo();
+    }
+  });
+
   it("tracks remaining/reset from every response", () => {
     trackLimits(
       new Response(null, {

@@ -99,20 +99,6 @@ export function prBodyFor(meta: PrMeta, sections: PrSection[]): string {
   return `${head}\n\n${body}\n`;
 }
 
-/** Inverse of prBodyFor: marker yaml + `##` sections. */
-export function parsePrBody(text: string): { meta: Record<string, unknown>; sections: PrSection[] } {
-  const m = text.match(/<!-- proposal\n([\s\S]*?)\n-->/);
-  if (!m) throw new Error("no proposal marker");
-  const meta = load(m[1]!) as Record<string, unknown>;
-  const sections: PrSection[] = [];
-  for (const part of text.slice(m[0].length).split(/^## /m).map((s) => s.trim())) {
-    if (!part) continue;
-    const nl = part.indexOf("\n");
-    sections.push({ heading: nl < 0 ? part : part.slice(0, nl).trim(), text: nl < 0 ? "" : part.slice(nl + 1).trim() });
-  }
-  return { meta, sections };
-}
-
 /** Stale-tab guard (§15): refetch version.json before every write. */
 export async function ensureFresh(fetchImpl: typeof fetch = fetch): Promise<void> {
   const res = await fetchImpl("./data/version.json", { cache: "no-store" });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  checkGeneration,
   checkGenerations,
   ctFingerprint,
   decryptAccess,
@@ -31,6 +32,9 @@ const GOLDEN: AccessFile = {
   cycle: "2027",
   expires: "2027-04-30",
 };
+
+// Far-future date for credentials that must not expire mid-test.
+const FUTURE = "2099-12-31";
 
 describe("decryptAccess", () => {
   it("decrypts the golden vector", async () => {
@@ -78,14 +82,32 @@ describe("review fixes", () => {
   });
 
   it("Leave clears remembered and memory credentials", async () => {
-    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: await ctFingerprint(GOLDEN.ct) }, true);
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: await ctFingerprint(GOLDEN.ct), expires: FUTURE }, true);
     expect(getAccess("lpo")?.name()).toBe("Jane");
     forgetAccess("lpo");
     expect(getAccess("lpo")).toBeNull();
     // Memory-only (remember off) clears too.
-    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     forgetAccess("lpo");
     expect(loadAccess("lpo")).toBeNull();
+  });
+
+  it("refuses cached credentials past expiry", async () => {
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: "2020-01-01" }, false);
+    expect(loadAccess("lpo")).toBeNull();
+    expect(getAccess("lpo")).toBeNull();
+  });
+
+  it("checkGeneration fails closed on an expired file", async () => {
+    setBrokerRepo("o", "r");
+    try {
+      saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: await ctFingerprint(GOLDEN.ct), expires: "2099-12-31" }, false);
+      const fetchImpl = (async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({ content: btoa(JSON.stringify({ ...GOLDEN, expires: "2020-01-01" })) }) }) as unknown as Response) as typeof fetch;
+      await expect(checkGeneration("lpo", fetchImpl)).resolves.toBe(false);
+      expect(getAccess("lpo")).toBeNull();
+    } finally {
+      resetBrokerRepo();
+    }
   });
 
   it("joinWithPassphrase fetches the access file once", async () => {
@@ -103,6 +125,7 @@ describe("review fixes", () => {
       await joinWithPassphrase("lpo", "Jane", "correct horse battery staple extra", false, fetchImpl);
       expect(accessFetches).toBe(1);
       expect(getAccess("lpo")?.name()).toBe("Jane");
+      expect(loadAccess("lpo")).toMatchObject({ expires: GOLDEN.expires });
       forgetAccess("lpo");
     } finally {
       resetBrokerRepo();

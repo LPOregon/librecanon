@@ -40,7 +40,7 @@ export function trackLimits(res: Response): void {
   const remaining = res.headers.get("x-ratelimit-remaining");
   if (remaining !== null) {
     const n = Number(remaining);
-    if (!Number.isNaN(n)) backoff.remaining = n;
+    if (!Number.isNaN(n)) backoff.remaining = Math.max(0, n);
   }
   const reset = res.headers.get("x-ratelimit-reset");
   if (reset !== null) {
@@ -97,6 +97,10 @@ export async function apiFetch(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
   const base = brokerBase(); // throws before any relative-URL call
+  // SPEC.md §7: below 10% of the shared budget, stop live reads (writes still go through).
+  if ((init.method ?? "GET").toUpperCase() === "GET" && backoff.remaining / 5000 < 0.1) {
+    throw new RateLimited(Math.max(Date.now(), backoff.resetAt));
+  }
   const headers = new Headers(init.headers ?? {});
   if (!headers.has("accept")) headers.set("accept", GITHUB_ACCEPT);
   if (typeof init.body === "string" && !headers.has("content-type")) {

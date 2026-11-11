@@ -207,6 +207,26 @@ describe("assembleSnapshot", () => {
     expect(p!.comments).toHaveLength(1);
   });
 
+  it("records but does not display an unknown marker status id", () => {
+    const statusText = buildStatusComment("bogus", { date: "2026-11-08", by: "Jane" });
+    const reads: HarnessReads = {
+      pulls: [
+        {
+          number: 45, title: "#4.5 Thing", body: prBody({ id: "4.5" }, []), state: "open",
+          labels: ["status:pending"], baseRef: "lpo/p/4.0-x", headRef: "lpo/p/4.5-y",
+          headSha: "ggg", author: { login: "admin", id: 7 },
+          updatedAt: "2026-11-08T00:00:00Z", merged: false, url: "https://github.com/o/r/pull/45",
+        },
+      ],
+      comments: [
+        { issueNumber: 45, comments: [{ body: statusText, login: "admin", id: 7, createdAt: "2026-11-08T02:00:00Z", url: "https://github.com/o/r/45#1", authorAssociation: "OWNER" }] },
+      ],
+    };
+    const [p] = assembleSnapshot("lpo", config, reads);
+    expect(p!.statusHistory).toHaveLength(1);
+    expect(p!.status).toBe("pending");
+  });
+
   it("honors a status marker from a listed bot or OWNER/MEMBER (SPEC §5)", () => {
     const body = buildStatusComment("adopted", { date: "2026-11-08", by: "Jane" });
     const mk = (login: string, authorAssociation?: string): HarnessReads => ({

@@ -4,13 +4,12 @@ import { resetBrokerRepo, setBrokerRepo } from "../api";
 import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../snapshot";
 
 import { rebaseProposal } from "../compute";
-import { prBody } from "../harness";
+import { parsePrBody, prBody } from "../harness";
 import {
   b64ToUtf8,
   buildFileText,
   commitMessage,
   defaultStatusId,
-  parsePrBody,
   patchPr,
   postComment,
   prBodyFor,
@@ -24,6 +23,9 @@ beforeEach(() => {
   resetBrokerRepo();
   forgetAccess("lpo");
 });
+
+// Far-future date for credentials that must not expire mid-test.
+const FUTURE = "2099-12-31";
 
 const writeFetch = (bodies: string[]): typeof fetch =>
   (async (url: unknown, init?: RequestInit) => {
@@ -87,7 +89,7 @@ describe("helpers", () => {
 describe("comment marker (SPEC §10)", () => {
   it("personal-token mode posts no by-marker", async () => {
     setBrokerRepo("o", "r");
-    saveAccess("lpo", { mode: "personal-token", name: "Octocat", token: "t", fp: "x" }, false);
+    saveAccess("lpo", { mode: "personal-token", name: "Octocat", token: "t", fp: "x", expires: FUTURE }, false);
     const bodies: string[] = [];
     await postComment({ set: "lpo", number: 1, quote: undefined, body: "hello", fetchImpl: writeFetch(bodies) });
     expect(bodies).toHaveLength(1);
@@ -96,7 +98,7 @@ describe("comment marker (SPEC §10)", () => {
   });
   it("passphrase mode keeps the by-marker", async () => {
     setBrokerRepo("o", "r");
-    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     const bodies: string[] = [];
     await postComment({ set: "lpo", number: 1, by: "Jane", quote: "old", body: "agree", fetchImpl: writeFetch(bodies) });
     expect(bodies[0]).toContain("<!-- by: Jane -->");
@@ -118,7 +120,7 @@ describe("prBodyFor unknown keys (SPEC §15)", () => {
 describe("patchPr unknown keys (SPEC §15)", () => {
   it("novel key in the live body survives a title/body patch", async () => {
     setBrokerRepo("o", "r");
-    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     const live = prBody(
       { id: "10", set: "lpo", cycle: "2027", future_key: "keep" },
       [{ heading: "Justification", text: "Old." }],
@@ -169,7 +171,7 @@ describe("editor 401 handling (Proposal screen parity)", () => {
 
   it("a 401 in the editor save flow discards credentials", async () => {
     setBrokerRepo("o", "r");
-    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x" }, false);
+    saveAccess("lpo", { mode: "passphrase", name: "Jane", token: "t", fp: "x", expires: FUTURE }, false);
     await expect(patchPr({ set: "lpo", number: 1, title: "#1 Thing", fetchImpl: versioned(401) })).rejects.toThrow(/401/);
     expect(getAccess("lpo")).toBeNull();
   });

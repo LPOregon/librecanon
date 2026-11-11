@@ -63,7 +63,7 @@ export function expiryMessage(expires: string): string {
 
 // --- storage: localStorage when remembered, otherwise module memory ---
 
-type Stored = { mode: AccessMode; name: string; token: string; fp: string };
+type Stored = { mode: AccessMode; name: string; token: string; fp: string; expires: string };
 const memory = new Map<string, Stored>();
 // ponytail: pre-rename key kept so saved logins survive; rename with fallback reads if it ever changes.
 const keyOf = (set: string): string => `bylaws-broker/access/${set}`;
@@ -78,7 +78,10 @@ function readLocal(set: string): Stored | null {
 }
 
 export function loadAccess(set: string): Stored | null {
-  return readLocal(set) ?? memory.get(set) ?? null;
+  const s = readLocal(set) ?? memory.get(set) ?? null;
+  // Expired credentials are unusable: joining and saving end at expiry, viewing continues.
+  if (s && expiryState(s.expires) === "expired") { forgetAccess(set); return null; }
+  return s;
 }
 
 export function saveAccess(set: string, data: Stored, remember: boolean): void {
@@ -156,7 +159,7 @@ async function join(
   const accessFile = file ?? (await loadAccessFile(set, fetchImpl));
   if (expiryState(accessFile.expires) === "expired") throw new Error(expiryMessage(accessFile.expires));
   await validatePush(token, fetchImpl);
-  saveAccess(set, { mode, name, token, fp: await ctFingerprint(accessFile.ct) }, remember);
+  saveAccess(set, { mode, name, token, fp: await ctFingerprint(accessFile.ct), expires: accessFile.expires }, remember);
   const provider = getAccess(set);
   if (!provider) throw new Error(ACCESS_CHANGED_MSG);
   return provider;
@@ -199,6 +202,7 @@ export async function checkGeneration(set: string, fetchImpl?: typeof fetch): Pr
   } catch {
     return true; // offline: keep viewing; a later 401 still discards
   }
+  if (expiryState(file.expires) === "expired") { forgetAccess(set); return false; }
   if ((await ctFingerprint(file.ct)) !== cached.fp) {
     forgetAccess(set);
     return false;

@@ -11,13 +11,23 @@ export type Route =
   | { kind: "text"; set: string; doc?: string }
   | { kind: "admin"; set: string };
 
+/** Malformed % sequences (e.g. a crafted `#/...?sel=%` link) stall the
+ *  hashchange handler with a URIError; fail closed to an empty value. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return "";
+  }
+}
+
 function parseQuery(q: string): Selection {
   const sel: Selection = { ids: [], blanks: {} };
   if (!q) return sel;
   for (const part of q.split("&")) {
     const eq = part.indexOf("=");
     const key = eq < 0 ? part : part.slice(0, eq);
-    const value = decodeURIComponent(eq < 0 ? "" : part.slice(eq + 1));
+    const value = safeDecode(eq < 0 ? "" : part.slice(eq + 1));
     if (key === "sel") {
       sel.ids = value ? value.split(",") : [];
     } else if (key === "order") {

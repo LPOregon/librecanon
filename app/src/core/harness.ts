@@ -193,7 +193,10 @@ export function assembleSnapshot(setId: string, config: SetConfig, reads: Harnes
     const statusHistory = issueComments
       .map((c) => toStatusEntry(c.body, { login: c.login, authorAssociation: c.authorAssociation }, config.bots ?? []))
       .filter((e): e is StatusEntry => e !== null);
-    const status = statusHistory.length > 0 ? statusHistory[statusHistory.length - 1]!.status : (labelStatus ?? defaultStatus(config.statuses, kind));
+    // Display-spoof guard: an unknown marker status id never becomes the
+    // displayed status (it stays visible in statusHistory as recorded).
+    const knownHistory = statusHistory.filter((e) => config.statuses.some((d) => d.id === e.status));
+    const status = knownHistory.length > 0 ? knownHistory[knownHistory.length - 1]!.status : (labelStatus ?? defaultStatus(config.statuses, kind));
     const parentId = id.includes(".a") ? id.replace(/\.a\d+$/, "") : undefined;
     const minority = meta["minority_report"] as { for: string; signers: string[] } | undefined;
     return {

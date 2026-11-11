@@ -33,6 +33,13 @@ describe("Markdown", () => {
       expect(out).toContain("text");
     }
   });
+  it("strips tab/space-obfuscated schemes", () => {
+    for (const href of ["<java\tscript:alert(1)>", "<   javascript:alert(1)>", "<java\nscript:alert(1)>"]) {
+      const out = html(`see [text](${href})`);
+      expect(out).not.toContain("href=");
+      expect(out).toContain("text");
+    }
+  });
   it("renders images as alt text only", () => {
     const out = html("see ![tracker](https://example.com/t.png)");
     expect(out).not.toContain("<img");
