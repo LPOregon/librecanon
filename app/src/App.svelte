@@ -61,20 +61,25 @@
     {@const set = snap.sets.find((s) => s.id === r.set)}
     {#if !set}
       <NotFound />
-    {:else if r.kind === "set"}
-      <Proposals {set} />
-    {:else if r.kind === "combine"}
-      <Combine {set} sel={r.sel} />
-    {:else if r.kind === "proposal"}
-      {#key r.id}
-        <Proposal {set} id={r.id} />
-      {/key}
-    {:else if r.kind === "text"}
-      <Bylaws {set} doc={r.doc} />
-    {:else if r.kind === "admin"}
-      <Admin {set} />
     {:else}
-      <Proposals {set} />
+      <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
+      {#key set.id}
+        {#if r.kind === "set"}
+          <Proposals {set} />
+        {:else if r.kind === "combine"}
+          <Combine {set} sel={r.sel} />
+        {:else if r.kind === "proposal"}
+          {#key r.id}
+            <Proposal {set} id={r.id} />
+          {/key}
+        {:else if r.kind === "text"}
+          <Bylaws {set} doc={r.doc} />
+        {:else if r.kind === "admin"}
+          <Admin {set} />
+        {:else}
+          <Proposals {set} />
+        {/if}
+      {/key}
     {/if}
   {/if}
 {/if}

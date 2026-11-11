@@ -127,9 +127,8 @@
   <h2>
     {titleOf(cur.id)} <StatusChip label={statuses.get(cur.id)!} />
   </h2>
-  {#each base as line, i (i)}
-    {#if i < bodyFrom}
-    {:else if line.startsWith("### ")}
+  {#each base.slice(bodyFrom) as line, i (i)}
+    {#if line.startsWith("### ")}
       <div>
         <h3 id={slug(line)}>{line.slice(4)}</h3>
         {@render touchedBy(touched.get(cur.id)!.get(slug(line)) ?? [])}

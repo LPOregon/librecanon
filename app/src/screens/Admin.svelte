@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { load } from "js-yaml";
   import {
     blankLineErrors,
@@ -35,7 +36,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
   let botToken = $state("");
   let expires = $state("");
   let importText = $state("");
-  let importDoc = $state(set.config.documents[0]?.id ?? "");
+  let importDoc = $state(untrack(() => set.config.documents[0]?.id ?? ""));
   let seedYaml = $state("");
   let seedReport = $state<string[] | null>(null);
 
@@ -56,7 +57,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
     }
   };
 
-  const prefix = `${set.id}/`;
+  const prefix = $derived(`${set.id}/`);
   const docOf = (id: string) => set.config.documents.find((d) => d.id === id);
 
   const authed = async (t: string): Promise<Record<string, string>> => ({ authorization: `Bearer ${t}` });
@@ -241,7 +242,7 @@ import { applyAccessPolicy, loadAccessMembers } from "../core/cloudflare";
       return `Seeded ${created.join(", ") || "nothing"}${skipped > 0 ? ` (${skipped} skipped, branch exists)` : ""}.`;
     });
 
-  const config = set.config;
+  const config = $derived(set.config);
   const statusCheck = $derived(validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
   const unknown = $derived(unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
   const dupes = $derived(duplicateCycleSlugs([config.cycle]));

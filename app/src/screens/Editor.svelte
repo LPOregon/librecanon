@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { discardOn401, getAccess } from "../core/access";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines } from "../core/merge/merge";
@@ -56,8 +57,8 @@
     onSaved?: (branch: string) => void;
   } = $props();
 
-  const doc = set.config.documents.find((d) => d.id === docId)!;
-  const joined = getAccess(set.id) !== null;
+  const doc = $derived(set.config.documents.find((d) => d.id === docId)!);
+  const joined = $derived(getAccess(set.id) !== null);
   let para = $state((() => {
     try {
       return localStorage.getItem(draftKey(set.id, docId, baseSha)) ?? open.quote;
@@ -65,9 +66,9 @@
       return open.quote;
     }
   })());
-  let title = $state(proposal?.title ?? "");
+  let title = $state(untrack(() => proposal?.title ?? ""));
   let id = $state("");
-  let sections = $state<PrSection[]>(set.config.template.map((t) => ({ heading: t.heading, text: "" })));
+  let sections = $state<PrSection[]>(untrack(() => set.config.template.map((t) => ({ heading: t.heading, text: "" }))));
   let blanks = $state<Array<{ name: string; label: string; candidates: string }>>([]);
   let comment = $state("");
   let busy = $state(false);
@@ -201,8 +202,8 @@
     }
   };
 
-  const warnThird = parent && thirdDegreeWarning(parent.depth);
-  const saveLabel = proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose a change";
+  const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
+  const saveLabel = $derived(proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose a change");
 </script>
 
 <section aria-label="Proposal editor">

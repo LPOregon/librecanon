@@ -199,7 +199,7 @@
   };
 
   // Notice print view: committed text only (SPEC.md §8). A behind package member blocks it.
-  const pkgStatuses = new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id));
+  const pkgStatuses = $derived(new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id)));
   const pkg = $derived(set.proposals.filter((p) => pkgStatuses.has(p.status) && !isWithdrawn(p)));
   const behind = $derived(pkg.filter((p) => behindOf(p)));
   const singleOf = (id: string) => combineSet(set, [id]);

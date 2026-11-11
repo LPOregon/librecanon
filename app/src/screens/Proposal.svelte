@@ -51,7 +51,7 @@
   const kind = $derived(p ? (p.parentId ? "amendment" : "proposal") : "proposal");
   const eligible = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind)));
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
-  const joined = getAccess(set.id) !== null;
+  const joined = $derived(getAccess(set.id) !== null);
   const statusId = $derived(stId ?? p?.status);
 
   /** Every write: Join gate + stale-tab guard; 401 discards credentials. */

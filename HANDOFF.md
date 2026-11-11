@@ -36,6 +36,16 @@ Any member can download a zip of everything approved so far (report, snapshot, m
 and hashes) at any time, built in the browser from the snapshot. Needs only the snapshot, so it can come
 before M3's editions.
 
+## Sandbox deploys from real PRs: done 2026-11-11
+`LPOregon/librecanon-sandbox` (private) has `.github/workflows/deploy.yml`: pinned engine commit
+(`ENGINE_SHA`, read with the secret `ENGINE_TOKEN`; deploy keys are disabled on the engine repo), the reader
+(`snapshot:api`) with the workflow's own token, build, `wrangler deploy --name librecanon-sandbox` to
+`librecanon-sandbox.morey.workers.dev`, behind Cloudflare Access (policy `committee`, one-time PIN). First run:
+24 proposals, 0 skipped, green. To bump the engine, change `ENGINE_SHA`. Secrets/variable in that repo:
+`CLOUDFLARE_API_TOKEN` (Editor on that one Worker, expires 2027-11-11), `ENGINE_TOKEN` (personal, read-only
+Contents on the engine, expires ~2027-11-11), `CLOUDFLARE_ACCOUNT_ID`. Still to check by eye: that #2 shows
+"Recommended" on the site (proves the workflow token can read collaborator permissions).
+
 ## Status markers (SPEC §5): done 2026-11-11
 The reader honors a status marker only from a listed bot or an account with write/admin permission (the
 permission endpoint), not `author_association` (org MEMBER does not mean write). Checked on the sandbox. Open:

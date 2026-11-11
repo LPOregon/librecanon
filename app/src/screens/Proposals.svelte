@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, procedureFor, type Touched } from "../core/compute";
   import { hashFor, parseHash } from "../core/route";
   import { isWithdrawn, visibleProposals } from "../core/select";
   import type { Proposal, SetSnap } from "../core/snapshot";
+  import BehindBadge from "../BehindBadge.svelte";
   import IdChip from "../IdChip.svelte";
   import ProcBadge from "../ProcBadge.svelte";
   import StatusChip from "../StatusChip.svelte";
@@ -37,7 +39,7 @@
     return m;
   });
   let filter = $state("all");
-  let ids = $state<string[]>(selFromUrl(set.id));
+  let ids = $state<string[]>(untrack(() => selFromUrl(set.id)));
 
   const labelById = $derived.by(() => {
     const m = new Map(set.config.statuses.map((s) => [s.id, s.label]));
@@ -101,6 +103,7 @@
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
+  {@const touchedText = docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; ")}
   <li class="row">
     <label>
       <input type="checkbox" checked={checked.has(p.id)} disabled={isWithdrawn(p)} onchange={() => toggle(p.id)} />
@@ -123,10 +126,9 @@
     {#each Object.keys(p.blanks) as b (b)}
       <span> [[{b}]]</span>
     {/each}
-    <span>
-      —
-      {docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; ") || "no changes"}
-    </span>
+    <!-- A proposal behind its base has no edits to list when it conflicts or is already in; the badge says why. -->
+    {#if touchedText || !p.behind}<span>— {touchedText || "no changes"}</span>{/if}
+    {#if p.behind}<BehindBadge onto={p.behind.onto} result={p.behind.result} />{/if}
   </li>
 {/snippet}
 

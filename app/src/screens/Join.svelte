@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import {
     ACCESS_CHANGED_KEY,
     ACCESS_CHANGED_MSG,
@@ -15,7 +15,7 @@
   } from "../core/access";
   let { set, mode, onDone }: { set: string; mode: AccessMode; onDone: () => void } = $props();
 
-  let name = $state(loadAccess(set)?.name ?? "");
+  let name = $state(untrack(() => loadAccess(set)?.name ?? ""));
   let secret = $state("");
   let ack = $state(false);
   let remember = $state(false);
@@ -23,7 +23,7 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let changed = $state(false);
-  let stored = $state(loadAccess(set) !== null);
+  let stored = $state(untrack(() => loadAccess(set) !== null));
 
   onMount(() => {
     let live = true;
