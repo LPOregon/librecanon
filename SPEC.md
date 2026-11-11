@@ -92,8 +92,9 @@ tools/verify_import.py     (to build) word-sequence check of an import against i
 app/                       the Vite + Svelte app; `src/core/` is framework-free (CLAUDE.md)
                            (seeding is Admin › Seed in the app, §12; there is no seed CLI)
 app/e2e/                   Playwright end-to-end tests
-CI snapshot builder        (to build) writes data/snapshot.json and data/version.json from the real
-                           PRs through the GitHub API (§7); until then the deploy builds from the seeds
+app/src/core/read.ts       (to build) the reader: real PRs to a Snapshot through the GitHub API (§7)
+app/scripts/build-snapshot.ts (to build) runs the reader in CI and writes data/snapshot.json and
+                           data/version.json; until then the deploy builds from the seeds
 .github/workflows/deploy.yml snapshot + build + deploy to Cloudflare (§15)
 workers/dispatch/          Cloudflare Worker cron that fires `repository_dispatch` (§15)
 HANDOFF.md                 notes for the next session
@@ -574,14 +575,47 @@ type Results = {
 The UI shows "Updated <relative time>" from `generatedAt`. `data/version.json` is deployed beside
 the snapshot (§15, Format versions).
 
-The build pays one compare call, plus one blob fetch per document, for each proposal that is
-behind (§5).
+### The reader (one function, two callers)
+
+`app/src/core/read.ts` turns a repo's real pull requests into a `Snapshot`. It takes a `fetch`
+and a token and uses only the GitHub API, so the same code runs in both places:
+
+- **CI:** `app/scripts/build-snapshot.ts`, bundled with Vite into the release's
+  `build-snapshot.js` (§15), runs it with the workflow's `GITHUB_TOKEN`.
+- **The app:** live mode (below) runs it with the member's token.
+
+Reading the branches with git in CI would cost fewer requests, but the browser cannot use git,
+and two readers would have to be kept identical.
+
+Steps:
+
+1. Read `librecanon.yml`, each set's `config.yml` and each document's text on `main`.
+2. List every pull request (`state=all`, `per_page=100`, paginated). A proposal is a PR whose
+   head branch starts with the set's `<branch_prefix>p/` **and lives in this repo**. A PR from
+   a fork is never a proposal (§14): it goes into `skipped` with the reason "fork".
+3. Per proposal, one compare call (`GET /compare/{base}...{head}`) gives the changed files,
+   whether it is behind, and the merge base. Fetch only the changed documents at the head and
+   compute `edits` with `editsOf` (§6). For a proposal that is behind, also fetch each changed
+   document at the merge base and run `rebaseProposal` (§5, §6).
+4. Read every comment with one paginated repo-wide call (`GET /issues/comments`), and look up
+   each distinct account once (§10, Lookup).
+5. Assemble the proposals (`assembleSnapshot`). **Parent** is the PR's base branch (§5), never
+   a pattern in the id.
+
+Cost: about 3 requests per proposal plus a handful per build, so roughly 40 for a dozen
+proposals. Every PR and comment event starts a build; the operator judged the workflow token's
+hourly limit ample for a committee (2026-11-11). Measure the real figure on the sandbox.
+
+**Parity check.** The reader is verified against the seed builder: seed a sandbox repo from a
+seed file, then require the reader's `edits` for every proposal and document to equal those of
+`tools/build_snapshot_local.py` for the same seed (§13).
 
 ### Live mode (members)
 
-Once unlocked, the app can read the same data live from the API (and builds the same
-`Snapshot` shape client-side), so a member sees their own change immediately; everyone else
-sees it when the Action finishes (~1–2 min).
+Once unlocked, the app can read the same data live from the API with the reader above (the
+same function CI runs), so a member sees their own change immediately; everyone else
+sees it when the Action finishes (~1–2 min). The app runs it after the member saves and on
+"Refresh now" (to build: no screen calls it yet).
 
 **Rate budget.** GitHub's authenticated limit is per *user*: every member using the
 passphrase shares the bot account's 5,000 requests/hour, and its secondary limits (900
@@ -815,7 +849,8 @@ optionally a note, a tally and a ballot reference; posts the status comment and 
 
 - Can: create and edit proposal branches (including someone else's — visible in history),
   open/close PRs, comment, set labels, fold adopted amendments into proposal branches.
-- Cannot change the adopted bylaws: `main` is protected by a repository **ruleset** (a pull
+- Cannot change the adopted bylaws: `main` is protected by a repository **ruleset** (which needs a
+  public repo or a paid GitHub plan, §15 setup step 2) (a pull
   request with two approving reviews, because `main` changes only at certification (§19);
   approvals count only from people with Write access; stale approvals are dismissed when new
   commits are pushed; no bypass actors). Every PR a passphrase member makes is authored by the
@@ -959,6 +994,10 @@ blank `[[X]]` with candidate "10".
   PR-block keys preserved on rewrite, an unreadable proposal skipped without failing the build), status-config validation (id
   charset, unique ids, one default per kind), attribution (a listed bot, an App of type `Bot`, a
   `ghost` and an ordinary account classified; a name marker honored only for bots), `cycle_slug` derivation and uniqueness within a set.
+- Reader (§7): replayed API responses cover pagination, a fork PR skipped with its reason, a
+  behind proposal (rebased, conflict, empty), a changed and an untouched document, and the parent
+  taken from the base branch. On the sandbox, the parity check: the reader's `edits` equal the seed
+  builder's for every proposal of the seeded set.
 - Acceptance (manual, against a seeded test repo):
   1. A viewer opens the site on a phone and a projector; no API calls in the network log.
   2. Selecting 2 + 3 + 4.2 + 6 + 7 + 8 + 9 shows the merged text with one soft-conflict notice
@@ -1209,7 +1248,10 @@ hard partition.
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
 1. Create the repo from the template; deploy to Cloudflare with Access turned on (per `SETUP.md`).
-2. Protect `main` with a repository ruleset: a pull request with 2 approving reviews (counted
+2. Check the plan first: rulesets work on a public repo, but a private repo needs a paid GitHub plan
+   (the rulesets API answers 403 "Upgrade to GitHub Pro or make this repository public" on a free
+   organization). Setup refuses to continue until `GET /repos/{o}/{r}/rulesets` returns 200. Then
+   protect `main` with a repository ruleset: a pull request with 2 approving reviews (counted
    only from people with Write access), stale approvals dismissed when new commits are
    pushed, no bypass actors.
 3. Create the bot account; add it to the repo with Write access.
@@ -1320,6 +1362,9 @@ Keep every LPO-specific value in `texts/lpo/config.yml` / a draft `librecanon.ym
 ## 16. Open questions
 
 - LPO instance repo name (`lpo-bylaws` proposed); bot account name; who holds admin.
+- How `main` is protected in a private instance without a paid GitHub plan: public instance repos, or
+  a private repo with detection only (a workflow that flags any push to `main` not made by a merged,
+  twice-approved PR). Rulesets need a public repo or a paid plan (§15 setup step 2).
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - Proposal numbering convention going forward (free-form ids are supported).
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
@@ -1665,3 +1710,9 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
   belongs to the operator's own GitHub account (Contents read/write on this repo only, one-year
   expiry), not to the bot account. It can fire `repository_dispatch` and, as Contents write, push
   to branches the ruleset does not protect. Move it to the bot account at step 8 of the setup.
+- **The GitHub organization does not require two-factor authentication** (2026-11-11): accepted by the
+  operator. Members, the bot account and the certifying officers may have accounts without 2FA, which
+  weakens the human-approval control on `main` (§10) and the bot token's protection.
+- **No paid GitHub plan** (2026-11-11): the operator has ruled out upgrading the organization, so a
+  private repo cannot have a ruleset (§15 setup step 2). How `main` is protected for a private instance
+  is open (SPEC §16).

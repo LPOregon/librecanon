@@ -7,8 +7,11 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 - M1 (read-only) and M2 (committee work) are built and tested **locally only**. Nothing has run against
   real GitHub or Cloudflare yet.
 - The deploy workflow (`.github/workflows/deploy.yml`) builds the snapshot from the **seeds**
-  (`tools/build_snapshot_local.py`). The CI snapshot builder that reads real PRs through the GitHub API
-  (SPEC §7) does not exist yet; it is the first thing the sandbox needs.
+  (`tools/build_snapshot_local.py`). Nothing reads real PRs yet: neither CI nor the app's live mode.
+  The fix is designed (SPEC §7, "The reader": one function, two callers) and not built. It is verified
+  on a private sandbox repo, `LPOregon/librecanon-sandbox` (not created yet), by the parity check.
+- After the reader: split LPO's data into a private `LPOregon/lpo-bylaws`, replace the LPO fixtures in
+  the engine with public ones, rewrite the engine's history, then make the engine public (free rulesets).
 - Spec repaired for: Cloudflare hosting, private-by-default visibility, Svelte, the LibreCanon rename and
   the Unlicense, platform documents, `librecanon.yml` (was `broker.yml`), `redacted` as a third
   visibility value, "Remember this device" defaulting off.
@@ -23,6 +26,11 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 5. Code review (security, quality, style); then M3 editions, M4 reconciliation (needs real minutes), M5.
 
 ## Waiting on the human
+-1. **Decide how `main` gets protected.** `LPOregon/librecanon` is private on a free org plan, so GitHub
+   refuses rulesets (SPEC §15 setup step 2). A paid plan is ruled out (operator, 2026-11-11). Options left: make instance repos public,
+   or, for the dev repo only, make it public after removing LPO's seed proposals, or run a private
+   instance with no enforced protection on `main`. Until then do not create
+   the bot token.
 0. **Review SPEC §15 "Several sets in one instance" and the matching §20 bullet** (added 2026-11-11 at the
    operator's request; the wording and the "separate instances" advice are unreviewed).
 1. Cloudflare and bot-account setup (step 3).
