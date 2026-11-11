@@ -1034,14 +1034,14 @@ never runs code it did not pin.
   runs are flaky, so a small Cloudflare Worker holds the schedules (nightly engine
   publish, token-expiry nudges) and fires `workflow_dispatch` into the repo, where
   Actions does the heavy lifting (checkout, Python/Node build, Chromium PDFs). The
-  Worker needs one fine-grained PAT (Actions read/write on the repo) stored as a
+  Worker needs one fine-grained PAT (Contents read/write on the repo) stored as a
   Worker secret. Event-driven workflows (snapshot on push/PR/comment, editions on
   tag) stay on Actions directly.
 
 Provisioning (all in the Cloudflare dashboard plus repo settings, none in git):
 `CLOUDFLARE_API_TOKEN` (repo secret: Workers Scripts edit, for the site and the dispatch Worker),
 `CLOUDFLARE_ACCOUNT_ID` (repo variable), `GH_TOKEN` (Worker secret: fine-grained
-PAT with Actions read/write on every repo in the Worker's `TARGETS`), and one
+PAT with Contents read/write on every repo in the Worker's `TARGETS`), and one
 Cloudflare Access policy per private instance (committee emails or IdP group).
 
 The engine is also published as a GitHub **template repository** for instances: "Use this
@@ -1661,3 +1661,7 @@ Recorded after the first threat-model run (`threat-model/`, not yet redone again
   reliable second person exists; then migrate to an organization-controlled account (no one else
   is added to the personal account). Revisit before the first real committee depends on the site and
   before a second organization is invited.
+- **The dispatch token is a personal fine-grained token** (2026-11-11): the Worker's `GH_TOKEN`
+  belongs to the operator's own GitHub account (Contents read/write on this repo only, one-year
+  expiry), not to the bot account. It can fire `repository_dispatch` and, as Contents write, push
+  to branches the ruleset does not protect. Move it to the bot account at step 8 of the setup.

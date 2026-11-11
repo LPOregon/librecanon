@@ -1,5 +1,5 @@
 export interface Env {
-  /** Fine-grained PAT (Actions read/write on the target repos). Set with `wrangler secret put GH_TOKEN`. */
+  /** Fine-grained PAT (Contents read/write on the target repos). Set with `wrangler secret put GH_TOKEN`. */
   GH_TOKEN: string;
   /** Comma-separated `owner/repo:event-type` pairs. Set in wrangler.toml [vars]. */
   TARGETS: string;
