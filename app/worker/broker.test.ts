@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { handle, reply, type Deps, type Member } from "./broker";
 
+const ID = "0".repeat(64);
+
 const ORIGIN = "https://site.example";
-const MEMBERS: Record<string, Member> = {
+const MEMBERS: Record<string, Omit<Member, "id">> = {
   "alt@x": { name: "Alt Ernate", roles: { lpo: "alternate" } },
   "non@x": { name: "Non Voting", roles: { lpo: "nonvoting" } },
   "mem@x": { name: "Mem Ber", roles: { lpo: "member" } },
@@ -22,7 +24,7 @@ function setup(over: Partial<Deps["github"]> = {}) {
       const email = r.headers.get("x-test-email");
       return email ? { email } : reply(401, { error: "missing-token" });
     },
-    member: async (email) => MEMBERS[email],
+    member: async (email) => (MEMBERS[email] ? { id: ID, ...MEMBERS[email] } : undefined),
     github: {
       proposalSet: async (n) => { asked.push(n); return n === 7 ? "lpo" : n === 8 ? "other" : null; },
       comment: async (number, text) => { posted.push({ number, text }); },
@@ -126,6 +128,17 @@ describe("POST /api/comment: refusals", () => {
   it("answers an unknown path and a wrong method on whoami", async () => {
     expect((await run(new Request(`${ORIGIN}/api/nope`))).status).toBe(404);
     expect((await run(new Request(`${ORIGIN}/api/whoami`, { method: "POST", headers: { origin: ORIGIN } }))).status).toBe(405);
+  });
+});
+
+describe("members file failures", () => {
+  it("fails closed when the members lookup throws", async () => {
+    const s = setup();
+    s.deps.member = async () => { throw new Error("members.yml: not valid YAML"); };
+    const r = await run(post(good), s);
+    expect(r).toMatchObject({ status: 503, json: { error: "members-unavailable" } });
+    expect(r.posted).toEqual([]);
+    expect(JSON.stringify(r.json)).not.toContain("YAML");
   });
 });
 

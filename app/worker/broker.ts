@@ -3,8 +3,9 @@
 // Order of checks: method and path, same-origin Origin, sign-in, member, JSON body, role for the set,
 // then the proposal's own set. Every failure is a refusal; no GitHub or Cloudflare output reaches the caller.
 import { buildIssueComment, isSafeName } from "../src/core/marker";
+import type { Member } from "../src/core/members";
 
-export type Member = { name: string; admin?: boolean; roles: Record<string, string> };
+export type { Member };
 
 export type Deps = {
   /** The verified sign-in, or the refusal to return. */
@@ -57,7 +58,12 @@ const text = (v: unknown, max: number): string | undefined =>
 async function comment(request: Request, deps: Deps): Promise<Response> {
   const who = await deps.verify(request);
   if (who instanceof Response) return who;
-  const member = await deps.member(who.email);
+  let member: Member | undefined;
+  try {
+    member = await deps.member(who.email);
+  } catch {
+    return reply(503, { error: "members-unavailable" }); // the file is missing or invalid: fail closed
+  }
   if (!member) return reply(403, { error: "not-on-list" });
   // The name goes into a marker the reader trusts, so a name with markup is a broken members file, not a request.
   if (!isSafeName(member.name)) return reply(500, { error: "bad-member-name" });

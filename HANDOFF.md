@@ -86,7 +86,7 @@ Design is SPEC §10 (decided, with the free-plan limits unmeasured), §7 Live mo
 real data. Suggested order, each step tested and reported before the next:
 1. (DONE 2026-11-11, `app/worker/broker.ts` + `broker.test.ts`; wired in `index.ts` with an empty members list so every write is refused until step 2) Worker skeleton: JSON body and same-origin `Origin` checks, a role lookup over a stub members file, one
    write endpoint (comment) using a stubbed GitHub client; unit tests for every refusal in SPEC §13.
-2. Email fingerprint (HMAC under a Worker secret) and `members.yml` read/validate (a bad file fails closed).
+2. (DONE 2026-11-11, `core/members.ts`: `fingerprint`, `parseMembers`, `memberLookup`; wired in `worker/index.ts` with the secret `FINGERPRINT_KEY`; the file read arrives with step 3, so until then every write gets 503) Email fingerprint (HMAC under a Worker secret) and `members.yml` read/validate (a bad file fails closed).
 3. GitHub App: manifest, install on the sandbox, JWT -> installation token minting inside the Worker.
    Needs the user for App creation and secrets (never paste keys into the chat; use clipboard + `wrangler secret put`).
 4. Remaining endpoints one at a time (propose, edit, status incl. reserved ones, fold, withdraw, update branch).

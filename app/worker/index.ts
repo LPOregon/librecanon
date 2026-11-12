@@ -2,6 +2,7 @@
 // `/api/*` does (`run_worker_first` in wrangler.toml). The request handling is in broker.ts; this file wires it to Cloudflare
 // (Access keys, secrets). It holds no GitHub credential yet.
 import { handle, reply, type Deps } from "./broker";
+import { memberLookup } from "../src/core/members";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
 type Env = {
@@ -9,6 +10,8 @@ type Env = {
   TEAM_DOMAIN?: string;
   /** The Access application's audience tag. */
   POLICY_AUD?: string;
+  /** Worker secret: the key that fingerprints emails (SPEC.md §10). */
+  FINGERPRINT_KEY?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -45,11 +48,12 @@ async function member(request: Request, env: Env): Promise<{ email: string } | R
   }
 }
 
-// Steps 2 and 3 of the broker build replace these two: the members file read, and the GitHub App.
-// Until then nobody is on the list, so every write is refused before any GitHub call.
+// Step 3 (the GitHub App) supplies the members.yml read and the GitHub client. Until then the file cannot be
+// read, so the lookup fails and every write is refused (503) before any GitHub call.
+const notConfigured = async (): Promise<never> => { throw new Error("github: not configured"); };
 const deps = (env: Env): Deps => ({
   verify: (request) => member(request, env),
-  member: async () => undefined,
+  member: memberLookup(notConfigured, env.FINGERPRINT_KEY ?? ""),
   github: {
     proposalSet: async () => { throw new Error("github: not configured"); },
     comment: async () => { throw new Error("github: not configured"); },
