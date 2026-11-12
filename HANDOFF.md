@@ -155,3 +155,12 @@ application for the hostname first, then the route with that application's `POLI
 - The CSP allowlist lives in three places: `app/index.html`, SPEC §10, SPEC §20.
 - Test commands: `npm test` (snapshot + vitest), `npx playwright test`.
 - Browser storage keys are `librecanon/…` (renamed from `bylaws-broker/…`; nothing was deployed).
+
+## Threat-model decisions (2026-11-12; report in `threat-model/2026-11-11-deep-web-2/report.md`, local only)
+- Deploy token exposure ACCEPTED (SPEC §20); token scoped to the instance's Workers, expiring within a year.
+- Private `/data` check also requires the caller's fingerprint in `members.yml` (5-minute cache); Access session 24 h (SPEC §10).
+- Per-person write limit ~20/min via Cloudflare's rate-limiting binding keyed on fingerprint; confirm free-plan availability first (SPEC §10, §16).
+- Before 1.0: a workflow flagging commits to `main`, members-file changes and status markers not made by the App (SPEC §20).
+- Cloudflare account: passkey or hardware key (operator action).
+- Ready now (Sonnet): link policy treats any link that resolves off-origin as external (`//`, `/\`, `\\`); deploy workflow queues instead of cancelling; editor drafts follow "Remember this device" and clear on Leave.
+- After the broker is feature-complete: Grim Prompter change review against this model.

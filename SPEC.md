@@ -842,8 +842,9 @@ mode.
   makes from the repo's records (the snapshot, `version.json`, and any later file built from
   records) is deployed under `data/`. On a `private` instance the deploy adds `/data/*` to
   `run_worker_first`, and the Worker serves those files only after the same sign-in check as
-  `/api/*` (below), with `cache-control: private, no-store`. It does not check the members file,
-  since the Access policy already limits who can sign in. So the data does not rest on the Access
+  `/api/*` (below), with `cache-control: private, no-store`, and only if the caller's fingerprint
+  is still in the members file (read at most every 5 minutes per Worker instance), so a removed
+  person stops reading within minutes, not at session expiry. So the data does not rest on the Access
   edge alone: a hostname Access does not cover serves the app's code, which is public, but not the
   committee's records. On `public` and `redacted` instances `/data/*` stays a plain static file
   that runs no code and costs no Worker request, since there is nothing to protect and a large
@@ -887,9 +888,8 @@ mode.
 
 Costs accepted with this design (§20): the Worker is security-critical server code; whoever
 controls the Cloudflare account controls every write; and an instance whose members write
-without GitHub accounts needs a Cloudflare account. Not yet decided: on a free private repo,
-anyone who can run a workflow holding the deploy token controls the Worker too (§20, Tampering;
-§16).
+without GitHub accounts needs a Cloudflare account; and, on a free private repo, anyone with
+GitHub write access controls the Worker through the deploy token (§20, accepted 2026-11-12).
 
 Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
 static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
@@ -978,9 +978,14 @@ members:
   person's next request: the Worker reads the current file, never a role cached in the browser.
   Records are judged by the role held when they were made: a decision recorded by the chair
   stays valid after the chair changes, and the file's history shows who held which role on any
-  date. Removing someone refuses their writes at once; their sign-in session for reading lasts
-  until it expires (the Worker's token cannot revoke sessions; an admin can, in the Cloudflare
-  dashboard).
+  date. Removing someone refuses their writes at once and, on a `private` instance, their reads
+  within 5 minutes (the `/data` check). The Access session is set to 24 hours as a backstop; an
+  admin can also revoke it in the Cloudflare dashboard.
+- **Per-person write limit.** Each member may make at most about 20 writes a minute, counted by
+  Cloudflare's rate-limiting binding keyed on the fingerprint (no storage of the Worker's own),
+  so one person or a stuck client cannot spend the App's shared budget (§7). Over the limit is a
+  plain refusal; the app never retries a write by itself. Confirm the binding is on the free plan;
+  if not, accept the risk (only listed people reach the API, and an admin can remove one).
 - **Roster.** The roster for roll calls and minority-report signers (§5) is the set's `member`
   and `chair` entries.
 
@@ -1563,10 +1568,7 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
   Dev/test instance).
 - Whether a request to the Worker fits Cloudflare's free plan (10 ms of compute, 50 outgoing
   calls): to measure on the sandbox once the first write endpoint exists (§7).
-- Whether a workflow should flag commits to `main` not made by the App (§20, Tampering).
-- Whether to accept that GitHub write access controls the Worker through the deploy token on a
-  free private repo (§20, Tampering), or to move the deploy to a separate repo or account
-  that only the operator can write to.
+- Whether Cloudflare's rate-limiting binding is available on the free plan (§10, per-person limit).
 - How many Worker requests a private committee's day of use makes, now that its `/data/*` reads go
   through the Worker (§10): expected to be far below the free plan's 100,000; to count on the sandbox.
 
@@ -1821,8 +1823,8 @@ Cloudflare account; and an outsider.
   the members file, an admin's configuration change and an admin's import.
 - **Who can still change `main` directly:** the repo's GitHub owners and anyone given write
   access on GitHub, and anyone who obtains the App's key. A private repo on a free plan has no
-  ruleset to stop them (§15); every such change is a commit in history. A workflow that flags any
-  commit to `main` not made by the App is a possible later detection control.
+  ruleset to stop them (§15); every such change is a commit in history. Before 1.0, a workflow
+  flags every commit to `main`, members-file change and status marker not made by the App.
 - **GitHub write access reaches the Worker itself.** The deploy token (`CLOUDFLARE_API_TOKEN`,
   Workers Scripts edit) can deploy any code as the site Worker, and that code can read every
   Worker secret: the App key, the fingerprint key and the Access-policies token. A private repo
@@ -1925,6 +1927,14 @@ Cloudflare account; and an outsider.
   dispatch Worker and its token, the Access application and policy, and the deploy token and
   account id in each repo. The fingerprint key must move unchanged, or the members' emails are
   re-entered (§10).
+- **GitHub write access controls the Worker** (Tampering, above; decided 2026-11-12). Accepted
+  because write access stays with the operators, who can already change `main`; committee people
+  never get it. The deploy token covers only the instance's own Workers and expires within a
+  year. Revisit if the repo ever has collaborators who are not operators.
+- **The Cloudflare account carries a phishing-resistant second factor** (passkey or hardware
+  key): it controls everything, so this is the cheapest real protection here.
+- **The emailed code is the only sign-in factor** (Spoofing, above): accepted, since members are
+  volunteers and a stronger method would cost participation.
 - **No paid GitHub plan.** A private repo therefore has no ruleset; `main` is protected from
   members by the Worker, and from GitHub owners by nothing but history (Tampering, above).
 - **The GitHub organization does not require two-factor authentication.** This now concerns only
