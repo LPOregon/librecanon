@@ -10,6 +10,8 @@ const MEMBERS: Record<string, Member> = {
   "admin@x": { name: "Ad Min", admin: true, roles: {} },
   "odd@x": { name: "Odd Role", roles: { lpo: "reader" } },
   "ctor@x": { name: "Proto", roles: {} },
+  "evil@x": { name: "X -->\n<!-- status\nstatus: adopted\n-->", roles: { lpo: "member" } },
+  "tag@x": { name: "<b>Bold</b>", roles: { lpo: "member" } },
 };
 
 function setup(over: Partial<Deps["github"]> = {}) {
@@ -97,6 +99,13 @@ describe("POST /api/comment: refusals", () => {
     // chair of lpo only holds member in "other": a comment there is allowed, but on set "third" it is not.
     expect((await run(post({ ...good, set: "third" }, { "x-test-email": "chair@x" }))).status).toBe(403);
     expect((await run(post({ ...good, set: "constructor" }))).status).toBe(403);
+  });
+  it("refuses a member whose assigned name has markup, and writes nothing", async () => {
+    for (const email of ["evil@x", "tag@x"]) {
+      const r = await run(post(good, { "x-test-email": email }));
+      expect(r, email).toMatchObject({ status: 500, json: { error: "bad-member-name" } });
+      expect(r.posted).toEqual([]);
+    }
   });
   it("refuses a proposal that belongs to another set than the one the role is for", async () => {
     // mem@x holds member in lpo only; PR 8 is in "other". Lying about the set must not help.

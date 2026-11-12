@@ -96,6 +96,19 @@ real data. Suggested order, each step tested and reported before the next:
 7. The app switches to the Worker for writes in `worker` mode; `personal-token` stays.
 Design questions that change SPEC go to the user (Fable); mechanical work is Sonnet.
 
+## Threat-model notes from Fable (in progress, 2026-11-11): where each lands
+1. Fold merges a PR into its base: the fold endpoint (step 4) must refuse any PR whose base is `main`.
+2. Name injection into the trusted marker: DONE in the comment endpoint (`isSafeName`, `core/marker.ts`);
+   step 2 must also validate `name` when it reads `members.yml` (a bad file fails closed), and every later
+   endpoint that writes a marker uses `buildIssueComment`.
+3. `CLOUDFLARE_API_TOKEN` (the deploy token) is the root of trust, and a workflow branch can reach it: SPEC §10/§20.
+4. Static files skip the Worker: a private instance's snapshot depends on the Access edge alone: SPEC §10/§20.
+5. A GitHub writer can edit an App-authored comment or PR body and the reader still shows it as attested
+   (compare `updated_at` with `created_at`, or the body hash): reader work and SPEC §10.
+6. "Rewrite the Access policy from the file" has no stated algorithm: the file holds fingerprints, not emails;
+   design before step 6.
+7. `redacted` is not in the real reader, and roll-call names are not on its redaction list: reader work.
+
 ## Order of work (as of 2026-11-11, end of day)
 1. Code cleanup to match the spec (list above): deletion first. Sonnet.
 2. Threat-model redo against the rewritten spec (STRIDE + LINDDUN; SPEC §20 states the model). Fable.

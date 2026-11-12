@@ -2,7 +2,7 @@
 // injected dependencies, so each refusal is unit-tested without Cloudflare or GitHub.
 // Order of checks: method and path, same-origin Origin, sign-in, member, JSON body, role for the set,
 // then the proposal's own set. Every failure is a refusal; no GitHub or Cloudflare output reaches the caller.
-import { buildIssueComment } from "../src/core/marker";
+import { buildIssueComment, isSafeName } from "../src/core/marker";
 
 export type Member = { name: string; admin?: boolean; roles: Record<string, string> };
 
@@ -59,6 +59,8 @@ async function comment(request: Request, deps: Deps): Promise<Response> {
   if (who instanceof Response) return who;
   const member = await deps.member(who.email);
   if (!member) return reply(403, { error: "not-on-list" });
+  // The name goes into a marker the reader trusts, so a name with markup is a broken members file, not a request.
+  if (!isSafeName(member.name)) return reply(500, { error: "bad-member-name" });
 
   const b = await readJson(request, ["set", "number", "quote", "body"]);
   if (b instanceof Response) return b;
