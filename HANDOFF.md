@@ -15,7 +15,7 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
   IDENTICAL, and so did the national set (6 proposals; #4 and #8 edit two documents). The reader retries
   a GitHub 502/503/504 three times (it met two 503s the first day). Not yet exercised on real GitHub: a
   behind proposal (rebased/conflict/empty), amendments, comments and status records.
-- After the reader: split LPO's data into a private `LPOregon/lpo-bylaws`, replace the LPO fixtures in
+- After the reader: split LPO's data into a private `LPOregon/librecanon-lpo`, replace the LPO fixtures in
   the engine with public ones, rewrite the engine's history, then make the engine public (free rulesets).
 - Spec repaired for: Cloudflare hosting, private-by-default visibility, Svelte, the LibreCanon rename and
   the Unlicense, platform documents, `librecanon.yml` (was `broker.yml`), `redacted` as a third
@@ -123,6 +123,14 @@ Design questions that change SPEC go to the user (Fable); mechanical work is Son
    caller was found in that file by fingerprint (proves the key matches), never removes the caller, and
    holds a removal of more than half the addresses for an admin's confirmation. Bootstrap: SPEC §15 step 5.
 7. `redacted` is not in the real reader, and roll-call names are not on its redaction list: reader work.
+
+## Repos and domains (decided 2026-11-12)
+Three repos: engine `LPOregon/librecanon`; sandbox data `LPOregon/librecanon-sandbox` (Worker `librecanon-sandbox`,
+stays on workers.dev); LPO prod data `LPOregon/librecanon-lpo` (pending). Prod will be served at
+`librecanon.deathbutt.org` or `lpo.deathbutt.org` (undecided, not urgent: not live). Each data repo gets its own
+GitHub App, created with `tools/create_github_app.py`. Do not put a custom-domain route in the engine's
+`app/wrangler.toml` (the sandbox deploys from it too); it goes in prod's own deploy. Order for the domain: Access
+application for the hostname first, then the route with that application's `POLICY_AUD`.
 
 ## Order of work (as of 2026-11-11, end of day)
 1. Code cleanup to match the spec (list above): deletion first. Sonnet.

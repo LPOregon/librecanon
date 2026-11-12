@@ -1,7 +1,7 @@
 # LibreCanon — spec v1
 
 License: **The Unlicense** (engine code only; texts and seed data belong to their organizations). Repos: engine `LPOregon/librecanon`
-(also the instance template); LPO instance `LPOregon/lpo-bylaws` (name proposed).
+(also the instance template); LPO instance `LPOregon/librecanon-lpo`.
 
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
 both between meetings and on a projector during them. Proposals live as git branches and
@@ -1549,7 +1549,7 @@ licenses its own data.
 5. **M4, a new term** (§19). Import the official text as the new base; outcomes; carry forward;
    archive. Acceptance 11, 14 and 16.
 6. **M5, 1.0.** Engine/instance split, template, `SETUP.md` with the scripted setup, docs and
-   videos (acceptance 17), and moving LPO's data to a private `LPOregon/lpo-bylaws`; the engine
+   videos (acceptance 17), and moving LPO's data to a private `LPOregon/librecanon-lpo`; the engine
    repo then loses its LPO data and history and becomes public. Before inviting a second
    organization: cut release 1.0.0 and check the setup steps by creating a second test instance.
 
@@ -1557,7 +1557,7 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
 
 ## 16. Open questions
 
-- LPO instance repo name (`lpo-bylaws` proposed); the App's name; who holds admin.
+- the App's name; who holds admin.
 - Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
   Dev/test instance).

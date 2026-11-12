@@ -3,6 +3,7 @@
 // (Access keys, secrets). It holds no GitHub credential yet.
 import { handle, reply, type Deps } from "./broker";
 import { memberLookup } from "../src/core/members";
+import { readMembersFile } from "./githubApp";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
 type Env = {
@@ -12,6 +13,11 @@ type Env = {
   POLICY_AUD?: string;
   /** Worker secret: the key that fingerprints emails (SPEC.md §10). */
   FINGERPRINT_KEY?: string;
+  /** Worker secrets: the GitHub App's id and its PKCS#8 private key. */
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_KEY?: string;
+  /** `owner/name` of the instance repo; passed at deploy, unset means every write is refused. */
+  GITHUB_REPO?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -48,16 +54,16 @@ async function member(request: Request, env: Env): Promise<{ email: string } | R
   }
 }
 
-// Step 3 (the GitHub App) supplies the members.yml read and the GitHub client. Until then the file cannot be
-// read, so the lookup fails and every write is refused (503) before any GitHub call.
-const notConfigured = async (): Promise<never> => { throw new Error("github: not configured"); };
+// The proposal lookup and the comment write arrive with step 4; until then they throw. Without the App's
+// secrets the members file cannot be read, so the lookup fails and every write is refused (503).
+const notBuilt = async (): Promise<never> => { throw new Error("github: not built"); };
 const deps = (env: Env): Deps => ({
   verify: (request) => member(request, env),
-  member: memberLookup(notConfigured, env.FINGERPRINT_KEY ?? ""),
-  github: {
-    proposalSet: async () => { throw new Error("github: not configured"); },
-    comment: async () => { throw new Error("github: not configured"); },
-  },
+  member: memberLookup(
+    () => readMembersFile({ appId: env.GITHUB_APP_ID ?? "", privateKey: env.GITHUB_APP_KEY ?? "", repo: env.GITHUB_REPO ?? "" }),
+    env.FINGERPRINT_KEY ?? "",
+  ),
+  github: { proposalSet: notBuilt, comment: notBuilt },
 });
 
 export default {
