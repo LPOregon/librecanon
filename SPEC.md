@@ -954,7 +954,14 @@ members:
     logged or returned.
   - A file entry with no matching address (the policy was changed in the dashboard) cannot be
     repaired without the email: the check lists those names, and the chair re-enters the address.
-  - Everyone who signs in must be in the file, admins included: tidying removes any other address.
+  - Everyone who signs in must be in the file, admins included: tidying removes any other address
+    (the first admin is written to both at setup, §15 Instance setup).
+  - **Tidying never runs on a doubtful file.** It runs only when `members.yml` reads and validates
+    (an empty file, or one with no admin, is invalid), and only in a request whose caller was
+    found in that same file by fingerprint. That proves the Worker's key matches the file, so a
+    wrong or rotated key cannot pass this check and wipe the list. The caller's own address
+    always stays. A tidy that would remove more than half the policy's addresses is not applied:
+    the Worker reports the count, and an admin confirms it in the Admin screen before it runs.
   - A failed step is reported ("Saved, but the sign-in list was not updated: run Check sign-in
     list"), never retried silently. Until the next change or check, a leftover address can still
     sign in and, on a `private` instance, read; it cannot write.
@@ -1169,7 +1176,9 @@ blank `[[X]]` with candidate "10".
   character or a line break is refused, in the members file and where a marker is built; and the
   sign-in list (§10, Members and roles): an add writes the policy before the file, a remove the file
   before the policy, a failure at either step is reported, and the tidy step removes exactly the
-  policy addresses whose fingerprints are not in the file.
+  policy addresses whose fingerprints are not in the file; tidy is refused on an invalid or
+  admin-less file and for a caller not found in it, never removes the caller, and holds a removal
+  of more than half the addresses for an admin's confirmation.
 - Reader, attestation (§10, Identity): an App-authored PR or comment whose last editor is another
   account shows as unverified and its name and status markers are ignored; one never edited, or
   last edited by the App, is attested; the Worker refuses to rewrite a PR body another account
@@ -1453,8 +1462,10 @@ clicks, and the Cloudflare side is scripted (both to build). The steps:
 4. Fill in `librecanon.yml`: organization, `visibility`, the App's account under `bots:`, and
    under `cloudflare:` the Access team domain and audience tag.
 5. Create the first admin: the setup tool writes `members.yml` with the admin's name and the
-   fingerprint of their email, and adds that email to the sign-in policy. Every later change to
-   the list is made in the app.
+   fingerprint of their email, and adds that email to the sign-in policy. This comes before any
+   change in the app: a members file with no admin is invalid, and tidying the sign-in list
+   (§10) removes every address the file does not hold. Every later change to the list is made
+   in the app.
 6. The admin signs in on the site and, in Admin: imports the document(s); sets the cycle and
    convention date; sets the minority-report minimum (§5): the page searches the imported
    documents for "minority report" and shows each passage beside the field, so the admin reads

@@ -119,6 +119,9 @@ Design questions that change SPEC go to the user (Fable); mechanical work is Son
 6. Access-policy sync: SPEC written (§10 Members and roles, §13). Add = policy then file; remove = file then
    policy; every change tidies (fingerprint each policy address, remove those not in the file); "Check
    sign-in list" on demand; a failed step is reported, never retried silently. Build at step 6.
+   Tidy safeguards (from Sonnet's review, in SPEC §10): only on a valid file with an admin, only when the
+   caller was found in that file by fingerprint (proves the key matches), never removes the caller, and
+   holds a removal of more than half the addresses for an admin's confirmation. Bootstrap: SPEC §15 step 5.
 7. `redacted` is not in the real reader, and roll-call names are not on its redaction list: reader work.
 
 ## Order of work (as of 2026-11-11, end of day)
