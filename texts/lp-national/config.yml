@@ -21,8 +21,6 @@ statuses:
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
   - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true }
   - { id: rejected, label: Rejected, applies_to: [amendment] }
-  - { id: adopted-on-floor, label: Adopted on the floor, applies_to: [amendment], enables_fold: true }
-  - { id: failed-on-floor, label: Failed on the floor, applies_to: [amendment] }
 
 template:
   - { heading: Problem, role: rationale, required: true }

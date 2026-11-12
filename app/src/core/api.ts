@@ -173,14 +173,13 @@ const checkOk = async (res: Response, what: string): Promise<unknown> => {
 
 /**
  * Task 5 comment action (SPEC.md §10): posts as the token account, which
- * satisfies the authorization rule in both modes. The `by:` marker is written
- * only in passphrase mode; in personal-token mode the account is the evidence.
+ * is the evidence in personal-token mode.
  */
 export async function postComment(
-  args: { number: number; quote?: string; body: string; markerBy?: string } & Authed,
+  args: { number: number; quote?: string; body: string } & Authed,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
-  const text = args.markerBy ? buildIssueComment(args.markerBy, args.quote, args.body) : `${args.quote ? `> ${args.quote.split("\n").join("\n> ")}\n\n` : ""}${args.body}\n`;
+  const text = `${args.quote ? `> ${args.quote.split("\n").join("\n> ")}\n\n` : ""}${args.body}\n`;
   await checkOk(
     await apiFetch(`/issues/${args.number}/comments`, { method: "POST", headers: args.headers, body: JSON.stringify({ body: text }) }, fetchImpl),
     "comment",

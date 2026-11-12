@@ -24,19 +24,12 @@ const config: SetConfig = {
   documents: [{ id: "bylaws", file: "bylaws.md", title: "Bylaws" }],
 };
 
-const accessFile = {
-  v: 1, kdf: "PBKDF2-SHA256", iter: 600000,
-  salt: "AAAAAAAAAAAAAAAAAAAAAA==", iv: "AAAAAAAAAAAA", ct: "AAAA",
-  cycle: "2027", expires: "2099-01-01",
-};
-
 const OLD40 = "Alpha.\nBeta.\nGamma.\n";
 const RECONCILED = "Alpha.\nBeta reconciled.\nGamma.\n";
 const SIBLING = "Alpha.\nBeta.\nGamma sibling.\n";
 const REBASED = "Alpha.\nBeta reconciled.\nGamma sibling.\n";
 
 const fixtures = [
-  { method: "GET", path: "/contents/access/lpo.json", status: 200, body: { content: Buffer.from(JSON.stringify(accessFile)).toString("base64") } },
   { method: "GET", path: "", status: 200, body: { permissions: { push: true } } },
   { method: "GET", path: "./data/version.json", status: 200, body: { engine: "0.0.0-local", formats: { snapshot: 1 } } },
   { method: "PUT", path: "/contents/texts/lpo/bylaws.md", status: 201, body: { content: { sha: "a1file" }, commit: { sha: "a1sha" } } },
@@ -72,7 +65,7 @@ describe("acceptance 3-5", () => {
       return inner(url as string, init);
     }) as typeof fetch;
 
-    // 3a. A member with no GitHub account joins with name + passphrase-mode token.
+    // 3a. A member joins with a personal token.
     const access = await joinWithToken("lpo", "Jane Doe", "personal-token-t", false, fetchImpl);
     expect(access.name()).toBe("Jane Doe");
 
@@ -101,7 +94,7 @@ describe("acceptance 3-5", () => {
       ],
       comments: [],
     };
-    const set = { id: "lpo", config, documents: [{ id: "bylaws", base: { sha: "s", text: OLD40 } }], proposals: [], skipped: [], editions: [], changes: [] };
+    const set = { id: "lpo", config, documents: [{ id: "bylaws", base: { sha: "s", text: OLD40 } }], proposals: [], skipped: [], editions: [] };
     const live = refreshFromLive(set, reads);
     const four = live.proposals.find((p) => p.id === "4.0")!;
     expect(four.body[0]!.text).toContain("Beta reconciled.");
@@ -120,7 +113,6 @@ describe("acceptance 3-5", () => {
 
     const base = "https://api.github.com/repos/lpo-org/lpo-bylaws";
     expect(seen.map((s) => s.replace(base, ""))).toEqual([
-      "GET /contents/access/lpo.json",
       "GET ",
       "GET ./data/version.json",
       "POST /git/refs",

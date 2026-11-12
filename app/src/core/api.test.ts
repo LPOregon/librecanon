@@ -97,7 +97,7 @@ describe("task 5: comment / status / fold", () => {
       return new Response(JSON.stringify({}), { status: 200 });
     }) as typeof fetch;
     const headers = { authorization: "Bearer t" };
-    await postComment({ number: 43, quote: "old text", body: "agree", markerBy: "Jane Doe", headers }, fetchImpl);
+    await postComment({ number: 43, quote: "old text", body: "agree", headers }, fetchImpl);
     await setStatus({ number: 43, status: "adopted", record: { note: "ok" }, headers }, fetchImpl);
     await foldIn({ number: 43, headers }, fetchImpl);
     await withdrawPr({ number: 43, headers }, fetchImpl);
@@ -110,7 +110,7 @@ describe("task 5: comment / status / fold", () => {
       "PUT /pulls/43/merge",
       "PATCH /pulls/43",
     ]);
-    expect(calls[0]!.body).toEqual({ body: buildIssueComment("Jane Doe", "old text", "agree") });
+    expect(calls[0]!.body).toEqual({ body: "> old text\n\nagree\n" });
   });
 });
 

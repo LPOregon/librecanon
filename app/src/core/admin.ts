@@ -127,30 +127,6 @@ export function refPath(ref: string): string {
   return `/git/refs/heads/${ref}`;
 }
 
-/** Encrypt a bot token under the committee passphrase (SPEC.md §10). Browser twin of
- * tools/make_access.py: PBKDF2-SHA256 600k, AES-256-GCM, random salt/IV. */
-export async function encryptAccessToken(
-  token: string,
-  passphrase: string,
-  cycle: string,
-  expires: string,
-): Promise<{ v: number; kdf: string; iter: number; salt: string; iv: string; ct: string; cycle: string; expires: string }> {
-  if (passphrase.split(/\s+/).filter(Boolean).length < 5) throw new Error("passphrase needs at least five words");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(expires)) throw new Error("expiry must be YYYY-MM-DD");
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await crypto.subtle.deriveKey(
-    { name: "PBKDF2", salt: salt as unknown as ArrayBuffer, iterations: 600000, hash: "SHA-256" },
-    await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]),
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt"],
-  );
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as unknown as ArrayBuffer }, key, new TextEncoder().encode(token));
-  const b64 = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b)));
-  return { v: 1, kdf: "PBKDF2-SHA256", iter: 600000, salt: b64(salt.buffer as ArrayBuffer), iv: b64(iv.buffer as ArrayBuffer), ct: b64(ct), cycle, expires };
-}
-
 /** Default sleeper for seed pacing (injectable in tests). */
 export const sleep = (ms: number): Promise<void> =>
   new Promise<void>((resolve) => {

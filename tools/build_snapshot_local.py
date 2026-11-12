@@ -118,7 +118,6 @@ def build_set(seed_path, set_dir, redact_authors=False):
         "proposals": proposals,
         "skipped": [],
         "editions": [],
-        "changes": [],
     }
 
 
@@ -150,7 +149,7 @@ def main():
             prop["updatedAt"] = generated_at
     snap = {"v": 1, "generatedAt": generated_at,
             "repo": {"owner": "local", "name": "librecanon"},
-            "access": "passphrase", "sets": sets}
+            "access": "personal-token", "sets": sets}
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(snap, f, indent=1, ensure_ascii=False)

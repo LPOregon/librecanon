@@ -46,7 +46,7 @@ const TWO_DOC_CONFIG = CONFIG_YML.replace(
   "  - { id: bylaws, file: bylaws.md, title: Bylaws }",
   "  - { id: bylaws, file: bylaws.md, title: Bylaws }\n  - { id: rules, file: rules.md, title: Rules }",
 );
-const INSTANCE_YML = "v: 1\nsets: [lpo]\naccess: passphrase\nvisibility: private\nbots: [the-bot]\nminority_report: { min_signers: 2, basis: RONR }\n";
+const INSTANCE_YML = "v: 1\nsets: [lpo]\nvisibility: private\nbots: [the-bot]\nminority_report: { min_signers: 2, basis: RONR }\n";
 
 const pr = (n: number, id: string, headRef: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
   number: n,
@@ -145,7 +145,7 @@ describe("readSnapshot: the happy path", () => {
     expect(s.v).toBe(1);
     expect(s.generatedAt).toBe("2026-11-11T12:00:00.000Z");
     expect(s.repo).toEqual({ owner: "o", name: "r" });
-    expect(s.access).toBe("passphrase");
+    expect(s.access).toBe("worker");
     expect(s.minorityReport).toEqual({ minSigners: 2, basis: "RONR" });
     const set = s.sets[0]!;
     expect(set.id).toBe("lpo");
@@ -321,17 +321,17 @@ describe("readSnapshot: people and comments", () => {
     users,
   });
 
-  it("verifies ordinary accounts, shows profile names, and treats listed bots as claims", async () => {
+  it("verifies ordinary accounts, shows profile names, and attests the listed App's markers", async () => {
     const { snap } = read(world([
       c(10, "alice", 1, "A human comment", "MEMBER"),
-      c(11, "the-bot", 2, "<!-- by: Jane Doe -->\nVia the passphrase"),
+      c(11, "the-bot", 2, "<!-- by: Jane Doe -->\nVia the Worker"),
       c(12, "some-app[bot]", 4, "An app"),
     ]));
     const p = (await snap).sets[0]!.proposals[0]!;
     expect(p.author).toEqual({ name: "Alice Anders", login: "alice", id: 1, verified: true });
     const [human, viaBot, app] = p.comments;
     expect(human!.by).toEqual({ name: "Alice Anders", login: "alice", id: 1, verified: true });
-    expect(viaBot!.by).toMatchObject({ name: "Jane Doe", login: "the-bot", verified: false });
+    expect(viaBot!.by).toEqual({ name: "Jane Doe", verified: true });
     expect(app!.by).toMatchObject({ login: "some-app[bot]", verified: false });
   });
 

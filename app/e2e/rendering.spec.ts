@@ -16,7 +16,8 @@ test("untrusted markup renders as text", async ({ page }) => {
   expect(await page.evaluate(() => ("__pwned" in window ? window.__pwned : undefined))).toBeUndefined();
   const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content"));
   expect(csp).toContain("default-src 'self'");
-  expect(csp).toContain("https://api.cloudflare.com");
+  expect(csp).toContain("https://api.github.com");
+  expect(csp).not.toContain("cloudflare");
 });
 
 test("unknown set shows the Nolan tribute", async ({ page }) => {

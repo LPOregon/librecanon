@@ -61,7 +61,9 @@ The location label beside every id and the section/plank filter are also to buil
 SPEC.md §10, §11, §19 and §20 are rewritten and every other section is swept: write broker (GitHub App,
 members file, roles, sign-in list), no passphrase mode, no reconciliation or certification, working letters,
 reserved statuses (`roles:` on a status), interim record. **The spec is now ahead of the code.** Code still to
-change, all Sonnet work:
+change, all Sonnet work. **Cleanup done 2026-11-11 (deletions, snapshot fields, config statuses); the sandbox
+repo's workflow (`access/` copy step) and both instances' `librecanon.yml` (`access: passphrase` now fails the
+reader) are still to change there before bumping `ENGINE_SHA`. Remaining "Build:" line is the broker work.**
 - Delete the passphrase mode: `core/access.ts` passphrase parts (decrypt, access file, generation check,
   expiry), the passphrase flow in `Join.svelte`, `encryptAccessToken` and Admin › Committee access,
   `tools/make_access.py`, the `access/` copy step in the sandbox workflow, their tests (`join.spec`,
@@ -75,6 +77,24 @@ change, all Sonnet work:
   decision statuses.
 - Build: the broker (App, endpoints, members file, roles, Origin check), working letters, location labels,
   roll calls, minority reports, live reads, interim record, New term.
+
+## Starting the broker build (read this first in a "cleanup is done, build the broker" session)
+Precondition: the cleanup list above is done, committed, and tests/e2e/fixtures are green. Check with
+`git status` and the commands in CLAUDE.md before starting; if the passphrase code is still present, stop.
+Design is SPEC §10 (decided, with the free-plan limits unmeasured), §7 Live mode, §20. Build on the sandbox
+(`LPOregon/librecanon-sandbox`, bump its `ENGINE_SHA` and pass its audience tag as `POLICY_AUD`), never on LPO's
+real data. Suggested order, each step tested and reported before the next:
+1. Worker skeleton: JSON body and same-origin `Origin` checks, a role lookup over a stub members file, one
+   write endpoint (comment) using a stubbed GitHub client; unit tests for every refusal in SPEC §13.
+2. Email fingerprint (HMAC under a Worker secret) and `members.yml` read/validate (a bad file fails closed).
+3. GitHub App: manifest, install on the sandbox, JWT -> installation token minting inside the Worker.
+   Needs the user for App creation and secrets (never paste keys into the chat; use clipboard + `wrangler secret put`).
+4. Remaining endpoints one at a time (propose, edit, status incl. reserved ones, fold, withdraw, update branch).
+5. Single-proposal read (`GET /api/proposal/<n>`) and the app's live-mode patch; measure CPU time and outgoing
+   calls against the free-plan limits (SPEC §16) and report the numbers.
+6. Members screen, and the Access-policies token sync (a Cloudflare token the user creates; chair/admin actions).
+7. The app switches to the Worker for writes in `worker` mode; `personal-token` stays.
+Design questions that change SPEC go to the user (Fable); mechanical work is Sonnet.
 
 ## Order of work (as of 2026-11-11, end of day)
 1. Code cleanup to match the spec (list above): deletion first. Sonnet.

@@ -68,7 +68,7 @@ describe("combine computation", () => {
       config: { id: "t", name: "t", short: "t", cycle: "c", statuses: [], template: [], documents: [{ id: "d", file: "d.md", title: "D" }] },
       documents: [{ id: "d", base: { sha: "x", text: "line one.\nline two.\n" } }],
       proposals: [prop("a", ["AAA."]), prop("b", ["BBB."])],
-      skipped: [], editions: [], changes: [],
+      skipped: [], editions: [],
     };
     expect(combineSet(tiny, ["a", "b"]).perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["a", "b"]]);
     const flipped = combineSet(tiny, ["a", "b"], ["b", "a"]);

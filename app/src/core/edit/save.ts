@@ -309,16 +309,15 @@ export async function patchPr(args: { set: string; number: number; title?: strin
   );
 }
 
-/** "Comment" action on a proposal page. `by` is written only in passphrase mode; in personal-token mode the account is the evidence (SPEC.md §10). */
-export function postComment(args: { set: string; number: number; by?: string; quote: string | undefined; body: string; fetchImpl?: typeof fetch }): Promise<void> {
+/** "Comment" action on a proposal page. The account is the evidence (SPEC.md §10); no name marker. */
+export function postComment(args: { set: string; number: number; quote: string | undefined; body: string; fetchImpl?: typeof fetch }): Promise<void> {
   const fetchImpl = args.fetchImpl ?? fetch;
   const headers = auth(args.set);
   const run = async (): Promise<void> => {
     await ensureFresh(fetchImpl);
     const q = args.quote ? `> ${args.quote.split("\n").join("\n> ")}\n\n` : "";
-    const marker = args.by ? `<!-- by: ${args.by} -->\n` : "";
     await ok(
-      await apiFetch(`/issues/${args.number}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `${marker}${q}${args.body}\n` }) }, fetchImpl),
+      await apiFetch(`/issues/${args.number}/comments`, { method: "POST", headers, body: JSON.stringify({ body: `${q}${args.body}\n` }) }, fetchImpl),
       "comment",
       args.set,
     );

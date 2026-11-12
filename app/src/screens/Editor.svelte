@@ -106,7 +106,7 @@
       if (mode === "comment") {
         if (prNumber === undefined) throw new Error("Nothing to comment on here — open a proposal to comment.");
         if (!comment.trim()) throw new Error("Write the comment first.");
-        await postComment({ set: set.id, number: prNumber, ...(access.mode === "passphrase" ? { by: access.name() } : {}), quote: open.quote || undefined, body: comment.trim() });
+        await postComment({ set: set.id, number: prNumber, quote: open.quote || undefined, body: comment.trim() });
       } else if (mode === "patch") {
         await patchPr({
           set: set.id,
@@ -176,7 +176,6 @@
               id: newId,
               set: set.id,
               cycle: set.config.cycle,
-              ...(access.mode === "passphrase" ? { proposer: access.name() } : {}),
               ...(parent ? { parentId: parent.id } : {}),
               ...(Object.keys(metaBlanks).length ? { blanks: metaBlanks } : {}),
             },

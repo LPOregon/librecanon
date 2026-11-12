@@ -149,15 +149,18 @@ function toPerson(name: string | undefined, login: string, id: number): Person {
 type PersonOf = (login: string, id: number, claimed: string | undefined) => Person;
 
 /**
- * SPEC.md §10, Classifying an actor: a listed bot, an account of type Bot or a deleted account
- * (`ghost`) is unverified and may carry a claimed name; any other account is verified and a
- * claimed name is ignored (profile name, else login).
+ * SPEC.md §10, Classifying an actor: a name marker on a listed App's record is the
+ * Worker's attestation of a verified sign-in (verified, no GitHub login); an account
+ * of type Bot that is not listed or a deleted account (`ghost`) is unverified and may
+ * carry a claimed name; any other account is verified and a claimed name is ignored
+ * (profile name, else login).
  */
 function personOfFor(reads: HarnessReads, bots: string[]): PersonOf {
   const accounts = reads.accounts;
   if (!accounts) return (login, id, claimed) => toPerson(claimed, login, id);
   return (login, id, claimed) => {
     if (login === "ghost") return { name: "former account", login, id, verified: false };
+    if (claimed && bots.includes(login)) return { name: claimed, verified: true };
     const acct = accounts[login];
     if (!acct || acct.type === "Bot" || bots.includes(login)) return toPerson(claimed, login, id);
     return { name: acct.name || login, login, id, verified: true };

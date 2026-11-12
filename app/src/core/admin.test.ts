@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { decryptAccess } from "./access";
 import {
   checkFindOnce,
   checkWordCount,
   cycleSlug,
   duplicateCycleSlugs,
-  encryptAccessToken,
   importDocument,
   refPath,
   unknownKeys,
@@ -91,14 +89,6 @@ describe("seed ref path (stacked bases keep slashes)", () => {
   it("leaves slashes raw", () => {
     expect(refPath("lpo/p/4.0-x")).toBe("/git/refs/heads/lpo/p/4.0-x");
     expect(refPath("main")).toBe("/git/refs/heads/main");
-  });
-});
-
-describe("access encryption (SPEC §10)", () => {
-  it("round-trips through decryptAccess with make_access params", async () => {
-    const file = await encryptAccessToken("ghp_test-token", "one two three four five", "2027", "2027-04-30");
-    expect(file).toMatchObject({ v: 1, kdf: "PBKDF2-SHA256", iter: 600000, cycle: "2027", expires: "2027-04-30" });
-    await expect(decryptAccess("one two three four five", file)).resolves.toBe("ghp_test-token");
   });
 });
 

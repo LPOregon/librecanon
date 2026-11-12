@@ -246,7 +246,7 @@ describe("assembleSnapshot", () => {
   });
 
   it("refreshFromLive replaces proposals", () => {
-    const set = { id: "lpo", config, proposals: [], documents: [], skipped: [], editions: [], changes: [] };
+    const set = { id: "lpo", config, proposals: [], documents: [], skipped: [], editions: [] };
     const next = refreshFromLive(set, { pulls: [], comments: [] });
     expect(next.proposals).toEqual([]);
     expect(next.id).toBe("lpo");

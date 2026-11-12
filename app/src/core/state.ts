@@ -1,8 +1,7 @@
 // Framework-neutral app state (step 2 of the Svelte migration). Nanostores
 // atoms: React reads them through useStore, Svelte through $atom. This module
-// never imports React; window/sessionStorage use is framework-neutral.
+// never imports React; window use is framework-neutral.
 import { atom } from "nanostores";
-import { ACCESS_CHANGED_KEY, checkGenerations } from "./access";
 import { setInstanceRepo, type Limits } from "./api";
 import { parseHash, type Route } from "./route";
 import type { Selection } from "./select";
@@ -16,7 +15,7 @@ export const rateLimit = atom<Limits>({ remaining: 5000, resetAt: 0, blockedUnti
 
 let started = false;
 
-/** Boot the app once: route tracking, snapshot load, generation check. */
+/** Boot the app once: route tracking and snapshot load. */
 export function init(): Promise<void> {
   if (started) return Promise.resolve();
   started = true;
@@ -30,21 +29,5 @@ export function init(): Promise<void> {
     if (only && route.get().kind === "picker") {
       window.location.hash = `#/${only.id}`;
     }
-    // Generation check on load and regained focus: rotation routes to Join (§10).
-    const checkAll = () => {
-      void checkGenerations(
-        snap.sets.map((s) => s.id),
-        (changed) => {
-          try {
-            sessionStorage.setItem(ACCESS_CHANGED_KEY, "1");
-          } catch {
-            /* ignore */
-          }
-          window.location.hash = snap.sets.length === 1 ? "#/join" : `#/${changed}/join`;
-        },
-      );
-    };
-    checkAll();
-    window.addEventListener("focus", checkAll);
   });
 }

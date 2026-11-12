@@ -106,7 +106,7 @@ async function gitBlobSha(text: string): Promise<string> {
 
 type Instance = {
   sets: string[];
-  access: "passphrase" | "personal-token";
+  access: "worker" | "personal-token";
   bots: string[];
   minorityReport: { minSigners: number; basis?: string };
 };
@@ -133,8 +133,8 @@ async function readInstance(gh: Client): Promise<Instance> {
   if (!Array.isArray(sets) || sets.length === 0 || !sets.every((s): s is string => typeof s === "string" && SET_ID.test(s))) {
     throw new Error("librecanon.yml: `sets` must list one or more set folder names (lowercase letters, digits, hyphens)");
   }
-  const access = y["access"] === undefined ? "passphrase" : y["access"];
-  if (access !== "passphrase" && access !== "personal-token") throw new Error("librecanon.yml: `access` must be passphrase or personal-token");
+  const access = y["access"] === undefined ? "worker" : y["access"];
+  if (access !== "worker" && access !== "personal-token") throw new Error("librecanon.yml: `access` must be worker or personal-token");
   const bots = y["bots"] === undefined ? [] : y["bots"];
   if (!Array.isArray(bots) || !bots.every((b): b is string => typeof b === "string")) throw new Error("librecanon.yml: `bots` must be a list of logins");
   const mr = rec(y["minority_report"]);
@@ -417,7 +417,6 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
       proposals,
       skipped: s.skipped,
       editions: [],
-      changes: [],
     });
   }
 

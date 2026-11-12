@@ -55,7 +55,7 @@
   const statusId = $derived(stId ?? p?.status);
 
   /** Every write: Join gate + stale-tab guard; 401 discards credentials. */
-  const write = async (label: string, fn: (ctx: { headers: Record<string, string>; markerBy?: string; name: string }) => Promise<void>) => {
+  const write = async (label: string, fn: (ctx: { headers: Record<string, string>; name: string }) => Promise<void>) => {
     error = null;
     notice = null;
     busy = true;
@@ -63,7 +63,7 @@
       await ensureFresh();
       const access = getAccess(set.id);
       if (!access) throw new Error("Join first.");
-      await fn({ headers: { authorization: `Bearer ${access.token()}` }, ...(access.mode === "passphrase" ? { markerBy: access.name() } : {}), name: access.name() });
+      await fn({ headers: { authorization: `Bearer ${access.token()}` }, name: access.name() });
       notice = label;
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Save failed.";
@@ -209,8 +209,8 @@
             type="button"
             disabled={busy || !commentBody.trim()}
             onclick={() =>
-              write("Comment posted.", ({ headers, markerBy }) =>
-                postComment({ number: proposal.number, body: commentBody.trim(), headers, ...(markerBy ? { markerBy } : {}) }).then(() => (commentBody = "")),
+              write("Comment posted.", ({ headers }) =>
+                postComment({ number: proposal.number, body: commentBody.trim(), headers }).then(() => (commentBody = "")),
               )}
           >
             Comment

@@ -11,6 +11,8 @@ export type StatusDef = {
   in_package?: boolean;
   carry_forward?: boolean;
   enables_fold?: boolean;
+  /** Roles that may record this status; absent means any member or chair (SPEC.md §5). */
+  roles?: string[];
 };
 
 export type TemplateEntry = {
@@ -74,10 +76,6 @@ export type Edition = {
   notes?: string; url: string;
 };
 
-export type SetChange = {
-  kind: "first-passage" | "scheduled"; branch: string; effective?: string; pr?: number;
-};
-
 export type SetSnap = {
   id: string;
   config: {
@@ -89,14 +87,13 @@ export type SetSnap = {
   proposals: Proposal[];
   skipped: Skipped[];
   editions: Edition[];
-  changes: SetChange[];
 };
 
 export type Snapshot = {
   v: number;
   generatedAt: string;
   repo: { owner: string; name: string };
-  access: "passphrase" | "personal-token";
+  access: "worker" | "personal-token";
   /** From librecanon.yml (SPEC.md §5, §15); absent in a seed-built snapshot, which means 1. */
   minorityReport?: { minSigners: number; basis?: string };
   sets: SetSnap[];
