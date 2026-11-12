@@ -83,8 +83,8 @@ async function comment(request: Request, deps: Deps): Promise<Response> {
   if (!MAY["comment"]!.includes(member.roles[set] ?? "")) return reply(403, { error: "forbidden" });
 
   // The role is for the set in the request, so the proposal must belong to that set.
-  if ((await deps.github.proposalSet(number as number)) !== set) return reply(404, { error: "not-found" });
   try {
+    if ((await deps.github.proposalSet(number as number)) !== set) return reply(404, { error: "not-found" });
     await deps.github.comment(number as number, buildIssueComment(member.name, quote, body));
   } catch {
     return reply(502, { error: "github-failed" });

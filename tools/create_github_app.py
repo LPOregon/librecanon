@@ -147,7 +147,7 @@ def main() -> None:
         sys.exit(1)
     print(f"Created '{slug}'. GITHUB_APP_ID and GITHUB_APP_KEY are set on Worker '{a.worker}'.")
     print(f"Next: install it on the instance repo only: https://github.com/apps/{slug}/installations/new")
-    print(f"      librecanon.yml: bots: [{slug}[bot]]")
+    print(f'      librecanon.yml: bots: ["{slug}[bot]"]   (quoted: YAML reads a bare [ as a list)')
     print(f"      Worker setting: GITHUB_REPO=<owner>/<repo>, then deploy.")
 
 

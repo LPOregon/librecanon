@@ -120,6 +120,10 @@ describe("POST /api/comment: refusals", () => {
     expect(r).toMatchObject({ status: 502, json: { error: "github-failed" } });
     expect(JSON.stringify(r.json)).not.toContain("ghp_");
   });
+  it("reports a failed proposal lookup as a GitHub failure, not an unhandled error", async () => {
+    const s = setup({ proposalSet: async () => { throw new Error("boom"); } });
+    expect(await run(post(good), s)).toMatchObject({ status: 502, json: { error: "github-failed" } });
+  });
   it("never reaches GitHub for a refused request", async () => {
     const r = await run(post(good, { origin: "https://evil.example" }));
     expect(r.asked).toEqual([]);

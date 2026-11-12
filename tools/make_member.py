@@ -8,8 +8,8 @@
     uv run tools/make_member.py --name "Jane Doe" --admin --role lpo=chair
     uv run tools/make_member.py --name "Sam Lee" --role lpo=member --role lp-national=alternate
 
-Asks for the email and the fingerprint key with hidden input, so neither is in the shell history or the
-terminal. Prints one entry for the `members:` list; the email is not printed. The key must be the one
+Asks for the email (shown) and the fingerprint key (hidden), so neither is in the shell history.
+Prints one entry for the `members:` list; the email is not printed. The key must be the one
 stored as the Worker secret FINGERPRINT_KEY. Same fingerprint as core/members.ts: HMAC-SHA-256 of the
 trimmed, lower-cased email, hex.
 """
@@ -50,7 +50,7 @@ def main() -> None:
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s) or v not in ("alternate", "nonvoting", "member", "chair"):
             raise SystemExit(f"bad --role {r!r}: use SET=alternate|nonvoting|member|chair")
         roles[s] = v
-    email = getpass.getpass("Email: ")
+    email = input("Email: ")  # shown, so a typo is visible; only the key is hidden
     print(entry(a.name, fingerprint(email, getpass.getpass("Fingerprint key: ")), a.admin, roles))
 
 
