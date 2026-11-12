@@ -96,6 +96,7 @@ app/scripts/build-snapshot.ts runs the reader in CI (`npm run snapshot:api`) and
                            an instance repo runs it (§15)
 tools/seed_repo.py         seeds a dev instance repo with one PR per proposal (§12)
 tools/compare_snapshots.py the reader's parity check against the seed-built snapshot (§7, §13)
+tools/exercise_sandbox.py  sets up and verifies amendment, behind and comment cases on a dev instance (§12)
 .github/workflows/deploy.yml snapshot + build + deploy to Cloudflare (§15)
 app/worker/                the site Worker's script: `/api/*`, the write broker (§10)
 workers/dispatch/          Cloudflare Worker cron that fires `repository_dispatch` (§15)
@@ -250,16 +251,16 @@ vocabulary (LPO's):
 ```yaml
 statuses:
   - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
-  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true }
-  - { id: not-recommended, label: Not recommended, applies_to: [proposal] }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], roles: [chair] }
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
-  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true }
-  - { id: rejected, label: Rejected, applies_to: [amendment] }
+  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], roles: [chair] }
   - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true }
 ```
 
 - `applies_to`: a proposal is a PR based on `main`, an amendment one based on a proposal.
-- Roles, each optional: `default` (the status a new PR starts in; one per kind), `in_package`
+- Flags, each optional: `default` (the status a new PR starts in; one per kind), `in_package`
   (proposals in it form the committee's package: "Select package", the Notice, §8),
   `carry_forward` (New term offers to carry these into the next cycle, §19) and
   `enables_fold` (an amendment in it shows "Fold into #parent").
@@ -298,8 +299,8 @@ statuses:
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in `members.yml` (§10) when the instance has one, else they are typed. When a roll is present
   the tally is computed from it (`absent` counts toward none of the three) and a stored `tally`
-  that disagrees is ignored. The roll is what the recorder entered, a claim like every name
-  (§10); the app still runs no ballot. In-app ballots, one vote per signed-in member, are a later
+  that disagrees is ignored. The roll is what the recorder entered, not each member's own act;
+  the app still runs no ballot. In-app ballots, one vote per signed-in member, are a later
   version and depend on the write broker (§10, §17).
 - **Minority reports.** The minimum number of dissenting members needed to file a minority
   report is the organization's rule, so it is set once per organization, in `librecanon.yml`:
@@ -495,14 +496,14 @@ Triggers:
 - `pull_request_target`: opened, edited, synchronize, reopened, closed, labeled, unlabeled
 - `issue_comment` (to refresh comments and decisions)
 - `workflow_dispatch`
-- `repository_dispatch` (type `snapshot`), sent by `editions.yml` when it finishes and by the app
-  after it writes to `reports/**`, `first-passage/**` or `scheduled/**`. A push to those branches
+- `repository_dispatch` (type `snapshot`), sent by `editions.yml` when it finishes and by the Worker
+  after it writes to a `reports/**` branch. A push to those branches
   does not run the workflow (`push` is limited to `main`); a dispatch always runs on `main`.
 
 `pull_request_target` runs in the context of `main`. **The workflow must never check out PR
 code** (it checks out `ref: main`); it reads everything through the API with `GITHUB_TOKEN`.
-The deploy and Worker-deploy steps skip a PR from a fork, so a fork PR builds but never
-deploys and never sees the Cloudflare secrets. Verify both on the first run.
+The deploy steps skip a PR from a fork, so a fork PR builds but never deploys, and no step
+holding a Cloudflare secret runs for it.
 
 Shape (per set):
 
@@ -597,16 +598,18 @@ type StatusEntry = { status: string } & Recorded;
 The UI shows "Updated <relative time>" from `generatedAt`. `data/version.json` is deployed beside
 the snapshot (§15, Format versions).
 
-### The reader (one function, two callers)
+### The reader (one function, several callers)
 
 `app/src/core/read.ts` turns a repo's real pull requests into a `Snapshot`. It takes a `fetch`
-and a token and uses only the GitHub API, so the same code runs in both places:
+and a token and uses only the GitHub API, so the same code runs everywhere:
 
 - **CI:** `app/scripts/build-snapshot.ts`, bundled with Vite into the release's
   `build-snapshot.js` (§15), runs it with the workflow's `GITHUB_TOKEN`.
-- **The app:** live mode (below) runs it with the member's token.
+- **The Worker:** live mode (below) runs it for one pull request, with the App's token (to
+  build: the reader reads a whole repo today).
+- **The app,** in `personal-token` mode, runs the same single read with the person's token.
 
-Reading the branches with git in CI would cost fewer requests, but the browser cannot use git,
+Reading the branches with git in CI would cost fewer requests, but a Worker and a browser cannot use git,
 and two readers would have to be kept identical.
 
 Steps:
@@ -620,7 +623,7 @@ Steps:
    compute `edits` with `editsOf` (§6). For a proposal that is behind, also fetch each changed
    document at the merge base and run `rebaseProposal` (§5, §6).
 4. Read every comment with one paginated repo-wide call (`GET /issues/comments`), and look up
-   each distinct account once (§10, Lookup). For each distinct account (other than a listed bot)
+   each distinct account once (§10, Lookup). For each distinct account (other than the listed App)
    that posted a status marker, read its permission once (§5); a 404 means no access, and any other
    refusal, such as a token that cannot read permissions, fails the build with that explanation.
 5. Assemble the proposals (`assembleSnapshot`). **Parent** is the PR's base branch (§5), never
@@ -851,13 +854,14 @@ mode.
   request. It writes only under `texts/<set>/` on that set's proposal branches and on the set's
   reports branch (§18), never to workflow files, and to `main` for exactly three things: the
   members file, an admin's configuration change, and an admin's import of a document (§19). It
-  never writes proposal text to `main`. Since no member holds a credential, the adopted text is
+  never writes proposal text to `main`. The only tags it creates are an edition's (§18) and an
+  import's (§19). Since no member holds a credential, the adopted text is
   protected without a ruleset, which a private repo on a free GitHub plan cannot have.
 - **Nothing stored.** The Worker keeps no data. GitHub remains the only storage.
 - **Secrets** (Worker secrets, set at setup, never in git): the App's id and private key; the
   key that fingerprints emails (Members and roles); and a Cloudflare API token limited to
-  **Access: Policies**. `TEAM_DOMAIN` and `POLICY_AUD` in `wrangler.toml` are identifiers, not
-  secrets.
+  **Access: Policies**. The Access team domain and audience tag (`TEAM_DOMAIN`, `POLICY_AUD`) are identifiers, not
+  secrets: the deploy passes them from `librecanon.yml` (§15).
 
 Costs accepted with this design (§20): the Worker is security-critical server code; whoever
 controls the Cloudflare account controls every write; and an instance whose members write
@@ -940,7 +944,9 @@ members:
   in memory, and in `localStorage` only when "Remember this device" is ticked (off by default,
   so a shared or borrowed device forgets it when the tab closes). "Leave" clears both, and a 401
   from any call discards it. An admin acts the same way in either mode when working directly
-  with their own account.
+  with their own account. **There are no roles in this mode:** whoever GitHub lets write to the
+  repo can do everything the app offers, and a reserved status is honored from any account with
+  write permission (§5).
 
 ### Identity and attribution
 
@@ -1015,7 +1021,8 @@ What a record's name rests on depends on who wrote it to GitHub.
   text in force after the import (Markdown and PDF). The record must not depend on a single
   GitHub organization surviving.
 - **Between committees:** the site stays up read-only: the text in force and past reports. With
-  no roles in the set, nobody can write.
+  no roles in the set, nobody can write; on a `private` instance only admins and people with a
+  role in another set can then sign in to read it.
 - **Succession:** the instance's GitHub organization should have at least two owners; the App's
   key and the Worker's secrets are held where the organization, not one person, controls them;
   `SETUP.md` has a one-page handover (who holds what, how to rotate, where archives are). Where
@@ -1038,11 +1045,14 @@ branch exists. Each edit names its document with `doc:` (optional with one docum
 `tools/check_seed.py` first; it fails on any `find` that does not occur exactly once in its
 document, and on any base or resulting text that breaks the blank-line rule (§4).
 
-There are two seeders. **Admin › Seed** (in the app, with the admin's token) writes one document
+There are two seeders. **Admin › Seed** (in the app, by an admin) writes one document
 per proposal and supports `parent:`. **`tools/seed_repo.py`** (a script, with a token in
 `GH_TOKEN`) writes every document a proposal changes but not `parent:`; it is for dev instances
 only and refuses unless the repo is private, its `librecanon.yml` says `dev: true` and lists the
 set, and its `main` texts equal the local set folder. Without `--apply` it only reports.
+`tools/exercise_sandbox.py`, under the same guards, adds amendments on a seeded proposal and moves
+its branch so they fall behind it in all three ways, then checks a reader-built snapshot against
+the Python reference.
 
 `seed/lpo-2027.yml` encodes the 2026-09-27 committee doc. Where the doc restated a whole
 section, only the sentences it changed are encoded. Discrepancies found while encoding are in
@@ -1168,12 +1178,13 @@ never runs code it did not pin.
 - The instance site deploys to **Cloudflare** as a Worker serving static assets (`app/wrangler.toml`),
   not Cloudflare Pages (whose dashboard now labels it "legacy") and not GitHub Pages, gated by
   **Cloudflare Access**, so a private committee stays private; GitHub Pages cannot
-  gate viewers without a paid plan. Access must cover the Worker's `workers.dev` and
-  preview URLs as well as any custom domain. The deploy workflow is pinned like the engine
+  gate viewers without a paid plan. On a `private` instance Access must cover every hostname
+  that reaches the Worker: `workers.dev`, any custom domain, and preview URLs (which
+  `wrangler.toml` turns off). The deploy workflow is pinned like the engine
   release: same SHA-256 verification, same snapshot build, `wrangler deploy` as the last step.
 - **Scheduling is a Worker cron; work stays on Actions.** Scheduled GitHub Actions
-  runs are flaky, so a small Cloudflare Worker holds the schedules (nightly engine
-  publish, token-expiry nudges) and fires `workflow_dispatch` into the repo, where
+  runs are flaky, so a small Cloudflare Worker holds the schedules (a weekly snapshot
+  rebuild, which doubles as a check that deploys still work) and fires `repository_dispatch` into the repo, where
   Actions does the heavy lifting (checkout, Python/Node build, Chromium PDFs). The
   Worker needs one fine-grained PAT (Contents read/write on the repo) stored as a
   Worker secret. Event-driven workflows (snapshot on push/PR/comment, editions on
@@ -1182,8 +1193,9 @@ never runs code it did not pin.
 Provisioning (all in the Cloudflare dashboard plus repo settings, none in git):
 `CLOUDFLARE_API_TOKEN` (repo secret: Workers Scripts edit, for the site and the dispatch Worker),
 `CLOUDFLARE_ACCOUNT_ID` (repo variable), `GH_TOKEN` (Worker secret: fine-grained
-PAT with Contents read/write on every repo in the Worker's `TARGETS`), and one
-Cloudflare Access policy per private instance (committee emails or IdP group).
+PAT with Contents read/write on every repo in the Worker's `TARGETS`), the site Worker's
+secrets (§10), and one Cloudflare Access application and committee policy per instance, which the
+Worker keeps in step with the members file.
 
 The engine is also published as a GitHub **template repository** for instances: "Use this
 template" gives an organization the workflow, an example `librecanon.yml`, and `SETUP.md`.
@@ -1207,6 +1219,9 @@ sets: [lpo]          # folders under texts/
 access: worker       # optional: worker | personal-token, how members write (§10); default worker
 visibility: private  # who can read proposals and the site: public | private | redacted (see Visibility); default private
 bots: ["librecanon-lpo[bot]"]   # the instance's GitHub App: its records carry Worker-attested names (§10)
+cloudflare:          # worker mode: identifiers, not secrets; the deploy passes them to the Worker (§10)
+  team_domain: https://lpo.cloudflareaccess.com
+  audience: <the Access application's audience tag>
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
 easter_eggs: true    # optional: false turns them off (§8)
 minority_report:     # optional: the organization's rule for committee minority reports (§5)
@@ -1281,7 +1296,7 @@ one-time jobs of setup: the account, the Access application and the tokens.
   against the pasted source before committing. PDF import in the browser (pdf.js) is v2;
   `tools/bylaws2md.py` remains for anyone with `pdftotext`.
 - **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and creates the
-  branches/PRs with the admin's token, after the same exactly-once check.
+  branches/PRs for an admin, after the same exactly-once check.
 - **Versioned formats:** the snapshot, `config.yml`, `librecanon.yml`, `members.yml`, the PR
   block, the status-comment marker and the publication files each carry a `v` (see Format
   versions below).
@@ -1365,8 +1380,8 @@ clicks, and the Cloudflare side is scripted (both to build). The steps:
 3. GitHub App: create it from the manifest and install it on this repo only. Store its id and
    private key, a freshly generated fingerprint key, and an Access-policies token as the Worker's
    secrets (§10). Keep a copy of the fingerprint key where the organization controls it.
-4. Fill in `librecanon.yml`: organization, `visibility`, the App's account under `bots:`, the
-   Access team domain and audience tag.
+4. Fill in `librecanon.yml`: organization, `visibility`, the App's account under `bots:`, and
+   under `cloudflare:` the Access team domain and audience tag.
 5. Create the first admin: the setup tool writes `members.yml` with the admin's name and the
    fingerprint of their email, and adds that email to the sign-in policy. Every later change to
    the list is made in the app.
@@ -1618,9 +1633,9 @@ Non-technical readers track **named, dated editions**, never version numbers or 
     checked against git itself, not just against this tool.
   - A header on `report.md` says it is **interim and unofficial**, names the moment and the
     snapshot's age, lists any proposal that was behind (and shown rebased) and any status record the
-    build ignored (§5), and states that the signed-in names on it are claims (§10).
+    build ignored (§5), and says which names come from a verified sign-in and which do not (§10).
   What it does not claim: it is a record of what the system showed, not a signed document. For a
-  tamper-evident copy, publish an edition (below), which is frozen in the repository and tagged. An
+  tamper-evident copy, publish an edition (above), which is frozen in the repository and tagged. An
   interim record taken by several members at different times is also a check on the system: their
   manifests must agree about commits they share.
 - **Report history** (`#/<set>/reports`): editions newest first, each with date, publisher,
