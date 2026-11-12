@@ -101,12 +101,24 @@ Design questions that change SPEC go to the user (Fable); mechanical work is Son
 2. Name injection into the trusted marker: DONE in the comment endpoint (`isSafeName`, `core/marker.ts`);
    step 2 must also validate `name` when it reads `members.yml` (a bad file fails closed), and every later
    endpoint that writes a marker uses `buildIssueComment`.
-3. `CLOUDFLARE_API_TOKEN` (the deploy token) is the root of trust, and a workflow branch can reach it: SPEC §10/§20.
-4. Static files skip the Worker: a private instance's snapshot depends on the Access edge alone: SPEC §10/§20.
-5. A GitHub writer can edit an App-authored comment or PR body and the reader still shows it as attested
-   (compare `updated_at` with `created_at`, or the body hash): reader work and SPEC §10.
-6. "Rewrite the Access policy from the file" has no stated algorithm: the file holds fingerprints, not emails;
-   design before step 6.
+3. Deploy token: SPEC written (§20 Tampering, §16). Stated as a fact and an OPEN QUESTION for the user
+   (accept, or move the deploy somewhere only the operator can write). No code change until decided.
+4. Static files: SPEC written (§10 "On a private instance the Worker checks the committee's data too",
+   §15, §20). Private instances only (decided 2026-11-11: public sites must not spend the 100k/day Worker
+   cap on reads). Build: the deploy sets `run_worker_first` from `librecanon.yml` `visibility`:
+   `["/api/*"]` for public/redacted, `["/api/*", "/data/*"]` for private and for a missing or unknown value.
+   The deploy also passes the same value as the Worker variable `VISIBILITY`. The Worker serves `/data/*` via
+   `env.ASSETS` only after the Access check unless `VISIBILITY` is public/redacted (unset or unknown counts
+   as private), with `cache-control: private, no-store`. Unit tests: private + no token refused, private +
+   valid token served, public served unchecked, unset treated as private; a deploy-config test that a missing
+   `visibility` yields the private list.
+5. Edited App records: SPEC written (§10 Identity "Only while the App was the last to edit it", §7 step 4,
+   §13). Not `updated_at` (a PR's moves with any activity): the reader reads GraphQL `editor` by node id,
+   100 per query, for App-authored PRs and comments; last editor not the App -> unverified, markers ignored.
+   The Worker refuses to rewrite a PR body another account edited last. Confirm `editor` on the sandbox.
+6. Access-policy sync: SPEC written (§10 Members and roles, §13). Add = policy then file; remove = file then
+   policy; every change tidies (fingerprint each policy address, remove those not in the file); "Check
+   sign-in list" on demand; a failed step is reported, never retried silently. Build at step 6.
 7. `redacted` is not in the real reader, and roll-call names are not on its redaction list: reader work.
 
 ## Order of work (as of 2026-11-11, end of day)

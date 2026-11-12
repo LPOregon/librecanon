@@ -626,6 +626,8 @@ Steps:
    each distinct account once (§10, Lookup). For each distinct account (other than the listed App)
    that posted a status marker, read its permission once (§5); a 404 means no access, and any other
    refusal, such as a token that cannot read permissions, fails the build with that explanation.
+   For every PR and comment the listed App authored, read its last editor in batches of 100
+   (§10, Identity: only while the App was the last to edit it).
 5. Assemble the proposals (`assembleSnapshot`). **Parent** is the PR's base branch (§5), never
    a pattern in the id.
 
@@ -834,7 +836,22 @@ mode.
 ### The write broker
 
 - **Where it runs.** The site is a Cloudflare Worker serving static assets (§15). Its script runs
-  for `/api/*` only (`run_worker_first`); every other path is a static file and runs no code.
+  for `/api/*` (`run_worker_first`), and on a `private` instance also for `/data/*` (below); every
+  other path is a static file and runs no code.
+- **On a private instance the Worker checks the committee's data too.** Everything the build
+  makes from the repo's records (the snapshot, `version.json`, and any later file built from
+  records) is deployed under `data/`. On a `private` instance the deploy adds `/data/*` to
+  `run_worker_first`, and the Worker serves those files only after the same sign-in check as
+  `/api/*` (below), with `cache-control: private, no-store`. It does not check the members file,
+  since the Access policy already limits who can sign in. So the data does not rest on the Access
+  edge alone: a hostname Access does not cover serves the app's code, which is public, but not the
+  committee's records. On `public` and `redacted` instances `/data/*` stays a plain static file
+  that runs no code and costs no Worker request, since there is nothing to protect and a large
+  audience would otherwise spend the free plan's daily request cap (100,000) on reads. The deploy
+  takes both settings from `visibility` in `librecanon.yml`: the `run_worker_first` list and the
+  Worker's `VISIBILITY` variable. A missing or unknown value is treated as `private` in both
+  places, so a mistake fails closed. A private committee's reads (one request per page load and one
+  per `version.json` check) stay far below the cap.
 - **Sign-in.** A member signs in through Cloudflare Access with a code emailed to them; no
   password and no GitHub account. The Worker validates the Access token on every API request
   (signature against the team's published keys, a fixed algorithm, the application's audience
@@ -870,7 +887,9 @@ mode.
 
 Costs accepted with this design (§20): the Worker is security-critical server code; whoever
 controls the Cloudflare account controls every write; and an instance whose members write
-without GitHub accounts needs a Cloudflare account.
+without GitHub accounts needs a Cloudflare account. Not yet decided: on a free private repo,
+anyone who can run a workflow holding the deploy token controls the Worker too (§20, Tampering;
+§16).
 
 Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
 static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
@@ -900,7 +919,11 @@ members:
   without the key nobody can test a guessed address against the file. Losing the key costs
   re-entering the members' emails, nothing else.
 - **Names are assigned, not typed.** The name on a member's records is the `name` the chair or
-  admin entered for them, looked up from their verified sign-in.
+  admin entered for them, looked up from their verified sign-in. A name is 1 to 100 characters
+  with no leading or trailing space, no `<` or `>`, and no control character or line break
+  (`isSafeName`, `core/marker.ts`): it goes inside markers the reader trusts, so a name that could
+  close one is refused when the file is written, makes the file invalid when it is read (a bad
+  file fails closed, §20), and is refused again where a marker is built.
 - **Roles, per set.**
 
   | Role | May |
@@ -915,8 +938,28 @@ members:
   being written, so two committees in one instance are separated for writing (§15, Several sets).
 - **The sign-in list follows the file.** Adding or removing a person must also change the
   Cloudflare Access policy, and a chair does that without touching Cloudflare: the Worker
-  rewrites the instance's one committee policy from the file on every change, with its
-  Access-policies token. Cloudflare offers no token scoped to a single policy, so this token
+  changes the instance's one committee policy (its id is a Worker setting) with its
+  Access-policies token. The file holds fingerprints, not emails, so the policy cannot be rebuilt
+  from it. Instead the file is authoritative, and the two writes are ordered so that a half-finished
+  change can only leave the policy with an address too many, never one too few, which the next
+  change removes:
+  - **Add:** the chair or admin enters the email. The Worker adds it to the policy, then commits
+    the entry and its fingerprint to `members.yml`.
+  - **Remove:** the Worker commits `members.yml` without the entry (writes are refused from that
+    moment), then removes the address from the policy.
+  - **Tidy, on every change:** the Worker reads the policy's addresses, fingerprints each (lower-cased,
+    as for the file) and removes every address whose fingerprint is not in the file. The Admin screen's
+    "Check sign-in list" runs the same step on demand and reports how many addresses it removed,
+    never the addresses. The addresses are held in the Worker's memory for the request only, never
+    logged or returned.
+  - A file entry with no matching address (the policy was changed in the dashboard) cannot be
+    repaired without the email: the check lists those names, and the chair re-enters the address.
+  - Everyone who signs in must be in the file, admins included: tidying removes any other address.
+  - A failed step is reported ("Saved, but the sign-in list was not updated: run Check sign-in
+    list"), never retried silently. Until the next change or check, a leftover address can still
+    sign in and, on a `private` instance, read; it cannot write.
+
+  Cloudflare offers no token scoped to a single policy, so this token
   could change any Access policy in its Cloudflare account (§20). An Access rule that asks the
   Worker at sign-in (External Evaluation) would need no token but was not chosen: the
   documentation does not say how it combines with emailed codes, and a person who signs in uses
@@ -963,6 +1006,17 @@ What a record's name rests on depends on who wrote it to GitHub.
   record is the Worker's attestation of a verified sign-in. `librecanon.yml` names the App's
   account under `bots:`; the build honors a name marker only on a record authored by an account
   in that list, and shows it as that member (`verified: true`, no GitHub login).
+- **Only while the App was the last to edit it.** Anyone with write access on GitHub can edit an
+  App-authored PR body or comment, and the author stays the App. So the attestation holds only
+  while the App made the last edit: the reader asks GitHub for each App-authored record's last
+  editor (GraphQL `editor`, empty when the record was never edited; fetched by node id, 100 per
+  query) and treats a record whose last editor is another account as unverified. Its name and
+  status markers are ignored, and it shows as "edited on GitHub by @login". REST `updated_at` is not
+  used: a PR's changes with any activity. The Worker never rewrites a PR body whose last editor
+  is another account, because its rewrite would make that account's text look attested again: it
+  refuses, and tells the member that an owner edited the proposal on GitHub and an admin must
+  sort it out. (To confirm on the sandbox: that `editor` reports an edit made through the web UI
+  and through the API.)
 - **Written with a person's own account** (`personal-token`, or an admin). No marker is written
   and a marker is ignored: the GitHub account is the evidence. Show the login first and the
   profile name second, "Jane Doe (@jdoe)", or "@jdoe" when the profile name is empty, because the
@@ -980,7 +1034,8 @@ What a record's name rests on depends on who wrote it to GitHub.
   `name`, `type` and `id`; `name` is empty when unset).
 - **PR bodies are editable** on GitHub by anyone with write access to the repo (owners and
   admins, not members), including the `proposer` line. The body is shown as the proposal's text;
-  `updatedAt` shows when anything last changed.
+  `updatedAt` shows when anything last changed. An edit by anyone but the App removes the
+  attestation (above).
 
 ### General
 
@@ -1110,8 +1165,15 @@ blank `[[X]]` with candidate "10".
   a chair or grant admin); the email fingerprint (same email in any letter case matches, another
   key does not); a write to a path outside the set's branches is refused; a request without a
   same-origin `Origin`, without a JSON body, with an unknown field, with `<!--` in its text, or naming a
-  proposal of another set than its role is for, is refused; and a members-file change that fails to update the sign-in
-  list is reported, not half-applied.
+  proposal of another set than its role is for, is refused; a member name with `<`, `>`, a control
+  character or a line break is refused, in the members file and where a marker is built; and the
+  sign-in list (§10, Members and roles): an add writes the policy before the file, a remove the file
+  before the policy, a failure at either step is reported, and the tidy step removes exactly the
+  policy addresses whose fingerprints are not in the file.
+- Reader, attestation (§10, Identity): an App-authored PR or comment whose last editor is another
+  account shows as unverified and its name and status markers are ignored; one never edited, or
+  last edited by the App, is attested; the Worker refuses to rewrite a PR body another account
+  edited last.
 - Interim record (§18): the zip's manifest hashes match its files and its commit ids match the repo;
   the approved package lists exactly the `in_package` proposals; a status marker the build ignored is
   listed in the header; and the same snapshot always yields the same zip bytes except the timestamp.
@@ -1186,7 +1248,9 @@ never runs code it did not pin.
   **Cloudflare Access**, so a private committee stays private; GitHub Pages cannot
   gate viewers without a paid plan. On a `private` instance Access must cover every hostname
   that reaches the Worker: `workers.dev`, any custom domain, and preview URLs (which
-  `wrangler.toml` turns off). The deploy workflow is pinned like the engine
+  `wrangler.toml` turns off). The Worker also checks the sign-in itself before serving
+  `/data/*` (§10), so a hostname Access misses exposes the app's code but not the committee's
+  records. The deploy workflow is pinned like the engine
   release: same SHA-256 verification, same snapshot build, `wrangler deploy` as the last step.
 - **Scheduling is a Worker cron; work stays on Actions.** Scheduled GitHub Actions
   runs are flaky, so a small Cloudflare Worker holds the schedules (a weekly snapshot
@@ -1489,6 +1553,11 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
 - Whether a request to the Worker fits Cloudflare's free plan (10 ms of compute, 50 outgoing
   calls): to measure on the sandbox once the first write endpoint exists (§7).
 - Whether a workflow should flag commits to `main` not made by the App (§20, Tampering).
+- Whether to accept that GitHub write access controls the Worker through the deploy token on a
+  free private repo (§20, Tampering), or to move the deploy to a separate repo or account
+  that only the operator can write to.
+- How many Worker requests a private committee's day of use makes, now that its `/data/*` reads go
+  through the Worker (§10): expected to be far below the free plan's 100,000; to count on the sandbox.
 
 ## 17. Lessons from the LP national Bylaws Committee
 
@@ -1708,8 +1777,8 @@ text (§20).
 ## 20. Threat model
 
 This section states the model the design rests on. A full pass with STRIDE and LINDDUN against
-this spec is still to be run (HANDOFF.md); the 2026-11-11 run in `threat-model/` predates the
-write broker.
+this spec is in progress (`threat-model/2026-11-11-deep-web-2`, stopped after the system model);
+the earlier 2026-11-11 run predates the write broker.
 
 Inventory: §10 (sign-in, the Worker, the members file, identity), §7 (snapshot build and its
 triggers), §5 (status markers, fold, rebase and Update), §18 (editions), §19 (import). All
@@ -1727,7 +1796,8 @@ Cloudflare account; and an outsider.
   request (§10). Whoever controls a member's mailbox can sign in as them: the emailed code is
   the only factor.
 - A name on a Worker-written record is the name assigned in the members file, attested by the
-  Worker; a name marker on any other account's record is ignored (§10). Key accounts by numeric
+  Worker for as long as the App made the record's last edit; a name marker on any other
+  account's record, or on an App record someone else edited last, is ignored (§10). Key accounts by numeric
   `id`, not login. `ghost` (a deleted account) shows as "former account".
 - A status marker counts only from the instance's App or an account with write or admin
   permission (§5), never from organization membership alone.
@@ -1742,6 +1812,18 @@ Cloudflare account; and an outsider.
   access on GitHub, and anyone who obtains the App's key. A private repo on a free plan has no
   ruleset to stop them (§15); every such change is a commit in history. A workflow that flags any
   commit to `main` not made by the App is a possible later detection control.
+- **GitHub write access reaches the Worker itself.** The deploy token (`CLOUDFLARE_API_TOKEN`,
+  Workers Scripts edit) can deploy any code as the site Worker, and that code can read every
+  Worker secret: the App key, the fingerprint key and the Access-policies token. A private repo
+  on a free plan has no deployment environments, so the token is a plain repository secret that
+  any workflow run can read. That includes a workflow file changed on any branch by someone with write access, and any package the
+  deploy job installs. The App cannot reach it: changing a workflow file needs the Workflows
+  permission, which the App does not have. So whoever has write access on GitHub can take over
+  the Worker and, with it, every member's writes, the sign-in list and the means to test guessed
+  emails against the members file. What limits this: keep GitHub write access to the operators;
+  scope the deploy token to the instance's own Workers with an expiry (the sandbox's is one Worker,
+  one year); install from the lockfile (`npm ci`). On a public repo, a deployment environment
+  limited to `main` would hold the token instead (§16).
 - A chair can add or remove members of their own set and record decisions; the members file's
   history and the status history show each act.
 - Editions freeze their inputs at publish time (§18), so later edits cannot rewrite one. The
@@ -1762,7 +1844,8 @@ Cloudflare account; and an outsider.
 ### Information disclosure
 
 - On a `private` instance the site, the snapshot and the API are behind Cloudflare Access, and
-  the repo is private. On a `public` one everything in the repo is public by design. `redacted`
+  the repo is private. The Worker validates the sign-in itself before serving the snapshot or
+  any API call (§10), so a hostname Access does not cover leaks no records. On a `public` one everything in the repo is public by design. `redacted`
   publishes a snapshot with structured names removed; names in free prose leak (§15).
 - Email addresses exist only in Cloudflare Access. The repo holds a keyed fingerprint, useless
   without the Worker's key (§10). Names and roles are in the repo, so they are public on a
@@ -1794,6 +1877,8 @@ Cloudflare account; and an outsider.
   workflow files or repo settings.
 - The Worker's Access-policies token can change any Access policy in its Cloudflare account
   (accepted below).
+- The deploy token sits above the Worker: GitHub write access is enough to replace the Worker
+  and read its secrets (Tampering, above).
 - The renderer is the boundary against script injection: untrusted Markdown must not execute
   script, which in Worker mode could act as the signed-in member through `/api/*`, and in
   `personal-token` mode could take the token.
