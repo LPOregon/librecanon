@@ -1,11 +1,13 @@
 # Handoff — LibreCanon
 
-State at 2026-11-11, after the spec repair pass. Tree is uncommitted (the operator commits).
+State at 2026-11-12. Broker steps 1-3 are built, merged and proved on the sandbox (comment endpoint,
+members file, GitHub App token); next is Slice A below (step 4). The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 
 ## Where things stand
-- M1 (read-only) and M2 (committee work) are built and tested **locally only**. Nothing has run against
-  real GitHub or Cloudflare yet.
+- M1 (read-only) and M2 (committee work) are built and tested. The reader, the sandbox deploy and broker
+  steps 1-3 have run against real GitHub and Cloudflare (sandbox only); the write endpoints beyond comment
+  have not.
 - The deploy workflow (`.github/workflows/deploy.yml`) builds the snapshot from the **seeds**
   (`tools/build_snapshot_local.py`). The reader that builds one from real PRs now exists
   (`app/src/core/read.ts`, SPEC §7, "The reader"; CI entry `npm run snapshot:api`) and passes its
@@ -23,9 +25,8 @@ Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 
 ## Decided 2026-11-11: a write-brokering Worker (SPEC §10 Write broker)
 Members will sign in through Cloudflare Access; the site Worker validates the login, holds the GitHub
-credential and writes for them. Replaces the founding "no server" rule. Design pending; nothing built.
-The live proof passed 2026-11-11: `/api/whoami` on the deployed site returns the verified email (SPEC §10).
-Next is the Worker design (the open questions in SPEC §16), then the threat-model redo.
+credential and writes for them. Replaces the founding "no server" rule. Designed in SPEC §10; built in steps
+(see "Starting the broker build"). The live proof passed 2026-11-11 (`/api/whoami` returns the verified email).
 
 ## Specified 2026-11-11, not built (SPEC §5)
 - Roll call on a status record (`roll`), with the tally computed from it; `members:` roster in config.
@@ -87,7 +88,7 @@ real data. Suggested order, each step tested and reported before the next:
 1. (DONE 2026-11-11, `app/worker/broker.ts` + `broker.test.ts`; wired in `index.ts` with an empty members list so every write is refused until step 2) Worker skeleton: JSON body and same-origin `Origin` checks, a role lookup over a stub members file, one
    write endpoint (comment) using a stubbed GitHub client; unit tests for every refusal in SPEC §13.
 2. (DONE 2026-11-11, `core/members.ts`: `fingerprint`, `parseMembers`, `memberLookup`; wired in `worker/index.ts` with the secret `FINGERPRINT_KEY`; the file read arrives with step 3, so until then every write gets 503) Email fingerprint (HMAC under a Worker secret) and `members.yml` read/validate (a bad file fails closed).
-3. GitHub App: manifest, install on the sandbox, JWT -> installation token minting inside the Worker.
+3. (DONE 2026-11-12, proved on the sandbox: App `librecanon-sandbox` installed on that repo only, `worker/githubApp.ts` mints the token and reads `members.yml`, a chair's comment probe reached the step-4 stubs and returned 502; secrets `GITHUB_APP_ID`, `GITHUB_APP_KEY`, `FINGERPRINT_KEY`; the sandbox deploy passes `POLICY_AUD` (repo variable) and `GITHUB_REPO`) GitHub App: manifest, install on the sandbox, JWT -> installation token minting inside the Worker.
    Needs the user for App creation and secrets (never paste keys into the chat; use clipboard + `wrangler secret put`).
 4. Remaining endpoints one at a time (propose, edit, status incl. reserved ones, fold, withdraw, update branch).
 5. Single-proposal read (`GET /api/proposal/<n>`) and the app's live-mode patch; measure CPU time and outgoing
@@ -95,6 +96,26 @@ real data. Suggested order, each step tested and reported before the next:
 6. Members screen, and the Access-policies token sync (a Cloudflare token the user creates; chair/admin actions).
 7. The app switches to the Worker for writes in `worker` mode; `personal-token` stays.
 Design questions that change SPEC go to the user (Fable); mechanical work is Sonnet.
+
+## Broker slices for a cheaper model: read this first if you are that model
+Rules: work one slice at a time and stop after it; run `npm --prefix app test` and `npm --prefix app run typecheck`
+(both must pass) and `npx wrangler deploy --dry-run` from `app/`; never `git add` or `git commit`; never log or return a
+token, key or GitHub response body (errors carry a status code only); every new refusal gets a unit test; copy the
+structure of `app/worker/broker.ts` (the comment endpoint) and `app/worker/githubApp.ts` rather than inventing a new one;
+do not change SPEC.md or decide design questions: write the question at the end of your report instead. Before
+coding a slice, read SPEC §5, §7 (the reader), §10 and the code named in the slice, then reply with a short plan and
+wait for the reviewer. When done, report: files changed, tests added, anything you were unsure of.
+
+Slice A (real GitHub behind the two stubs in `worker/index.ts`): new `worker/proposals.ts` with
+`proposalSet(cfg, number)` and `postComment(cfg, number, text)` built on `repoFetch`. `proposalSet` returns the set
+id a PR belongs to, or null when it is not a proposal of this instance (a fork, a closed or merged PR, an unknown
+branch prefix, or a PR number that is not a PR). Reuse how `core/read.ts` decides a PR belongs to a set (branch
+prefix from the set's `config.yml`); if that logic is not exported, export it, do not copy it. `postComment` POSTs
+`/issues/{n}/comments`. Wire both into `deps` in `index.ts`. Tests use a fake `fetch`, like `githubApp.test.ts`.
+
+Reviewer checklist (the expensive model checks each): a PR from another set returns null; no GitHub text reaches an
+error; the set comes from the repo's config, not from the request; no arbitrary path reaches `repoFetch`; bundle
+still builds; no new dependency.
 
 ## Threat-model notes from Fable (in progress, 2026-11-11): where each lands
 1. Fold merges a PR into its base: the fold endpoint (step 4) must refuse any PR whose base is `main`.
@@ -133,9 +154,10 @@ GitHub App, created with `tools/create_github_app.py`. Do not put a custom-domai
 application for the hostname first, then the route with that application's `POLICY_AUD`.
 
 ## Order of work (as of 2026-11-11, end of day)
-1. Code cleanup to match the spec (list above): deletion first. Sonnet.
-2. Threat-model redo against the rewritten spec (STRIDE + LINDDUN; SPEC §20 states the model). Fable.
-3. Build the write broker on the sandbox; measure the free-plan limits (SPEC §16). Sonnet, design questions to Fable.
+1. DONE: code cleanup to match the spec.
+2. DONE: threat-model redo (decisions at the bottom of this file).
+3. IN PROGRESS: build the write broker on the sandbox (steps 1-3 done; step 4 in slices, see above); measure the
+   free-plan limits (SPEC §16). Cheaper model builds, Sonnet or Fable reviews; design questions to Fable.
 4. Aggressive UI redesign (SPEC §8), including location labels and the section/plank filter.
 5. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
