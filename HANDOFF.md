@@ -84,7 +84,7 @@ Precondition: the cleanup list above is done, committed, and tests/e2e/fixtures 
 Design is SPEC §10 (decided, with the free-plan limits unmeasured), §7 Live mode, §20. Build on the sandbox
 (`LPOregon/librecanon-sandbox`, bump its `ENGINE_SHA` and pass its audience tag as `POLICY_AUD`), never on LPO's
 real data. Suggested order, each step tested and reported before the next:
-1. Worker skeleton: JSON body and same-origin `Origin` checks, a role lookup over a stub members file, one
+1. (DONE 2026-11-11, `app/worker/broker.ts` + `broker.test.ts`; wired in `index.ts` with an empty members list so every write is refused until step 2) Worker skeleton: JSON body and same-origin `Origin` checks, a role lookup over a stub members file, one
    write endpoint (comment) using a stubbed GitHub client; unit tests for every refusal in SPEC §13.
 2. Email fingerprint (HMAC under a Worker secret) and `members.yml` read/validate (a bad file fails closed).
 3. GitHub App: manifest, install on the sandbox, JWT -> installation token minting inside the Worker.

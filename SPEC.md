@@ -857,6 +857,11 @@ mode.
   never writes proposal text to `main`. The only tags it creates are an edition's (§18) and an
   import's (§19). Since no member holds a credential, the adopted text is
   protected without a ruleset, which a private repo on a free GitHub plan cannot have.
+- **Requests.** Every write is a `POST` with a JSON body, a same-origin `Origin` header and only the
+  listed fields; anything else is refused. A write names its set, and the Worker checks that the
+  proposal belongs to that set before it applies the role. Text a member sends (comments, quotes,
+  and any field the Worker copies into a record) may not contain an HTML comment (`<!--`): the App's
+  records are trusted, and a status or proposal marker typed into a comment must not become one.
 - **Nothing stored.** The Worker keeps no data. GitHub remains the only storage.
 - **Secrets** (Worker secrets, set at setup, never in git): the App's id and private key; the
   key that fingerprints emails (Members and roles); and a Cloudflare API token limited to
@@ -1104,7 +1109,8 @@ blank `[[X]]` with candidate "10".
   comment; a `member` cannot record a reserved status; a chair cannot change another set, assign
   a chair or grant admin); the email fingerprint (same email in any letter case matches, another
   key does not); a write to a path outside the set's branches is refused; a request without a
-  same-origin `Origin` is refused; and a members-file change that fails to update the sign-in
+  same-origin `Origin`, without a JSON body, with an unknown field, with `<!--` in its text, or naming a
+  proposal of another set than its role is for, is refused; and a members-file change that fails to update the sign-in
   list is reported, not half-applied.
 - Interim record (§18): the zip's manifest hashes match its files and its commit ids match the repo;
   the approved package lists exactly the `in_package` proposals; a status marker the build ignored is

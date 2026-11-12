@@ -120,10 +120,7 @@ export async function apiFetch(
   return res;
 }
 
-export function buildIssueComment(by: string, quote: string | undefined, body: string): string {
-  const q = quote ? `> ${quote.split("\n").join("\n> ")}\n\n` : "";
-  return `<!-- by: ${by} -->\n${q}${body}\n`;
-}
+export { buildIssueComment } from "./marker";
 
 export function buildStatusComment(
   status: string,

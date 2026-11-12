@@ -1,6 +1,7 @@
 // The site Worker's script (SPEC.md §10, Write broker). Static files never reach this code: only
-// `/api/*` does (`run_worker_first` in wrangler.toml). Today it holds one route, the proof that a
-// member's Cloudflare Access sign-in reaches server code and validates. It holds no credential yet.
+// `/api/*` does (`run_worker_first` in wrangler.toml). The request handling is in broker.ts; this file wires it to Cloudflare
+// (Access keys, secrets). It holds no GitHub credential yet.
+import { handle, reply, type Deps } from "./broker";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
 type Env = {
@@ -23,9 +24,6 @@ async function signingKeys(teamDomain: string, refresh: boolean): Promise<Access
   return cached.keys;
 }
 
-const reply = (status: number, body: Record<string, unknown>): Response =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-
 /** The verified member, or a refusal. Fails closed on every path, including missing configuration. */
 async function member(request: Request, env: Env): Promise<{ email: string } | Response> {
   const issuer = env.TEAM_DOMAIN ?? "";
@@ -47,14 +45,20 @@ async function member(request: Request, env: Env): Promise<{ email: string } | R
   }
 }
 
+// Steps 2 and 3 of the broker build replace these two: the members file read, and the GitHub App.
+// Until then nobody is on the list, so every write is refused before any GitHub call.
+const deps = (env: Env): Deps => ({
+  verify: (request) => member(request, env),
+  member: async () => undefined,
+  github: {
+    proposalSet: async () => { throw new Error("github: not configured"); },
+    comment: async () => { throw new Error("github: not configured"); },
+  },
+});
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
-    if (url.pathname === "/api/whoami" && request.method === "GET") {
-      const who = await member(request, env);
-      return who instanceof Response ? who : reply(200, { email: who.email });
-    }
-    return reply(404, { error: "not-found" });
+    if (!new URL(request.url).pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    return handle(request, deps(env));
   },
 };
