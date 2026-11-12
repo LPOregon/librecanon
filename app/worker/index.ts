@@ -1,9 +1,10 @@
 // The site Worker's script (SPEC.md §10, Write broker). Static files never reach this code: only
 // `/api/*` does (`run_worker_first` in wrangler.toml). The request handling is in broker.ts; this file wires it to Cloudflare
-// (Access keys, secrets). It holds no GitHub credential yet.
+// (Access keys, secrets) and the instance repo (GitHub App in githubApp.ts, per-proposal reads in proposals.ts).
 import { handle, reply, type Deps } from "./broker";
 import { memberLookup } from "../src/core/members";
 import { readMembersFile } from "./githubApp";
+import { postComment, proposalSet } from "./proposals";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
 type Env = {
@@ -54,17 +55,15 @@ async function member(request: Request, env: Env): Promise<{ email: string } | R
   }
 }
 
-// The proposal lookup and the comment write arrive with step 4; until then they throw. Without the App's
-// secrets the members file cannot be read, so the lookup fails and every write is refused (503).
-const notBuilt = async (): Promise<never> => { throw new Error("github: not built"); };
-const deps = (env: Env): Deps => ({
-  verify: (request) => member(request, env),
-  member: memberLookup(
-    () => readMembersFile({ appId: env.GITHUB_APP_ID ?? "", privateKey: env.GITHUB_APP_KEY ?? "", repo: env.GITHUB_REPO ?? "" }),
-    env.FINGERPRINT_KEY ?? "",
-  ),
-  github: { proposalSet: notBuilt, comment: notBuilt },
-});
+// Without the App's secrets the members file cannot be read, so the lookup fails and every write is refused (503).
+const deps = (env: Env): Deps => {
+  const app = { appId: env.GITHUB_APP_ID ?? "", privateKey: env.GITHUB_APP_KEY ?? "", repo: env.GITHUB_REPO ?? "" };
+  return {
+    verify: (request) => member(request, env),
+    member: memberLookup(() => readMembersFile(app), env.FINGERPRINT_KEY ?? ""),
+    github: { proposalSet: (n) => proposalSet(app, n), comment: (n, text) => postComment(app, n, text) },
+  };
+};
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

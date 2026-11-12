@@ -30,8 +30,8 @@ export type ReadOptions = {
 };
 
 type Rec = Record<string, unknown>;
-const rec = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
-const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+export const rec = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
+export const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 class ReadError extends Error {
@@ -111,19 +111,11 @@ type Instance = {
   minorityReport: { minSigners: number; basis?: string };
 };
 
-const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
+export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 const DOC_FILE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*(\/[A-Za-z0-9_-][A-Za-z0-9._-]*)*$/; // no "..", no leading "/"
 
-async function readInstance(gh: Client): Promise<Instance> {
-  let text: string;
-  try {
-    text = await gh.text("librecanon.yml", "main");
-  } catch (e) {
-    if (e instanceof ReadError && e.status === 404) {
-      throw new Error("librecanon.yml is missing on main: this repository is not a LibreCanon instance (SPEC.md §15)");
-    }
-    throw e;
-  }
+/** Parse and validate librecanon.yml (shared with the Worker's proposal lookup). */
+export function parseInstanceYml(text: string): Instance {
   const y = rec(load(text));
   const v = y["v"] === undefined ? 1 : num(y["v"]);
   if (v === undefined || v > INSTANCE_FORMAT_V) {
@@ -141,6 +133,24 @@ async function readInstance(gh: Client): Promise<Instance> {
   const min = mr["min_signers"] === undefined ? 1 : num(mr["min_signers"]);
   if (min === undefined || !Number.isInteger(min) || min < 1) throw new Error("librecanon.yml: `minority_report.min_signers` must be a whole number of at least 1");
   return { sets, access, bots, minorityReport: { minSigners: min, ...(str(mr["basis"]) ? { basis: str(mr["basis"])! } : {}) } };
+}
+
+/** A set's branch prefix from its parsed config.yml (shared with the Worker's proposal lookup). */
+export function setBranchPrefix(setId: string, config: unknown): string {
+  return `${str(rec(config)["branch_prefix"]) ?? `${setId}/`}p/`;
+}
+
+async function readInstance(gh: Client): Promise<Instance> {
+  let text: string;
+  try {
+    text = await gh.text("librecanon.yml", "main");
+  } catch (e) {
+    if (e instanceof ReadError && e.status === 404) {
+      throw new Error("librecanon.yml is missing on main: this repository is not a LibreCanon instance (SPEC.md §15)");
+    }
+    throw e;
+  }
+  return parseInstanceYml(text);
 }
 
 type Doc = { id: string; file: string; path: string; text: string; lines: string[] };
@@ -282,7 +292,7 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
 
   for (const setId of instance.sets) {
     const { config, docs } = await readSetBase(gh, setId, instance.bots);
-    const prefix = `${str(rec(config)["branch_prefix"]) ?? `${setId}/`}p/`;
+    const prefix = setBranchPrefix(setId, config);
     const skipped: Skipped[] = [];
     const readable: Pr[] = [];
     for (const pr of pulls.filter((p) => p.headRef.startsWith(prefix))) {
