@@ -177,7 +177,7 @@ function toComment(c: IssueCommentRead["comments"][number], personOf: PersonOf):
   return { by: personOf(c.login, c.id, byMark?.[1]?.trim()), createdAt: c.createdAt, quote, body, url: c.url };
 }
 
-function toStatusEntry(
+export function toStatusEntry(
   text: string,
   author?: { login: string; id: number; authorAssociation?: string },
   bots: string[] = [],

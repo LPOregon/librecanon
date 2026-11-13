@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { parseStatusComment } from "../src/core/api";
+import { toStatusEntry } from "../src/core/harness";
+import { buildStatusComment } from "../src/core/statusRecord";
 import { handle, reply, type Deps, type Member } from "./broker";
+import type { ProposalInfo } from "./proposals";
 
 const ID = "0".repeat(64);
 
@@ -16,9 +20,21 @@ const MEMBERS: Record<string, Omit<Member, "id">> = {
   "tag@x": { name: "<b>Bold</b>", roles: { lpo: "member" } },
 };
 
+const STATUSES: ProposalInfo["statuses"] = [
+  { id: "discussing", applies_to: ["proposal"] },
+  { id: "recommended", applies_to: ["proposal"], roles: ["chair"] },
+  { id: "pending", applies_to: ["amendment"] },
+  { id: "adopted", applies_to: ["amendment"], roles: ["chair"] },
+];
+
+const info = (set: string, over: Partial<ProposalInfo> = {}): ProposalInfo => ({
+  set, kind: "proposal", open: true, labels: ["status:discussing"], statuses: STATUSES, ...over,
+});
+
 function setup(over: Partial<Deps["github"]> = {}) {
   const posted: Array<{ number: number; text: string }> = [];
   const asked: number[] = [];
+  const synced: Array<{ number: number; add: string[]; remove: string[] }> = [];
   const deps: Deps = {
     verify: async (r) => {
       const email = r.headers.get("x-test-email");
@@ -26,12 +42,13 @@ function setup(over: Partial<Deps["github"]> = {}) {
     },
     member: async (email) => (MEMBERS[email] ? { id: ID, ...MEMBERS[email] } : undefined),
     github: {
-      proposalSet: async (n) => { asked.push(n); return n === 7 ? "lpo" : n === 8 ? "other" : null; },
+      proposal: async (n) => { asked.push(n); return n === 7 ? info("lpo") : n === 8 ? info("other", { labels: [] }) : null; },
       comment: async (number, text) => { posted.push({ number, text }); },
+      syncLabels: async (number, add, remove) => { synced.push({ number, add, remove }); },
       ...over,
     },
   };
-  return { deps, posted, asked };
+  return { deps, posted, asked, synced };
 }
 
 const post = (body: unknown, h: Record<string, string> = {}, raw?: string): Request =>
@@ -121,7 +138,7 @@ describe("POST /api/comment: refusals", () => {
     expect(JSON.stringify(r.json)).not.toContain("ghp_");
   });
   it("reports a failed proposal lookup as a GitHub failure, not an unhandled error", async () => {
-    const s = setup({ proposalSet: async () => { throw new Error("boom"); } });
+    const s = setup({ proposal: async () => { throw new Error("boom"); } });
     expect(await run(post(good), s)).toMatchObject({ status: 502, json: { error: "github-failed" } });
   });
   it("never reaches GitHub for a refused request", async () => {
@@ -155,6 +172,153 @@ describe("POST /api/comment: allowed", () => {
   it("lets a member of two sets comment in the second", async () => {
     const r = await run(post({ set: "other", number: 8, body: "hi" }, { "x-test-email": "chair@x" }));
     expect(r.status).toBe(201);
+  });
+  it("still allows a comment on a closed PR", async () => {
+    const s = setup({ proposal: async (n) => (n === 7 ? info("lpo", { open: false }) : null) });
+    const r = await run(post(good), s);
+    expect(r).toMatchObject({ status: 201, json: { ok: true } });
+  });
+});
+
+const NOW = new Date("2026-11-13T12:00:00Z");
+const spost = (body: unknown, h: Record<string, string> = {}, raw?: string): Request =>
+  new Request(`${ORIGIN}/api/status`, {
+    method: "POST",
+    headers: { origin: ORIGIN, "content-type": "application/json", "x-test-email": "mem@x", ...h },
+    body: raw ?? JSON.stringify(body),
+  });
+const sgood = { set: "lpo", number: 7, status: "discussing" };
+
+async function srun(req: Request, s = setup()) {
+  const res = await handle(req, s.deps, NOW);
+  return { status: res.status, json: (await res.json()) as Record<string, unknown>, ...s };
+}
+
+describe("POST /api/status: refusals", () => {
+  it("refuses a missing Origin and a GET", async () => {
+    const req = new Request(`${ORIGIN}/api/status`, { method: "POST", headers: { "content-type": "application/json", "x-test-email": "mem@x" }, body: JSON.stringify(sgood) });
+    expect(await srun(req)).toMatchObject({ status: 403, json: { error: "bad-origin" } });
+    expect((await srun(new Request(`${ORIGIN}/api/status`))).status).toBe(405);
+  });
+  it("refuses a request that is not signed in, not on the list, or has a bad member name", async () => {
+    expect(await srun(spost(sgood, { "x-test-email": "" }))).toMatchObject({ status: 401 });
+    expect(await srun(spost(sgood, { "x-test-email": "stranger@x" }))).toMatchObject({ status: 403, json: { error: "not-on-list" } });
+    expect(await srun(spost(sgood, { "x-test-email": "tag@x" }))).toMatchObject({ status: 500, json: { error: "bad-member-name" } });
+  });
+  it("refuses a malformed request", async () => {
+    for (const bad of [
+      { ...sgood, extra: 1 },
+      { ...sgood, by: "Someone Else" },
+      { ...sgood, without_objection: true },
+      { ...sgood, as_amended: true },
+      { ...sgood, reconsiders: "2026-11-01" },
+      { ...sgood, roll: [] },
+      { ...sgood, set: "Not A Set" },
+      { ...sgood, number: 0 },
+      { ...sgood, status: 5 },
+      { ...sgood, date: "2026-02-30" },
+      { ...sgood, date: "2026-11-15" },
+      { ...sgood, date: "2026-1-5" },
+      { ...sgood, date: "not a date" },
+      { ...sgood, note: "" },
+      { ...sgood, note: "   " },
+      { ...sgood, note: "x".repeat(501) },
+      { ...sgood, note: "line one\nline two" },
+      { ...sgood, note: "look --> here" },
+      { ...sgood, note: "<!-- status" },
+      { ...sgood, ballot: "" },
+      { ...sgood, ballot: "x".repeat(101) },
+      { ...sgood, ballot: "a\nb" },
+      { ...sgood, tally: { yes: 5, no: 1 } },
+      { ...sgood, tally: { yes: 5, no: 1, abstain: 0, extra: 1 } },
+      { ...sgood, tally: { yes: 5.5, no: 1, abstain: 0 } },
+      { ...sgood, tally: { yes: 1001, no: 1, abstain: 0 } },
+      { ...sgood, tally: { yes: -1, no: 1, abstain: 0 } },
+      { ...sgood, tally: "5-1-0" },
+      { ...sgood, tally: null },
+    ]) {
+      const r = await srun(spost(bad));
+      expect(r, JSON.stringify(bad)).toMatchObject({ status: 400, json: { error: "bad-request" } });
+      expect(r.posted).toEqual([]);
+    }
+  });
+  it("refuses a role that may not record a status", async () => {
+    for (const email of ["alt@x", "non@x", "admin@x", "odd@x", "ctor@x"]) {
+      expect(await srun(spost(sgood, { "x-test-email": email })), email).toMatchObject({ status: 403, json: { error: "forbidden" } });
+    }
+  });
+  it("refuses a proposal that belongs to another set, or none at all", async () => {
+    expect(await srun(spost({ ...sgood, number: 8 }))).toMatchObject({ status: 404, json: { error: "not-found" } });
+    expect(await srun(spost({ ...sgood, number: 99 }))).toMatchObject({ status: 404, json: { error: "not-found" } });
+  });
+  it("refuses a status on a closed PR", async () => {
+    const s = setup({ proposal: async () => info("lpo", { open: false }) });
+    expect(await srun(spost(sgood), s)).toMatchObject({ status: 409, json: { error: "closed" } });
+  });
+  it("refuses a status on a merged PR", async () => {
+    const s = setup({ proposal: async () => info("lpo", { open: false, labels: [] }) });
+    expect(await srun(spost(sgood), s)).toMatchObject({ status: 409, json: { error: "closed" } });
+  });
+  it("refuses an unknown status and an amendment status on a proposal", async () => {
+    expect(await srun(spost({ ...sgood, status: "bogus" }))).toMatchObject({ status: 400, json: { error: "bad-status" } });
+    expect(await srun(spost({ ...sgood, status: "pending" }))).toMatchObject({ status: 400, json: { error: "bad-status" } });
+    expect(await srun(spost({ ...sgood, status: "" }))).toMatchObject({ status: 400, json: { error: "bad-status" } });
+  });
+  it("refuses a proposal status on an amendment", async () => {
+    const s = setup({ proposal: async () => info("lpo", { kind: "amendment" }) });
+    expect(await srun(spost(sgood), s)).toMatchObject({ status: 400, json: { error: "bad-status" } });
+  });
+  it("refuses a reserved status to a member but allows the chair", async () => {
+    expect(await srun(spost({ ...sgood, status: "recommended" }))).toMatchObject({ status: 403, json: { error: "reserved" } });
+    const r = await srun(spost({ ...sgood, status: "recommended" }, { "x-test-email": "chair@x" }));
+    expect(r).toMatchObject({ status: 201, json: { ok: true } });
+  });
+  it("reports a GitHub failure without its output", async () => {
+    const s = setup({ comment: async () => { throw new Error("secret token ghp_x leaked"); } });
+    const r = await srun(spost(sgood), s);
+    expect(r).toMatchObject({ status: 502, json: { error: "github-failed" } });
+    expect(JSON.stringify(r.json)).not.toContain("ghp_");
+  });
+  it("reports a failed proposal lookup as a GitHub failure", async () => {
+    const s = setup({ proposal: async () => { throw new Error("bad statuses"); } });
+    expect(await srun(spost(sgood), s)).toMatchObject({ status: 502, json: { error: "github-failed" } });
+  });
+});
+
+describe("POST /api/status: allowed", () => {
+  it("lets a member record an unreserved status, posting the marker and syncing the labels", async () => {
+    const r = await srun(spost({ ...sgood, note: "Reconciles 4.0 and 4.2" }));
+    expect(r).toMatchObject({ status: 201, json: { ok: true } });
+    expect(r.posted).toEqual([
+      { number: 7, text: buildStatusComment("discussing", { date: "2026-11-13", by: "Mem Ber", note: "Reconciles 4.0 and 4.2" }) },
+    ]);
+    expect(r.synced).toEqual([{ number: 7, add: ["status:discussing"], remove: [] }]);
+  });
+  it("defaults an absent date to today UTC and allows tomorrow but not the day after", async () => {
+    const dated = (date: string) => spost({ ...sgood, date });
+    expect((await srun(dated("2026-11-14"))).status).toBe(201);
+    const r = await srun(spost({ ...sgood, date: "2026-11-01", tally: { yes: 5, no: 1, abstain: 0 }, ballot: "2026-11 #7" }));
+    expect(r.status).toBe(201);
+    const parsed = parseStatusComment(r.posted[0]!.text);
+    expect(parsed).toMatchObject({ status: "discussing", date: "2026-11-01", by: "Mem Ber", tally: { yes: 5, no: 1, abstain: 0 }, ballot: "2026-11 #7" });
+  });
+  it("records a marker the reader honors as the App", async () => {
+    const r = await srun(spost({ ...sgood, status: "recommended", date: "2026-11-12" }, { "x-test-email": "chair@x" }));
+    expect(r.status).toBe(201);
+    const entry = toStatusEntry(r.posted[0]!.text, { login: "librecanon-app[bot]", id: 1 }, ["librecanon-app[bot]"]);
+    expect(entry).toMatchObject({ status: "recommended", date: "2026-11-12", by: { name: "Chair Person", verified: false } });
+  });
+  it("removes a stale status label when the status changes", async () => {
+    const s = setup({ proposal: async () => info("lpo", { labels: ["status:pending", "topic:x"] }) });
+    const r = await srun(spost(sgood), s);
+    expect(r).toMatchObject({ status: 201, json: { ok: true } });
+    expect(r.synced).toEqual([{ number: 7, add: ["status:discussing"], remove: ["status:pending"] }]);
+  });
+  it("still succeeds when the label step fails, flagging the sync", async () => {
+    const s = setup({ syncLabels: async () => { throw new Error("sync labels: 500"); } });
+    const r = await srun(spost(sgood), s);
+    expect(r).toMatchObject({ status: 201, json: { ok: true, labelSynced: false } });
+    expect(r.posted).toHaveLength(1);
   });
 });
 

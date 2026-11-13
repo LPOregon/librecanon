@@ -1,7 +1,8 @@
 // Minimal GitHub API client (M2 Task 2): repo-scoped fetch + rate budget.
 // The token arrives via init.headers (Task 3 owns storage); this module never
 // stores it and never logs it.
-import { dump, load } from "js-yaml";
+import { load } from "js-yaml";
+import { buildStatusComment, labelSyncOps } from "./statusRecord";
 import { rateLimit } from "./state";
 
 export const GITHUB_ACCEPT = "application/vnd.github+json";
@@ -122,21 +123,7 @@ export async function apiFetch(
 
 export { buildIssueComment } from "./marker";
 
-export function buildStatusComment(
-  status: string,
-  r: { date?: string; by?: string; note?: string; tally?: { yes: number; no: number; abstain: number }; ballot?: string },
-): string {
-  const data = {
-    v: 1,
-    status,
-    ...(r.date ? { date: r.date } : {}),
-    ...(r.by ? { by: r.by } : {}),
-    ...(r.note ? { note: r.note } : {}),
-    ...(r.tally ? { tally: r.tally } : {}),
-    ...(r.ballot ? { ballot: r.ballot } : {}),
-  };
-  return `<!-- status\n${dump(data).trimEnd()}\n-->\nCommittee status${r.date ? ` (${r.date})` : ""}: ${status}${r.note ? ` — ${r.note}` : ""}${r.by ? ` — recorded by ${r.by}` : ""}\n`;
-}
+export { buildStatusComment, labelSyncOps, type StatusRecord } from "./statusRecord";
 
 export function parseStatusComment(text: string): Record<string, unknown> {
   const m = text.match(/<!-- status\n([\s\S]*?)\n-->/);
@@ -151,10 +138,6 @@ export function canFold(statuses: Array<{ id: string; enables_fold?: boolean }>,
   return statuses.find((s) => s.id === statusId)?.enables_fold === true;
 }
 
-/** Label sync for Set status: add `status:<next>`, delete every other `status:*`. */
-export function labelSyncOps(current: string[], next: string): { add: string[]; remove: string[] } {
-  return { add: [`status:${next}`], remove: current.filter((l) => l.startsWith("status:") && l !== `status:${next}`) };
-}
 
 type Authed = { headers?: Record<string, string> };
 
