@@ -202,7 +202,8 @@ Done:
 To build, in order:
 2. **Shared components** (DESIGN §5, §7): `Icon.svelte` (move the nav's inline SVGs into it); `StatusChip` takes
    the status definition and applies the §3 mapping, with the vote inside a decided chip; `IdChip`, `ProcBadge`,
-   `BehindBadge`; segmented control, toast, dialog/sheet and popover helpers. Also: Not found becomes the Nolan
+   `BehindBadge`; the popover helper (person menu). The segmented control, toast and sheet components are built
+   in the slice that first uses each (5, 6, 8), not here. Also: Not found becomes the Nolan
    Chart (DESIGN §8 "Not found"; replaces the photo, deletes `nolan.jpg`, obeys `easter_eggs: false`, update the
    tests in `rendering.spec.ts` and `shell.spec.ts`); and fix the phone app bar's set name (one line, ellipsis, no
    underline; it wraps to two lines today).
@@ -212,7 +213,8 @@ To build, in order:
    slice changes rendering, not only styling: `wordDiff` today emits two stacked blocks (`.diff-old` then
    `.diff-new`); it becomes one inline paragraph, deletion before insertion. Update the e2e tests that look for
    the two blocks. Fable reviews this slice's screenshots.
-5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working.
+5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working and
+   now obey `snapshot.easterEggs` (added in slice 2). Builds `Seg`, `Toast` and `Sheet` on first use.
    Fable reviews this slice's screenshots.
 6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`

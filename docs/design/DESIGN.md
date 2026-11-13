@@ -474,7 +474,8 @@ destructive actions are `.is-danger` and confirm. At < 40rem the table becomes s
 **Not found** — the David Nolan tribute, as his chart (decided 2026-11-12; built in slice 2,
 until then the photograph version from slice 1 stays). An `.empty` block: the lead “You’re
 off the chart.”; a small original drawing of the Nolan Chart as inline SVG (about 160 px: a
-diamond in 1.5 px `--ink` strokes with its two axes as hairlines, no labels, and one `--gold`
+diamond in 1.5 px `--ink` strokes, divided into its four quarters by two hairlines that join
+the midpoints of opposite edges (an ×, parallel to the edges; not a + through the corners), no labels, and one `--gold`
 dot sitting clearly outside the diamond; `role="img"` with the name “The Nolan Chart, with a
 point outside it”); then in `.meta`: “The Nolan Chart, after David Nolan (1943–2010), who
 founded the Libertarian Party in 1971.”; then the link “Back to the start”. It is an easter
