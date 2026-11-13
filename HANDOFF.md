@@ -179,7 +179,9 @@ To build, in order:
    picked values; `##`/`###` lines as headings; gap state keyed by base line). Fable reviews the screenshots:
    the builder keeps its session open until the operator says they have been reviewed.
 5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working and
-   obey `snapshot.easterEggs`. Fable reviews the screenshots.
+   obey `snapshot.easterEggs`. Fable reviews the screenshots. Also (decided 2026-11-13): a hunk whose changed
+   line is a `## `/`### ` heading still prints the marker inside its paragraph after slice 4; strip it and
+   draw that hunk as a heading. Gap buttons showing in Present mode are accepted as they are.
 6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
