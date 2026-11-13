@@ -117,6 +117,42 @@ Reviewer checklist (the expensive model checks each): a PR from another set retu
 error; the set comes from the repo's config, not from the request; no arbitrary path reaches `repoFetch`; bundle
 still builds; no new dependency.
 
+## UI overhaul (decided 2026-11-12): read this first if you are building a UI slice
+The current UI is unstyled structure and is being rebuilt. **`docs/design/DESIGN.md` is the authority**; read
+all of it, then open `app/design.html` in the dev server. Done by Fable 2026-11-12: DESIGN.md, a new
+`app/src/tokens.css` (old token names kept as aliases), `app/src/ui.css` (shared classes, imported in `main.ts`),
+`app/design.html`, SPEC §2/§8 and CLAUDE.md. **Not yet done: nothing in `app/src/**/*.svelte` has been converted,
+the fonts are not installed (text falls back to Georgia/system-ui), and none of it has been viewed in a browser or
+run through the tests.** Decisions: design quality outranks the slow-device concessions; LP colours (gold
+`#fed000`, gray `#56565a`, black `#231f20`) in one `--brand-*` block; serif for rule text, sans for the interface;
+desktop + tablet + phone, no projector effort; layout and interaction are in scope, core logic is not.
+
+Rules for the builder are DESIGN.md §12 (plan first, one slice then stop, screenshots at three widths in both
+themes and look at them, tests + build + e2e, never commit). Slices, in order:
+
+0. **Foundations.** `npm view` then install `@fontsource-variable/source-serif-4` and
+   `@fontsource-variable/schibsted-grotesk` (dev deps); import the Latin weight-axis CSS in `main.ts`; confirm the
+   family names match `--serif`/`--sans` in `tokens.css`; tune the fallback `size-adjust` values until the swap
+   does not move text; replace the Google Fonts link and the family override in `design.html` with the same
+   imports; check `design.html` at 390/820/1440 in both themes and fix anything in `ui.css` that looks wrong
+   there before any screen is built on it (it was written without being rendered). Add to `e2e/design.spec.ts`:
+   a contrast check (≥ 4.5) for ink, ink-2, ins and del pairs in both themes, and the no-horizontal-scroll check
+   at 360 on every route. Report woff2 bytes and gzipped JS/CSS.
+1. **Shell** (DESIGN §6): `App.svelte` gets the app bar, nav (bottom on phones), skip link, skeletons, failure
+   and offline blocks, set picker, `NotFound`; SVG favicon; view transitions around the route store update.
+2. **Shared components** (DESIGN §5, §7): `Icon.svelte`; `StatusChip` takes the status definition and applies the
+   §3 mapping; `IdChip`, `ProcBadge`, `BehindBadge`; segmented control, toast, dialog/sheet and popover helpers.
+3. **Proposals** (§7 Row, Tray; §8), including the location label, the section/plank filter and search (SPEC §5, §8).
+4. **`Redline.svelte`** (§7 Document, Redline): hunks, margin notes, blanks, conflicts, collapsed gaps.
+5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working.
+6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin.**
+10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
+    rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
+
+Reviewer (Fable or Sonnet) checks each slice against DESIGN §12's checklist **by looking at the screenshots**,
+not by reading the diff alone. A design question the guide does not answer goes to the user; the answer is then
+written into DESIGN.md, and `ui.css`/`design.html` are updated with it.
+
 ## Threat-model notes from Fable (in progress, 2026-11-11): where each lands
 1. Fold merges a PR into its base: the fold endpoint (step 4) must refuse any PR whose base is `main`.
 2. Name injection into the trusted marker: DONE in the comment endpoint (`isSafeName`, `core/marker.ts`);
@@ -158,7 +194,8 @@ application for the hostname first, then the route with that application's `POLI
 2. DONE: threat-model redo (decisions at the bottom of this file).
 3. IN PROGRESS: build the write broker on the sandbox (steps 1-3 done; step 4 in slices, see above); measure the
    free-plan limits (SPEC §16). Cheaper model builds, Sonnet or Fable reviews; design questions to Fable.
-4. Aggressive UI redesign (SPEC §8), including location labels and the section/plank filter.
+4. IN PROGRESS (moved ahead of the rest of step 3 on 2026-11-12): UI overhaul, see "UI overhaul" above; guide
+   written, slices 0-10 to build.
 5. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 ## Waiting on the human
@@ -168,6 +205,9 @@ application for the hostname first, then the route with that application's `POLI
 2. Cloudflare stays on the operator's personal account until others share the burden (SPEC §20).
 3. A second GitHub account, to exercise a fork pull request on the sandbox.
 4. Phone and projector look at the sandbox site.
+5. Statuses (raised 2026-11-12, for its own session): what each status is meant for and whether all are needed.
+   The mockup was approved as a look; its status names are samples. DESIGN.md §3 colours chips by what a status
+   does (`in_package`, `roles:`, withdrawn), so revisit that mapping when the status list is settled.
 
 ## Traps
 - Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.

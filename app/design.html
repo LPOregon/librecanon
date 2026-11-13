@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LibreCanon design reference</title>
+    <!-- Dev-only reference (docs/design/DESIGN.md). Not a build input, never shipped.
+         Preview fonts come from Google Fonts here only; slice 0 replaces this link with the
+         self-hosted @fontsource imports. Sample text is invented, not any organization's rules. -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&display=swap" />
+    <link rel="stylesheet" href="src/tokens.css" />
+    <link rel="stylesheet" href="src/ui.css" />
+    <style>
+      /* Preview family names differ from the fontsource ones. */
+      :root {
+        --serif: "Source Serif 4", "Serif Fallback", Georgia, serif;
+        --sans: "Schibsted Grotesk", "Sans Fallback", system-ui, sans-serif;
+      }
+      /* Page-only scaffolding; nothing here is part of the system. */
+      .specimen { margin-top: var(--s-8); }
+      .specimen > .label { display: block; padding-bottom: var(--s-2); margin-bottom: var(--s-5); border-bottom: 1px solid var(--line); }
+      .stack { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); }
+      .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s-3); }
+      .swatch { font-size: var(--t-micro); color: var(--ink-2); }
+      .swatch i { display: block; height: 3rem; border: 1px solid var(--line); margin-bottom: var(--s-1); }
+      .head { margin-bottom: var(--s-6); }
+      .head .meta { margin-top: var(--s-2); }
+      .proposal { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: var(--s-7); align-items: start; }
+      .proposal-title { display: flex; align-items: baseline; gap: var(--s-4); flex-wrap: wrap; }
+      .proposal-title .id { font-size: var(--t-title); color: var(--ink-2); }
+      .actions { display: grid; gap: var(--s-2); position: sticky; top: calc(var(--bar-h) + var(--s-4)); }
+      .timeline { list-style: none; padding: 0; margin: var(--s-5) 0 0; font-size: var(--t-small); }
+      .timeline li { padding: 0 0 var(--s-3) var(--s-4); border-left: 1px solid var(--line-strong); position: relative; }
+      .timeline li::before { content: ""; position: absolute; left: -4px; top: 0.45em; width: 7px; height: 7px; background: var(--ink); }
+      @media (width < 64rem) { .proposal { grid-template-columns: minmax(0, 1fr); } .actions { position: static; } }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+
+    <!-- SHELL -->
+    <header class="app-bar">
+      <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
+      <span class="set-name">Libertarian Party of Oregon</span>
+      <nav class="nav" aria-label="Main">
+        <a href="#proposals" aria-current="page">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8" /></svg>
+          Proposals
+        </a>
+        <a href="#combined">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3v5a5 5 0 0 0 5 5v4M15 3v5a5 5 0 0 1-5 5" /></svg>
+          Combined <span class="count">3</span>
+        </a>
+        <a href="#text">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14H5zM8 7h4M8 10h4" /></svg>
+          Bylaws
+        </a>
+        <a href="#admin">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3" /><path d="M4 17a6 6 0 0 1 12 0" /></svg>
+          Admin
+        </a>
+      </nav>
+    </header>
+
+    <main id="content">
+      <!-- PROPOSALS SCREEN -->
+      <section id="proposals">
+        <div class="head">
+          <h1>Libertarian Party of Oregon</h1>
+          <p class="meta">15 proposals · 6 recommended · 2 change the same text</p>
+        </div>
+
+        <div class="toolbar">
+          <div class="scroll-x" role="group" aria-label="Filter by status">
+            <button class="chip" aria-pressed="true">All 15</button>
+            <button class="chip" aria-pressed="false">Submitted 7</button>
+            <button class="chip" aria-pressed="false">Recommended 6</button>
+            <button class="chip" aria-pressed="false">Not recommended 1</button>
+            <button class="chip" aria-pressed="false">Withdrawn 1</button>
+          </div>
+          <span class="spacer"></span>
+          <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" />
+          <button class="btn">Select package</button>
+        </div>
+
+        <div class="group-head"><span class="label">Article V · Conventions</span><span class="label">4</span></div>
+        <ul class="rows">
+          <li class="row">
+            <label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #2</span></label>
+            <a class="id" href="#proposal">#2</a>
+            <a class="title" href="#proposal">Allow remote attendance at the annual convention</a>
+            <span class="status"><span class="chip is-gold">Recommended</span></span>
+            <span class="marks">
+              <span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3v-3H4z" /></svg>5</span>
+            </span>
+            <span class="meta">Art. V §1 · J. Rivera</span>
+          </li>
+          <li class="row">
+            <label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4</span></label>
+            <a class="id" href="#proposal">#4</a>
+            <a class="title" href="#proposal">Raise the quorum for special conventions</a>
+            <span class="status"><span class="chip">Submitted</span></span>
+            <span class="marks">
+              <span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v9H9l-4 3v-3H4z" /></svg>3</span>
+              <span>1 blank</span>
+            </span>
+            <span class="meta">Art. V §2 · A. Okafor · exceptional procedure</span>
+          </li>
+          <li class="row is-child">
+            <label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4.2</span></label>
+            <a class="id" href="#proposal">#4.2</a>
+            <a class="title" href="#proposal">Count members present in person and remotely toward the quorum</a>
+            <span class="status"><span class="chip is-gold">Recommended</span></span>
+            <span class="marks"></span>
+            <span class="meta">amends #4 · M. Chen</span>
+          </li>
+          <li class="row">
+            <label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #7</span></label>
+            <a class="id" href="#proposal">#7</a>
+            <a class="title" href="#proposal">Fix the quorum at one tenth of the membership</a>
+            <span class="status"><span class="chip is-warn">Behind</span></span>
+            <span class="marks">
+              <span class="is-conflict"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l8 14H2zM10 8v4M10 14.5v.5" /></svg>Changes the same text as #4</span>
+            </span>
+            <span class="meta">Art. V §2 · D. Whitfield · alternative to #4</span>
+          </li>
+          <li class="row is-withdrawn">
+            <label class="check-cell"><input class="check" type="checkbox" disabled /><span class="visually-hidden">Select #9</span></label>
+            <a class="id" href="#proposal">#9</a>
+            <a class="title" href="#proposal">Abolish special conventions</a>
+            <span class="status"><span class="chip is-off">Withdrawn</span></span>
+            <span class="marks"></span>
+            <span class="meta">Art. V §2 · S. Lindqvist</span>
+          </li>
+        </ul>
+
+        <div class="tray" role="region" aria-label="Selection">
+          <span class="summary"><strong>3 selected</strong> · #2 #4 #4.2</span>
+          <button class="btn is-plain">Clear</button>
+          <a class="btn is-primary" href="#combined">Combine 3 proposals</a>
+        </div>
+      </section>
+
+      <!-- COMBINED SCREEN -->
+      <section id="combined" class="specimen">
+        <span class="label">Screen · Combined</span>
+        <div class="workspace">
+          <aside class="rail" aria-label="Selection">
+            <div class="label"><span>Selected</span><span>3</span></div>
+            <ul class="rows">
+              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">#2</span></label><a class="id" href="#proposal">#2</a><span class="title">Allow remote attendance at the annual convention</span></li>
+              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">#4</span></label><a class="id" href="#proposal">#4</a><span class="title">Raise the quorum for special conventions</span></li>
+              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">#4.2</span></label><a class="id" href="#proposal">#4.2</a><span class="title">Count members present in person and remotely</span></li>
+            </ul>
+            <div class="label"><span>Not selected</span><span>12</span></div>
+            <ul class="rows">
+              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">#7</span></label><a class="id" href="#proposal">#7</a><span class="title">Fix the quorum at one tenth of the membership</span><span class="meta">Changes the same text as #4</span></li>
+              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">#11</span></label><a class="id" href="#proposal">#11</a><span class="title">Rename the Judicial Committee</span></li>
+            </ul>
+            <div class="label"><span>Procedure</span></div>
+            <p class="meta">Exceptional: two-thirds vote, with notice.</p>
+          </aside>
+
+          <div>
+            <div class="sticky-tools">
+              <div class="toolbar">
+                <fieldset class="seg">
+                  <legend class="visually-hidden">View</legend>
+                  <label><input type="radio" name="view" checked />Redline</label>
+                  <label><input type="radio" name="view" />Clean</label>
+                  <label><input type="radio" name="view" />Changes only</label>
+                </fieldset>
+                <span class="spacer"></span>
+                <button class="btn is-plain">Share</button>
+                <button class="btn is-plain" popovertarget="export-menu">Export</button>
+                <div id="export-menu" class="menu" popover>
+                  <button>Markdown</button><button>Copy as plain text</button><button>Print</button><button>Notice</button>
+                </div>
+              </div>
+              <div class="stack" style="margin: var(--s-3) 0 0">
+                <span class="chip">−12 words</span>
+                <span class="chip">Combined with 1 conflict</span>
+                <a class="meta" href="#conflict-1">Go to the conflict</a>
+              </div>
+            </div>
+
+            <article class="doc">
+              <h2>Article V. Conventions</h2>
+              <h3><span class="num">§1</span>Annual convention</h3>
+              <p>The Party shall hold a convention in each calendar year. The time and place shall be set by the State Committee.</p>
+              <div class="hunk">
+                <div class="note"><a class="id" href="#proposal">#2</a><span>Allow remote attendance at the annual convention</span><span>J. Rivera</span></div>
+                <p>Members shall attend <del>in person</del><ins>in person or by any means that lets every member hear and be heard</ins>. Notice shall be sent at least <span class="blank">45</span> days before the convention.</p>
+              </div>
+              <h3><span class="num">§2</span>Special conventions</h3>
+              <div class="hunk">
+                <div class="note"><a class="id" href="#proposal">#4.2</a><span>Count members present in person and remotely</span><span>M. Chen · amends #4</span></div>
+                <p>A quorum is <del>twenty</del><ins>thirty</ins> members<ins> present in person or remotely</ins>.</p>
+              </div>
+              <div class="conflict" id="conflict-1">
+                <div class="heading"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3l8 14H2zM10 8v4M10 14.5v.5" /></svg>These proposals change the same text</div>
+                <div class="version">
+                  <a class="id" href="#proposal">#4</a>
+                  <p class="text">A special convention may be called by <ins>two thirds</ins> of the State Committee.</p>
+                  <button class="btn">Drop #4 from the selection</button>
+                </div>
+                <div class="version">
+                  <a class="id" href="#proposal">#7</a>
+                  <p class="text">A special convention may be called by <ins>petition of one tenth of the members</ins>.</p>
+                  <button class="btn">Drop #7 from the selection</button>
+                </div>
+              </div>
+              <button class="gap btn is-plain">14 unchanged sections</button>
+              <h3><span class="num">§9</span>Rules of order</h3>
+              <p>The current edition of Robert’s Rules of Order Newly Revised governs the Party where these bylaws are silent.</p>
+            </article>
+          </div>
+        </div>
+        <div class="jumper" style="position: static; width: max-content; margin-top: var(--s-4)">
+          <button class="btn is-plain is-icon" aria-label="Previous change"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12l5-5 5 5" /></svg></button>
+          <span>3 / 12</span>
+          <button class="btn is-plain is-icon" aria-label="Next change"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg></button>
+        </div>
+      </section>
+
+      <!-- PROPOSAL SCREEN -->
+      <section id="proposal" class="specimen">
+        <span class="label">Screen · Proposal</span>
+        <p><a class="meta" href="#proposals">← Proposals</a></p>
+        <div class="head">
+          <div class="proposal-title"><span class="id">#4</span><h1>Raise the quorum for special conventions</h1></div>
+          <p class="meta"><span class="chip">Submitted</span> &nbsp;A. Okafor · Art. V §2 · exceptional procedure · alternative: <a href="#proposal">#7</a></p>
+        </div>
+        <div class="proposal">
+          <div>
+            <h2>Why</h2>
+            <p>Twenty members can now bind a party of several thousand. A higher quorum makes a special convention speak for more of the membership.</p>
+            <div class="stack" style="margin-top: var(--s-6)">
+              <h2 style="margin-right: auto">Changes</h2>
+              <fieldset class="seg">
+                <legend class="visually-hidden">Compare with</legend>
+                <label><input type="radio" name="vs" checked />vs current text</label>
+                <label><input type="radio" name="vs" />vs parent</label>
+              </fieldset>
+            </div>
+            <article class="doc">
+              <div class="hunk">
+                <div class="note"><span>Art. V §2</span></div>
+                <p>A quorum is <del>twenty</del><ins><span class="blank is-empty">number</span></ins> members.</p>
+              </div>
+            </article>
+            <h2 style="margin: var(--s-7) 0 var(--s-4)">Discussion</h2>
+            <article class="comment">
+              <header><span class="name">Maya Chen</span><span class="chip">Chair</span><time title="9 Nov 2026, 14:02">3 days ago</time></header>
+              <blockquote>A quorum is twenty members.</blockquote>
+              <p>Thirty is workable for us. Fifty would have blocked both special conventions held since 2019.</p>
+            </article>
+            <label class="field" style="max-width: 60ch">
+              Add a comment
+              <textarea rows="3"></textarea>
+              <span class="help">Comments are part of the permanent record.</span>
+            </label>
+          </div>
+          <aside>
+            <div class="actions">
+              <button class="btn is-primary">Set status</button>
+              <button class="btn">Amend</button>
+              <button class="btn">Edit</button>
+              <button class="btn is-danger">Withdraw</button>
+            </div>
+            <ol class="timeline">
+              <li><strong>Submitted</strong><br /><span class="meta">A. Okafor · 2 Nov 2026</span></li>
+              <li><strong>Amendment #4.2 recommended</strong><br /><span class="meta">M. Chen, chair · 9 Nov 2026</span></li>
+            </ol>
+          </aside>
+        </div>
+      </section>
+
+      <!-- PARTS -->
+      <section class="specimen">
+        <span class="label">Buttons</span>
+        <div class="stack">
+          <button class="btn is-primary">Combine 3 proposals</button>
+          <button class="btn">Select package</button>
+          <button class="btn is-plain">Clear</button>
+          <button class="btn is-danger">Withdraw</button>
+          <button class="btn" disabled title="Sign in to comment">Post comment</button>
+          <button class="btn" aria-busy="true">Posting</button>
+          <button class="btn is-plain is-icon" aria-label="More actions"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+        </div>
+      </section>
+
+      <section class="specimen">
+        <span class="label">Chips</span>
+        <div class="stack">
+          <span class="chip">Submitted</span>
+          <span class="chip is-gold">Recommended</span>
+          <span class="chip is-solid">Not recommended</span>
+          <span class="chip is-warn">Behind</span>
+          <span class="chip is-off">Withdrawn</span>
+          <span class="count">3</span>
+        </div>
+      </section>
+
+      <section class="specimen">
+        <span class="label">Fields</span>
+        <div style="display: grid; gap: var(--s-4); max-width: 28rem">
+          <label class="field">Title<input type="text" value="Raise the quorum for special conventions" /></label>
+          <label class="field">Section<select><option>Art. V §2</option></select><span class="help">Where the change begins.</span></label>
+          <label class="field">New text<textarea class="is-rule" rows="3">A quorum is thirty members.</textarea></label>
+          <label class="field">Email<input type="email" value="not-an-address" aria-invalid="true" /><span class="error">Enter the address the committee has on file.</span></label>
+        </div>
+      </section>
+
+      <section class="specimen">
+        <span class="label">Type</span>
+        <h1>Display: one per screen</h1>
+        <h2 style="margin-top: var(--s-4)">Title: proposal and section headings</h2>
+        <div class="doc"><p style="margin-top: var(--s-4)">Reading text. The Party shall hold a convention in each calendar year, at a time and place set by the State Committee, and every member in good standing may attend, speak and vote.</p></div>
+        <p>Interface body, 16 px sans, for everything the software says.</p>
+        <p class="meta">Small, 14 px, for metadata · joined by middle dots</p>
+        <span class="label">Label, 12 px uppercase</span>
+      </section>
+
+      <section class="specimen">
+        <span class="label">Colour roles</span>
+        <div class="swatches">
+          <div class="swatch"><i style="background: var(--paper)"></i>paper</div>
+          <div class="swatch"><i style="background: var(--surface)"></i>surface</div>
+          <div class="swatch"><i style="background: var(--sunken)"></i>sunken</div>
+          <div class="swatch"><i style="background: var(--ink)"></i>ink</div>
+          <div class="swatch"><i style="background: var(--ink-2)"></i>ink-2</div>
+          <div class="swatch"><i style="background: var(--ink-3)"></i>ink-3</div>
+          <div class="swatch"><i style="background: var(--line-strong)"></i>line-strong</div>
+          <div class="swatch"><i style="background: var(--gold)"></i>gold</div>
+          <div class="swatch"><i style="background: var(--gold-wash)"></i>gold-wash</div>
+          <div class="swatch"><i style="background: var(--ins-bg)"></i>ins</div>
+          <div class="swatch"><i style="background: var(--del-bg)"></i>del</div>
+          <div class="swatch"><i style="background: var(--warn-bg)"></i>warn</div>
+        </div>
+      </section>
+
+      <section class="specimen">
+        <span class="label">States</span>
+        <div class="empty">
+          <p class="lead">Nothing selected yet.</p>
+          <p>Choose proposals to read the rules as they would be with those changes made.</p>
+          <a class="btn" href="#proposals">Go to proposals</a>
+        </div>
+        <div class="empty">
+          <p class="lead">Couldn’t load the proposals.</p>
+          <p>You may be offline. Nothing has been lost.</p>
+          <button class="btn">Try again</button>
+        </div>
+        <div aria-hidden="true">
+          <span class="skeleton is-title"></span>
+          <span class="skeleton is-row"></span><span class="skeleton is-row"></span><span class="skeleton is-row"></span>
+        </div>
+        <p class="notice" style="margin-top: var(--s-5)">#7 is behind the current text. Update it before it can be combined.</p>
+        <p class="toast" style="position: static; translate: none; width: max-content; margin-top: var(--s-5)" role="status">Link copied</p>
+      </section>
+
+      <section class="specimen">
+        <span class="label">Dialog</span>
+        <button class="btn" onclick="document.getElementById('demo-dialog').showModal()">Open dialog</button>
+        <dialog id="demo-dialog" class="sheet">
+          <header>
+            <h2>Withdraw #4?</h2>
+            <button class="btn is-plain is-icon" aria-label="Close" onclick="this.closest('dialog').close()"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
+          </header>
+          <div class="body"><p>It stays in the record, marked withdrawn, and its amendments go with it.</p></div>
+          <footer>
+            <button class="btn is-plain" onclick="this.closest('dialog').close()">Keep it</button>
+            <button class="btn is-danger">Withdraw #4</button>
+          </footer>
+        </dialog>
+      </section>
+    </main>
+  </body>
+</html>

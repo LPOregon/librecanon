@@ -10,8 +10,8 @@ members never touch GitHub: they sign in with an emailed code and the instance's
 for them (§10). Only the admin, who sets the instance up and imports adopted text, needs a
 GitHub account.
 
-Name: **LibreCanon**. Visual reference: the "LibreCanon mockup" design canvas on
-claude.ai (combine workspace, proposal list, proposal detail, projector mode, editing).
+Name: **LibreCanon**. Visual design is governed by `docs/design/DESIGN.md` (§8); the working reference is
+`app/design.html`. (An earlier design canvas on claude.ai is superseded.)
 LibreCanon is built **once** as an engine and run by **many organizations**, each in a repo it
 controls (state and local LP affiliates, the LP Radical Caucus, others). §15 defines that
 split; read it before §3. The first instance is the Libertarian Party of Oregon (2025 bylaws,
@@ -55,7 +55,7 @@ the labels.
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Ported from React 19 (plan: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`). |
-| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. This application must win design awards without crippling slow devices. |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party request is made. Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. |
 
 ## 3. Repo layout
 
@@ -680,24 +680,44 @@ Hash routes. Every screen works at phone width and on a projector.
 
 ### Visual design
 
-The interface should look current, and its cost goes in CSS first — bytes and JS second. Against the §2 target, design and performance are balanced case by case: a heavier choice ships if it keeps first paint fast on Slow 4G.
+**`docs/design/DESIGN.md` is the authority for appearance** (decided 2026-11-12): the idea, colour roles,
+type, spacing, every shared building block, each screen's layout, motion, wording, a list of things never to
+do, and the builder's working method and review checklist. Read it before changing any screen. `app/design.html`
+renders every building block and the main layouts (dev only, not shipped). This section keeps the constraints
+and each screen's content; where the two disagree on appearance, DESIGN.md wins.
+
+Decisions of 2026-11-12:
+
+- **Design quality comes first** (§2); the earlier "cost goes in CSS, never bytes" rule is relaxed accordingly.
+- **Character:** the document is the hero and the interface is its margin. Rule text is set in a serif at
+  reading size; everything the software says is set in a sans. Attribution of each change sits in the margin
+  beside the text at wide widths.
+- **Colour:** the Libertarian Party's brand colours (Gold `#fed000`, Gray `#56565a`, Black `#231f20`), held in
+  one `--brand-*` block in `tokens.css` so another organization can change them there and nowhere else. Gold
+  marks what a person has selected and the one primary action of a screen; it is never text on a light ground.
+  The LNC's Torch Eagle logo is not used; the wordmark is type only.
+- **Targets:** desktop, tablet and phone. No projector is expected for now: Present mode keeps working but
+  gets no design effort beyond the shared type and colour.
+- **Scope:** layout and interaction are in scope, not only appearance: a persistent shell (app bar; a bottom
+  navigation bar on phones), a selection tray on Proposals, a selection rail and margin notes on Combined,
+  segmented controls for view switches, dialogs and sheets for editing. Behaviour and content stay as specified.
 
 - **Plain CSS only.**
-  - One `tokens.css` holds custom properties for color, space, type scale and radius. Svelte scoped styles cover the rest.
+  - `tokens.css` holds custom properties for color, space, type scale, radius, shadow and duration; `ui.css` holds the shared building blocks (button, chip, field, row, document, shell). Svelte scoped styles cover only a screen's own layout, using tokens.
   - No CSS framework, no icon font and no animation library.
-- **No webfonts.**
-  - Use the system font stack (`system-ui`), plus `ui-monospace` for IDs.
+- **Two self-hosted webfonts.**
+  - Source Serif 4 for rule text and titles, Schibsted Grotesk for the interface; variable, Latin subset, `font-display: swap`, metric-matched fallbacks. Served from the site's own origin (the CSP is unchanged, §10). No third-party font service.
   - Inline SVG for the few icons.
 - **Color.**
-  - Define the palette in `oklch()`, with light and dark themes through `light-dark()` and `color-scheme`.
+  - Define the palette as roles (paper, ink, line, gold, insert, delete: DESIGN.md §3), with light and dark themes through `light-dark()` and `color-scheme`. Neutrals and redline colours are in `oklch()`; the three brand colours are the brand's exact hex values.
   - Redline colors pass WCAG AA contrast in both themes, and never rely on color alone. Insertions are underlined and deletions struck through, as §6 already specifies.
 - **Layout.**
   - Mobile first, with fluid type and spacing through `clamp()`.
   - Container queries make components such as the proposal row and the redline adapt to their space, not the viewport.
   - Touch targets are at least 44 px.
-  - The projector view gets large type, not a separate layout.
+  - The projector view gets large type, not a separate layout (not a design target for now).
 - **Motion.**
-  - Use subtle transitions on state changes only.
+  - Motion explains a change of state and uses the duration and easing tokens (DESIGN.md §9); nothing decorative.
   - Route changes get same-document view transitions where supported.
   - Respect `prefers-reduced-motion`.
 - **Support floor.**
@@ -1056,7 +1076,7 @@ What a record's name rests on depends on who wrote it to GitHub.
   list.
 - CSP meta tag: `default-src 'self'; connect-src 'self' https://api.github.com;
   img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
-  scripts, CDNs or webfonts at runtime (§8).
+  scripts, CDNs or third-party font services at runtime; the two webfonts are served from the site's own origin (§8).
 - PR bodies and comments are untrusted: rendered by the single Markdown component, **no raw
   HTML** (no `{@html}`), links `rel="noopener noreferrer"` (§20).
 - No secret or token value is ever logged or rendered, in the app, the Worker or a workflow.
