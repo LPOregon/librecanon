@@ -121,12 +121,22 @@ Rules:
 Statuses are defined per instance in `config.yml`, so the app cannot colour them by name.
 Colour comes from what the status *does*:
 
-| Condition | Chip |
-|---|---|
-| status has `in_package` | `.chip.is-gold` (gold fill, black text) |
-| withdrawn | `.chip.is-off` (struck through, `--ink-3`) |
-| any decision reserved by `roles:` and not `in_package` (a refusal) | `.chip.is-solid` (ink fill, paper text) |
-| everything else | `.chip` (outline) |
+| Kind (SPEC §5) | Condition | Chip |
+|---|---|---|
+| Undecided | everything not below | `.chip` (outline, `--ink-2` text) |
+| Decided, in the report | `in_package`, or `enables_fold` on an amendment | `.chip.is-gold` (gold fill, black text) |
+| Decided, not in the report | has `roles:` and neither flag above | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
+| Withdrawn | closed without merge | `.chip.is-off` (struck through, `--ink-3`) |
+
+Gold on a chip means exactly one thing: this is in the committee's report. A proposal the
+committee does not recommend is settled, not condemned, so its chip is quiet; there is no
+loud "rejected" look and no red status.
+
+**A decided chip carries its vote** wherever there is room (proposal page, reports, list rows
+at ≥ 40rem): the label, then the outcome in tabular numerals inside the same chip, yes–no–abstain
+with en dashes: “Recommended 9–3–1”, “Recommended · without objection”, “Recommended as
+amended 11–2–0”. The date goes in the meta line or timeline, not the chip. Below 40rem the
+chip shows the label alone.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -251,7 +261,7 @@ sans 500 `--t-small`, radius `--r-1`.
   actions always confirm in a `<dialog>`.
 - Disabled: 45% opacity, `not-allowed`, and say why in adjacent text or `title`.
 - Busy: label stays, a 14 px ring replaces the icon; the button keeps its width.
-- Verbs on buttons: “Combine 3 proposals”, “Post comment”, “Set status”. Never “OK”, “Submit”.
+- Verbs on buttons: “Combine 3 proposals”, “Post comment”, “Record the committee’s decision”. Never “OK”, “Submit”.
 
 **Chip `.chip`**: `--t-micro`, sans 600, 22 px tall, radius `--r-1`, variants in section 3.
 Chips do not wrap internally and never exceed one line; long status labels truncate with an
@@ -311,14 +321,18 @@ each section has an anchor link that appears on hover/focus. Lines keep one sent
 in the source but render as flowing paragraphs.
 
 **Redline** (inside `.doc`):
+- **One inline text, not two blocks** (decided 2026-11-12). A changed passage is drawn once,
+  as a single flowing paragraph with `del` and `ins` in place, the way committee reports mark
+  text. The old rendering (the old version in one block, the new version in a second block
+  under it) is removed. Where struck and added text meet, the struck text comes first.
 - `ins`: `--ins-fg` on `--ins-bg`, underline 1.5 px, offset 3 px. `del`: `--del-fg` on
   `--del-bg`, line-through. Both get 1 px horizontal padding and radius 2 px; they never
   change line-height.
 - A changed passage (hunk) has a 2 px `--line-strong` bar in the left gutter for its full
   height, so a reader scrolling fast sees where changes are.
-- **Attribution in the margin**: at ≥ 64rem container the `.doc` grid gains a 15rem right
+- **Attribution in the margin**: at ≥ 52rem container the `.doc` grid gains a 15rem right
   column; each hunk's note sits there, top-aligned with it: id (link), short title, and for a
-  blank the candidate picker. Below 64rem the note is a single line above the hunk.
+  blank the candidate picker. Below 52rem the note is a single line above the hunk. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
 - Unchanged text between hunks in “Changes only” collapses to a centred hairline with
   “· 14 unchanged sections ·” as a button that expands it.
 - **Blank** (`[[X]]`): a dotted-underline slot in the text showing the chosen value in sans
@@ -367,7 +381,7 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
 **Combined `#/<set>/combine`** — job: read the rules as they would be. The signature screen.
 
 ```
-≥ 64rem
+≥ 78rem viewport (document container ≥ 52rem)
 ┌ rail 18rem ───────┬ document ─────────────────────────────┬ margin 15rem ┐
 │ SELECTION      3  │ [Redline|Clean|Changes]    Share Export│              │
 │ ☑ #2  Title…      │ −312 words 🦔  ·  Combined cleanly     │              │
@@ -387,7 +401,7 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
   Print, Notice), Present. Under it one summary line: the word-count chip, the combined-state
   chip, and “2 conflicts” as a link that jumps to the first.
-- 48–64rem: the margin folds into the document (notes above hunks). < 48rem: the rail becomes
+- Document container < 52rem (viewport 48–78rem): the margin folds into the document (notes above hunks). < 48rem: the rail becomes
   a sheet opened by a “Selection · 3” button fixed at the bottom left above the nav; the
   toolbar keeps the segmented control and collapses the actions into one “⋯” popover.
 - A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys) in all layouts.
@@ -402,9 +416,38 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
   segmented control, blanks, amendments, alternatives, comments) and a 18rem aside that
   stays in view holding the actions and the status history as a small timeline. Below 64rem
   the aside's actions become a sticky bottom bar with the primary action and a “⋯” for the rest.
-- Primary action depends on role and state: a member's is “Comment”; a chair's is “Set
-  status”. Only that one is gold. Actions a role cannot take are absent, not disabled.
+- Primary action depends on role and state: a member's is “Comment”; a chair's is “Record the
+  committee’s decision”. Only that one is gold. Actions a role cannot take are absent, not disabled.
 - Amendments are rows (the same `.row`) with their decision chips.
+- Justification, problems and notes are the proposer's argument, not rule text: sans,
+  `--t-body`, measure 60ch. Only the text being changed is serif.
+- **The decision is the committee's.** The chair's action reads “Record the committee’s
+  decision” (never “Set status” for a reserved status). Its dialog asks, in order: the outcome
+  (the statuses the role may record, as radio rows), how it was decided (a `.seg`: Without
+  objection / Count / Roll call; Count shows three number fields, Roll call the roster with a
+  four-way `.seg` per member and a live total), the date, an optional note. The latest
+  decision is shown at the top of the aside as a block: the chip with its vote, then
+  “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
+- **Locked after a decision** (SPEC §5). Before any decision the author sees Edit and
+  Withdraw. After one, both are absent and the aside says, in `--ink-2`: “The committee has
+  decided this. It can change by amendment, or if the committee reconsiders it.” The chair
+  then has “Reconsider” as a plain button. A withdrawn proposal shows “Restore” to its author
+  and the chair. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
+- **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
+  as the first item of its meta line, on its page and in its row.
+- **Condition line.** A proposal with a `condition` shows it directly under the title, in
+  serif italic `--ink-2` (“Only if #16 does not pass”), on its page, in its row's meta line
+  and in the Combined margin note.
+- **Minority report** (when the set allows them). On the minority proposal: a `.label`
+  “Minority report on #4” above the title; in the aside a Signers block listing names, then
+  “Needs 2 more signers” in `--warn` while short of the minimum, and a “Sign” button for a
+  member who has not signed (primary for that member until they sign). On the majority
+  proposal: a line under the meta, “A minority report has been filed: #12”. In lists the
+  row's meta line begins “Minority report on #4”. No special colour.
+- **Report order.** On Proposals, the chair's toolbar has “Set report order”: the package
+  becomes a numbered list with a drag handle and move up/down buttons per row (both; the
+  buttons are the keyboard path), with Save (primary) and Cancel. Others see the package in
+  that order with its number in the id column's place when sorted by “Report order”.
 
 **Text `#/<set>/text[/<doc>]`** — job: read the adopted rules. A rail with the table of
 contents (articles, then sections on expansion; the current section marked with the gold bar

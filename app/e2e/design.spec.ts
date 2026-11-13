@@ -19,3 +19,69 @@ test("360px wide has no horizontal scroll", async ({ page }) => {
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
 });
+
+// WCAG 2 contrast. Tokens are oklch/light-dark(), so the browser resolves them: a probe element
+// takes the computed colour and a 1px canvas turns it into sRGB.
+const PAIRS: [string, string][] = [
+  ["--ink", "--paper"],
+  ["--ink-2", "--paper"],
+  ["--ink-2", "--surface"],
+  ["--ink-2", "--gold-wash"],
+  ["--ins-fg", "--ins-bg"],
+  ["--del-fg", "--del-bg"],
+  ["--on-gold", "--gold"],
+  ["--warn", "--warn-bg"],
+  ["--danger", "--paper"],
+];
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`text contrast is at least 4.5:1 (${scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/#/lpo");
+    const ratios = await page.evaluate((pairs) => {
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      const probe = document.body.appendChild(document.createElement("div"));
+      const rgb = (token: string) => {
+        probe.style.color = `var(${token})`;
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = "#000";
+        ctx.fillStyle = getComputedStyle(probe).color;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+      };
+      const lum = ([r, g, b]: number[]) => {
+        const [R, G, B] = [r, g, b].map((v) => {
+          const c = v / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+      };
+      const out = pairs.map(([fg, bg]) => {
+        const [a, b] = [lum(rgb(fg)), lum(rgb(bg))].sort((x, y) => y - x);
+        return { pair: `${fg} on ${bg}`, ratio: (a + 0.05) / (b + 0.05) };
+      });
+      probe.remove();
+      return out;
+    }, PAIRS);
+    for (const { pair, ratio } of ratios) expect(ratio, pair).toBeGreaterThanOrEqual(4.5);
+  });
+}
+
+// Every route the other specs visit, at phone width.
+for (const route of [
+  "/#/lpo",
+  "/#/lpo/combine?sel=2,3,4.2,6,7,8,9",
+  "/#/lpo/text",
+  "/#/lpo/p/4.2",
+  "/#/lpo/p/1",
+  "/#/lpo/join",
+  "/#/nope",
+]) {
+  test(`no horizontal scroll at 360px: ${route}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(route);
+    await expect(page.locator("h1, h2").first()).toBeVisible();
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(over).toBeLessThanOrEqual(1);
+  });
+}

@@ -130,7 +130,10 @@ desktop + tablet + phone, no projector effort; layout and interaction are in sco
 Rules for the builder are DESIGN.md §12 (plan first, one slice then stop, screenshots at three widths in both
 themes and look at them, tests + build + e2e, never commit). Slices, in order:
 
-0. **Foundations.** `npm view` then install `@fontsource-variable/source-serif-4` and
+0. **DONE 2026-11-12 (Sonnet, reviewed by Fable from screenshots): fonts self-hosted via `app/src/fonts.css`
+   (Latin only, 149 KB woff2), reference page rendered and corrected at 390/820/1280/1440 in both themes,
+   contrast and 360px tests added (26 e2e pass), JS 80.8 KB gz, CSS 6.6 KB gz. Margin notes appear when the
+   document container is >= 52rem. Original brief follows.** Foundations. `npm view` then install `@fontsource-variable/source-serif-4` and
    `@fontsource-variable/schibsted-grotesk` (dev deps); import the Latin weight-axis CSS in `main.ts`; confirm the
    family names match `--serif`/`--sans` in `tokens.css`; tune the fallback `size-adjust` values until the swap
    does not move text; replace the Google Fonts link and the family override in `design.html` with the same
@@ -143,7 +146,10 @@ themes and look at them, tests + build + e2e, never commit). Slices, in order:
 2. **Shared components** (DESIGN §5, §7): `Icon.svelte`; `StatusChip` takes the status definition and applies the
    §3 mapping; `IdChip`, `ProcBadge`, `BehindBadge`; segmented control, toast, dialog/sheet and popover helpers.
 3. **Proposals** (§7 Row, Tray; §8), including the location label, the section/plank filter and search (SPEC §5, §8).
-4. **`Redline.svelte`** (§7 Document, Redline): hunks, margin notes, blanks, conflicts, collapsed gaps.
+4. **`Redline.svelte`** (§7 Document, Redline): hunks, margin notes, blanks, conflicts, collapsed gaps. This
+   slice changes rendering, not only styling: `wordDiff` today emits two stacked blocks (`.diff-old` then
+   `.diff-new`); it becomes one inline paragraph, deletion before insertion (decided 2026-11-12). Update the
+   e2e tests that look for the two blocks. Fable builds or closely reviews this slice.
 5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working.
 6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin.**
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
@@ -205,9 +211,22 @@ application for the hostname first, then the route with that application's `POLI
 2. Cloudflare stays on the operator's personal account until others share the burden (SPEC §20).
 3. A second GitHub account, to exercise a fork pull request on the sandbox.
 4. Phone and projector look at the sandbox site.
-5. Statuses (raised 2026-11-12, for its own session): what each status is meant for and whether all are needed.
-   The mockup was approved as a look; its status names are samples. DESIGN.md §3 colours chips by what a status
-   does (`in_package`, `roles:`, withdrawn), so revisit that mapping when the status list is settled.
+5. Statuses (raised 2026-11-12, for its own session): whether every status in LPO's `config.yml` is needed and
+   what each is called. The kinds are now settled (SPEC §5 "Three kinds of status", DESIGN.md §3); the names
+   and the list are not. Also for that session, from the Platform Committee review (SPEC §17): should a proposal
+   need cosponsors, and should there be a cutoff after which only items already noticed are in order?
+
+## Decided 2026-11-12, specified, not built (SPEC §5, §13, §17 "Practice this follows", §18; DESIGN.md §3, §8)
+From RONR and a review of the national Platform Committee's public lists and reports. Spec and guide are
+written; **no code reads any of it yet**, and the fixtures and both snapshot builders are unchanged.
+- Recorded decisions: "Record the committee's decision", outcome line with tally / `without_objection` /
+  `as_amended`; counts without names; decided chips carry the vote.
+- Locking: author edits and withdraws freely until a decision is recorded, then not at all; `reconsiders`
+  unlocks; withdrawn proposals can be restored. Worker must refuse (broker step 4 endpoints: edit, withdraw).
+- Alternatives: `condition:` line, displayed only; recommending several alternatives is allowed.
+- `report_order` in the set's `config.yml`, set by the chair by hand; no automatic ordering.
+- Minority reports: on by default, `allowed: false` to bar them, per-set override, own section in the report.
+- Report shows current / proposed / will-read texts per proposal.
 
 ## Traps
 - Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.

@@ -5,17 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>LibreCanon design reference</title>
     <!-- Dev-only reference (docs/design/DESIGN.md). Not a build input, never shipped.
-         Preview fonts come from Google Fonts here only; slice 0 replaces this link with the
-         self-hosted @fontsource imports. Sample text is invented, not any organization's rules. -->
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&display=swap" />
-    <link rel="stylesheet" href="src/tokens.css" />
-    <link rel="stylesheet" href="src/ui.css" />
+         Sample text is invented, not any organization's rules. -->
+    <script type="module">
+      import "./src/fonts.css";
+      import "./src/tokens.css";
+      import "./src/ui.css";
+    </script>
     <style>
-      /* Preview family names differ from the fontsource ones. */
-      :root {
-        --serif: "Source Serif 4", "Serif Fallback", Georgia, serif;
-        --sans: "Schibsted Grotesk", "Sans Fallback", system-ui, sans-serif;
-      }
       /* Page-only scaffolding; nothing here is part of the system. */
       .specimen { margin-top: var(--s-8); }
       .specimen > .label { display: block; padding-bottom: var(--s-2); margin-bottom: var(--s-5); border-bottom: 1px solid var(--line); }
@@ -263,7 +259,7 @@
           </div>
           <aside>
             <div class="actions">
-              <button class="btn is-primary">Set status</button>
+              <button class="btn is-primary">Record the committee’s decision</button>
               <button class="btn">Amend</button>
               <button class="btn">Edit</button>
               <button class="btn is-danger">Withdraw</button>
@@ -295,7 +291,9 @@
         <div class="stack">
           <span class="chip">Submitted</span>
           <span class="chip is-gold">Recommended</span>
-          <span class="chip is-solid">Not recommended</span>
+          <span class="chip is-decided">Not recommended <span class="vote">4–8–1</span></span>
+          <span class="chip is-gold">Recommended <span class="vote">9–3–1</span></span>
+          <span class="chip is-gold">Recommended · without objection</span>
           <span class="chip is-warn">Behind</span>
           <span class="chip is-off">Withdrawn</span>
           <span class="count">3</span>

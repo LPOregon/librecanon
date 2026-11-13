@@ -10,19 +10,56 @@
   --brand-black: #231f20;
 }
 
-/* Metric-matched fallbacks so the webfont swap does not shift layout.
-   shortcut: size-adjust values are estimates, tune by eye in slice 0. */
+/* Metric-matched fallbacks so the webfont swap does not shift layout. size-adjust is the
+   measured width ratio of the webfont to the local face over sample bylaws text; the overrides
+   are the webfont's hhea ascent/descent (1036/335 per 1000, 2000/528 per 2048) divided by
+   size-adjust. Faces are per weight because Georgia Bold and Arial Bold are wider than the
+   600 weights of the webfonts while the regular faces are narrower. */
 @font-face {
   font-family: "Serif Fallback";
+  font-weight: 200 500;
   src: local("Georgia");
-  size-adjust: 96%;
-  ascent-override: 96%;
-  descent-override: 28%;
+  size-adjust: 107.5%;
+  ascent-override: 96.4%;
+  descent-override: 31.2%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Serif Fallback";
+  font-weight: 600 900;
+  src: local("Georgia Bold"), local("Georgia-Bold");
+  size-adjust: 93.7%;
+  ascent-override: 110.6%;
+  descent-override: 35.8%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Serif Fallback";
+  font-style: italic;
+  font-weight: 200 500;
+  src: local("Georgia Italic"), local("Georgia-Italic");
+  size-adjust: 96.4%;
+  ascent-override: 107.5%;
+  descent-override: 34.8%;
+  line-gap-override: 0%;
 }
 @font-face {
   font-family: "Sans Fallback";
+  font-weight: 400 500;
   src: local("Arial");
-  size-adjust: 101%;
+  size-adjust: 104.5%;
+  ascent-override: 93.5%;
+  descent-override: 24.7%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Sans Fallback";
+  font-weight: 600 900;
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  size-adjust: 100%;
+  ascent-override: 97.7%;
+  descent-override: 25.8%;
+  line-gap-override: 0%;
 }
 
 :root {
@@ -45,7 +82,7 @@
   --gold: var(--brand-gold);
   --gold-hover: color-mix(in oklch, var(--brand-gold) 94%, black);
   --on-gold: var(--brand-black);
-  --gold-wash: light-dark(oklch(0.96 0.07 97), oklch(0.3 0.055 95));
+  --gold-wash: light-dark(oklch(0.96 0.07 97), oklch(0.33 0.07 92));
   --link: light-dark(var(--brand-black), var(--brand-gold));
   --focus: light-dark(var(--brand-black), var(--brand-gold));
 
@@ -186,6 +223,11 @@ h3 {
 p {
   margin: 0 0 var(--s-4);
   text-wrap: pretty;
+}
+h1 + p,
+h2 + p,
+h3 + p {
+  margin-top: var(--s-2);
 }
 
 ::selection {

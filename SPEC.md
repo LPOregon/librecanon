@@ -209,6 +209,7 @@ set: lpo
 cycle: "2027"
 proposer: Jane Doe          # written by the Worker from the member's sign-in (§10)
 alternatives: ["4.0"]       # optional; must be symmetric
+condition: "Only if #16 does not pass"   # optional; one line, displayed, never evaluated (Relationships)
 report_number: "10"         # optional; position in a report, sorted naturally (§17)
 origin: "Proposal 10, 2024 report"   # optional; a carried-over proposal (§17)
 minority_report:            # optional; this proposal substitutes for `for` (§17). It counts as a
@@ -284,7 +285,10 @@ statuses:
   date: 2026-11-08
   by: Jane Doe
   note: Reconciles 4.0 and 4.2
-  tally: {yes: 5, no: 1, abstain: 0}   # optional
+  tally: {yes: 5, no: 1, abstain: 0}   # optional; counts alone are enough, no names needed
+  without_objection: true              # optional, instead of tally/roll: decided by unanimous consent
+  as_amended: true                     # optional: the text decided on includes folded amendments
+  reconsiders: 2026-11-01              # optional: this decision replaces the one recorded on that date
   roll:                                # optional roll call; when present the tally is computed from it
     - {member: Jane Doe, vote: yes}    # vote: yes | no | abstain | absent
     - {member: Sam Roe, vote: no}
@@ -296,6 +300,34 @@ statuses:
   The status comments in order are `statusHistory`; the latest is authoritative and the label
   mirrors it. Every field except `status` is optional, so a small committee records only a
   date and a name.
+- **A decision is the committee's, and is shown that way** (decided 2026-11-12, from RONR and from the
+  national LP committees' practice, see "Practice this follows" below). The action on a reserved status
+  is labelled "Record the committee's decision", never "Set status": the chair or recorder writes down
+  what the committee voted, they do not decide it. Wherever a decided status is shown with room for it
+  (the proposal page, the reports, a list row at wide widths), it carries its outcome the way committee
+  reports print it: "Recommended 9–3–1 · 3 Mar 2026" (yes–no–abstain; the national reports print three numbers without naming them, so this order is the
+  app's own and the formatting key of every report states it), "Recommended without objection",
+  "Recommended as amended 11–2–0". `without_objection` records unanimous consent and excludes `tally`
+  and `roll` (a marker with both is treated as `without_objection` unset). `as_amended` is set by the
+  app when the proposal has folded amendments at the time of the decision; the recorder can clear it.
+- **Three kinds of status, by what they do,** which is also how they are drawn (§8, DESIGN.md §3):
+  undecided (a `default` status); decided and in the report (`in_package`, or `enables_fold` for an
+  amendment); decided and not in the report (any other status with `roles`). A proposal the committee
+  does not recommend is settled, not condemned: it is drawn quietly, and it leaves the report's main
+  body for the appendix (§18). Labels stay the organization's own ("Adopted", "Approved" and "Passed"
+  are all in use for the same thing).
+- **Editing and withdrawing follow the vote** (decided 2026-11-12). Until a decision is recorded on a
+  proposal or amendment (a status with `roles`), its author may revise it and may withdraw it, freely,
+  including while it is under discussion and while amendments to it are pending: every revision is kept
+  in the history and shown as "revised" with its date. Once a decision is recorded, the text is
+  **locked**: Edit and Withdraw are not offered to the author, and the Worker refuses them (§13). The
+  text then changes only by an amendment the committee decides, or after **reconsideration**: the
+  chair records a new decision with `reconsiders` naming the earlier one, which returns the item to its
+  kind's `default` status and unlocks it. (Who may move reconsideration is the committee's business;
+  the app records that it happened.) A `personal-token` user is held to the same rule by the app, though
+  GitHub itself would let them push.
+- **A withdrawn proposal can be restored** by its author or the chair while its cycle is open (the
+  Worker reopens the PR); it returns with the status it had. Its history shows both events.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in `members.yml` (§10) when the instance has one, else they are typed. When a roll is present
   the tally is computed from it (`absent` counts toward none of the three) and a stored `tally`
@@ -311,6 +343,15 @@ statuses:
   setup and confirmed when each committee starts, in case the bylaws changed (§11, §15). A
   proposal whose `minority_report` has
   fewer signers shows "Needs N more signers" and is not printed as a minority report (§18).
+  A set may override the organization's rule in its own `config.yml` with the same `minority_report:`
+  key, because one organization's committees can differ (the national LP requires four members of its
+  Platform Committee and two of its Bylaws Committee). In the reports a minority report is printed in
+  its own section after the package, not inline, and the majority proposal carries a line pointing to
+  it (§18).
+  Minority reports are **on by default** (RONR permits them; decided 2026-11-12). An organization whose
+  rules bar them sets `minority_report: { allowed: false, basis: "Bylaws Art. X Sec. Y" }`: the app then
+  offers no way to file or sign one, and a proposal carrying `minority_report` is shown as an ordinary
+  proposal with the note "Minority reports are not permitted (basis)". `allowed` defaults to `true`.
   With a roster (`members.yml`, §10), each signer must be on it; when the `for` proposal has a roll call,
   a signer not recorded as voting against it is flagged, not refused.
 - The build honors a status marker only on a comment authored by the instance's App (listed under `bots`, §10) or by an account whose permission on the repo is `write` or `admin` (`GET /collaborators/{login}/permission`, the highest grant across repo, teams and organization; `maintain` counts as write). `author_association` is not used: GitHub defines MEMBER by organization membership alone, so a read-only member would pass. A marker posted by anyone else renders as an ordinary comment and never enters `statusHistory`. The Worker posts as the App, which is listed; a `personal-token` user must have write permission.
@@ -330,7 +371,17 @@ statuses:
 - **Parent** = the PR's base branch, if it is another proposal's branch. **Depth** = number of
   ancestors (proposal 0, primary amendment 1, secondary 2).
 - **Alternatives** = declared in metadata. Selecting two alternatives together triggers a
-  warning even when their text combines cleanly (4.0 and 4.1 do).
+  warning even when their text combines cleanly (4.0 and 4.1 do). Alternatives are separate,
+  independent proposals, each shown against the current text. The committee **may recommend more than
+  one** of a set of alternatives; the app does not prevent it. A proposal may carry `condition:` in its
+  PR block, one line of plain text printed under its title wherever it is listed and in the reports
+  ("Only if #16 does not pass"); the app displays it and does not evaluate it.
+- **Report order** (decided 2026-11-12). The order in which the package is presented and considered is
+  the committee's to set, by hand: `report_order: ["4", "7", "2"]` in the set's `config.yml`, changed by
+  the chair from the Proposals screen ("Set report order", drag or move up/down). Package proposals not
+  listed follow the listed ones in document order (by the first place each changes), which is also the
+  order when the list is absent. Nothing is ordered automatically by size or kind. Member ranking to
+  inform the order is v1.1 (§17).
 - **Children** = PRs whose base is this proposal's branch.
 
 Selecting a child automatically includes its ancestors (shown as "included via #x").
@@ -513,7 +564,7 @@ type Snapshot = {
   generatedAt: string;
   repo: { owner: string; name: string };
   access: "worker" | "personal-token";       // from librecanon.yml: how members write (§10, §15)
-  minorityReport: { minSigners: number; basis?: string };   // from librecanon.yml; 1 when unset (§5)
+  minorityReport: { allowed: boolean; minSigners: number; basis?: string };   // from librecanon.yml; allowed true and 1 when unset (§5)
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
@@ -531,6 +582,8 @@ type Snapshot = {
       minorityReport?: { for: string; signers: string[] };  // substitutes for proposal `for` (§17)
       baseRef: string; headRef: string; headSha: string;
       parentId?: string; depth: number; alternatives: string[];
+      condition?: string;   // displayed, never evaluated (§5 Relationships)
+      locked: boolean;      // a decision is recorded and not reconsidered: no author edit or withdraw (§5)
       blanks: Record<string, { label: string; candidates: string[] }>;
       body: Array<{ heading: string; text: string }>;   // as written; config.template gives roles
       edits: Record<string, Array<[number, number, string[]]>>;
@@ -590,6 +643,7 @@ type Recorded = {
   date?: string; by?: Person; note?: string;
   tally?: { yes: number; no: number; abstain: number }; ballot?: string;
   roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
+  withoutObjection?: boolean; asAmended?: boolean; reconsiders?: string;   // §5
 };
 type StatusEntry = { status: string } & Recorded;
 
@@ -739,8 +793,10 @@ Decisions of 2026-11-12:
    hidden, `n`/`p` jump between changes). Text is selectable for highlight-to-edit (§9).
 3. **Proposal** `#/<set>/p/<id>` — metadata, justification/problems/notes, its own redline
    (**vs parent / vs current text**), blanks and candidates, amendments with their
-   decisions, alternatives, comments, and actions: Amend, Edit, Comment, Set status,
-   Fold in (statuses with `enables_fold`), Withdraw.
+   decisions, alternatives, its `condition` line and minority report if any, comments, and actions:
+   Amend, Comment, Record the committee's decision (or Set status for an unreserved one), Fold in
+   (statuses with `enables_fold`), Reconsider, and for the author Edit and Withdraw until a decision is
+   recorded, Restore after a withdrawal (§5).
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the screen is labelled with the document's `kind`, e.g. Bylaws or Platform) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
 5. **Join** `#/join` — the permanent-record notice (§10), and in `personal-token` mode the token
@@ -839,9 +895,11 @@ publishes.
 
 ### Status
 
-"Set status" (proposals and amendments alike): pick a status that applies to the kind and that the
+"Record the committee's decision" for a reserved status, "Set status" for an unreserved one (proposals
+and amendments alike): pick a status that applies to the kind and that the
 person's role may record (§5), then
-optionally a note, a tally or a roll call (each member's vote, §5) and a ballot reference; posts
+optionally a note, how it was decided (without objection, a tally of yes / no / abstain counts, or a
+roll call of each member's vote, §5) and a ballot reference; posts
 the status comment and sets the label (§5). Shows who recorded it and when, and the roll when
 there is one. The app records results; it does not run ballots.
 
@@ -1155,6 +1213,18 @@ blank `[[X]]` with candidate "10".
 
 ## 13. Testing and acceptance
 
+- Redline order (§17): where a deletion and an insertion are adjacent, the deletion is rendered first, in
+  the app and in each report format. A changed passage is rendered once, inline (decided 2026-11-12: not
+  as an old block followed by a new block); a test asserts one block per changed passage.
+- Decisions, locking and order (§5, decided 2026-11-12): a marker with `without_objection` and a tally
+  reads as a tally; the outcome line for each form (tally, without objection, as amended); an author's edit
+  and withdraw are accepted before a recorded decision and refused after one, in the app and by the
+  Worker; a `reconsiders` record returns the item to its default status and unlocks it; a withdrawn
+  proposal restores with its earlier status; `report_order` with listed, unlisted and unknown ids
+  (unknown ids are ignored, unlisted follow in document order); two recommended alternatives are
+  accepted; `condition` is displayed as text and never parsed; a set's `minority_report` overrides the
+  organization's, and `allowed: false` hides filing and signing.
+
 - `uv run tools/check_seed.py <seed> <set folder> --fixtures <dir>` regenerates fixtures; run it once
   per set (`seed/lpo-2027.yml` → `fixtures/lpo-2027`, `seed/lp-national-2026-test.yml` →
   `fixtures/lp-national-2026`; exact commands in CLAUDE.md). Vitest loads them and asserts,
@@ -1329,6 +1399,7 @@ cloudflare:          # worker mode: identifiers, not secrets; the deploy passes 
 dev: false           # optional: true only for a dev/test instance (see Dev/test instance)
 easter_eggs: true    # optional: false turns them off (§8)
 minority_report:     # optional: the organization's rule for committee minority reports (§5)
+  allowed: true      # default true (RONR permits them); false only where the organization's rules bar them
   min_signers: 1     # default 1: RONR sets no minimum
   basis: RONR        # where the number comes from: a bylaws citation, or the parliamentary authority
 ```
@@ -1656,6 +1727,49 @@ v1:
   (§5); one that comes out `empty` is suggested for closing as "already adopted".
 - Identity: real sign-in and roles for every member (§10), which the national committee needs.
 
+### Practice this follows: the national Platform Committee (reviewed 2026-11-12)
+
+From the committee's public lists (2022, 2026), the 2024 Bylaws Committee list, the 2022, 2024 and 2026
+Platform reports, and the national Bylaws and Convention Rules. No public 2024 Platform list was found, and
+some threads were read only in part, so treat this as a sample of practice, not a survey. National
+numbers below are LP-specific and belong in an instance's configuration, never in the engine.
+
+- **Votes are the committee's and are printed as tallies.** Reports show "Adopted 9-3-1 3/3/22",
+  "Approved 11-1", "Approved as amended 11-2-0", "Adopted Without Objection 1/30/22"; the words Adopted,
+  Approved and Passed are used for the same thing. Votes are taken in meetings and by email ballot
+  (numbered by the secretary, open seven days, majority of votes cast, replies to the whole list). Reports
+  print counts, not names. → §5: recorded decisions, counts without names, `without_objection`,
+  `as_amended`, configurable labels.
+- **Rejected proposals drop out quietly;** there is no "failed" label in the reports. → §5 three kinds of
+  status; §8 the quiet chip.
+- **Authors revise ("v2") and withdraw informally before a vote; after a vote, change needs
+  reconsideration.** A withdrawn proposal has been revived. → §5 editing and withdrawing follow the vote;
+  restore.
+- **Alternatives are independent proposals** flagged in words ("if proposal 16 does not pass"), each shown
+  against current text, with a standing note that the report does not account for other proposals; the
+  committee recommends several on one plank. → §5 `condition`, no bar on recommending alternatives.
+- **The committee sets the order of consideration itself** (Convention Rule 5.2), in practice by members
+  scoring items and the secretary averaging. → §5 `report_order` by hand; member ranking in v1.1.
+- **Minority reports:** four or more Platform Committee members (two for Bylaws and Rules), printed in a
+  separate section or supplement. → §5 per-set `minority_report`, own section in the report.
+- **Report format:** current wording / proposed amendment / if adopted will read; rationale (Problem /
+  Solution / Benefits in 2026, which a set's `template:` can express); additions blue and underlined,
+  deletions red and struck; a header stating the vote each kind of change needs. → §18, §8 redline colours.
+- **Where it hurts:** the exact wording scattered across emails, numbered report drafts passed as
+  attachments, unhighlighted fixes slipping in, votes whose state nobody can find, several tools at once.
+  These are what the proposal page, the history and the recorded decision exist to remove.
+- **Struck text comes before added text.** The 2026 report states "Where possible, strikeouts precede
+  additions." → §6: wherever a deletion and an insertion meet, on screen and in every report, the
+  deletion is shown first. A test asserts it (§13).
+- **Carried-over proposals name their origin** ("This was Proposal 9 from the 2024 Platform Committee").
+  → `origin:` (§5) is printed under the title on the proposal page, in its list row's meta line and in
+  the report.
+- **Already covered:** changes after publication go out as supplements (§18 editions, `supplement-1`).
+- **Seen, not yet decided (for the statuses session, HANDOFF):** cosponsors as a gate on late proposals,
+  and a cutoff after which only items already noticed are in order.
+- **Not adopted from practice:** second-degree amendments were not seen, but RONR allows them and they stay
+  (§5). Seating alternates and in-app ballots remain v1.1.
+
 v1.1:
 - **Floor sequence** view: apply the package in report order and show, after each adoption,
   which later proposals still apply cleanly — what delegates face when an earlier proposal
@@ -1682,7 +1796,7 @@ v2:
 
 | Document | Reader | Contents |
 |---|---|---|
-| **Committee Report** | delegates, members | Front matter from `reports/<set>/<cycle-slug>/front.md` (cover letter, committee members, process summary); formatting key; thresholds; the package in report order, each proposal with computed section tags, template sections, proviso, marked text, committee vote (latest status record with tally), minority reports; **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
+| **Committee Report** | delegates, members | Front matter from `reports/<set>/<cycle-slug>/front.md` (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the latest decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section; **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
 | **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. |
 | **Composite** | delegates | Each document as it would read if the whole package passed: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. Refuses while the package has a hard conflict and lists the conflicts; where the package holds alternatives, the publisher picks one per pair for the composite and the choice is printed in its header. |
 

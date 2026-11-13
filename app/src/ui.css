@@ -141,7 +141,9 @@ button:not([class]) {
     --nav-h: calc(3.5rem + env(safe-area-inset-bottom));
   }
   .app-bar {
-    position: static;
+    /* Not static: the bar's view-transition-name is a stacking context, and the fixed
+       nav inside it must paint above the positioned rows that follow it. */
+    position: relative;
     justify-content: space-between;
   }
   .set-name {
@@ -171,6 +173,14 @@ button:not([class]) {
   }
   .nav svg {
     display: block;
+  }
+  .nav a {
+    position: relative;
+  }
+  .nav .count {
+    position: absolute;
+    top: var(--s-2);
+    left: calc(50% + var(--s-1));
   }
   body {
     padding-bottom: var(--nav-h);
@@ -281,10 +291,13 @@ button:not([class]) {
   background: var(--gold);
   color: var(--on-gold);
 }
-.chip.is-solid {
-  border-color: transparent;
-  background: var(--ink);
-  color: var(--paper);
+.chip.is-decided {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.chip > .vote {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 .chip.is-warn {
   border-color: transparent;
@@ -421,12 +434,28 @@ label.chip:has(:checked) {
 .toolbar .spacer {
   flex: 1;
 }
+.toolbar .input {
+  flex: 0 1 20rem;
+  min-width: 0;
+}
+@media (width < 48rem) {
+  .toolbar .spacer {
+    display: none;
+  }
+  .toolbar .input {
+    flex-basis: 100%;
+  }
+}
 /* A strip that scrolls sideways inside itself, never the page. */
 .scroll-x {
   display: flex;
   gap: var(--s-2);
+  max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.scroll-x > * {
+  flex: none;
 }
 
 /* ---- Proposal rows ---- */
@@ -541,7 +570,7 @@ label.chip:has(:checked) {
   padding-left: 3.5rem;
 }
 .row.is-compact {
-  grid-template-columns: 2.25rem 3rem minmax(0, 1fr);
+  grid-template-columns: 2rem 2.75rem minmax(0, 1fr);
   grid-template-areas: "check id title" ". . meta";
   padding-block: var(--s-2);
   border: 0;
@@ -597,6 +626,17 @@ label.chip:has(:checked) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (width < 40rem) {
+  .tray {
+    flex-wrap: wrap;
+  }
+  .tray .summary {
+    flex-basis: 100%;
+  }
+  .tray .summary + .btn {
+    margin-left: auto;
+  }
 }
 @starting-style {
   .tray {
@@ -680,6 +720,17 @@ label.chip:has(:checked) {
   color: var(--ink-2);
   margin-right: var(--s-2);
 }
+@container (width >= 48rem) {
+  .doc h3 {
+    position: relative;
+  }
+  .doc h3 > .num {
+    line-height: inherit;
+    position: absolute;
+    right: 100%;
+    margin-right: var(--s-3);
+  }
+}
 
 .doc ins,
 .doc del {
@@ -716,7 +767,7 @@ label.chip:has(:checked) {
   color: var(--ink-2);
 }
 /* Wide: notes move into a margin column beside the text. */
-@container (width >= 64rem) {
+@container (width >= 52rem) {
   .doc .hunk {
     max-width: none;
     display: grid;
@@ -747,10 +798,11 @@ label.chip:has(:checked) {
 
 .gap {
   display: flex;
+  width: 100%; /* a button shrinks to its content even as display:flex */
   align-items: center;
   gap: var(--s-3);
   margin-block: var(--s-4);
-  color: var(--ink-3);
+  color: var(--ink-2);
 }
 .gap::before,
 .gap::after {
@@ -863,6 +915,16 @@ dialog.sheet > footer {
     margin: auto 0 0;
     border-radius: var(--r-2) var(--r-2) 0 0;
   }
+  /* Decorative grab bar, 36 x 4 px, centred above the header. */
+  dialog.sheet::before {
+    content: "";
+    display: block;
+    width: 2.25rem;
+    height: 0.25rem;
+    margin: var(--s-2) auto 0;
+    border-radius: var(--r-pill);
+    background: var(--line-strong);
+  }
 }
 
 [popover].menu {
@@ -937,7 +999,7 @@ dialog.sheet > footer {
   display: block;
   height: 1em;
   border-radius: var(--r-1);
-  background: var(--sunken);
+  background: var(--line); /* --sunken is invisible on dark paper */
   animation: appear var(--d-2) 150ms both;
 }
 .skeleton.is-title {
