@@ -136,7 +136,9 @@ loud "rejected" look and no red status.
 at ≥ 40rem): the label, then the outcome in tabular numerals inside the same chip, yes–no–abstain
 with en dashes: “Recommended 9–3–1”, “Recommended · without objection”, “Recommended as
 amended 11–2–0”. The date goes in the meta line or timeline, not the chip. Below 40rem the
-chip shows the label alone.
+chip shows the label alone. The “without objection” and “as amended” forms are not built:
+they need the `without_objection` and `as_amended` fields from broker Slice C (HANDOFF.md).
+Do not stub them in a UI slice.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -298,6 +300,7 @@ the whole row where a row is selectable.
 ```
 
 - Grid: check (44 px hit area) | id (3.5rem) | title + meta | status | indicators.
+  The id is plain text; the title is the row's one link to the proposal.
 - Title: serif 600 `--t-body`→`18px`, `--ink`, a link; wraps to at most two lines.
 - Meta line: sans `--t-small` `--ink-2`, items joined by “ · ”. Location first (Art./§ or
   plank), then proposer, then relations (“amends #4”, “alternative to #7”), then procedure
@@ -354,6 +357,8 @@ button, Esc closes, focus returns to the opener.
 the person menu, Export menu and the highlight-to-edit bubble. Anchor positioning is
 progressive enhancement; without it the popover centres at the bottom on phones and sits
 under its button on desktop (position it in JS from the button's rect, 10 lines, no library).
+Phone here is < 48rem, the same breakpoint as the sheet. (The chip's vote hides at 40rem, §3:
+that one is about room in a list row, not the phone layout, and is deliberately different.)
 
 **Toast `.toast`**: bottom centre (above the phone nav), `--ink` ground, `--paper` text,
 `--r-2`, one line, 6 s, `role="status"`. Copy confirmations say what was copied (“Link copied”).

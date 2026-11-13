@@ -258,7 +258,7 @@ statuses:
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
   - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true, roles: [chair] }
   - { id: rejected, label: Rejected, applies_to: [amendment], roles: [chair] }
-  - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true }
+  - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true, roles: [chair] }
 ```
 
 - `applies_to`: a proposal is a PR based on `main`, an amendment one based on a proposal.
@@ -274,7 +274,8 @@ statuses:
   (§19); it is not the kind's `default`, which is where a new PR starts.
 - A status may be **reserved**: `roles: [chair]` on its definition means only that role may
   record it (§10). Without `roles`, any `member` or `chair` may. LPO reserves `recommended`,
-  `not-recommended`, `adopted` and `rejected` for the chair.
+  `not-recommended`, `adopted`, `rejected` and `ratify` for the chair: every status that decides
+  something or puts a proposal in the package is reserved.
 - Setting a status posts a comment (by the instance's App, or the person's own account in `personal-token` mode, §10): a `<!-- status ... -->`
   marker, versioned like the PR block (§15), holding the `Recorded` fields (§7), then a
   readable line.
@@ -1358,7 +1359,7 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 
 | | Engine repo (one) | Instance repo (one per organization) |
 |---|---|---|
-| Owner | Neutral owner (open question) | The organization |
+| Owner | `LPOregon/librecanon` (decided 2026-11-12) | The organization |
 | Holds | App source, Worker script, snapshot script, tools, instance template, docs | `librecanon.yml`, `members.yml`, `texts/`, the deploy and editions workflows |
 | Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + bundled `build-snapshot.js`) and its SHA-256 | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | branches + PRs, as §5 |
@@ -1678,7 +1679,6 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
 ## 16. Open questions
 
 - the App's name; who holds admin.
-- Engine repo owner: the header proposes `LPOregon/librecanon`, §15 says a neutral owner.
 - How CI recognises a production instance, for the check that rejects `dev: true` on one (§15,
   Dev/test instance).
 - Whether a request to the Worker fits Cloudflare's free plan (10 ms of compute, 50 outgoing
@@ -1789,8 +1789,9 @@ numbers below are LP-specific and belong in an instance's configuration, never i
   → `origin:` (§5) is printed under the title on the proposal page, in its list row's meta line and in
   the report.
 - **Already covered:** changes after publication go out as supplements (§18 editions, `supplement-1`).
-- **Seen, not yet decided (for the statuses session, HANDOFF):** cosponsors as a gate on late proposals,
-  and a cutoff after which only items already noticed are in order.
+- **Seen and declined (decided 2026-11-13):** cosponsors as a gate on late proposals, and a cutoff after
+  which only items already noticed are in order. Neither is built: the chair's `report_order` and
+  decisions already cover it. Revisit only when an organization asks.
 - **Not adopted from practice:** second-degree amendments were not seen, but RONR allows them and they stay
   (§5). Seating alternates and in-app ballots remain v1.1.
 

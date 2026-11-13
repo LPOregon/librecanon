@@ -5,7 +5,7 @@
 
   /** Pin an open native popover under its invoker (DESIGN §7: rect math, no library). Phones use CSS (bottom centre). */
   function place(node: HTMLElement): void {
-    if (matchMedia("(width < 40rem)").matches) return;
+    if (matchMedia("(width < 48rem)").matches) return;
     const btn = document.querySelector(`[popovertarget="${node.id}"]`);
     const r = (btn as HTMLElement | null)?.getBoundingClientRect();
     if (!r) return;
