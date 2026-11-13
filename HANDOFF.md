@@ -1,7 +1,8 @@
 # Handoff — LibreCanon
 
 State at 2026-11-12. Broker steps 1-3 are built, merged and proved on the sandbox (comment endpoint,
-members file, GitHub App token); next is Slice A below (step 4). The operator commits; agents never do.
+members file, GitHub App token) and Slice A of step 4 is merged; the broker's next slice is B. The UI overhaul
+runs alongside: slices 0 and 1 done, slice 2 next (see "UI overhaul"). The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, fixtures regenerate with no diff.
 
 ## Where things stand
@@ -106,7 +107,8 @@ do not change SPEC.md or decide design questions: write the question at the end 
 coding a slice, read SPEC §5, §7 (the reader), §10 and the code named in the slice, then reply with a short plan and
 wait for the reviewer. When done, report: files changed, tests added, anything you were unsure of.
 
-Slice A (real GitHub behind the two stubs in `worker/index.ts`): new `worker/proposals.ts` with
+Slice A (DONE 2026-11-12, engine `9aabc1d`, proved on the sandbox: chair comment 201 as the App, wrong set 404,
+non-PR 404) (real GitHub behind the two stubs in `worker/index.ts`): new `worker/proposals.ts` with
 `proposalSet(cfg, number)` and `postComment(cfg, number, text)` built on `repoFetch`. `proposalSet` returns the set
 id a PR belongs to, or null when it is not a proposal of this instance (a fork, a closed or merged PR, an unknown
 branch prefix, or a PR number that is not a PR). Reuse how `core/read.ts` decides a PR belongs to a set (branch
@@ -117,47 +119,111 @@ Reviewer checklist (the expensive model checks each): a PR from another set retu
 error; the set comes from the repo's config, not from the request; no arbitrary path reaches `repoFetch`; bundle
 still builds; no new dependency.
 
+Slice B: `POST /api/status` (set a status, or record the committee's decision). Design decided 2026-11-12; SPEC §9
+Status (last paragraph) and §5 Status and committee decisions are the rules. Read `app/src/core/api.ts` `setStatus`
+(the personal-token version), `core/harness.ts` around `statusHistory` (how the reader honors a marker) and Slice A.
+
+1. **Lookup returns more than the set.** Replace `proposalSet(cfg, number): string | null` with
+   `proposal(cfg, number)` returning `{ set, kind, open, labels, statuses } | null`, same calls as now:
+   - `kind`: base ref `main` is `"proposal"`; a base ref that starts with the same set's prefix is `"amendment"`;
+     any other base is `null` (not a proposal of this instance).
+   - `open`: `state === "open"` and not merged. `labels`: the PR's label names.
+   - `statuses`: the matched set's `statuses:` from the `config.yml` already fetched. Each entry needs an `id`
+     matching `/^[a-z0-9-]+$/`, an `applies_to` array of `"proposal"`/`"amendment"`, and optional `roles` (array of
+     strings); any malformed entry or a missing list throws (fail closed, 502). Do not import `core/admin.ts`.
+   - `Deps.github.proposalSet` becomes `proposal`; the comment endpoint compares `p?.set` and still allows closed PRs.
+2. **Marker builder moves to a Worker-safe module.** New `core/statusRecord.ts` (imports only `js-yaml`) holding
+   `buildStatusComment` and `labelSyncOps`, moved from `api.ts`; `api.ts` re-exports both so its callers do not change.
+   In the builder: `dump(data, { lineWidth: -1 })` (no folded lines), and throw when `by` fails `isSafeName` or when
+   `note`/`ballot` contains a line break, `<!--` or `-->` (a `-->` would close the marker early).
+3. **Endpoint** `POST /api/status {set, number, status, date?, note?, tally?, ballot?}`, same order and helpers as
+   `comment`. Extra rules, each a refusal with its own test:
+   - role for the set must be `member` or `chair` (`MAY.status`), else 403 `forbidden`;
+   - lookup null or another set → 404; not `open` → 409 `closed`;
+   - `status` not in `statuses` or not applying to `kind` → 400 `bad-status`; the status has `roles` and the caller's
+     role is not in it → 403 `reserved`;
+   - `date`: `YYYY-MM-DD`, a real calendar date (round-trips through `Date.UTC`), not after today UTC + 1 day; absent →
+     today UTC. Inject the clock (`handle(request, deps, now = new Date())`) so tests fix it;
+   - `note` ≤ 500 chars, `ballot` ≤ 100: non-empty, one line, no `<!--` or `-->`;
+   - `tally`: an object with exactly `yes`, `no`, `abstain`, each an integer 0–1000;
+   - `by` is `member.name`; the request cannot send it (unknown key → 400).
+   Then post `buildStatusComment(status, {date, by, note, tally, ballot})` with `postComment`, then the labels.
+   Comment fails → 502. Label step fails → 201 `{ ok: true, labelSynced: false }` (the comment already stands);
+   success → 201 `{ ok: true }`.
+4. **Labels.** `syncLabels(cfg, number, add, remove)` in `proposals.ts`: `POST /issues/{n}/labels {labels: add}`, then
+   `DELETE /issues/{n}/labels/{encodeURIComponent(name)}` for each, a 404 on delete counted as done. The names come
+   from `labelSyncOps(p.labels, status)`: the PR's own labels and a config status id, never request text. Wire into
+   `deps` in `index.ts`.
+5. **Not in B** (Slice C, with the reader): `without_objection`, `as_amended`, `reconsiders`, `roll`. Refuse them as
+   unknown keys for now.
+
+Tests: every refusal above; an `alternate` refused; a `member` setting an unreserved status 201; a `member` on a
+reserved one 403; a `chair` on it 201; an amendment status on a proposal 400; a closed and a merged PR 409; a base
+ref of another set or a random branch → not a proposal; a malformed `statuses` list → 502; bad dates (`2026-02-30`,
+two days ahead, `2026-1-5`); `-->` and a line break in `note`; the marker parses back with `parseStatusComment` and
+the reader's `toStatusEntry` (in `core/harness.ts`, export it) honors it as the App; label failure → `labelSynced: false`; label names encoded in the
+path.
+
+Reviewer checklist: the kind and statuses come from the repo, never the request; no request text reaches a URL
+path; a member cannot record a reserved status by any field combination; the marker cannot be closed or extended
+from `note`/`ballot`; comment endpoint behavior unchanged (Slice A tests still pass); bundle builds; no new
+dependency. Sandbox probe after review: member and chair statuses on #22 (an amendment) and a proposal, a reserved
+status as a member, a status on a closed PR, then delete the probe comments and reset the labels.
+
+Later slices, not designed yet: C = decision fields + reader + lock rule (§5 "Editing and withdrawing follow the
+vote", §13); authorship DECIDED 2026-11-12 (SPEC §10 Authorship): propose writes `proposer_id` (the author's members.yml
+fingerprint) in the PR block; edit and withdraw compare the caller's fingerprint to it; the chair may withdraw and
+restore on the author's behalf. Propose is the slice that introduces the field.
+
 ## UI overhaul (decided 2026-11-12): read this first if you are building a UI slice
-The current UI is unstyled structure and is being rebuilt. **`docs/design/DESIGN.md` is the authority**; read
-all of it, then open `app/design.html` in the dev server. Done by Fable 2026-11-12: DESIGN.md, a new
-`app/src/tokens.css` (old token names kept as aliases), `app/src/ui.css` (shared classes, imported in `main.ts`),
-`app/design.html`, SPEC §2/§8 and CLAUDE.md. **Not yet done: nothing in `app/src/**/*.svelte` has been converted,
-the fonts are not installed (text falls back to Georgia/system-ui), and none of it has been viewed in a browser or
-run through the tests.** Decisions: design quality outranks the slow-device concessions; LP colours (gold
-`#fed000`, gray `#56565a`, black `#231f20`) in one `--brand-*` block; serif for rule text, sans for the interface;
-desktop + tablet + phone, no projector effort; layout and interaction are in scope, core logic is not.
+The UI is being rebuilt screen by screen. **`docs/design/DESIGN.md` is the authority**; read all of it, then
+open `app/design.html` in the dev server (the rendered reference; copy its markup and class names).
+`app/src/tokens.css` holds the tokens, `app/src/ui.css` the shared classes, `app/src/fonts.css` the two
+self-hosted fonts. Decisions: design quality outranks the slow-device concessions (SPEC §2, §8); LP colours in one
+`--brand-*` block; serif for rule text, sans for the interface; desktop, tablet and phone, no projector effort;
+layout and interaction are in scope, core logic is not.
 
-Rules for the builder are DESIGN.md §12 (plan first, one slice then stop, screenshots at three widths in both
-themes and look at them, tests + build + e2e, never commit). Slices, in order:
+Rules for the builder are DESIGN.md §12: plan first and wait; one slice then stop; screenshots at 390, 820 and
+1440 in both themes, **opened and looked at**, saved to the session scratchpad; tests, build and e2e; never commit.
+Execute a slice's plan inline in one session (no subagent per task: the slices are sequential and mostly one file).
 
-0. **DONE 2026-11-12 (Sonnet, reviewed by Fable from screenshots): fonts self-hosted via `app/src/fonts.css`
-   (Latin only, 149 KB woff2), reference page rendered and corrected at 390/820/1280/1440 in both themes,
-   contrast and 360px tests added (26 e2e pass), JS 80.8 KB gz, CSS 6.6 KB gz. Margin notes appear when the
-   document container is >= 52rem. Original brief follows.** Foundations. `npm view` then install `@fontsource-variable/source-serif-4` and
-   `@fontsource-variable/schibsted-grotesk` (dev deps); import the Latin weight-axis CSS in `main.ts`; confirm the
-   family names match `--serif`/`--sans` in `tokens.css`; tune the fallback `size-adjust` values until the swap
-   does not move text; replace the Google Fonts link and the family override in `design.html` with the same
-   imports; check `design.html` at 390/820/1440 in both themes and fix anything in `ui.css` that looks wrong
-   there before any screen is built on it (it was written without being rendered). Add to `e2e/design.spec.ts`:
-   a contrast check (≥ 4.5) for ink, ink-2, ins and del pairs in both themes, and the no-horizontal-scroll check
-   at 360 on every route. Report woff2 bytes and gzipped JS/CSS.
-1. **Shell** (DESIGN §6): `App.svelte` gets the app bar, nav (bottom on phones), skip link, skeletons, failure
-   and offline blocks, set picker, `NotFound`; SVG favicon; view transitions around the route store update.
-2. **Shared components** (DESIGN §5, §7): `Icon.svelte`; `StatusChip` takes the status definition and applies the
-   §3 mapping; `IdChip`, `ProcBadge`, `BehindBadge`; segmented control, toast, dialog/sheet and popover helpers.
-3. **Proposals** (§7 Row, Tray; §8), including the location label, the section/plank filter and search (SPEC §5, §8).
+State at 2026-11-12: slices 0 and 1 done. Shell, set picker, Not found, loading and failure states are
+converted; **every other screen still has its old markup** and looks plain until its slice.
+
+Done:
+0. Foundations (Sonnet; Fable reviewed screenshots). Fonts Latin-only, 149 KB woff2; reference page corrected at
+   four widths in both themes; contrast and 360px tests in `e2e/design.spec.ts`. Margin notes appear when the
+   document container is >= 52rem.
+1. Shell (Sonnet; not reviewed by Fable beyond four sampled screenshots). 30 e2e pass, JS 82.5 KB gz. Route
+   changes go through `setRoute` in `core/state.ts` (view transition, plain callback). Left open on purpose:
+   Reports has no nav entry until M3 builds the screen; the rate-limit block is untested against a live 429 until
+   live mode exists (broker step 5); the Admin link and person menu gate on joined state until slice 9.
+
+To build, in order:
+2. **Shared components** (DESIGN §5, §7): `Icon.svelte` (move the nav's inline SVGs into it); `StatusChip` takes
+   the status definition and applies the §3 mapping, with the vote inside a decided chip; `IdChip`, `ProcBadge`,
+   `BehindBadge`; segmented control, toast, dialog/sheet and popover helpers. Also: Not found becomes the Nolan
+   Chart (DESIGN §8 "Not found"; replaces the photo, deletes `nolan.jpg`, obeys `easter_eggs: false`, update the
+   tests in `rendering.spec.ts` and `shell.spec.ts`); and fix the phone app bar's set name (one line, ellipsis, no
+   underline; it wraps to two lines today).
+3. **Proposals** (§7 Row, Tray; §8), including the location label, the section/plank filter and search (SPEC §5,
+   §8). Rename `old-row` back as part of the conversion (see Traps).
 4. **`Redline.svelte`** (§7 Document, Redline): hunks, margin notes, blanks, conflicts, collapsed gaps. This
    slice changes rendering, not only styling: `wordDiff` today emits two stacked blocks (`.diff-old` then
-   `.diff-new`); it becomes one inline paragraph, deletion before insertion (decided 2026-11-12). Update the
-   e2e tests that look for the two blocks. Fable builds or closely reviews this slice.
+   `.diff-new`); it becomes one inline paragraph, deletion before insertion. Update the e2e tests that look for
+   the two blocks. Fable reviews this slice's screenshots.
 5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working.
-6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin.**
+   Fable reviews this slice's screenshots.
+6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
 
-Reviewer (Fable or Sonnet) checks each slice against DESIGN §12's checklist **by looking at the screenshots**,
-not by reading the diff alone. A design question the guide does not answer goes to the user; the answer is then
-written into DESIGN.md, and `ui.css`/`design.html` are updated with it.
+Slices 6-9 draw only what the code already does. The rules under "Decided 2026-11-12, specified, not built"
+(decision dialog, locking, report order, minority reports, condition and origin lines) are designed in DESIGN §8
+but need core and Worker work first; do not build their screens ahead of that.
+
+Review: the operator looks at each slice in the browser. A design question the guide does not answer goes to the
+user; the answer is written into DESIGN.md, and `ui.css`/`design.html` are updated with it.
 
 ## Threat-model notes from Fable (in progress, 2026-11-11): where each lands
 1. Fold merges a PR into its base: the fold endpoint (step 4) must refuse any PR whose base is `main`.
@@ -195,13 +261,13 @@ GitHub App, created with `tools/create_github_app.py`. Do not put a custom-domai
 `app/wrangler.toml` (the sandbox deploys from it too); it goes in prod's own deploy. Order for the domain: Access
 application for the hostname first, then the route with that application's `POLICY_AUD`.
 
-## Order of work (as of 2026-11-11, end of day)
+## Order of work (as of 2026-11-12)
 1. DONE: code cleanup to match the spec.
 2. DONE: threat-model redo (decisions at the bottom of this file).
 3. IN PROGRESS: build the write broker on the sandbox (steps 1-3 done; step 4 in slices, see above); measure the
    free-plan limits (SPEC §16). Cheaper model builds, Sonnet or Fable reviews; design questions to Fable.
-4. IN PROGRESS (moved ahead of the rest of step 3 on 2026-11-12): UI overhaul, see "UI overhaul" above; guide
-   written, slices 0-10 to build.
+4. IN PROGRESS (alongside step 3 since 2026-11-12): UI overhaul, see "UI overhaul" above; slices 0-1 done,
+   2-10 to build.
 5. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 ## Waiting on the human
@@ -227,8 +293,15 @@ written; **no code reads any of it yet**, and the fixtures and both snapshot bui
 - `report_order` in the set's `config.yml`, set by the chair by hand; no automatic ordering.
 - Minority reports: on by default, `allowed: false` to bar them, per-set override, own section in the report.
 - Report shows current / proposed / will-read texts per proposal.
+- `origin:` printed under the title of a carried-over proposal (page, row, report); struck text before added
+  text everywhere; tallies read yes–no–abstain and each report's key says so.
+- Not decided, for the statuses session (Waiting on the human, 5): cosponsors, and a cutoff for new business.
 
 ## Traps
+- `ui.css` is global, so its class names (`.row`, `.conflict`, `.chip`, `.label`, `.meta`, `.id`, `.note`, `.gap`,
+  `.title`, `.status` ...) hit any unconverted screen that happens to use the same name. That garbled Proposals
+  after slice 0; the old classes there and in `Redline.svelte` are renamed `old-row` and `old-conflict` until
+  their slices. Before adding a class to `ui.css`, grep the unconverted screens for it.
 - Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.
 - `npm run typecheck | tail` masks failures; check the real exit code (`set -o pipefail`).
 - vite preview holds its port; kill it before Playwright runs.

@@ -208,6 +208,7 @@ id: "4.1"
 set: lpo
 cycle: "2027"
 proposer: Jane Doe          # written by the Worker from the member's sign-in (§10)
+proposer_id: 9f2c…          # written by the Worker: the author's `id` in members.yml (§10, Authorship)
 alternatives: ["4.0"]       # optional; must be symmetric
 condition: "Only if #16 does not pass"   # optional; one line, displayed, never evaluated (Relationships)
 report_number: "10"         # optional; position in a report, sorted naturally (§17)
@@ -848,6 +849,10 @@ an instance can disable them with `easter_eggs: false` in `librecanon.yml`.
 - **Voluntary exchange.** When a selection of five or more proposals combines with no hard
   or soft conflicts, the status chip reads "Combined cleanly: no coercion required" instead
   of "Combined cleanly".
+- **Off the chart.** The not-found page reads "You're off the chart." over a small original drawing of
+  the Nolan Chart with a point outside it, credited "after David Nolan (1943–2010), who founded the
+  Libertarian Party in 1971" (decided 2026-11-12; replaces the photograph). With `easter_eggs: false` it
+  is a plain "Page not found".
 
 No partisan jabs at named people or parties; nothing that appears in anything a committee
 publishes.
@@ -902,6 +907,12 @@ optionally a note, how it was decided (without objection, a tally of yes / no / 
 roll call of each member's vote, §5) and a ballot reference; posts
 the status comment and sets the label (§5). Shows who recorded it and when, and the roll when
 there is one. The app records results; it does not run ballots.
+Through the Worker (decided 2026-11-12): only on an open PR (a withdrawn, cycle-closed or folded one is
+refused; restore comes first); `by` is the member's assigned name, never sent by the app; `date` is the
+decision date, which the app may send (a real `YYYY-MM-DD`, at most one day ahead for time zones) and
+which defaults to the day of recording (UTC). Text copied into the marker (`note`, `ballot`) is one line
+and contains neither `<!--` nor `-->`. The label follows the comment; if the label step fails the status
+still stands (the reader takes it from the comments) and the member is told the label was not updated.
 
 ## 10. Access and security
 
@@ -1120,6 +1131,16 @@ What a record's name rests on depends on who wrote it to GitHub.
 - **Commits are never evidence.** A commit's author and committer names and emails are typed by
   whoever makes the commit. The Worker writes the member's name into the commit message
   ("proposed by X via LibreCanon"); a proposal's commit history is shown as claims.
+- **Authorship** (decided 2026-11-12). Edit and withdraw are the author's (and restore the author's or
+  the chair's, §5), so the Worker must know who the author is. A display name cannot say: the chair
+  may rename a member, and names are not unique. When the Worker creates a proposal or amendment it
+  writes `proposer_id` in the PR block, the author's fingerprint `id` from `members.yml`, and treats
+  as the author only a caller whose fingerprint equals it, on a body the App last edited (above). The
+  fingerprint is already in the repo in `members.yml` and cannot be tested against an email without
+  the Worker's key, so writing it exposes nothing new. A member whose email changes gets a new
+  fingerprint and loses authorship; the chair may withdraw and restore any proposal of their set on
+  the author's behalf. The reader does not display `proposer_id`. In `personal-token` mode the author
+  is the PR's GitHub account, compared by numeric `id`.
 - **Lookup.** The build resolves each distinct account once (`GET /users/{login}` returns
   `name`, `type` and `id`; `name` is empty when unset).
 - **PR bodies are editable** on GitHub by anyone with write access to the repo (owners and
@@ -1263,7 +1284,10 @@ blank `[[X]]` with candidate "10".
 - Write broker (§10): the sign-in validator (every refusal: no token, wrong algorithm including
   `none`, unknown key, bad signature, altered payload, wrong issuer, wrong audience, expired, no
   email, missing configuration); role checks per operation and per set (an `alternate` may only
-  comment; a `member` cannot record a reserved status; a chair cannot change another set, assign
+  comment; a `member` cannot record a reserved status; a status that does not apply to the PR's kind, or
+on a PR that is not open, is refused; edit and withdraw are refused to a caller whose fingerprint is not
+the PR's `proposer_id` (a chair may withdraw and restore), and to anyone when the body's last editor is not
+the App; a chair cannot change another set, assign
   a chair or grant admin); the email fingerprint (same email in any letter case matches, another
   key does not); a write to a path outside the set's branches is refused; a request without a
   same-origin `Origin`, without a JSON body, with an unknown field, with `<!--` in its text, or naming a

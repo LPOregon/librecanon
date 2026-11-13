@@ -104,7 +104,7 @@
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; ")}
-  <li class="row">
+  <li class="old-row">
     <label>
       <input type="checkbox" checked={checked.has(p.id)} disabled={isWithdrawn(p)} onchange={() => toggle(p.id)} />
       <IdChip id={p.id} />
@@ -192,16 +192,16 @@
     padding: 0;
     margin: 0 0 var(--space-2);
   }
-  .row {
+  .old-row {
     padding: var(--space-1) 0;
     border-top: 1px solid var(--border);
   }
-  .row > label {
+  .old-row > label {
     display: flex;
     gap: var(--space-1);
     align-items: flex-start;
   }
-  .row input[type="checkbox"] {
+  .old-row input[type="checkbox"] {
     width: 1.5rem;
     height: 1.5rem;
     margin-top: 0.125rem;

@@ -15,12 +15,24 @@ export const rateLimit = atom<Limits>({ remaining: 5000, resetAt: 0, blockedUnti
 
 let started = false;
 
+/** Set the route inside a same-document view transition when the browser
+ *  supports it; otherwise a plain set. Reduced motion is handled in CSS
+ *  (ui.css disables view-transition animation), so no JS check is needed.
+ *  No tick() here: core never imports Svelte; the transition captures the
+ *  microtask-flushed DOM update on its next frame. */
+export function setRoute(next: Route): void {
+  type Doc = Document & { startViewTransition?: (cb: () => void) => void };
+  const d = globalThis.document as Doc | undefined;
+  if (typeof d?.startViewTransition === "function") d.startViewTransition(() => route.set(next));
+  else route.set(next);
+}
+
 /** Boot the app once: route tracking and snapshot load. */
-export function init(): Promise<void> {
-  if (started) return Promise.resolve();
-  started = true;
-  route.set(parseHash(window.location.hash || "#/"));
-  window.addEventListener("hashchange", () => route.set(parseHash(window.location.hash || "#/")));
+ export function init(): Promise<void> {
+   if (started) return Promise.resolve();
+   started = true;
+   route.set(parseHash(window.location.hash || "#/"));
+  window.addEventListener("hashchange", () => setRoute(parseHash(window.location.hash || "#/")));
   return loadSnapshot().then((snap) => {
     setInstanceRepo(snap.repo.owner, snap.repo.name);
     snapshot.set(snap);

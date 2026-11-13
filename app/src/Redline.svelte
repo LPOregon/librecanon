@@ -80,7 +80,7 @@
 
 {#snippet changedSegment(seg: Changed)}
   {#if seg.kind === "conflict"}
-    <div class="conflict">
+    <div class="old-conflict">
       <div>Conflict over base lines {seg.base[0] + 1}–{seg.base[1]}:</div>
       {#each base.slice(seg.base[0], seg.base[1]) as l, i (`b${i}`)}
         <div>{fillBlanks([l], picks)[0]}</div>
@@ -177,7 +177,7 @@
   .hunk-id {
     margin-right: 0.4em;
   }
-  .conflict {
+  .old-conflict {
     border: 1px solid currentColor;
     margin: 0.5em 0;
   }

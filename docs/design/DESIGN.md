@@ -471,7 +471,16 @@ button, and nothing else. No shell navigation.
 `--t-title` headings; the members list is rows (name, role chip, actions as plain buttons);
 destructive actions are `.is-danger` and confirm. At < 40rem the table becomes stacked rows.
 
-**Not found** — `.empty`: “That page isn’t part of the record.” and a link home.
+**Not found** — the David Nolan tribute, as his chart (decided 2026-11-12; built in slice 2,
+until then the photograph version from slice 1 stays). An `.empty` block: the lead “You’re
+off the chart.”; a small original drawing of the Nolan Chart as inline SVG (about 160 px: a
+diamond in 1.5 px `--ink` strokes with its two axes as hairlines, no labels, and one `--gold`
+dot sitting clearly outside the diamond; `role="img"` with the name “The Nolan Chart, with a
+point outside it”); then in `.meta`: “The Nolan Chart, after David Nolan (1943–2010), who
+founded the Libertarian Party in 1971.”; then the link “Back to the start”. It is an easter
+egg (SPEC §8): with `easter_eggs: false` the page is the lead “Page not found” and the link
+only. `nolan.jpg` and its attribution are then deleted (it was the one share-alike asset in
+the repo). Routes with no set (this page, the set picker) show the wordmark-only bar.
 
 **Print** — one stylesheet (`@media print` in `ui.css`): shell, rails, toolbars and chips'
 grounds hidden; serif 11pt, black on white; `ins` underlined and `del` struck with no
@@ -490,8 +499,9 @@ Motion explains a change of state; it never entertains. All durations and curves
 | `--ease-out` | `cubic-bezier(.4, 0, 1, 1)` | Things leaving (and 30% shorter). |
 
 - **Route changes** use same-document view transitions: wrap the route store update in
-  `document.startViewTransition` when it exists (one helper beside the `hashchange` listener,
-  awaiting Svelte's `tick()`). The default cross-fade at `--d-2`; the proposal title and id
+  `document.startViewTransition` when it exists (one helper beside the `hashchange` listener
+  in `core/state.ts`, with a plain synchronous callback: core never imports Svelte, and Svelte
+  updates the page before the browser captures the new state). The default cross-fade at `--d-2`; the proposal title and id
   share a `view-transition-name` between a row and its page so they travel. The app bar has
   its own name so it never fades.
 - Dialogs, popovers and the tray enter with `@starting-style` (opacity and 8 px of travel).
