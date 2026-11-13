@@ -1,7 +1,7 @@
 # Handoff — LibreCanon
 
-State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; next is
-Slice B. UI overhaul slices 0-3 are done; slice 4 (Redline) is planned:
+State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slice B is merged
+(engine `fb61b33`), not yet probed on the sandbox. UI overhaul slices 0-3 are done; slice 4 (Redline) is planned:
 `docs/superpowers/plans/2026-11-13-ui-slice-4-redline.md`. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
@@ -79,7 +79,7 @@ the reviewer. Report: files changed, tests added, anything you were unsure of.
 **Slice A: DONE 2026-11-12** (engine `9aabc1d`; on the sandbox a chair comment 201 as the App, wrong set 404,
 non-PR 404). `worker/proposals.ts`: `proposalSet` and `postComment` on `repoFetch`, wired into `deps`.
 
-**Slice B: `POST /api/status`** (set a status, or record the committee's decision). The rules are SPEC §9 Status
+**Slice B: DONE 2026-11-13** (engine `fb61b33`; sandbox probe below still to run). **`POST /api/status`** (set a status, or record the committee's decision). The rules are SPEC §9 Status
 (last paragraph) and §5 Status and committee decisions. Read `app/src/core/api.ts` `setStatus` (the
 personal-token version), `core/harness.ts` around `statusHistory` (how the reader honors a marker) and Slice A.
 
