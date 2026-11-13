@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { splitlines } from "../core/merge/merge";
-  import { articlesTouched, procedureFor, type Touched } from "../core/compute";
+  import { articlesTouched, procedureFor, statusChipOf, type Touched } from "../core/compute";
   import { hashFor, parseHash } from "../core/route";
   import { isWithdrawn, visibleProposals } from "../core/select";
   import type { Proposal, SetSnap } from "../core/snapshot";
@@ -41,10 +41,6 @@
   let filter = $state("all");
   let ids = $state<string[]>(untrack(() => selFromUrl(set.id)));
 
-  const labelById = $derived.by(() => {
-    const m = new Map(set.config.statuses.map((s) => [s.id, s.label]));
-    return (id: string) => m.get(id) ?? id;
-  });
   const packageStatuses = $derived.by(
     () => new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id)),
   );
@@ -103,6 +99,7 @@
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
+  {@const { def, entry } = statusChipOf(set, p)}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; ")}
   <li class="old-row">
     <label>
@@ -110,7 +107,7 @@
       <IdChip id={p.id} />
       <a href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
     </label>
-    <StatusChip label={isWithdrawn(p) ? "Withdrawn" : labelById(p.status)} />
+    <StatusChip {def} id={p.status} {entry} withdrawn={isWithdrawn(p)} />
     {#if p.proposer}<span> by {p.proposer}</span>{/if}
     {#if p.parentId}
       <span>
@@ -122,7 +119,7 @@
         alt <a href={`#/${set.id}/p/${a}`}>#{a}</a>
       </span>
     {/each}
-    <ProcBadge label={proc.label} detail={proc.detail} />
+    <ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional} />
     {#each Object.keys(p.blanks) as b (b)}
       <span> [[{b}]]</span>
     {/each}

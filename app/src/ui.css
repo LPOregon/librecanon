@@ -149,6 +149,11 @@ button:not([class]) {
   .set-name {
     border: 0;
     padding: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none;
   }
   .nav {
     position: fixed;
@@ -628,6 +633,14 @@ label.chip:has(:checked) {
   text-overflow: ellipsis;
 }
 @media (width < 40rem) {
+  .chip > .vote {
+    display: none;
+  }
+  [popover].menu {
+    position: fixed;
+    inset: auto auto calc(var(--nav-h, 0px) + var(--s-5)) 50%;
+    translate: -50% 0;
+  }
   .tray {
     flex-wrap: wrap;
   }

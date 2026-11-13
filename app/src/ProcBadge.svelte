@@ -1,7 +1,7 @@
 <script lang="ts">
-  let { label, detail }: { label: string; detail?: string } = $props();
+  let { label, detail, warn = false }: { label: string; detail?: string; warn?: boolean } = $props();
 </script>
 
 {#if label}
-  <span class="proc-badge" title={detail}>{label}</span>
+  <span class={warn ? "chip is-warn" : "chip"} title={detail}>{label}</span>
 {/if}

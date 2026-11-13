@@ -96,6 +96,8 @@ export type Snapshot = {
   access: "worker" | "personal-token";
   /** From librecanon.yml (SPEC.md §5, §15); absent in a seed-built snapshot, which means 1. */
   minorityReport?: { minSigners: number; basis?: string };
+  /** From librecanon.yml (SPEC.md §8); present only when false, so reader and seed snapshots compare identical. */
+  easterEggs?: boolean;
   sets: SetSnap[];
 };
 

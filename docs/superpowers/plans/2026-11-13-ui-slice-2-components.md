@@ -2,21 +2,39 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Convert the five shared components to the DESIGN.md system (`Icon`, `StatusChip`, `IdChip`, `ProcBadge`, `BehindBadge`), add the four overlay/view helpers (`Seg`, `Toast`, `Sheet`, `Popover`), turn Not found into the Nolan Chart easter egg, and fix the phone set-name ellipsis — with zero behavior change to any screen.
+**Goal:** Convert the shared components to the DESIGN.md system (`Icon`, `StatusChip`, `IdChip`, `ProcBadge`; `BehindBadge` stays for slices 3/6), add the `Popover` helper, turn Not found into the Nolan Chart easter egg, and fix the phone set-name ellipsis — with zero behavior change to any screen.
 
-**Architecture:** Components slice. `ui.css` already holds every class this slice needs (`.chip` + variants, `.id`, `.seg`, `.toast`, `dialog.sheet`, `[popover].menu`); this slice wires Svelte components to those classes, updates the four existing call sites' props, and makes one minimal core touch (the `easterEggs` flag following the exact `minorityReport` precedent) so Not found can obey the instance setting. No screen layout, core-logic, or seed change.
+**Architecture:** Components slice. `ui.css` already holds every class this slice needs (`.chip` + variants, `.id`, `[popover].menu`); this slice wires Svelte components to those classes, updates the existing call sites' props, and makes one minimal core touch (the `easterEggs` flag following the exact `minorityReport` precedent, emitted only when false so reader and seed snapshots compare identical). No screen layout, core-logic, or seed change.
 
-**Tech Stack:** Svelte 5 (`$props`, `$derived`, snippets, `use:` actions), nanostores atoms, native `popover` + `<dialog>`, Vitest reader tests, Playwright e2e with snapshot interception.
+**Tech Stack:** Svelte 5 (`$props`, `$derived`, snippets), nanostores atoms, native `popover`, Vitest reader tests, Playwright e2e with snapshot interception.
 
-**Spec:** `docs/design/DESIGN.md` §3 (chip mapping), §5 (space/shape/icons), §6 (shell icons, person menu), §7 (row/chip/seg/sheet/popover/toast), §8 (Not found = Nolan Chart; Text/Easter eggs), §11–§12; `SPEC.md` §5 (statuses), §8 (easter eggs, `easter_eggs: false`); brief in `HANDOFF.md` "UI overhaul" slice 2.
+**Spec:** `docs/design/DESIGN.md` §3 (chip mapping), §5 (space/shape/icons), §6 (shell icons, person menu), §7 (row/chip/popover), §8 (Not found = Nolan Chart; Text/Easter eggs), §11–§12; `SPEC.md` §5 (statuses), §8 (easter eggs, `easter_eggs: false`); brief in `HANDOFF.md` "UI overhaul" slice 2.
+
+**Status:** Approved 2026-11-13 with the amendment record below. Execution deferred — do not execute yet.
+
+## Amendment record (approval 2026-11-13)
+
+Applied inline throughout this file:
+
+1. `Popover` positions on the popover's `toggle` event when it opens, never at mount (at mount the popover is hidden/width-0 and the avatar sits at the right edge, so rect math opens the menu off-screen).
+2. The reader emits `easterEggs` only when it is `false`; reader-built and seed-built snapshots still compare identical.
+3. Chart dividing lines are an × parallel to the diamond's edges, not a + through its corners: (45,45)–(115,115) and (115,45)–(45,115). DESIGN.md §8 already corrected.
+4. `BehindBadge` unchanged this slice (a full sentence does not fit a one-line chip); slices 3 and 6 restyle it.
+5. `StatusChip` with no definition falls back to the status id (as the old chip did), not "Unknown".
+6. Dropped `Seg`, `Toast`, `Sheet` and the close icon: no callers. They are built in the slices that first use them (HANDOFF updated). Kept: `Icon`, the chips, `Popover`.
+7. Execution is inline in-session (no subagent-driven development) — when ordered. Not ordered yet.
+8. ~16 screenshots: Proposals + Not found at 390/820/1440 in both themes (12), the eggs-off page once (1440 light), Combined + Proposal + Text once each (1440 light).
+9. Verification uses `grep -ri`, not `rg`.
+
+Review points confirmed as stated: reversal flagged and proceeding per brief; plumbing gap closed via the `minorityReport` precedent; vote boundary (tally only, decision screens out of scope); `warn` caller-computed; callerless helpers removed from this slice (point 6 above).
 
 ## Global Constraints
 
 - Tokens only: every colour/size/space/radius/duration is a `var(--*)`; scoped `<style>` covers layout only. No literal colours, sizes, or durations.
-- `core/` logic untouched except the `easterEggs` flag (same path as `minorityReport`: `parseInstanceYml` → reader emit → `Snapshot` type). No Svelte imports in core, ever.
+- `core/` logic untouched except the `easterEggs` flag (same path as `minorityReport`: `parseInstanceYml` → reader emit when false → `Snapshot` type). No Svelte imports in core, ever.
 - No raw HTML from any source; the chart SVG is static hand-written markup. No new dependency. CSP unchanged.
 - Hash routing and every screen's behavior preserved exactly. `old-row` stays (slice 3 renames it back).
-- e2e selectors stay role/label-based. Test-results and screenshots go to the temp session scratchpad (`$SCRATCH`, `mktemp -d` per session, purged after close) — never the repo, never `/tmp/slice-N`.
+- e2e selectors stay role/label-based. Test-results and screenshots go to the temp session scratchpad (`$SCRATCH`, fresh `mktemp -d` each session, purged after close) — never the repo, never `/tmp/slice-N`. Open and review everything before the session ends.
 - NEVER `git add` or `git commit` (operator commits). NEVER log a token or secret.
 - Run checks with `set -o pipefail` semantics; check real exit codes.
 
@@ -100,7 +118,7 @@ test("phone set name truncates to one line", async ({ page }) => {
 
 - [ ] **Step 3: Run the new specs, confirm red**
 
-Run (from `/Users/mls/src/bylaws/app`; replace `$SCRATCH` with the session's `mktemp -d` dir):
+Run (from `/Users/mls/src/bylaws/app`; `$SCRATCH` is the session's `mktemp -d` dir):
 `npx playwright test e2e/shell.spec.ts e2e/rendering.spec.ts e2e/components.spec.ts --output=$SCRATCH/e2e-slice-2`
 Expected: FAIL — no chart (photo tribute still there), no `easterEggs` handling, chips are old `.status-chip`, set name wraps.
 
@@ -115,18 +133,18 @@ Expected: FAIL — no chart (photo tribute still there), no `easterEggs` handlin
 
 **Interfaces:**
 - Consumes: `parseInstanceYml` (exported), `read()` test helper accepting `{ instance }` (string|null; precedent: `read({ instance: null })`).
-- Produces: `Snapshot.easterEggs?: boolean` (absent = on, so seed snapshots need no change); `Instance.easterEggs: boolean`. Worker safety: `app/worker/proposals.ts` destructures only `{ sets }` — additive field, no change needed.
+- Produces: `Snapshot.easterEggs?: boolean` (present only when false); `Instance.easterEggs: boolean`. Worker safety: `app/worker/proposals.ts` destructures only `{ sets }` — additive field, no change needed.
 
 - [ ] **Step 1: Add the type field**
 
 In `snapshot.ts`, after the `minorityReport` line of `Snapshot`:
 
 ```ts
-  /** From librecanon.yml (SPEC.md §8); absent in a seed-built snapshot, which means on. */
+  /** From librecanon.yml (SPEC.md §8); present only when false, so reader and seed snapshots compare identical. */
   easterEggs?: boolean;
 ```
 
-- [ ] **Step 2: Parse, validate, emit in `read.ts`**
+- [ ] **Step 2: Parse, validate, emit-when-false in `read.ts`**
 
 `Instance` type (after `bots: string[];`):
 
@@ -144,7 +162,7 @@ In `parseInstanceYml`, after the `bots` validation, before the `mr` lines:
 Add `easterEggs: ee` to the returned object. In the reader emit (beside `access: instance.access,`):
 
 ```ts
-    easterEggs: instance.easterEggs,
+    ...(instance.easterEggs === false ? { easterEggs: false as const } : {}),
 ```
 
 - [ ] **Step 3: Extend `read.test.ts`**
@@ -155,6 +173,15 @@ Append a new describe block (do not touch the shared `INSTANCE_YML` fixture):
 describe("readSnapshot: easter eggs flag", () => {
   it("defaults on when librecanon.yml has no easter_eggs", () => {
     expect(parseInstanceYml("v: 1\nsets: [lpo]\n").easterEggs).toBe(true);
+  });
+
+  it("omits the field when on, so reader and seed snapshots compare identical", async () => {
+    const { snap } = read({
+      pulls: [],
+      files: {},
+      compares: {},
+    });
+    expect("easterEggs" in (await snap)).toBe(false);
   });
 
   it("passes false through to the snapshot", async () => {
@@ -173,26 +200,27 @@ describe("readSnapshot: easter eggs flag", () => {
 });
 ```
 
-`parseInstanceYml` needs importing in the test file (it is exported from `./read`; check the current import block and extend it — the file imports from `./harness`, `./merge/difflib`, `./merge/merge` today).
+`parseInstanceYml` needs importing in the test file (it is exported from `./read`; check the current import block and extend it — the file imports from `./harness`, `./merge/difflib`, `./merge/merge` today). The default-`read()` call mirrors the existing helper defaults (`pulls`, `files`, `compares` keys as in the happy-path test).
 
 - [ ] **Step 4: Run core checks**
 
 Run: `npm --prefix app run typecheck && npm --prefix app test`
-Expected: exit 0; existing happy-path assertions use field checks (`toBe`/`toEqual` on fields, one `toMatchObject` on a proposal), so the additive snapshot field breaks nothing. If any `toEqual` on the whole snapshot surfaces, update that assertion to the new field (list it in the report).
+Expected: exit 0; existing happy-path assertions use field checks (`toBe`/`toEqual` on fields, one `toMatchObject` on a proposal), so the absent-when-on field breaks nothing. If any `toEqual` on the whole snapshot surfaces, update that assertion to the new field (list it in the report).
 
 ---
 
-### Task 3: `Icon` + the four chips (with caller updates)
+### Task 3: `Icon` + chips (with caller updates; `BehindBadge` untouched)
 
 **Files:**
 - Create: `app/src/Icon.svelte`
-- Modify: `app/src/StatusChip.svelte` (new API), `app/src/IdChip.svelte`, `app/src/ProcBadge.svelte`, `app/src/BehindBadge.svelte`
+- Modify: `app/src/StatusChip.svelte` (new API with id fallback), `app/src/IdChip.svelte`, `app/src/ProcBadge.svelte`
+- Explicitly NOT modified: `app/src/BehindBadge.svelte` (slices 3 and 6 restyle it; a full sentence does not fit a one-line chip)
 - Modify callers: `app/src/App.svelte` (nav icons → `Icon`), `app/src/screens/Proposals.svelte` (StatusChip + warn), `app/src/screens/Proposal.svelte` (StatusChip), `app/src/screens/Bylaws.svelte` (StatusChip ×2)
-- Leave for their slices: `Combine.svelte` ProcBadge/BehindBadge/IdChip call sites (props stay compatible: `warn` defaults false, classes change neutral → neutral).
+- Leave for their slices: `Combine.svelte` ProcBadge call sites (props stay compatible: `warn` defaults false, classes change neutral → neutral).
 
 **Interfaces:**
 - Consumes: `StatusDef`, `StatusEntry` types from `core/snapshot`; `procedureFor` return `{ label, detail }` (unchanged); `set.config.statuses`, `set.config.documents[].default_rule` (both already in every caller via `set`).
-- Produces: `<Icon name="proposals"|"combine"|"text"|"admin"|"close" />`; `<StatusChip def entry withdrawn />`; `<IdChip id />` (span.id); `<ProcBadge label detail warn? />`; `<BehindBadge onto result />` (chip classes, same text).
+- Produces: `<Icon name="proposals"|"combine"|"text"|"admin" />`; `<StatusChip def id entry withdrawn />`; `<IdChip id />` (span.id); `<ProcBadge label detail warn? />`.
 
 - [ ] **Step 1: Write `Icon.svelte`**
 
@@ -202,7 +230,6 @@ Expected: exit 0; existing happy-path assertions use field checks (`toBe`/`toEqu
     proposals: "M4 5h12M4 10h12M4 15h8",
     combine: "M5 3v5a5 5 0 0 0 5 5v4M15 3v5a5 5 0 0 1-5 5",
     text: "M5 3h10v14H5zM8 7h4M8 10h4",
-    close: "M5 5l10 10M15 5L5 15",
   } as const;
   let { name }: { name: keyof typeof PATHS | "admin" } = $props();
 </script>
@@ -216,9 +243,9 @@ Expected: exit 0; existing happy-path assertions use field checks (`toBe`/`toEqu
 </svg>
 ```
 
-Path data copied verbatim from `design.html` and the slice-1 nav (the reference, not new art).
+Path data copied verbatim from `design.html` and the slice-1 nav (the reference, not new art). No close icon — `Sheet` was dropped from this slice with no callers.
 
-- [ ] **Step 2: Rewrite the four chips**
+- [ ] **Step 2: Rewrite the three chips**
 
 `StatusChip.svelte` (replaces the `label`-only API; no scoped style — `.chip` lives in `ui.css`):
 
@@ -226,13 +253,13 @@ Path data copied verbatim from `design.html` and the slice-1 nav (the reference,
 <script lang="ts">
   import type { StatusDef, StatusEntry } from "./core/snapshot";
 
-  let { def, entry = null, withdrawn = false }: { def: StatusDef | null; entry?: StatusEntry | null; withdrawn?: boolean } = $props();
+  let { def, id, entry = null, withdrawn = false }: { def: StatusDef | null; id: string; entry?: StatusEntry | null; withdrawn?: boolean } = $props();
 
   const vote = $derived(entry?.tally ? `${entry.tally.yes}–${entry.tally.no}–${entry.tally.abstain}` : null);
   const cls = $derived(
     withdrawn ? "chip is-off" : !def ? "chip" : def.in_package || def.enables_fold ? "chip is-gold" : def.roles?.length ? "chip is-decided" : "chip",
   );
-  const label = $derived(withdrawn ? "Withdrawn" : (def?.label ?? "Unknown"));
+  const label = $derived(withdrawn ? "Withdrawn" : (def?.label ?? id));
 </script>
 
 <span class={cls} title={vote ? `${label} ${vote}` : label}>
@@ -240,7 +267,7 @@ Path data copied verbatim from `design.html` and the slice-1 nav (the reference,
 </span>
 ```
 
-Mapping is DESIGN §3 verbatim. `without_objection` / `as_amended` suffixes need unbuilt core fields — the chip shows label + tally only (stated boundary, not a placeholder: later slices extend `vote`, nothing here changes).
+Mapping is DESIGN §3 verbatim. No definition → the raw status id, as the old chip showed — never "Unknown". `without_objection` / `as_amended` suffixes need unbuilt core fields — the chip shows label + tally only (stated boundary, not a placeholder: later slices extend `vote`, nothing here changes).
 
 `IdChip.svelte`:
 
@@ -266,24 +293,6 @@ No scoped style (`.id` is in `ui.css`; wrapping link stays with the caller).
 {/if}
 ```
 
-`BehindBadge.svelte` (same props and text, chip classes; `.is-warn` only when it needs attention):
-
-```svelte
-<script lang="ts">
-  let { onto, result }: { onto: string; result: "rebased" | "conflict" | "empty" } = $props();
-  const where = $derived(onto === "main" ? "current main" : `#${onto}`);
-  const text = $derived(
-    result === "rebased"
-      ? `Shown rebased onto ${where}. Update to make this permanent.`
-      : result === "empty"
-        ? "Already in main."
-        : `Conflicts with newer ${where}: update needed.`,
-  );
-</script>
-
-<span class={result === "empty" ? "chip" : "chip is-warn"} title={text}>{text}</span>
-```
-
 - [ ] **Step 3: Update the callers**
 
 `App.svelte` nav: replace the four inline `<svg class="icon" …>…</svg>` blocks with `<Icon name="proposals" />`, `<Icon name="combine" />`, `<Icon name="text" />`, `<Icon name="admin" />`; add `import Icon from "./Icon.svelte";`. Nothing else in the file changes.
@@ -299,7 +308,7 @@ with
 ```svelte
 {@const def = set.config.statuses.find((s) => s.id === p.status) ?? null}
 {@const entry = p.statusHistory.filter((h) => h.status === p.status).at(-1) ?? null}
-<StatusChip {def} {entry} withdrawn={isWithdrawn(p)} />
+<StatusChip {def} id={p.status} {entry} withdrawn={isWithdrawn(p)} />
 ```
 
 and replace `<ProcBadge label={proc.label} detail={proc.detail} />` with
@@ -316,12 +325,12 @@ If `labelById` loses its last use in the file, delete the helper (dead code is n
 ```svelte
 {@const def = set.config.statuses.find((s) => s.id === proposal.status) ?? null}
 {@const entry = proposal.statusHistory.filter((h) => h.status === proposal.status).at(-1) ?? null}
-<StatusChip {def} {entry} withdrawn={isWithdrawn(proposal)} />
+<StatusChip {def} id={proposal.status} {entry} withdrawn={isWithdrawn(proposal)} />
 ```
 
 Check the file's `isWithdrawn` import/usage and keep it.
 
-`Bylaws.svelte` (two `StatusChip label={statuses.get(...)!}` sites): replace the label map with a def map (`set.config.statuses.find(...)`), pass `{def}` with no entry (table-of-contents rows show the label alone per DESIGN §8 Text — margin ids, not votes). Keep the surrounding markup identical.
+`Bylaws.svelte` (two `StatusChip label={statuses.get(...)!}` sites): replace the label map with a def map (`set.config.statuses.find(...)`), pass `{def} id={...}` with no entry (table-of-contents rows show the label alone per DESIGN §8 Text — margin ids, not votes). Keep the surrounding markup identical.
 
 - [ ] **Step 4: Typecheck + unit tests**
 
@@ -330,89 +339,23 @@ Expected: exit 0, 268+ green (plus any Task 2 additions).
 
 ---
 
-### Task 4: `Seg`, `Toast`, `Sheet`, `Popover` (+ person-menu adoption)
+### Task 4: `Popover` helper (+ person-menu adoption)
 
 **Files:**
-- Create: `app/src/Seg.svelte`, `app/src/Toast.svelte`, `app/src/Sheet.svelte`, `app/src/Popover.svelte`
+- Create: `app/src/Popover.svelte`
 - Modify: `app/src/App.svelte` (person menu panel → `Popover`; button and behavior unchanged)
 
 **Interfaces:**
-- Consumes: `Icon` (Task 3, for the Sheet close button); Svelte `Snippet` type; existing `.seg`/`.toast`/`dialog.sheet`/`[popover].menu` classes.
-- Produces: `<Seg name options value onchange />`; `<Toast message />`; `<Sheet bind:dialog title footer?>` + `dialog?.showModal()` pattern for slices 5/8; `<Popover id>` + exported `place` action. `Seg`/`Toast`/`Sheet` land with no callers yet (adopted slices 3/5/8 — stated here so no later slice invents a second convention).
+- Consumes: existing `[popover].menu` class; Svelte `Snippet` type.
+- Produces: `<Popover id>` + exported `place` action (position-on-toggle; later slices reuse both).
 
-- [ ] **Step 1: Write the four helpers**
+- [ ] **Step 1: Write `Popover.svelte`**
 
-`Seg.svelte` (structure mirrors `design.html` lines 163–168):
-
-```svelte
-<script lang="ts">
-  let {
-    name,
-    options,
-    value,
-    onchange,
-  }: { name: string; options: { value: string; label: string }[]; value: string; onchange: (value: string) => void } = $props();
-</script>
-
-<fieldset class="seg">
-  <legend class="visually-hidden">{name}</legend>
-  {#each options as o (o.value)}
-    <label><input type="radio" name={name} value={o.value} checked={o.value === value} onchange={() => onchange(o.value)} />{o.label}</label>
-  {/each}
-</fieldset>
-```
-
-`Toast.svelte` (caller owns the 6 s timer; precedent: Combine's tanstaafl block):
-
-```svelte
-<script lang="ts">
-  let { message }: { message: string | null } = $props();
-</script>
-
-{#if message}
-  <div class="toast" role="status">{message}</div>
-{/if}
-```
-
-`Sheet.svelte` (structure mirrors the `design.html` dialog demo):
-
-```svelte
-<script lang="ts">
-  import type { Snippet } from "svelte";
-  import Icon from "./Icon.svelte";
-
-  let {
-    title,
-    children,
-    footer = null,
-    onclose,
-    dialog = $bindable<HTMLDialogElement | undefined>(undefined),
-  }: {
-    title: string;
-    children: Snippet;
-    footer?: Snippet | null;
-    onclose?: () => void;
-    dialog?: HTMLDialogElement | undefined;
-  } = $props();
-</script>
-
-<dialog class="sheet" bind:this={dialog} onclose={() => onclose?.()}>
-  <header>
-    <h2>{title}</h2>
-    <button class="btn is-plain is-icon" aria-label="Close" onclick={() => dialog?.close()}><Icon name="close" /></button>
-  </header>
-  <div class="body">{@render children()}</div>
-  {#if footer}<footer>{@render footer()}</footer>{/if}
-</dialog>
-```
-
-Caller pattern (for slices 5/8, no caller yet): `let dlg: HTMLDialogElement | undefined = $state();` + `<Sheet bind:dialog={dlg} title="…">…</Sheet>` + `dlg?.showModal()`.
-
-`Popover.svelte` (panel + positioning action; caller keeps its own invoker button):
+Positioning runs on the popover's `toggle` event when it opens — never at mount (at mount the popover is hidden and widthless, and right-edge invokers like the avatar would throw the menu off-screen):
 
 ```svelte
 <script module lang="ts">
-  /** Pin a native popover under its invoker (DESIGN §7: rect math, no library). */
+  /** Pin an open native popover under its invoker (DESIGN §7: rect math, no library). */
   export function place(node: HTMLElement): void {
     const btn = document.querySelector(`[popovertarget="${node.id}"]`);
     const r = (btn as HTMLElement | null)?.getBoundingClientRect();
@@ -430,7 +373,17 @@ Caller pattern (for slices 5/8, no caller yet): `let dlg: HTMLDialogElement | un
   let { id, children }: { id: string; children: Snippet } = $props();
 </script>
 
-<div {id} class="menu" popover use:place>{@render children()}</div>
+<div
+  {id}
+  class="menu"
+  popover
+  ontoggle={(e) => {
+    const el = e.currentTarget as HTMLElement;
+    if (el.matches(":popover-open")) place(el);
+  }}
+>
+  {@render children()}
+</div>
 ```
 
 - [ ] **Step 2: Adopt `Popover` in the App person menu**
@@ -493,8 +446,8 @@ Expected: exit 0.
     <div class="empty">
       <h1 class="lead">You’re off the chart.</h1>
       <svg class="chart" width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="The Nolan Chart, with a point outside it">
-        <line class="axis" x1="80" y1="10" x2="80" y2="150" />
-        <line class="axis" x1="10" y1="80" x2="150" y2="80" />
+        <line class="axis" x1="45" y1="45" x2="115" y2="115" />
+        <line class="axis" x1="115" y1="45" x2="45" y2="115" />
         <polygon class="diamond" points="80,10 150,80 80,150 10,80" />
         <circle class="dot" cx="128" cy="32" r="5" />
       </svg>
@@ -520,7 +473,7 @@ Expected: exit 0.
 </style>
 ```
 
-Geometry check (in the report, not the file): at x=128 the diamond edge runs y 58–102; the dot at (128, 32) sits clearly outside it. No labels on the chart. `h1.lead` keeps an `h1` on the route (360-scroll specs).
+Geometry check (in the report, not the file): the × runs corner to corner inside the diamond; the dot at (128, 32) sits ~68 px off the nearest × arm, clearly outside the diamond. No labels anywhere on the chart. `h1.lead` keeps an `h1` on the route (360-scroll specs).
 
 - [ ] **Step 2: Fix the phone set-name (one line, ellipsis, no underline)**
 
@@ -551,7 +504,7 @@ with
 
 - [ ] **Step 3: Delete the photo, verify zero references**
 
-Run: `rm app/public/nolan.jpg && rg -i nolan app/ docs/design/DESIGN.md SPEC.md HANDOFF.md`
+Run: `rm app/public/nolan.jpg && grep -ri nolan app/ docs/design/DESIGN.md SPEC.md HANDOFF.md`
 Expected: matches only in DESIGN §8, SPEC §8, HANDOFF slice-2 brief, and the new `NotFound.svelte` credit line + tests. Then: `npm --prefix app run typecheck && npm --prefix app test` → exit 0.
 
 ---
@@ -566,12 +519,14 @@ Expected: matches only in DESIGN §8, SPEC §8, HANDOFF slice-2 brief, and the n
 
 - [ ] **Step 1: Write the screenshot script**
 
-Create `$SCRATCH/shots-slice-2.mjs` (throwaway; scratchpad purges itself):
+Create `$SCRATCH/shots-slice-2.mjs` (throwaway; scratchpad purges itself). 16 shots: Proposals + Not found at 390/820/1440 in both themes, the eggs-off page once, Combined + Proposal + Text once each at 1440 light:
 
 ```js
 import { chromium } from "@playwright/test";
 
-const OUT = process.env.SCRATCH;
+const OUT = `${process.env.SCRATCH}/slice-2`;
+const { mkdirSync } = await import("node:fs");
+mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
 for (const theme of ["light", "dark"]) {
   for (const [w, h] of [[390, 844], [820, 1180], [1440, 900]]) {
@@ -579,38 +534,50 @@ for (const theme of ["light", "dark"]) {
     const page = await ctx.newPage();
     for (const [route, name, sel] of [
       ["/#/lpo", "set", 'h1:has-text("Libertarian Party of Oregon")'],
-      ["/#/lpo/combine?sel=2,3", "combine", "h1"],
-      ["/#/lpo/p/1", "proposal", "h1"],
-      ["/#/lpo/text", "text", "h1"],
       ["/#/nope", "notfound", '.empty h1:has-text("You’re off the chart.")'],
     ]) {
       await page.goto(`http://127.0.0.1:4173/${route}`);
       await page.waitForSelector(sel);
       await page.waitForTimeout(400);
-      await page.screenshot({ path: `${OUT}/slice-2/${name}-${w}-${theme}.png` });
+      await page.screenshot({ path: `${OUT}/${name}-${w}-${theme}.png` });
     }
     await ctx.close();
   }
-  {
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+}
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  for (const [route, name, sel] of [
+    ["/#/lpo/combine?sel=2,3", "combine", "h1"],
+    ["/#/lpo/p/1", "proposal", "h1"],
+    ["/#/lpo/text", "text", "h1"],
+  ]) {
     const page = await ctx.newPage();
-    await page.route("**/data/snapshot.json", async (route) => {
-      const res = await route.fetch();
-      const json = await res.json();
-      json.easterEggs = false;
-      await route.fulfill({ response: res, json });
-    });
-    await page.goto("http://127.0.0.1:4173/#/nope");
-    await page.waitForSelector('.empty h1:has-text("Page not found")');
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${OUT}/slice-2/notfound-off-1440-light.png` });
-    await ctx.close();
+    await page.goto(`http://127.0.0.1:4173/${route}`);
+    await page.waitForSelector(sel);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${OUT}/${name}-1440-light.png` });
   }
+  await ctx.close();
+}
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.easterEggs = false;
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("http://127.0.0.1:4173/#/nope");
+  await page.waitForSelector('.empty h1:has-text("Page not found")');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/notfound-off-1440-light.png` });
+  await ctx.close();
 }
 await browser.close();
 ```
 
-(40 files. The `waitForTimeout(400)` settles same-document hash routing — lesson from slice 1, where bare `waitForSelector("h1")` captured the previous screen.)
+(The `waitForTimeout(400)` settles same-document hash routing — lesson from slice 1, where bare `waitForSelector("h1")` captured the previous screen. `mkdirSync` via dynamic import keeps the script dependency-free beyond `@playwright/test`.)
 
 - [ ] **Step 2: Build, serve, shoot, look**
 
@@ -621,7 +588,7 @@ npm run build
 (npx vite preview --port 4173 --strictPort --host 127.0.0.1 & sleep 3; node $SCRATCH/shots-slice-2.mjs; pkill -f "vite preview")
 ```
 
-Open every PNG under `$SCRATCH/slice-2/` and check against the DESIGN §12 list, with slice-2 eyes: chips use `.chip` variants only (no `.status-chip`/`.proc-badge`/`<code>`/`<small>` remnants — view-source spot check one row); decided chips carry votes where seeded tallies exist (seed histories are empty, so expect label-only chips — the vote path is covered by the interception test, say so); phone set name is one line with ellipsis and no underline; chart matches §8 (diamond, hairlines, gold dot outside, no labels); dark theme: gold dot not garish, chip washes visible; 390px: no h-scroll, bottom nav clear; keyboard: tab order, focus ring, Esc closes the person-menu popover; nothing from §11.
+Open every PNG under `$SCRATCH/slice-2/` and check against the DESIGN §12 list, with slice-2 eyes: chips use `.chip` variants only (no `.status-chip`/`.proc-badge`/`<code>` remnants — view-source spot check one row; `BehindBadge`'s `<small>` stays by design); seed histories are empty so chips show labels only — the vote path is covered by the interception test, say so; phone set name is one line with ellipsis and no underline; chart matches §8 (diamond, × hairlines, gold dot outside, no labels); dark theme: gold dot not garish, chip washes visible; 390px: no h-scroll, bottom nav clear; keyboard: tab order, focus ring, Esc closes the person-menu popover; nothing from §11.
 
 - [ ] **Step 3: Full suite + sizes (results to scratchpad)**
 

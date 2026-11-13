@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { prBody } from "./harness";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
-import { readSnapshot } from "./read";
+import { parseInstanceYml, readSnapshot } from "./read";
 
 type Route = { status?: number; json?: unknown; text?: string; headers?: Record<string, string> };
 
@@ -481,5 +481,34 @@ describe("readSnapshot: errors", () => {
   it("refuses an unsupported instance format version", async () => {
     const { snap } = read({ instance: "v: 9\nsets: [lpo]\n" });
     await expect(snap).rejects.toThrow(/v9|version/i);
+  });
+});
+
+describe("readSnapshot: easter eggs flag", () => {
+  it("defaults on when librecanon.yml has no easter_eggs", () => {
+    expect(parseInstanceYml("v: 1\nsets: [lpo]\n").easterEggs).toBe(true);
+  });
+
+  it("omits the field when on, so reader and seed snapshots compare identical", async () => {
+    const { snap } = read({
+      pulls: [],
+      files: {},
+      compares: {},
+    });
+    expect("easterEggs" in (await snap)).toBe(false);
+  });
+
+  it("passes false through to the snapshot", async () => {
+    const { snap } = read({
+      instance: "v: 1\nsets: [lpo]\neaster_eggs: false\n",
+      pulls: [],
+      files: {},
+      compares: {},
+    });
+    expect((await snap).easterEggs).toBe(false);
+  });
+
+  it("refuses a non-boolean easter_eggs", () => {
+    expect(() => parseInstanceYml("v: 1\nsets: [lpo]\neaster_eggs: 2\n")).toThrow(/easter_eggs/);
   });
 });

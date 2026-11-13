@@ -108,6 +108,7 @@ type Instance = {
   sets: string[];
   access: "worker" | "personal-token";
   bots: string[];
+  easterEggs: boolean;
   minorityReport: { minSigners: number; basis?: string };
 };
 
@@ -129,10 +130,12 @@ export function parseInstanceYml(text: string): Instance {
   if (access !== "worker" && access !== "personal-token") throw new Error("librecanon.yml: `access` must be worker or personal-token");
   const bots = y["bots"] === undefined ? [] : y["bots"];
   if (!Array.isArray(bots) || !bots.every((b): b is string => typeof b === "string")) throw new Error("librecanon.yml: `bots` must be a list of logins");
+  const ee = y["easter_eggs"] === undefined ? true : y["easter_eggs"];
+  if (typeof ee !== "boolean") throw new Error("librecanon.yml: `easter_eggs` must be true or false");
   const mr = rec(y["minority_report"]);
   const min = mr["min_signers"] === undefined ? 1 : num(mr["min_signers"]);
   if (min === undefined || !Number.isInteger(min) || min < 1) throw new Error("librecanon.yml: `minority_report.min_signers` must be a whole number of at least 1");
-  return { sets, access, bots, minorityReport: { minSigners: min, ...(str(mr["basis"]) ? { basis: str(mr["basis"])! } : {}) } };
+  return { sets, access, bots, easterEggs: ee, minorityReport: { minSigners: min, ...(str(mr["basis"]) ? { basis: str(mr["basis"])! } : {}) } };
 }
 
 /** A set's branch prefix from its parsed config.yml (shared with the Worker's proposal lookup). */
@@ -436,6 +439,7 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
     repo: { owner: o.owner, name: o.name },
     access: instance.access,
     minorityReport: instance.minorityReport,
+    ...(instance.easterEggs === false ? { easterEggs: false as const } : {}),
     sets,
   };
 }

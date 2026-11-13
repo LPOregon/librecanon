@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { Proposal, SetSnap, Snapshot } from "./snapshot";
-import { articlesTouched, combineSet, procedureFor, wordDelta } from "./compute";
+import { articlesTouched, combineSet, procedureFor, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -26,6 +26,21 @@ describe("combine computation", () => {
     const touched = articlesTouched(baseLines, edits);
     expect(touched.map((t) => t.article)).toContain("II"); // proposal 8
     expect(procedureFor(set, "bylaws", touched).label).toMatch(/Exceptional/);
+  });
+
+  it("procedureFor flags exceptional only on an amendment_rules match", () => {
+    const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+    expect(procedureFor(set, "bylaws", [{ article: "II", section: "" }]).exceptional).toBe(true);
+    expect(procedureFor(set, "bylaws", []).exceptional).toBeFalsy();
+  });
+
+  it("statusChipOf returns the definition and the latest entry for the current status", () => {
+    const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+    const p = { ...set.proposals[0]!, status: "recommended", statusHistory: [{ status: "recommended", tally: { yes: 1, no: 2, abstain: 3 } }, { status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } }] } as unknown as Proposal;
+    const got = statusChipOf(set, p);
+    expect(got.def?.id).toBe("recommended");
+    expect(got.entry?.tally?.yes).toBe(9);
+    expect(statusChipOf(set, { ...p, status: "nope" }).def).toBeNull();
   });
 
   it("4.0 + 4.2 hard-conflicts; 4.0 + 4.1 warns alternatives but is clean", () => {

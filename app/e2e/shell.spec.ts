@@ -27,9 +27,23 @@ test("set picker lists every set with counts", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Libertarian Party of Oregon.*proposals/ })).toBeVisible();
 });
 
-test("unknown route keeps the Nolan tribute in an empty block", async ({ page }) => {
+test("unknown route shows the Nolan Chart", async ({ page }) => {
+  await page.goto("/#/nope");
+  await expect(page.getByRole("heading", { name: "You’re off the chart." })).toBeVisible();
+  await expect(page.getByRole("img", { name: "The Nolan Chart, with a point outside it" })).toBeVisible();
+  await expect(page.getByText(/after David Nolan \(1943–2010\)/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to the start" })).toBeVisible();
+});
+
+test("unknown route is plain with easter eggs off", async ({ page }) => {
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.easterEggs = false;
+    await route.fulfill({ response: res, json });
+  });
   await page.goto("/#/nope");
   await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
-  await expect(page.getByText(/David Nolan \(1943–2010\)/)).toBeVisible();
+  await expect(page.getByRole("img", { name: "The Nolan Chart, with a point outside it" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Back to the start" })).toBeVisible();
 });

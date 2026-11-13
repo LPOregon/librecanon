@@ -2,6 +2,7 @@
   import Markdown from "../Markdown.svelte";
   import { discardOn401, getAccess } from "../core/access";
   import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
+  import { statusChipOf } from "../core/compute";
   import { ensureFresh } from "../core/edit/save";
   import { mergedLines, mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -51,6 +52,7 @@
   const kind = $derived(p ? (p.parentId ? "amendment" : "proposal") : "proposal");
   const eligible = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind)));
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
+  const chip = $derived(p ? statusChipOf(set, p) : null);
   const joined = $derived(getAccess(set.id) !== null);
   const statusId = $derived(stId ?? p?.status);
 
@@ -89,7 +91,7 @@
       #{proposal.id} {proposal.title}
     </h1>
     <p>
-      <IdChip id={proposal.id} /> <StatusChip label={labelById(proposal.status)} /> {proposal.state} · by {displayName(proposal.author)}
+      <IdChip id={proposal.id} /> <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} withdrawn={withdrawn} /> {proposal.state} · by {displayName(proposal.author)}
       {#if proposal.behind}
         <BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} />
       {/if}

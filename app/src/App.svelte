@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import Admin from "./screens/Admin.svelte";
   import Bylaws from "./screens/Bylaws.svelte";
+  import Icon from "./Icon.svelte";
+  import Popover from "./Popover.svelte";
   import Combine from "./screens/Combine.svelte";
   import Join from "./screens/Join.svelte";
   import Proposal from "./screens/Proposal.svelte";
@@ -90,27 +92,23 @@
       {/if}
       <nav class="nav" aria-label="Main">
         <a href={`#/${set.id}`} aria-current={tab === "proposals" ? "page" : undefined}>
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h8" /></svg>
+          <Icon name="proposals" />
           Proposals
         </a>
         <a
           href={hashFor({ kind: "combine", set: set.id, sel: selForNav })}
           aria-current={tab === "combine" ? "page" : undefined}
         >
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"
-            ><path d="M5 3v5a5 5 0 0 0 5 5v4M15 3v5a5 5 0 0 1-5 5" /></svg
-          >
+          <Icon name="combine" />
           Combined{#if selForNav.ids.length > 0} <span class="count">{selForNav.ids.length}</span>{/if}
         </a>
         <a href={`#/${set.id}/text`} aria-current={tab === "text" ? "page" : undefined}>
-          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14H5zM8 7h4M8 10h4" /></svg>
+          <Icon name="text" />
           {textLabel}
         </a>
         {#if storedName}
           <a href={`#/${set.id}/admin`} aria-current={tab === "admin" ? "page" : undefined}>
-            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"
-              ><circle cx="10" cy="7" r="3" /><path d="M4 17a6 6 0 0 1 12 0" /></svg
-            >
+            <Icon name="admin" />
             Admin
           </a>
         {/if}
@@ -123,10 +121,10 @@
         >
           {initials}
         </button>
-        <div id="person-menu" class="menu" popover>
+        <Popover id="person-menu">
           <span class="meta">{storedName}</span>
           <button onclick={leave}>Leave</button>
-        </div>
+        </Popover>
       {:else}
         <a class="btn is-plain" href={joinHref}>Sign in</a>
       {/if}

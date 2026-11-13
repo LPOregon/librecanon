@@ -20,8 +20,10 @@ test("untrusted markup renders as text", async ({ page }) => {
   expect(csp).not.toContain("cloudflare");
 });
 
-test("unknown set shows the Nolan tribute", async ({ page }) => {
+test("unknown set shows the Nolan Chart", async ({ page }) => {
   await page.goto("/#/nope");
-  await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
-  await expect(page.getByText(/David Nolan \(1943–2010\)/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You’re off the chart." })).toBeVisible();
+  await expect(page.getByRole("img", { name: "The Nolan Chart, with a point outside it" })).toBeVisible();
+  await expect(page.getByText(/after David Nolan \(1943–2010\)/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to the start" })).toBeVisible();
 });

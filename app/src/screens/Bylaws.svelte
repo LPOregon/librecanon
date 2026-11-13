@@ -103,7 +103,7 @@
   <ul>
     {#each set.documents as d (d.id)}
       <li>
-        {titleOf(d.id)} <StatusChip label={statuses.get(d.id)!} />
+        {titleOf(d.id)} <StatusChip def={null} id={statuses.get(d.id)!} />
       </li>
     {/each}
   </ul>
@@ -125,7 +125,7 @@
     </label>
   {/if}
   <h2>
-    {titleOf(cur.id)} <StatusChip label={statuses.get(cur.id)!} />
+    {titleOf(cur.id)} <StatusChip def={null} id={statuses.get(cur.id)!} />
   </h2>
   {#each base.slice(bodyFrom) as line, i (i)}
     {#if line.startsWith("### ")}

@@ -1,5 +1,5 @@
 import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult } from "./merge/merge";
-import type { SetSnap } from "./snapshot";
+import type { Proposal, SetSnap, StatusDef, StatusEntry } from "./snapshot";
 
 export type OrderSwap = { doc: string; a: string; b: string };
 
@@ -45,13 +45,21 @@ export function procedureFor(
   set: SetSnap,
   docId: string,
   touched: Touched[],
-): { label: string; detail?: string } {
+): { label: string; detail?: string; exceptional?: boolean } {
   const doc = set.config.documents.find((d) => d.id === docId);
   const articles = new Set(touched.map((t) => t.article));
   for (const rule of doc?.amendment_rules ?? []) {
-    if (rule.articles?.some((a) => articles.has(a))) return { label: rule.label, detail: rule.detail };
+    if (rule.articles?.some((a) => articles.has(a))) return { label: rule.label, detail: rule.detail, exceptional: true };
   }
   return { label: doc?.default_rule?.label ?? "", detail: doc?.default_rule?.detail };
+}
+
+/** Status definition and its latest history entry (the vote), for a status chip. */
+export function statusChipOf(set: SetSnap, p: Proposal): { def: StatusDef | null; entry: StatusEntry | null } {
+  return {
+    def: set.config.statuses.find((s) => s.id === p.status) ?? null,
+    entry: p.statusHistory.filter((h) => h.status === p.status).at(-1) ?? null,
+  };
 }
 
 const countWords = (text: string): number => text.split(/\s+/).filter((w) => w.length > 0).length;
