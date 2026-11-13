@@ -12,7 +12,7 @@ export type CombineResult = {
 
 export type Touched = { article: string; section: string };
 
-const articleToken = (heading: string): string => {
+export const articleToken = (heading: string): string => {
   const rest = heading.startsWith("## Article ") ? heading.slice("## Article ".length) : heading.slice(3);
   return rest.split(/[\s–—-]+/)[0] ?? rest;
 };

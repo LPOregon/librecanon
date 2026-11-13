@@ -600,6 +600,9 @@ label.chip:has(:checked) {
   .row > .marks {
     display: none; /* repeated as words in the meta line at this width */
   }
+  .row .chip > .vote {
+    display: none; /* DESIGN §3: the vote shows on list rows at >= 40rem of list width */
+  }
   .row.is-child {
     padding-left: var(--s-5);
   }

@@ -1,13 +1,30 @@
 <script lang="ts">
-  let { onto, result }: { onto: string; result: "rebased" | "conflict" | "empty" } = $props();
+  let { onto, result, short = false }: { onto: string; result: "rebased" | "conflict" | "empty"; short?: boolean } = $props();
   const where = $derived(onto === "main" ? "current main" : `#${onto}`);
   const text = $derived(
     result === "rebased"
       ? `Shown rebased onto ${where}. Update to make this permanent.`
-      : result === "empty"
-        ? "Already in main."
-        : `Conflicts with newer ${where}: update needed.`,
+      : `Conflicts with newer ${where}: update needed.`,
   );
 </script>
 
-<small class="behind-badge">{text}</small>
+<!-- Rows pass `short`: one chip, the sentence as its title. Warn only when attention is needed (DESIGN §3). -->
+{#if result === "empty"}
+  <span class="chip">Already in main</span>
+{:else if short}
+  <span class="chip is-warn" title={text}>{result === "conflict" ? "Behind: conflict" : "Behind"}</span>
+{:else}
+  <span class="behind">
+    <span class="chip is-warn">Behind</span>
+    <span>{text}</span>
+  </span>
+{/if}
+
+<style>
+  .behind {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-1) var(--s-2);
+  }
+</style>

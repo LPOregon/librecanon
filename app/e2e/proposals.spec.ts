@@ -1,13 +1,28 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** Rewrite the lpo set of the snapshot before the app reads it. */
+async function patchLpo(page: Page, patch: (set: { proposals: Record<string, any>[] }) => void) {
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    patch(json.sets.find((s: { id: string }) => s.id === "lpo"));
+    await route.fulfill({ response: res, json });
+  });
+}
+// Found by its own checkbox, not by a link: another row can link to this id (alternatives, amends).
+const rowOf = (page: Page, id: string) =>
+  page.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: `Select #${id}`, exact: true }) });
 
 test("filter and select", async ({ page }) => {
   await page.goto("/#/lpo");
   await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
-  await page.getByLabel("Status").selectOption("discussing");
+  const discussing = page.getByRole("button", { name: /^Discussing \d+$/ });
+  await discussing.click();
+  await expect(discussing).toHaveAttribute("aria-pressed", "true");
   const row = page.locator("li", { has: page.locator('a[href="#/lpo/p/4.2"]') });
   await expect(row).toBeVisible();
-  await row.getByRole("checkbox").check();
-  await expect(page.getByRole("link", { name: /Combine \(1\)/ })).toBeVisible();
+  await row.getByRole("checkbox", { name: "Select #4.2" }).check();
+  await expect(page.getByRole("link", { name: "Combine 1 proposal" })).toBeVisible();
 });
 
 // A proposal that is behind its base must say so in the list: a conflict is not "no changes" (SPEC.md §5, §8).
@@ -23,12 +38,17 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   });
   await page.goto("/#/lpo");
   const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/lpo/p/${id}"]`) }).first();
-  await expect(row("4.2")).toContainText("Conflicts with newer current main");
-  await expect(row("4.2")).not.toContainText("no changes");
-  await expect(row("6")).toContainText("Already in main");
-  await expect(row("7")).toContainText("Shown rebased onto current main");
+  await expect(row("4.2")).toContainText("Behind: conflict");   // was "Conflicts with newer current main"
+  await expect(row("4.2")).not.toContainText(/no changes/i);
+  await expect(row("6")).not.toContainText(/no changes/i);
+  await expect(row("7")).toContainText("Behind");               // was "Shown rebased onto current main"
   await expect(row("7")).toContainText("VII Sec. 5"); // its changes are still listed
   await expect(row("4.0")).not.toContainText("main"); // an ordinary row stays quiet
+  await expect(row("4.2").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
+  await expect(row("7").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
+  await expect(row("6").locator(".chip.is-warn")).toHaveCount(0); // already in main needs no attention
+  await expect(row("6").locator(".chip", { hasText: "Already in main" })).toHaveCount(1);
+  await expect(row("6").locator(".chip", { hasText: "Already in main" })).not.toHaveAttribute("title");
 });
 
 // Going straight from one set to another reuses the screen, so nothing may be computed once from `set`.
@@ -40,7 +60,7 @@ test("switching sets in place shows the other set's data", async ({ page }) => {
   await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
   // The checkbox state must belong to the new set: selecting there builds a link for that set.
   await page.locator("li", { has: page.locator('a[href="#/lp-national/p/4"]') }).getByRole("checkbox").check();
-  await expect(page.getByRole("link", { name: /Combine \(1\)/ })).toHaveAttribute("href", /lp-national\/combine/);
+  await expect(page.getByRole("link", { name: "Combine 1 proposal" })).toHaveAttribute("href", /lp-national\/combine/);
 });
 
 test("switching sets in place on a proposal page shows the other set's proposal", async ({ page }) => {
@@ -62,4 +82,174 @@ test("switching sets in place on the combine and text screens shows the other se
   await page.evaluate(() => { window.location.hash = "#/lp-national/text"; });
   await expect(page.getByText(/Executive Committee/)).toHaveCount(0);
   await expect(page.getByText(/Article 15|ARTICLE 15/).first()).toBeVisible();
+});
+
+test("chips filter, count and clear", async ({ page }) => {
+  await page.goto("/#/lpo");
+  const all = page.getByRole("button", { name: "All 15", exact: true });
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("15 proposals", { exact: true })).toBeVisible();
+  const recommended = page.getByRole("button", { name: "Recommended 0", exact: true });
+  await expect(recommended).toHaveAttribute("aria-pressed", "false");
+  await recommended.click();
+  await expect(recommended).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("No proposals match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+  // Clicking the active status chip again returns to All.
+  const discussing = page.getByRole("button", { name: "Discussing 15", exact: true });
+  await discussing.click();
+  await discussing.click();
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+});
+
+test("withdrawn rows are listed only under Withdrawn and cannot be selected", async ({ page }) => {
+  await patchLpo(page, (set) => {
+    Object.assign(set.proposals.find((p) => p.id === "9")!, { state: "closed", merged: false, labels: [] });
+  });
+  await page.goto("/#/lpo");
+  await expect(page.locator('a[href="#/lpo/p/9"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "All 14", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
+  await expect(page.locator('a[href="#/lpo/p/9"]')).toBeVisible();
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  const box = page.getByRole("checkbox", { name: "Select #9" });
+  await expect(box).toBeDisabled();
+  await expect(rowOf(page, "9").locator(".chip", { hasText: "Withdrawn" })).toHaveCount(1);
+});
+
+test("search finds by title, id and proposer", async ({ page }) => {
+  await page.goto("/#/lpo");
+  const search = page.getByRole("searchbox", { name: "Find a proposal" });
+  await search.fill("Morey");
+  await expect(page.locator('a[href="#/lpo/p/8"]')).toBeVisible();
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await search.fill("#4.2");
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a[href="#/lpo/p/4.0"]')).toHaveCount(0);
+  await search.fill("  SEASONING ");
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a[href="#/lpo/p/1b"]')).toBeVisible();
+  await expect(page.locator('a[href="#/lpo/p/2"]')).toHaveCount(0);
+  await search.fill("zzzz");
+  await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
+});
+
+test("article filter shows one group; group heads are headings with counts", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 2, name: /^Article VII · Executive Committee/ })).toBeVisible();
+  await page.getByRole("combobox", { name: "Filter by article" }).selectOption({ label: "Article XII · Elections" });
+  await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
+  await expect(page.getByRole("heading", { level: 2, name: /^Article XII · Elections\s*2$/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Candidate membership, with seasoning requirement" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Allow non-Libertarian candidates only when a Libertarian is not available" })).toBeVisible();
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+});
+
+test("nav Combined count follows the selection made on the list", async ({ page }) => {
+  await page.goto("/#/lpo");
+  const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
+  await expect(combined).toHaveText(/^\s*Combined\s*$/);
+  const box = page.getByRole("checkbox", { name: "Select #4.2" });
+  await box.check();
+  await expect(combined).toHaveText(/Combined\s*1/);
+  await box.uncheck();
+  await expect(combined).toHaveText(/^\s*Combined\s*$/);
+});
+
+test("tray: appears on selection, syncs the URL, survives reload, clears", async ({ page }) => {
+  await page.goto("/#/lpo");
+  const tray = page.getByRole("region", { name: "Selection" });
+  await expect(tray).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Select #4.2" }).check();
+  await expect(tray).toContainText("1 selected");
+  await expect(tray.getByRole("link", { name: "Combine 1 proposal" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Select #2", exact: true }).check();
+  await expect(tray).toContainText("2 selected · #2 #4.2"); // set order, not click order
+  await expect(tray.getByRole("link", { name: "Combine 2 proposals" })).toHaveAttribute("href", /combine\?sel=2,4\.2/);
+  expect(page.url()).toContain("?sel=2,4.2");
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
+  await expect(tray).toContainText("2 selected");
+  await tray.getByRole("button", { name: "Clear" }).click();
+  await expect(tray).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Select #4.2" })).not.toBeChecked();
+  expect(page.url()).not.toContain("sel=");
+});
+
+test("selection survives a filter", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await page.getByRole("checkbox", { name: "Select #4.2" }).check();
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("Morey");
+  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #4.2");
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("");
+  await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
+});
+
+test("Select package selects the in-package proposals", async ({ page }) => {
+  await patchLpo(page, (set) => {
+    set.proposals.find((p) => p.id === "1")!.status = "recommended";
+  });
+  await page.goto("/#/lpo");
+  await page.getByRole("button", { name: "Select package" }).click();
+  await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #1");
+  await expect(page.getByRole("checkbox", { name: "Select #1", exact: true })).toBeChecked();
+});
+
+test("a row checkbox works from the keyboard", async ({ page }) => {
+  await page.goto("/#/lpo");
+  const box = page.getByRole("checkbox", { name: "Select #2", exact: true });
+  await box.focus();
+  await page.keyboard.press("Space");
+  await expect(box).toBeChecked();
+});
+
+test("row meta: location, proposer, relations, exceptional procedure only", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await expect(rowOf(page, "8")).toContainText("Morey Straus");
+  await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toHaveCount(1);
+  await expect(rowOf(page, "1c").locator(".chip.is-warn", { hasText: "Delayed effect" })).toHaveCount(1);
+  await expect(rowOf(page, "4.0")).not.toContainText("procedure"); // ordinary is not drawn
+  await expect(rowOf(page, "4.0")).toContainText("alternative to #4.1");
+  await expect(rowOf(page, "4.0").getByRole("link", { name: "#4.1" })).toHaveAttribute("href", "#/lpo/p/4.1");
+  await expect(rowOf(page, "7")).toContainText("VII Sec. 5");
+});
+
+test("blanks and comments are indicators, as words on phones", async ({ page }) => {
+  await patchLpo(page, (set) => {
+    const p = set.proposals.find((x) => x.id === "4.1")!;
+    p.comments = [1, 2].map(() => ({ by: p.author, createdAt: p.updatedAt, body: "x" }));
+  });
+  await page.goto("/#/lpo");
+  const row = rowOf(page, "4.1");
+  await expect(row.getByText("1 blank", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(row).toContainText("2 comments");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(row.getByText("2 comments, 1 blank", { exact: true }).filter({ visible: true })).toHaveCount(1);
+});
+
+test("an amendment shows nested, and promoted when its parent is filtered out", async ({ page }) => {
+  await patchLpo(page, (set) => {
+    set.proposals.find((p) => p.id === "4.2")!.parentId = "4.0";
+  });
+  await page.goto("/#/lpo");
+  await expect(page.locator("li.is-child")).toHaveCount(1);
+  await expect(rowOf(page, "4.2")).toHaveClass(/is-child/);
+  await expect(rowOf(page, "4.2")).toContainText("amends #4.0");
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("seasoning");
+  await expect(rowOf(page, "4.2")).toBeVisible(); // 4.0 does not match "seasoning"
+  await expect(page.locator("li.is-child")).toHaveCount(0);
+});
+
+test("an empty set shows its empty state", async ({ page }) => {
+  await patchLpo(page, (set) => {
+    set.proposals = [];
+  });
+  await page.goto("/#/lpo");
+  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
+  await expect(page.getByText("Nothing has been proposed yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
 });

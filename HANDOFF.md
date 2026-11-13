@@ -1,8 +1,8 @@
 # Handoff — LibreCanon
 
 State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; next is
-Slice B. UI overhaul slices 0-2 are done; slice 3 (Proposals) is planned and ready to build:
-`docs/superpowers/plans/2026-11-13-ui-slice-3-proposals.md`. The operator commits; agents never do.
+Slice B. UI overhaul slices 0-3 are done; slice 4 (Redline) is planned:
+`docs/superpowers/plans/2026-11-13-ui-slice-4-redline.md`. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
 ## Where things stand
@@ -162,15 +162,22 @@ Done:
    desktop, bottom centre below 48rem), `StatusChip` (DESIGN §3 mapping, vote hidden below 40rem), `IdChip`,
    `ProcBadge` (`warn` from `procedureFor(...).exceptional`), `statusChipOf` in `core/compute.ts`. Not found
    is the Nolan Chart; `easterEggs` is in the snapshot (absent means on). 274 vitest, 34 e2e, JS 83 KB gz.
-   Deferred to first use: `BehindBadge` restyle, `Seg`, `Toast`, `Sheet`, checkbox.
+   Deferred to first use: `Seg`, `Toast`, `Sheet`.
+3. Proposals (2026-11-13). Status filter chips, search, article `<select>` (capped at 11rem so the toolbar is
+   one row at 1440; it wraps narrower), groups keyed `<docId>|<token>` and headed by the document's own `## `
+   line ("Article VII · Executive Committee"), `.rows`/`.row`, tray, empty states. `BehindBadge short` is the
+   row indicator. Ticking rows updates the `selection` atom, so the nav's Combined count shows from this
+   screen (it was a slice 1 gap). An amendment whose parent is hidden is promoted to a top-level row. One
+   core touch: `articleToken` exported. 274 vitest, 48 e2e, JS 85 KB gz.
+   Open: the location label still reads "VII Sec. 4" where DESIGN §7 and the mockup say "Art. V §1"
+   (operator to decide; the short form means updating tests). Conflict counts wait for core (see
+   "Specified, not built").
 
 To build, in order:
-3. **Proposals** (§7 Row, Tray; §8), including the location label, the section/plank filter and search (SPEC §5,
-   §8). Rename `old-row` back as part of the conversion (see Traps).
-4. **`Redline.svelte`** (§7 Document, Redline): hunks, margin notes, blanks, conflicts, collapsed gaps. This
-   changes rendering, not only styling: `wordDiff` today emits two stacked blocks (`.diff-old` then `.diff-new`);
-   it becomes one inline paragraph, deletion before insertion. Update the e2e tests that look for the two blocks.
-   Fable reviews the screenshots.
+4. **`Redline.svelte`** (§7 Document, Redline): plan reviewed 2026-11-13, revised for the review (blanks
+   rendered from `[[name]]` markers via a new tested function in `core/redline.ts`, never by searching for
+   picked values; `##`/`###` lines as headings; gap state keyed by base line). Fable reviews the screenshots:
+   the builder keeps its session open until the operator says they have been reviewed.
 5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working and
    obey `snapshot.easterEggs`. Fable reviews the screenshots.
 6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
@@ -264,8 +271,8 @@ Also decided:
 
 ## Traps
 - `ui.css` is global, so its class names (`.row`, `.conflict`, `.chip`, `.label`, `.meta`, `.id`, `.note`, `.gap`,
-  `.title`, `.status` ...) hit any unconverted screen that uses the same name. The old classes in Proposals and
-  `Redline.svelte` are renamed `old-row` and `old-conflict` until their slices. Before adding a class to `ui.css`,
+  `.title`, `.status` ...) hit any unconverted screen that uses the same name. `Redline.svelte`'s old conflict
+  class is renamed `old-conflict` until slice 4 (Proposals' `old-row` is gone since slice 3). Before adding a class to `ui.css`,
   grep the unconverted screens for it.
 - Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.
 - `npm run typecheck | tail` masks failures; check the real exit code (`set -o pipefail`).

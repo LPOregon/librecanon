@@ -569,8 +569,11 @@ For every slice:
    structure, update the test to find the same thing by role, and list each such change.
 4. **Look at your work.** After building, run the built app and take Playwright screenshots
    of each screen you touched at 390×844, 820×1180 and 1440×900, in light and dark (12 per
-   screen), save them to the scratchpad, and open every one. Compare with `design.html` and
-   check each against the list below. Fix what you see before reporting. A slice reported
+   screen), save them to the scratchpad, and open every one. Also screenshot the matching
+   `design.html` section (served by `npm --prefix app run dev` at `/design.html`) at the same
+   widths, open each pair together, and list every difference in the report: fix it, or say
+   why it is deliberate. Comparing against memory of the reference is not comparing. Then
+   check each shot against the list below. Fix what you see before reporting. A slice reported
    without screenshots having been looked at is not done.
 5. Run `npm --prefix app test`, `npm --prefix app run build`, `npm --prefix app run e2e`.
    Report: files changed, tests changed and why, gzipped JS and CSS sizes from the build,

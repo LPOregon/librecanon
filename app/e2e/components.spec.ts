@@ -50,3 +50,26 @@ test("phone set name truncates to one line", async ({ page }) => {
   expect(flat.clipped).toBe("ellipsis");
   expect(flat.barFits).toBe(true);
 });
+
+test("row vote follows the list's width, not the viewport", async ({ page }) => {
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    const p = json.sets.find((s: { id: string }) => s.id === "lpo").proposals[0];
+    p.status = "recommended";
+    p.statusHistory = [{ status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } }];
+    await route.fulfill({ response: res, json });
+  });
+  // 660px viewport: wider than 40rem, but the list inside it is narrower than 40rem.
+  await page.setViewportSize({ width: 660, height: 900 });
+  await page.goto("/#/lpo");
+  const chip = page.locator("main .chip.is-gold").first();
+  await expect(chip).toContainText("Recommended");
+  const listWidth = await page.locator("ul.rows").first().evaluate((e) => e.getBoundingClientRect().width);
+  expect(listWidth).toBeLessThan(640);
+  await expect(chip.locator(".vote")).toBeHidden();
+  // 720px viewport: the list is at least 40rem wide, so the vote shows.
+  await page.setViewportSize({ width: 720, height: 900 });
+  await expect(chip.locator(".vote")).toBeVisible();
+  await expect(chip).toContainText("9–3–1");
+});

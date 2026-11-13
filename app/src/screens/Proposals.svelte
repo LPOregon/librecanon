@@ -1,16 +1,19 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { splitlines } from "../core/merge/merge";
-  import { articlesTouched, procedureFor, statusChipOf, type Touched } from "../core/compute";
+  import { articlesTouched, articleToken, procedureFor, statusChipOf, type Touched } from "../core/compute";
   import { hashFor, parseHash } from "../core/route";
+  import { selection } from "../core/state";
   import { isWithdrawn, visibleProposals } from "../core/select";
   import type { Proposal, SetSnap } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
+  import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
   import ProcBadge from "../ProcBadge.svelte";
   import StatusChip from "../StatusChip.svelte";
 
   type TouchedDoc = { docId: string; touched: Touched[] };
+  type RowItem = { p: Proposal; child: boolean };
 
   function touchedOf(set: SetSnap, linesByDoc: Map<string, string[]>, p: Proposal): TouchedDoc[] {
     const out: TouchedDoc[] = [];
@@ -39,12 +42,21 @@
     return m;
   });
   let filter = $state("all");
+  let query = $state("");
+  let section = $state("");
   let ids = $state<string[]>(untrack(() => selFromUrl(set.id)));
 
   const packageStatuses = $derived.by(
     () => new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id)),
   );
   const proposalStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal")));
+
+  // Mirror the selection into the shared atom so the nav's Combined count works here; keep blanks for ids still selected.
+  const publish = (next: string[]) => {
+    const blanks = Object.fromEntries(Object.entries(selection.get().blanks).filter(([id]) => next.includes(id)));
+    selection.set({ ids: next, blanks });
+  };
+  if (ids.length > 0) publish(ids); // a page loaded with ?sel=
 
   const toggle = (id: string) => {
     if (set.proposals.some((p) => p.id === id && isWithdrawn(p))) return;
@@ -53,182 +65,252 @@
     else next.add(id);
     const ordered = set.proposals.map((p) => p.id).filter((pid) => next.has(pid));
     ids = ordered;
-    const query = ordered.length > 0 ? `?sel=${ordered.join(",")}` : "";
-    window.history.replaceState(null, "", `#/${set.id}${query}`);
+    publish(ordered);
+    const qs = ordered.length > 0 ? `?sel=${ordered.join(",")}` : "";
+    window.history.replaceState(null, "", `#/${set.id}${qs}`);
+  };
+  const selectPackage = () => {
+    const ordered = set.proposals.filter((p) => packageStatuses.has(p.status) && !isWithdrawn(p)).map((p) => p.id);
+    ids = ordered;
+    publish(ordered);
+    window.history.replaceState(null, "", `#/${set.id}?sel=${ordered.join(",")}`);
+  };
+  const clearSelection = () => {
+    ids = [];
+    publish([]);
+    window.history.replaceState(null, "", `#/${set.id}`);
+  };
+  const clearFilters = () => {
+    filter = "all";
+    query = "";
+    section = "";
   };
 
-  const visible = $derived(visibleProposals(set.proposals, filter));
+  // Touched articles for every proposal, once per set: filters never recompute them.
   const docsById = $derived.by(() => {
     const m = new Map<string, TouchedDoc[]>();
-    for (const p of visible) m.set(p.id, touchedOf(set, linesByDoc, p));
+    for (const p of set.proposals) m.set(p.id, touchedOf(set, linesByDoc, p));
     return m;
   });
+  const keyOf = (p: Proposal): string => {
+    const d = docsById.get(p.id)?.[0];
+    return d?.touched[0]?.article ? `${d.docId}|${d.touched[0].article}` : "—";
+  };
+  const sectionLabel = (key: string): string => {
+    if (key === "—") return "No text changes";
+    const [docId, token] = key.split("|") as [string, string];
+    const head = (linesByDoc.get(docId) ?? []).find((l) => l.startsWith("## ") && articleToken(l) === token)?.slice(3).replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token;
+    const title = set.config.documents.find((d) => d.id === docId)?.title;
+    return set.config.documents.length > 1 && title ? `${title} · ${head}` : head;
+  };
+  const sections = $derived([...new Set(set.proposals.map(keyOf))]);
 
-  // Group top-level proposals by first touched article; amendments nest via parentId.
-  const groups = $derived.by(() => {
-    const order: string[] = [];
-    const members = new Map<string, Proposal[]>();
-    for (const p of visible) {
-      if (p.parentId) continue;
-      const docs = docsById.get(p.id) ?? [];
-      const key = docs[0]?.touched[0]?.article || "—";
-      if (!members.has(key)) {
-        members.set(key, []);
-        order.push(key);
-      }
-      members.get(key)!.push(p);
+  const countOf = (f: string): number => visibleProposals(set.proposals, f).length;
+  const summary = $derived.by(() => {
+    const total = set.proposals.filter((p) => !p.parentId && !isWithdrawn(p)).length;
+    const parts = [`${total} ${total === 1 ? "proposal" : "proposals"}`];
+    for (const s of set.config.statuses) {
+      if (!s.in_package || !s.applies_to.includes("proposal")) continue;
+      const n = countOf(s.id);
+      if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
     }
-    return order.map((key) => ({ key, proposals: members.get(key)! }));
+    return parts.join(" · ");
   });
+
+  const needle = $derived(query.trim().replace(/^#/, "").toLowerCase());
+  const matches = (p: Proposal): boolean =>
+    needle === "" ||
+    p.id.toLowerCase().includes(needle) ||
+    p.title.toLowerCase().includes(needle) ||
+    (p.proposer ?? "").toLowerCase().includes(needle);
+  const shown = $derived(
+    visibleProposals(set.proposals, filter).filter((p) => matches(p) && (section === "" || keyOf(p) === section)),
+  );
+  const shownIds = $derived(new Set(shown.map((p) => p.id)));
+
+  // An amendment nests under its parent only when the parent is shown; otherwise it is a top-level row.
   const childrenOf = $derived.by(() => {
     const m = new Map<string, Proposal[]>();
-    for (const p of visible) {
-      if (!p.parentId) continue;
+    for (const p of shown) {
+      if (!p.parentId || !shownIds.has(p.parentId)) continue;
       const list = m.get(p.parentId) ?? [];
       list.push(p);
       m.set(p.parentId, list);
     }
     return m;
   });
+  // Group top-level rows by first touched article, in first-appearance order.
+  const groups = $derived.by(() => {
+    const order: string[] = [];
+    const members = new Map<string, RowItem[]>();
+    const walk = (p: Proposal, child: boolean, into: RowItem[]) => {
+      into.push({ p, child });
+      for (const c of childrenOf.get(p.id) ?? []) walk(c, true, into);
+    };
+    for (const p of shown) {
+      if (p.parentId && shownIds.has(p.parentId)) continue;
+      const key = keyOf(p);
+      if (!members.has(key)) {
+        members.set(key, []);
+        order.push(key);
+      }
+      walk(p, false, members.get(key)!);
+    }
+    return order.map((key) => ({ key, rows: members.get(key)! }));
+  });
 
   const checked = $derived(new Set(ids));
   const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel: { ids, blanks: {} } }));
 </script>
 
-{#snippet row(p: Proposal)}
+{#snippet row(p: Proposal, child: boolean)}
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
   {@const { def, entry } = statusChipOf(set, p)}
+  {@const withdrawn = isWithdrawn(p)}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; ")}
-  <li class="old-row">
-    <label>
-      <input type="checkbox" checked={checked.has(p.id)} disabled={isWithdrawn(p)} onchange={() => toggle(p.id)} />
-      <IdChip id={p.id} />
-      <a href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
+  {@const location = touchedText || (p.behind ? "" : "No changes")}
+  {@const blanks = Object.keys(p.blanks)}
+  {@const nComments = p.comments.length}
+  {@const commentWord = `${nComments} ${nComments === 1 ? "comment" : "comments"}`}
+  {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
+  {@const behindWord = !p.behind ? "" : p.behind.result === "empty" ? "already in main" : p.behind.result === "conflict" ? "behind: conflict" : "behind"}
+  {@const words = [nComments > 0 ? commentWord : "", blanks.length > 0 ? blankWord : "", behindWord].filter(Boolean).join(", ")}
+  <li class="row" class:is-child={child} class:is-withdrawn={withdrawn}>
+    <label class="check-cell">
+      <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={withdrawn} onchange={() => toggle(p.id)} />
+      <span class="visually-hidden">Select #{p.id}</span>
     </label>
-    <StatusChip {def} id={p.status} {entry} withdrawn={isWithdrawn(p)} />
-    {#if p.proposer}<span> by {p.proposer}</span>{/if}
-    {#if p.parentId}
-      <span>
-        amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a>
+    <IdChip id={p.id} />
+    <a class="title" href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
+    <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} /></span>
+    {#if words}
+      <span class="marks">
+        {#if nComments > 0}
+          <span><Icon name="comment" />{nComments}<span class="visually-hidden"> {nComments === 1 ? "comment" : "comments"}</span></span>
+        {/if}
+        {#if blanks.length > 0}
+          <span title={blanks.map((b) => `[[${b}]]`).join(", ")}>{blankWord}</span>
+        {/if}
+        {#if p.behind}<BehindBadge short onto={p.behind.onto} result={p.behind.result} />{/if}
       </span>
     {/if}
-    {#each p.alternatives as a (a)}
-      <span>
-        alt <a href={`#/${set.id}/p/${a}`}>#{a}</a>
-      </span>
-    {/each}
-    <ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional} />
-    {#each Object.keys(p.blanks) as b (b)}
-      <span> [[{b}]]</span>
-    {/each}
-    <!-- A proposal behind its base has no edits to list when it conflicts or is already in; the badge says why. -->
-    {#if touchedText || !p.behind}<span>— {touchedText || "no changes"}</span>{/if}
-    {#if p.behind}<BehindBadge onto={p.behind.onto} result={p.behind.result} />{/if}
+    <span class="meta">
+      {#if location}<span class="item">{location}</span>{/if}
+      {#if p.proposer}<span class="item">{p.proposer}</span>{/if}
+      {#if p.parentId}
+        <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
+      {/if}
+      {#if p.alternatives.length > 0}
+        <span class="item">alternative to {#each p.alternatives as a, i (a)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{/each}</span>
+      {/if}
+      {#if proc.exceptional}
+        <span class="item"><ProcBadge label={proc.label} detail={proc.detail} warn /></span>
+      {/if}
+      {#if words}<span class="item narrow">{words}</span>{/if}
+    </span>
   </li>
 {/snippet}
 
 <main>
-  <h1>{set.config.name}</h1>
-  <div class="filter-bar">
-    <label>
-      Status
-      <select value={filter} oninput={(e) => (filter = e.currentTarget.value)}>
-        <option value="all">All</option>
-        {#each proposalStatuses as s (s.id)}
-          <option value={s.id}>
-            {s.label}
-          </option>
-        {/each}
-        <option value="withdrawn">Withdrawn</option>
-      </select>
-    </label>
-    <button
-      type="button"
-      onclick={() => {
-        const ordered = set.proposals.filter((p) => packageStatuses.has(p.status) && !isWithdrawn(p)).map((p) => p.id);
-        ids = ordered;
-        window.history.replaceState(null, "", `#/${set.id}?sel=${ordered.join(",")}`);
-      }}
-    >
-      Select package
-    </button>
+  <div class="head">
+    <h1>{set.config.name}</h1>
+    <p class="meta">{summary}</p>
   </div>
+
+  <div class="toolbar">
+    <div class="scroll-x" role="group" aria-label="Filter by status">
+      <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => (filter = "all")}>
+        All {countOf("all")}
+      </button>
+      {#each proposalStatuses as s (s.id)}
+        <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => (filter = filter === s.id ? "all" : s.id)}>
+          {s.label} {countOf(s.id)}
+        </button>
+      {/each}
+      <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => (filter = filter === "withdrawn" ? "all" : "withdrawn")}>
+        Withdrawn {countOf("withdrawn")}
+      </button>
+    </div>
+    <span class="spacer"></span>
+    <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" bind:value={query} />
+    <select class="input" aria-label="Filter by article" bind:value={section}>
+      <option value="">All articles</option>
+      {#each sections as key (key)}
+        <option value={key}>{sectionLabel(key)}</option>
+      {/each}
+    </select>
+    <button type="button" class="btn" onclick={selectPackage}>Select package</button>
+  </div>
+
+  {#if shown.length === 0}
+    <div class="empty">
+      {#if set.proposals.length === 0}
+        <p class="lead">Nothing has been proposed yet.</p>
+      {:else}
+        <p class="lead">No proposals match these filters.</p>
+        <p>Try another status, article or search.</p>
+        <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
+      {/if}
+    </div>
+  {/if}
+
   {#each groups as g (g.key)}
     <section>
-      <h2>Article {g.key}</h2>
+      <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
       <ul class="rows">
-        {#each g.proposals as p (p.id)}
-          {@render row(p)}
-          {#each childrenOf.get(p.id) ?? [] as c (c.id)}
-            <ul class="children">
-              {@render row(c)}
-            </ul>
-          {/each}
+        {#each g.rows as r (r.p.id)}
+          {@render row(r.p, r.child)}
         {/each}
       </ul>
     </section>
   {/each}
-  <div class="combine-bar">
-    <a href={combineHref}>Combine ({ids.length})</a>
-  </div>
+
+  {#if ids.length > 0}
+    <div class="tray" role="region" aria-label="Selection">
+      <span class="summary"><strong>{ids.length} selected</strong> · {ids.map((id) => `#${id}`).join(" ")}</span>
+      <button type="button" class="btn is-plain" onclick={clearSelection}>Clear</button>
+      <a class="btn is-primary" href={combineHref}>Combine {ids.length} {ids.length === 1 ? "proposal" : "proposals"}</a>
+    </div>
+  {/if}
 </main>
 
 <style>
-  .filter-bar {
+  .head {
+    margin-bottom: var(--s-6);
+  }
+  .head > .meta {
+    margin: var(--s-2) 0 0;
+  }
+  /* The search field takes the toolbar's free width; the article filter stays its natural size. */
+  .toolbar select.input {
+    flex: 0 1 auto;
+    width: auto;
+  }
+  /* The longest article title would otherwise push "Select package" to a second row; the open list still shows full titles. */
+  @media (width >= 48rem) {
+    .toolbar select.input {
+      max-width: 11rem;
+    }
+  }
+  .row > .meta {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
-    align-items: end;
-    margin-bottom: var(--space-2);
+    align-items: center;
+    column-gap: var(--s-1);
   }
-  .rows,
-  .children {
-    list-style: none;
-    padding: 0;
-    margin: 0 0 var(--space-2);
+  .item + .item::before {
+    content: "·";
+    margin-inline-end: var(--s-1);
   }
-  .old-row {
-    padding: var(--space-1) 0;
-    border-top: 1px solid var(--border);
+  /* Below 40rem of list width `.marks` is hidden by ui.css, so its facts are repeated here as words. */
+  .narrow {
+    display: none;
   }
-  .old-row > label {
-    display: flex;
-    gap: var(--space-1);
-    align-items: flex-start;
-  }
-  .old-row input[type="checkbox"] {
-    width: 1.5rem;
-    height: 1.5rem;
-    margin-top: 0.125rem;
-    flex: none;
-  }
-  .children {
-    padding-left: var(--space-3);
-  }
-  section h2 {
-    font-size: var(--text-s);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-    border-bottom: 1px solid var(--border);
-    padding-bottom: var(--space-1);
-    margin: var(--space-3) 0 var(--space-1);
-  }
-  .combine-bar {
-    position: sticky;
-    bottom: 0;
-    padding: var(--space-1) 0 var(--space-2);
-    background: linear-gradient(to top, var(--bg) 70%, transparent);
-  }
-  .combine-bar a {
-    display: inline-block;
-    background: var(--accent);
-    color: var(--accent-ink);
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius);
-    text-decoration: none;
-    font-weight: 600;
+  @container (width < 40rem) {
+    .narrow {
+      display: block;
+    }
   }
 </style>
