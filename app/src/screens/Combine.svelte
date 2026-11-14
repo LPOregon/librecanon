@@ -332,20 +332,18 @@
         {#if hunks.length === 0}
           <p>(no changes)</p>
         {:else}
-          {#each hunks as h, i (`hunk-${d.def.id}-${i}`)}
-            <div id={`hunk-${d.def.id}-${i}`}>
-              <Redline
-                base={d.base}
-                segments={h.segments}
-                mode="changes-only"
-                blanks={blanks}
-                picks={picks}
-                onPick={pick}
-                onDrop={drop}
-                titles={titles}
-              />
-            </div>
-          {/each}
+          <Redline
+            base={d.base}
+            segments={d.result.segments}
+            mode="changes-only"
+            blanks={blanks}
+            picks={picks}
+            onPick={pick}
+            onDrop={drop}
+            titles={titles}
+            linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
+            idPrefix={`hunk-${d.def.id}`}
+          />
         {/if}
       {:else}
         <Redline
@@ -357,6 +355,7 @@
           onPick={pick}
           onDrop={drop}
           titles={titles}
+          linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
         />
       {/if}
     </section>
@@ -433,6 +432,7 @@
                           blanks: { ...cur.blanks, [p.id]: { ...cur.blanks[p.id], [name]: cand } },
                         })}
                       titles={titles}
+                      linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
                     />
                   {/if}
                 </div>

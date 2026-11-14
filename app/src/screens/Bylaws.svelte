@@ -1,5 +1,6 @@
 <script lang="ts">
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
+  import { bodyStart } from "../core/redline";
   import { hashFor } from "../core/route";
   import type { SetSnap } from "../core/snapshot";
   import Editor, { type EditOpen } from "./Editor.svelte";
@@ -63,8 +64,7 @@
   const base = $derived(linesByDoc.get(cur.id)!);
   // Display-only: skip a leading YAML front-matter block (---...---). Base text,
   // indices, and merge coordinates are untouched; only rendering starts after it.
-  const fmEnd = $derived(base[0] === "---" ? base.indexOf("---", 1) : -1);
-  const bodyFrom = $derived(fmEnd < 0 ? 0 : fmEnd + 1);
+  const bodyFrom = $derived(bodyStart(base));
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;

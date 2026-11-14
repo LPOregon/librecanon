@@ -146,6 +146,7 @@
           picks={picks}
           onPick={(name, cand) => (picks = { ...picks, [name]: cand })}
           titles={{ [proposal.id]: proposal.title }}
+          linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
         />
       </section>
     {/each}

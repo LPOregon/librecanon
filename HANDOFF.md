@@ -1,8 +1,7 @@
 # Handoff — LibreCanon
 
 State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slice B is merged
-(engine `fb61b33`), not yet probed on the sandbox. UI overhaul slices 0-3 are done; slice 4 (Redline) is planned:
-`docs/superpowers/plans/2026-11-13-ui-slice-4-redline.md`. The operator commits; agents never do.
+(engine `fb61b33`), not yet probed on the sandbox. UI overhaul slices 0-4 are done; slice 5 (Combined) is next. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
 ## Where things stand
@@ -172,12 +171,14 @@ Done:
    Open: the location label still reads "VII Sec. 4" where DESIGN §7 and the mockup say "Art. V §1"
    (operator to decide; the short form means updating tests). Conflict counts wait for core (see
    "Specified, not built").
+4. Redline (2026-11-13). One inline paragraph per changed passage (struck before added), margin notes with id
+   links (`linkFor`), blank slots drawn from `[[name]]` markers via `diffWithBlanks` in `core/redline.ts`
+   (never by searching for picked values), `.conflict` blocks with per-version Drop, gaps in changes-only
+   keyed by base line, `##`/`###` base lines as headings, front matter and the `# ` title skipped
+   (`bodyStart`, shared with Bylaws.svelte). 310 vitest, 55 e2e, JS 86 KB gz. Known: an edited heading line
+   prints its `## ` inside the hunk (slice 5, below); gap buttons show in Present mode (accepted).
 
 To build, in order:
-4. **`Redline.svelte`** (§7 Document, Redline): plan reviewed 2026-11-13, revised for the review (blanks
-   rendered from `[[name]]` markers via a new tested function in `core/redline.ts`, never by searching for
-   picked values; `##`/`###` lines as headings; gap state keyed by base line). Fable reviews the screenshots:
-   the builder keeps its session open until the operator says they have been reviewed.
 5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working and
    obey `snapshot.easterEggs`. Fable reviews the screenshots. Also (decided 2026-11-13): a hunk whose changed
    line is a `## `/`### ` heading still prints the marker inside its paragraph after slice 4; strip it and
