@@ -1,12 +1,13 @@
 # Handoff — LibreCanon
 
 State at 2026-11-14. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are reported done
-(slice 6 built and reviewed 2026-11-14). The separate Combined prerequisite fixes are implemented
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-7 are done
+(slice 7 built and independently reviewed 2026-11-14, engine `5046458`). The separate Combined prerequisite fixes are implemented
 and independently reviewed: build passed, 35 covering e2e tests passed, and browser captures at
 390/820/1440 in both themes recorded no page errors or horizontal overflow.
-Slice 7's prerequisite gate is cleared locally; its approved plan has not been implemented.
-Next broker design: edit and withdraw. The operator commits; agents never do.
+Slice 7 passed 363 unit tests, 116 browser tests and build/typecheck; 37 screenshots and keyboard checks verified.
+Next UI work: plan slice 8 (Editor and EditPopover). Next broker design: edit and withdraw.
+The operator stages, commits and pushes; agents never do.
 Design/reconciliation updates are documentation only, not implementation or verification evidence.
 Historical checks reported at the earlier close: `tsc` 0, unit/e2e green on a fresh build, fixtures
 regenerated with no diff. These do not establish that the known defects or untested workflows are fixed.
@@ -41,13 +42,14 @@ When requirements intentionally exceed the code, keep the gap explicit rather th
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
    limits (SPEC §16). Use a suitable implementation model and an independent capable reviewer;
    unresolved design decisions go to the operator.
-3. IN PROGRESS, alongside 2: UI overhaul (slices 0-6 reported done; 7-10 remain). Incorporate the
+3. IN PROGRESS, alongside 2: UI overhaul (slices 0-7 done; 8-10 remain). Incorporate the
    approved design changes as their core/Worker support is built. DONE before slice 7:
    `docs/superpowers/plans/2026-11-14-combined-regressions.md`. Variant-bearing keys prevent reused
    renderer items crossing edit/conflict or base/hunk shapes; conflict versions share the heading
    renderer. The 35 passing covering e2e tests include genuine in-place selection changes and reverse
-   transitions. NEXT: slice 7 (Text), whose plan
-   `docs/superpowers/plans/2026-11-14-ui-slice-7-text.md` is approved and ready to start.
+   transitions. DONE: slice 7 (Text), under
+   `docs/superpowers/plans/2026-11-14-ui-slice-7-text.md`; verification below.
+   NEXT: draft the slice 8 (Editor and EditPopover) implementation plan against the approved design.
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 Development/adoption policy (decided 2026-11-14): take the work as far as practical independently,
@@ -64,7 +66,7 @@ Review follow-through (2026-11-14; retained here so the separate review packet i
   the selection/summary but left the old redline; `passageBlocks` threw on undefined `newLines`.
   Reloading rendered the conflict correctly; root cause was not established at that observation.
   Resolution and verification are recorded below; reload was not used as a fix.
-- Slice 7 prerequisite gate (Terra report, 2026-11-14): stopped before implementation. Conflict-side
+- Historical slice 7 prerequisite gate (Terra report, 2026-11-14; subsequently cleared): stopped before implementation. Conflict-side
   lines still render directly as paragraphs (`app/src/Redline.svelte:167–168` at report time);
   stale in-place selection is not established fixed, and the existing `page.goto` test does not
   cover it. No files changed; no slice 7 tests, build or screenshots ran. This is a reported
@@ -77,7 +79,15 @@ Review follow-through (2026-11-14; retained here so the separate review packet i
   Present and Clean. Independent production/test reviews found no blockers. Visual captures at
   390/820/1440 in both themes reported no errors/overflow; images inspected. Evidence:
   `/tmp/librecanon-combined-E6dH4s/`. No full-suite or sandbox claim; existing Proposals build
-  warnings remain. Both local slice-7 gates are cleared; slice 7 itself is still unimplemented.
+  warnings remain. Both local slice-7 gates were cleared before slice 7 implementation.
+- Slice 7 resolution (2026-11-14, engine `5046458`): Text built and independently reviewed;
+  363 unit tests, 116 browser tests and build/typecheck passed. The short-window rail test initially
+  found 0.15625 px clipping from rounded `scrollTop`; outward rounding of the required scroll movement
+  fixed it without weakening the assertion. All 37 responsive/theme/stress screenshots were inspected;
+  captured app states had no page errors or horizontal overflow. Keyboard checks verified tab order,
+  Enter focusing the chosen heading, visible focus outlines, and Escape returning focus to Contents.
+  Evidence (temporary local files): `/tmp/librecanon-slice7-20261114/report.md`, `visual-report.md`,
+  test logs and `screenshots/` in that directory. Local UI evidence only; no sandbox integration claim.
 - Source-observed Update discrepancy: `core/edit/save.ts` `rebaseThenUpdate` obtains authorization
   headers but does not pass them to `core/api.ts` `updateBranch`; its writes have no authorization.
   No live failure was induced. Resolve and verify the actual request path.
@@ -304,7 +314,7 @@ scope; core logic changes require the named, explicitly reviewed exceptions in a
 Rules for the builder are DESIGN.md §12: obtain approval for a new plan; an instruction to execute
 an already-approved plan does not need another approval pause. Honor prerequisites; one slice then
 stop; screenshots at 390, 820 and 1440 in both themes, **opened and looked at**, saved to the scratchpad;
-tests, build and e2e; never commit. Execute a slice inline in one session (no subagent per task:
+tests, build and e2e; never stage, commit or push. Execute a slice inline in one session (no subagent per task:
 the slices are sequential and mostly one file). Plans live in `docs/superpowers/plans/`.
 
 Done:
@@ -358,11 +368,23 @@ Done:
    passages only. 351 vitest, 95 e2e, JS 92 KB gz (budget 100).
 
 
+7. Text (2026-11-14, engine `5046458`). Adopted-text context, contents rail and phone sheet,
+   current-heading marker, open-proposal links beside headings, segmented document switch for 2-4
+   documents and native select for 5+. Pure `core/outline.ts` preserves heading identity by source line
+   and attributes replacement/deletion ranges to every intersected section. Source-line spans preserve
+   multiline highlight-to-edit; Editor props and routing retained. Rail scrolling rounds outward to
+   prevent fractional clipping. 12 new outline unit cases; Text browser coverage and national 360px
+   check added. Fresh totals: 363 unit, 116 e2e; build/typecheck passed. JS 93.40 KB gz, CSS 7.15 KB gz.
+   Independent source review found no issues; 37 screenshots inspected across both themes and
+   phone/tablet/desktop, including long headings, crowded notes, empty contents and inline Editor.
+   Keyboard verified. Existing Proposals build warnings remain. No sandbox/live integration tested.
+   Existing Editor behavior when switching documents while it stays open, and selections crossing
+   paragraphs/headings, remain outside this slice; no new support claimed. Plan's historical 112-test
+   estimate differed from the actual 116; initial baseline e2e was not run. Detailed evidence above.
+
 To build, in order:
-7. **Text:** approved, review-corrected plan, not implemented. Its 12 embedded unit checks and
-   three snapshot assertions passed during plan verification. The Combined prerequisite fixes now
-   have passing build/covering e2e evidence and independent review; slice 7 is ready to begin.
-8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
+8. **Editor and `EditPopover`: plan next; no approved implementation plan yet.**
+9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
 
