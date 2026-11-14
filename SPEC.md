@@ -145,7 +145,9 @@ Special Meetings of the Executive Committee may be called ...
   fixture paths, URLs and the snapshot), `file` (relative to the set folder), `title`, and
   optionally `kind`, `structure`, `amendment_rules` and `default_rule` (§15). A body may amend
   several documents together (the LP national committee's report amends the Bylaws and the
-  Convention Special Rules, and single proposals change both), so a proposal branch may change
+  Convention Special Rules, and single proposals change both: in the 2026 Bylaws Committee Report,
+  Proposal 4 and Proposal 8 each amend Article 15 and Rule 8, and the national test seed encodes
+  both; checked 2026-11-14), so a proposal branch may change
   any of them. Line numbers, edits, merges, redlines, conflicts and citations ("Rule 8
   Section 2") are all **per document**; a selection's status is the worst across its
   documents. A seed edit names its document with `doc:` (optional when the set has one).
@@ -182,6 +184,8 @@ hand-edit without re-running the comparison.
 - Branch: `<set>/p/<id>-<slug>`, e.g. `lpo/p/4.2-voting-seasoning`.
 - The branch changes only the set's document files under `texts/<set>/` (one `bylaws.md`, or
   the files `config.yml` lists under `documents:`, §4).
+  A single proposal may coordinate several passages within one document or across documents in the
+  set (§9); it has one working id, title, explanation and committee decision, not one of each per passage.
 - PR base: `main` for a proposal, or the parent's branch for an amendment.
 - PR title: `#<id> <title>`, e.g. `#4.2 Voting members seasoning requirement`.
 - **Proposal ids are working letters.** The app assigns a new proposal the next unused letter of
@@ -253,12 +257,12 @@ vocabulary (LPO's):
 ```yaml
 statuses:
   - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
-  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, roles: [chair] }
-  - { id: not-recommended, label: Not recommended, applies_to: [proposal], roles: [chair] }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], decided: true, roles: [chair] }
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
-  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true, roles: [chair] }
-  - { id: rejected, label: Rejected, applies_to: [amendment], roles: [chair] }
-  - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true, roles: [chair] }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true, roles: [chair] }
+  - { id: ratify, label: To ratify, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
 ```
 
 - `applies_to`: a proposal is a PR based on `main`, an amendment one based on a proposal.
@@ -276,6 +280,16 @@ statuses:
   record it (§10). Without `roles`, any `member` or `chair` may. LPO reserves `recommended`,
   `not-recommended`, `adopted`, `rejected` and `ratify` for the chair: every status that decides
   something or puts a proposal in the package is reserved.
+- **Decision meaning is explicit** (decided 2026-11-14): `decided: true` means the status records a
+  substantive committee decision; absent or false means an ordinary workflow status. `roles`
+  controls only who may record it, never whether it binds wording or locks an item. Package and
+  fold flags keep their existing purposes, not permission or decision inference.
+  A chair-only administrative status is not a decision unless explicitly marked. A decision's
+  wording binding, outcome presentation and decision lock follow `decided`, regardless of whether
+  `roles` restricts its recorder. LPO keeps all seven names and its existing chair reservations.
+  An ordinary status change cannot clear a decision lock or replace its outcome; use the authorized
+  reconsideration path. Implementing this change migrates all set configurations and readers
+  together; there is no fallback that infers decision meaning from `roles`.
 - Setting a status posts a comment (by the instance's App, or the person's own account in `personal-token` mode, §10): a `<!-- status ... -->`
   marker, versioned like the PR block (§15), holding the `Recorded` fields (§7), then a
   readable line.
@@ -299,11 +313,11 @@ statuses:
   Committee status (2026-11-08): adopted — Reconciles 4.0 and 4.2 — recorded by Jane Doe
   ```
 
-  The status comments in order are `statusHistory`; the latest is authoritative and the label
-  mirrors it. Every field except `status` is optional, so a small committee records only a
-  date and a name.
+  The status comments in order are `statusHistory`; the latest is authoritative for the recorded
+  outcome and the label mirrors it. Routine status records may omit the optional fields. New
+  substantive decisions also require the exact-wording binding below.
 - **A decision is the committee's, and is shown that way** (decided 2026-11-12, from RONR and from the
-  national LP committees' practice, see "Practice this follows" below). The action on a reserved status
+  national LP committees' practice, see "Practice this follows" below). The action on a `decided` status
   is labelled "Record the committee's decision", never "Set status": the chair or recorder writes down
   what the committee voted, they do not decide it. Wherever a decided status is shown with room for it
   (the proposal page, the reports, a list row at wide widths), it carries its outcome the way committee
@@ -312,22 +326,83 @@ statuses:
   "Recommended as amended 11–2–0". `without_objection` records unanimous consent and excludes `tally`
   and `roll` (a marker with both is treated as `without_objection` unset). `as_amended` is set by the
   app when the proposal has folded amendments at the time of the decision; the recorder can clear it.
+- **Voting and quorum guidance** (decided 2026-11-14). Committee recommendation requirements,
+  committee quorum and convention adoption requirements are separate, explicitly labelled rules.
+  Each states its denominator and governing-rule basis, in plain language. Quorum is configured
+  for the organization and the particular body/set; there is no universal LP or RONR quorum
+  assumed by the engine, and a tally does not establish attendance, eligibility or quorum.
+  The recorder confirms the applicable rule and records the outcome reached outside the app.
+  LibreCanon does not infer passage, reject a recorded outcome or certify quorum from counts alone.
+  Document `amendment_rules` / `default_rule` describe convention adoption, not committee passage.
+  Where the requirement depends on the action (for example, deleting a whole platform plank versus
+  adding or amending one), article matching alone cannot select it: show the applicable alternatives
+  and have the recorder confirm the rule, without building a parliamentary decision engine.
+  Missing or incomplete guidance says "Rule not configured"; it never silently supplies a majority
+  or quorum default. Organization-specific values belong in configuration, not in engine code.
+- **A decision binds exact wording** (decided 2026-11-14). Every new substantive decision on a
+  proposal or amendment preserves the proposal head commit and the comparison-base commit it
+  concerns, across all affected documents. For a proposal the base is the adopted-text commit;
+  for an amendment it is the parent's revision against which that amendment was decided.
+  These are immutable commit ids, never moving branch names or an in-memory rebase.
+  The record also freezes the blank definitions (labels and candidate lists) and any values
+  that formed part of the decision. A reader's exploratory blank choices are never copied into
+  a decision implicitly; the recorder confirms what the committee decided. An unresolved blank
+  remains visibly unresolved, not silently filled with a default.
+  Git history and the existing archives must retain the referenced material, so the decision's
+  wording remains readable after later edits, folds, rebases, branch deletion and term changes.
+  **Retention is by a durable ref** (decided 2026-11-14): recording a decision or a formal
+  consideration also creates a Git ref for the bound head commit, under
+  `refs/librecanon/bound/<proposal id>/<n>` (`n` counts that proposal's bindings from 1), in the
+  same operation. The ref is never moved or deleted by the app, is not a branch and is not shown
+  as one. If the ref cannot be created, nothing is recorded. The comparison base needs no ref of
+  its own when it is a commit on `main`; an amendment's base is its parent's bound or current
+  head, which gets a ref the same way if it has none. Readers resolve wording through these
+  refs, never through a branch name. `personal-token` mode creates the same refs with the user's
+  token.
+  **Viewers read bound wording from the snapshot** (decided 2026-11-14): the snapshot builder
+  resolves each binding through its ref and stores that revision's edits beside the decision or
+  consideration entry (§7), so "View decided wording" works for every viewer, signed in or not,
+  with no Worker read. A binding whose edits equal the proposal's current edits stores a marker,
+  not a copy. A binding whose ref cannot be resolved is shown as "Exact wording unavailable";
+  the reader never falls back to the current head. If bound wording ever makes the snapshot too
+  large, move it to a second static file fetched on demand; do not add a Worker read for it.
+  A later revision never transfers an earlier vote to new wording. The page distinguishes the
+  wording attached to a decision from the proposal's current wording and lets members open it;
+  a later committee-approved amendment has its own revision-bound decision, without rewriting
+  the original vote. Existing records without a binding remain in history, explicitly labelled
+  "Exact wording not recorded"; the reader never guesses their wording from today's head.
+  This binding does not change when an author may edit or withdraw (§5 below).
 - **Three kinds of status, by what they do,** which is also how they are drawn (§8, DESIGN.md §3):
-  undecided (a `default` status); decided and in the report (`in_package`, or `enables_fold` for an
-  amendment); decided and not in the report (any other status with `roles`). A proposal the committee
+  undecided (`decided` absent or false); decided and in the report (`decided: true` with `in_package`,
+  or `enables_fold` for an amendment); decided and not in the report (`decided: true`, neither flag). A proposal the committee
   does not recommend is settled, not condemned: it is drawn quietly, and it leaves the report's main
   body for the appendix (§18). Labels stay the organization's own ("Adopted", "Approved" and "Passed"
   are all in use for the same thing).
-- **Editing and withdrawing follow the vote** (decided 2026-11-12). Until a decision is recorded on a
-  proposal or amendment (a status with `roles`), its author may revise it and may withdraw it, freely,
-  including while it is under discussion and while amendments to it are pending: every revision is kept
-  in the history and shown as "revised" with its date. Once a decision is recorded, the text is
-  **locked**: Edit and Withdraw are not offered to the author, and the Worker refuses them (§13). The
-  text then changes only by an amendment the committee decides, or after **reconsideration**: the
-  chair records a new decision with `reconsiders` naming the earlier one, which returns the item to its
-  kind's `default` status and unlocks it. (Who may move reconsideration is the committee's business;
-  the app records that it happened.) A `personal-token` user is held to the same rule by the app, though
-  GitHub itself would let them push.
+- **Drafting and formal consideration** (decided 2026-11-14; replaces the earlier
+  "editing and withdrawing follow the vote" rule). The author may freely revise or withdraw a
+  circulating draft; informal discussion alone does not freeze it. When a revision is formally put
+  before the committee, in a meeting or an authorized email ballot, the chair records **Mark under
+  consideration**, binding the exact wording as above. Author Edit and Withdraw are then absent,
+  and the Worker refuses them. This applies to proposals and amendments independently.
+  Members may still propose amendments to the fixed wording; doing so does not unlock the parent.
+  An adopted amendment may be folded through the existing committee-authorized path, preserving the
+  earlier wording and recording the resulting revision; ordinary author edits and automatic base
+  updates cannot silently replace the wording under consideration.
+- **Return to drafting** is a chair action before a substantive decision, not a unilateral
+  procedural override. The chair records the committee's permission to release the pending wording
+  for revision or withdrawal, including unanimous consent where appropriate. The record identifies
+  the pending wording, who released it, when, and the authorization. Author editing is available
+  again; placing revised wording before the committee freezes a new revision. The earlier pending
+  wording and release stay in history, and the action never discards child amendments or decisions.
+  These actions record business conducted outside the app; they do not run a meeting or a ballot.
+- **After a decision**, the text remains locked against ordinary author Edit and Withdraw.
+  There is no generic Return to drafting: a change requires the appropriate committee-authorized
+  amendment or reconsideration process, retaining the earlier decision. The existing `reconsiders`
+  record returns the item to its kind's default status and releases its earlier consideration lock;
+  formally putting it before the committee again freezes a new revision. Who may move or authorize
+  these procedural acts is the committee's business; the chair records what happened. The app
+  enforces the same rules in `personal-token` mode, though GitHub itself would allow a push.
+  Restoration never bypasses a remaining consideration or decision lock.
 - **A withdrawn proposal can be restored** by its author or the chair while its cycle is open (the
   Worker reopens the PR); it returns with the status it had. Its history shows both events.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
@@ -402,6 +477,10 @@ badges the result:
   proposal adopted with nothing left, and the UI suggests closing it as "already adopted".
 - `conflict`: "Conflicts with newer main / #parent: update needed." Excluded from Combine.
 
+These rebased views are hypothetical. Formal-consideration and decision views instead resolve the
+bound wording (§5); a newer base never silently replaces it. A locked item may show what would
+change, but Update cannot write that change without the committee-authorized path.
+
 **Update** (members) commits our own rebase as a real merge commit through the Git Data API,
 not GitHub's `update-branch`, so a rebase shown as clean can never be refused by GitHub:
 
@@ -420,7 +499,8 @@ rule for adjacent lines never applies; the only conflicts are the ones our merge
   and obeys the §7 rate tracking. A one-document branch is 4 writes, so 48 a minute, under the
   80-per-minute content limit; the 500-per-hour limit allows about 125 such branches an hour, so
   a longer run pauses when the tracked budget is low and can be resumed.
-- **Saving to a proposal that is behind** updates it first (§9).
+  Locked items are skipped with an explanation; Update all never releases a lock.
+- **Saving to an unlocked proposal that is behind** updates it first (§9).
 - **Carry-forward** (§17) is this rebase onto the new cycle's `main`.
 
 ## 6. Merge and redline
@@ -445,6 +525,8 @@ proposal)` runs the merge below over `old` with two sides, the base's own change
 base's change overlaps the proposal's), `empty` (every edit is already in `new`) or `rebased`:
 the proposal's edits in the new base's coordinates. `rebase()` in `tools/check_seed.py` is the
 reference; its scenarios are the seed's `rebases:`.
+This exploratory combination does not rewrite a consideration or decision binding (§5). Its rebased
+result must not be presented as the wording the committee is considering or has approved.
 
 The merge consumes **raw edits** (step 1), which the snapshot stores (§7). The browser diffs
 a full text only for a proposal a member has just edited; diffing every selected proposal on
@@ -579,13 +661,14 @@ type Snapshot = {
       labels: string[];
       status?: string;                 // id in config.statuses: the newest history entry, else the kind's default
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
+      considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
       reportNumber?: string;           // sorted naturally (§17)
       origin?: string;                 // §17
       minorityReport?: { for: string; signers: string[] };  // substitutes for proposal `for` (§17)
       baseRef: string; headRef: string; headSha: string;
       parentId?: string; depth: number; alternatives: string[];
       condition?: string;   // displayed, never evaluated (§5 Relationships)
-      locked: boolean;      // a decision is recorded and not reconsidered: no author edit or withdraw (§5)
+      locked: boolean;      // under formal consideration or decided: no ordinary author edit/withdraw (§5)
       blanks: Record<string, { label: string; candidates: string[] }>;
       body: Array<{ heading: string; text: string }>;   // as written; config.template gives roles
       edits: Record<string, Array<[number, number, string[]]>>;
@@ -616,6 +699,7 @@ type SetConfig = {
   convention?: { name: string; date: string };   // shown to members; drives reminders (§11)
   source?: string; branch_prefix?: string;
   statuses: StatusDef[]; template: TemplateEntry[];       // §5
+  committee_rules?: { recommendation?: Rule; quorum?: Rule };  // body-specific guidance, not calculations
   documents: Array<{
     id: string; file: string; title: string; kind?: string;
     structure?: { level1: string; level2: string; numbering: "roman" | "arabic" | "decimal";
@@ -623,11 +707,12 @@ type SetConfig = {
     amendment_rules?: Rule[]; default_rule?: Rule;
   }>;
 };
-type Rule = { articles?: string[]; label: string; detail?: string };
+type Rule = { articles?: string[]; label: string; detail?: string; basis?: string };
 
 type StatusDef = {
   id: string; label: string; applies_to: Array<"proposal" | "amendment">;
   default?: boolean; in_package?: boolean; carry_forward?: boolean; enables_fold?: boolean;  // §5
+  decided?: boolean;  // substantive decision; absent/false is ordinary, independent of roles (§5)
   roles?: Array<"member" | "chair">;   // who may record it; absent means member or chair (§5, §10)
 };
 type TemplateEntry = { heading: string; role?: "rationale" | "proviso" | "notes"; required?: boolean };
@@ -638,7 +723,8 @@ type TemplateEntry = { heading: string; role?: "rationale" | "proviso" | "notes"
 // login: "ghost", verified: false }.
 type Person = { name: string; login?: string; id?: number; verified: boolean };
 
-// A recorded change of status (§5). Every field is optional except the status in StatusEntry.
+// A recorded change of status (§5). New substantive decisions require wording;
+// it is optional here for routine statuses and existing records without a binding.
 // The tally can gain fields later (an `absent` count, say) without a version bump.
 // With a `roll`, the tally is computed from it (§5).
 type Recorded = {
@@ -646,13 +732,26 @@ type Recorded = {
   tally?: { yes: number; no: number; abstain: number }; ballot?: string;
   roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
   withoutObjection?: boolean; asAmended?: boolean; reconsiders?: string;   // §5
+  wording?: {
+    headSha: string; baseSha: string;   // immutable commits; all affected documents (§5)
+    blanks: Record<string, { label: string; candidates: string[]; chosen?: string }>;
+    // Filled by the snapshot builder from the binding's ref (§5): "current" when the bound edits
+    // equal the proposal's current edits, the edits themselves otherwise, null when unresolvable.
+    edits?: "current" | Record<string, Array<[number, number, string[]]>> | null;
+  };
 };
 type StatusEntry = { status: string } & Recorded;
+type ConsiderationEntry = {
+  action: "begin" | "release";
+  wording: NonNullable<Recorded["wording"]>;
+  by: Person; date: string;          // recorder and recording time
+  authorization?: string;           // required on release: committee permission, including consent
+};
 
 ```
 
-The UI shows "Updated <relative time>" from `generatedAt`. `data/version.json` is deployed beside
-the snapshot (§15, Format versions).
+The UI labels `generatedAt` as the shared snapshot's update time, not a local write/read-back time.
+`data/version.json` is deployed beside the snapshot (§15, Format versions).
 
 ### The reader (one function, several callers)
 
@@ -700,15 +799,35 @@ seed file, then require the reader's `edits` for every proposal and document to 
 
 ### Live mode (members)
 
-A member sees their own change immediately; everyone else sees it when the Action finishes
-(~1–2 min). Decided 2026-11-11: after a save, the app asks the Worker for **the one proposal just
-written** (`GET /api/proposal/<number>`); the Worker reads it from GitHub with the reader above,
-limited to that pull request, and the app patches it into the snapshot it holds. "Refresh now"
-re-fetches the deployed snapshot. The Worker never rebuilds the whole snapshot: a full read is
+After a confirmed save, the app asks the Worker for **the one proposal just written**
+(`GET /api/proposal/<number>`); the Worker reads it from GitHub with the reader above, limited
+to that pull request, and the app patches it into the snapshot it holds. Other readers can obtain
+the shared update after the Action finishes (typically ~1–2 min), by refreshing; this is not
+real-time propagation. "Refresh now" re-fetches the deployed snapshot. The Worker never rebuilds the whole snapshot: a full read is
 about three GitHub calls per proposal, and Cloudflare's free plan allows 50 outgoing calls per
 request. To measure on the sandbox before relying on it: that validating the sign-in and reading
 one proposal fit the free plan's 10 ms of compute per request. (To build: no screen calls it yet.
 In `personal-token` mode the app runs the same single-proposal read itself.)
+
+**Save, read-back and shared availability are distinct** (decided 2026-11-14). Only a confirmed
+write is reported as saved. A successfully read-back change is shown with quiet "Saved; awaiting
+shared update" context until a refreshed shared snapshot includes that revision/record or a
+confirmed superseding one. Match the saved text revision or comment/decision identity, not
+`generatedAt` alone; live patches never change the shared-snapshot timestamp.
+If the write succeeds but read-back fails, say "Saved, but the display could not be refreshed";
+retain the available draft and offer a read refresh, not instructions to submit the proposal again.
+If the write outcome itself is unknown, say it could not be confirmed rather than declaring success
+or certain failure. Refreshing an older snapshot must not silently erase a newer confirmed change.
+Keep confirmed local changes until reconciled with shared or targeted reads; never splice edit
+coordinates from different adopted-text bases. A shared update means the change is available to
+other readers, not proof that their already-open pages have refreshed.
+Use the existing targeted read and explicit Refresh now; this adds no polling or collaboration service.
+**Confirmed local changes are held in memory only** (decided 2026-11-14), for the life of the page:
+the app re-applies them over a snapshot fetched by Refresh now until that snapshot contains them.
+They are never written to browser storage: a stored patch could outlive the base it was made
+against, and committee text does not belong in storage on a shared device (§20). After a full
+page reload the app shows the shared snapshot, labelled with its age, which may briefly lack the
+person's latest save; a proposal's own page may re-read that one proposal through the Worker.
 
 **Rate budget.** All members' writes and live reads go through the instance's App, which has one
 rate limit (and GitHub's secondary limits: 900 points/minute; 80 content-creating requests/minute
@@ -784,11 +903,22 @@ Decisions of 2026-11-12:
   - Make no layout shift when data arrives.
   - Show clear offline and rate-limit states, never a blank screen.
 
+**Text context** (decided 2026-11-14): reading surfaces explicitly identify **Adopted text**,
+**Proposal**, **What-if combination**, or **Committee report — [edition]**, as applicable.
+Combined carries a short, persistent explanation: selecting proposals and blank candidates explores
+possible wording, not votes, recommendations or changes to adopted text. "Combined cleanly" means
+no blocking text conflict, not substantive compatibility or procedural admissibility. Use quiet
+context text, not another warning panel; existing navigation and workflows stay.
+
 1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata), with a
    filter by section or plank.
    Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
    selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`).
+   A visible, quiet **New proposal** action starts drafting without selecting text (§9), including
+   when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
+   without proposing rights do not see a creation action. Combine remains the selection tray's
+   gold primary action.
 2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the main
    workspace. Selection rail; document in Redline / Clean / Changes-only; conflict panel;
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
@@ -796,9 +926,9 @@ Decisions of 2026-11-12:
 3. **Proposal** `#/<set>/p/<id>` — metadata, justification/problems/notes, its own redline
    (**vs parent / vs current text**), blanks and candidates, amendments with their
    decisions, alternatives, its `condition` line and minority report if any, comments, and actions:
-   Amend, Comment, Record the committee's decision (or Set status for an unreserved one), Fold in
-   (statuses with `enables_fold`), Reconsider, and for the author Edit and Withdraw until a decision is
-   recorded, Restore after a withdrawal (§5).
+   Amend, Comment, Record the committee's decision (for `decided` statuses; Set status otherwise), Fold in
+   (statuses with `enables_fold`), Reconsider, the chair's Mark under consideration / Return to drafting,
+   and for the author Edit and Withdraw only on an unlocked draft, Restore after a withdrawal (§5).
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the screen is labelled with the document's `kind`, e.g. Bylaws or Platform) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
 5. **Join** `#/join` — the permanent-record notice (§10), and in `personal-token` mode the token
@@ -811,8 +941,8 @@ Decisions of 2026-11-12:
    check, and New term (§10, §11, §15, §19). An action a person's role does not allow is not
    shown, and the Worker refuses it regardless.
 
-Report, Composite and the formal Notice are published as **editions** (§18); the Export menu
-links to the latest edition and to "Publish an edition".
+The Report and formal Notice, with an optional Composite, are published as **editions** (§18);
+the Export menu links to the latest edition and to "Publish an edition".
 
 **Export** offers: Markdown; print stylesheet (PDF via browser); "Copy as plain text" (for
 the Google Doc); and **Notice** — a document of the committee's package (`in_package` statuses) for the convention
@@ -860,6 +990,36 @@ publishes.
 
 ## 9. Editing and commenting (members)
 
+### Start a proposal
+
+The Proposals toolbar's **New proposal** action (decided 2026-11-14) opens a document/section
+chooser, then the same editor used by highlight-to-edit. Omit the document chooser for a single
+document. Members may choose existing wording or **Add a new section/plank**, choosing its
+insertion location rather than having to highlight an existing sentence first.
+New proposals start from adopted text (`main`); amendments to a proposal use its Amend action.
+The member/chair role gate and normal validation apply in either entry path. **Sign in to propose**
+returns to proposal creation for the same set after sign-in, subject to the person's permissions.
+Highlight-to-edit remains a shortcut, not the only way to discover drafting. This adds no second
+editor, editing format or permanent route.
+
+### Coordinated changes
+
+**Add another change** (decided 2026-11-14) chooses another passage in the same document or a
+different document in the set, including a new section/plank. Both entry paths use one editor and
+one draft per affected document: revisiting a passage edits that same draft, rather than keeping
+independent replacements that could overwrite one another. Keep all changes under one title,
+explanation and working id when they belong in one motion; unrelated recommendations remain separate.
+Before saving, review all affected passages grouped by document. Every document uses the same
+proposal base, and the decision binding (§5) covers the resulting complete revision.
+The broker create/edit paths accept the changed documents together, verify each document's expected
+base blob and the expected branch/base head, and derive every allowed path from configuration.
+Existing front-matter, text, blank and permission checks apply across the whole change.
+Commit all document text changes in one Git tree/commit and advance the proposal ref without force;
+do not save files as a series of independently visible proposal revisions. A stale head or document
+base refuses the save and preserves the complete draft for review; never overwrite another edit.
+New proposals open their PR only after the complete text revision exists. A later failure to save
+PR metadata or synchronize labels is reported as such, not as a reason to discard a saved revision.
+
 ### Highlight to edit
 
 - Selecting text in any document view opens a small popover:
@@ -871,23 +1031,34 @@ publishes.
 - The selected sentence(s) become editable in place (the whole paragraph is editable; the
   selection only sets the caret and highlight), with a live redline as they type. "Add a new
   section after this one" is available at section ends.
-- A side panel collects: title, justification, (optional) problems; "Insert blank" turns the
-  selected word into `[[X]]` and asks for a label and candidate values.
-- **Save** re-splits the paragraph into sentence lines and normalizes blank lines (§4),
-  rejects no-op changes, then:
-  the Worker (or the app itself in `personal-token` mode) creates the branch from the base head
-  (`POST /git/refs`), commits (`PUT /contents/{path}` with the current blob `sha`), opens the PR
-  (`POST /pulls`) with title and §5 body, and adds the default label. The proposal's id is the
-  next working letter (§5), assigned at this point.
+- **Progressive disclosure** (decided 2026-11-14): initially show current wording, editable wording,
+  live redline, title and every explanation field required by the set's template. Optional
+  explanation sections and blank-management controls use labelled native `details` / `summary`,
+  not a wizard. All configured sections remain available and their content is preserved.
+  Open optional sections containing existing content, and blank controls when the draft uses
+  blanks; validation opens any section containing an error. Required fields are never hidden.
+  Working ids stay automatic (§5). "Insert blank" turns the selected word into `[[X]]` and asks
+  for a label and candidate values.
+- **Save** re-splits each changed paragraph into sentence lines and normalizes blank lines (§4),
+  rejects an unchanged proposal, then:
+  the Worker (or the app itself in `personal-token` mode) creates the proposal branch, commits all
+  affected document contents as one revision through the Git Data API (§9 Coordinated changes),
+  opens the PR (`POST /pulls`) with title and §5 body, and adds the default label. The proposal's
+  id is the next working letter (§5), assigned at this point.
   Commit message: `#<id> <title> — proposed by <name> via LibreCanon`.
-- **Edit an existing proposal:** same flow on its text; commit to its branch with the known
-  `sha`. A 409 means someone else changed it: reload and show the difference. Title/body via
-  `PATCH /pulls/{n}`.
-- **Behind?** If the proposal is behind (§5), the editor starts from the rebased text, and Save
+- **Edit an existing proposal:** same editor and coherent multi-document commit on its branch,
+  checked against the expected head and each edited document's base blob. A stale save reloads and
+  shows the difference while keeping all draft changes. Title/body use `PATCH /pulls/{n}`.
+  An existing item's consideration/decision lock is checked before any direct wording change,
+  including blank definitions and a base update. A member may prepare an amendment to locked wording,
+  but cannot use Edit, Withdraw or Update to bypass the lock (§5).
+- **Behind?** On an unlocked proposal (§5), the editor starts from the rebased text, and Save
   writes the merge commit before the member's edit; committing the edit onto the old branch
   would commit a reversion of the newer base. If the rebase conflicts, the editor opens with
-  the conflict shown and the member resolves it before saving. Amending a proposal that is
-  behind updates that proposal first, so an amendment is not born behind.
+  the conflict shown and the member resolves it before saving. Amending an unlocked proposal that
+  is behind updates it first. Amending locked wording instead starts from its pinned revision:
+  it must not update the parent implicitly. The pending/decided text stays fixed while the
+  committee considers the proposed amendment.
 
 ### Comments
 
@@ -901,13 +1072,23 @@ publishes.
 
 ### Status
 
-"Record the committee's decision" for a reserved status, "Set status" for an unreserved one (proposals
+"Record the committee's decision" for a `decided` status, "Set status" otherwise (proposals
 and amendments alike): pick a status that applies to the kind and that the
 person's role may record (§5), then
 optionally a note, how it was decided (without objection, a tally of yes / no / abstain counts, or a
 roll call of each member's vote, §5) and a ballot reference; posts
 the status comment and sets the label (§5). Shows who recorded it and when, and the roll when
 there is one. The app records results; it does not run ballots.
+The decision form shows committee recommendation and quorum guidance from the set's configuration,
+separately from convention adoption guidance (§5). The recorder confirms the applicable rule;
+the entered outcome is never computed from tally fields. This does not add attendance or quorum
+tracking, and does not make the app's record a certification that the meeting was quorate.
+For a substantive decision, the recorder confirms the exact revision, comparison base and blank
+wording (§5). The write path verifies those references and stores that binding, rather than silently
+substituting the newest head or the recorder's current exploratory selection. It creates the
+durable ref for the bound commit (§5) before writing the record, and writes no record if that
+fails. Unavailable wording cannot be recorded as an exact-wording decision. Later reads resolve the recorded references, not
+the current proposal branch.
 Through the Worker (decided 2026-11-12): only on an open PR (a withdrawn, cycle-closed or folded one is
 refused; restore comes first); `by` is the member's assigned name, never sent by the app; `date` is the
 decision date, which the app may send (a real `YYYY-MM-DD`, at most one day ahead for time zones) and
@@ -915,13 +1096,23 @@ which defaults to the day of recording (UTC). Text copied into the marker (`note
 and contains neither `<!--` nor `-->`. The label follows the comment; if the label step fails the status
 still stands (the reader takes it from the comments) and the member is told the label was not updated.
 
+### Formal consideration
+
+Only the chair for the set may record Mark under consideration or Return to drafting (§5).
+Both append a trusted, versioned consideration record to the proposal's comments, using the same
+identity and last-editor checks as status records; neither changes the set's outcome vocabulary.
+Begin preserves the exact revision and base confirmed by the chair, with its durable ref (§5). Release names that pending
+wording and requires a non-empty authorization describing the committee's permission.
+The reader retains both events in `considerationHistory`; an untrusted or malformed release never
+unlocks the item. The Worker checks current state, not a stale browser's controls, and refuses a
+release after a substantive decision. Pending wording remains available from the history (§5).
+
 ## 10. Access and security
 
 Members write through the instance's Worker, the **write broker** (`access: worker`, the
 default). Someone with a GitHub account can instead act as themselves (`access: personal-token`,
-§15). Status: the sign-in check is built and proved (below); the write endpoints, the members
-file and the GitHub App are to build, and until they exist writes are made in `personal-token`
-mode.
+§15). These are design requirements, not a statement of implemented coverage; current build
+status and sandbox observations are in HANDOFF.md.
 
 ### The write broker
 
@@ -956,12 +1147,13 @@ mode.
   installed on a personal account as well as an organization (Solo operator, §15). No member's
   browser ever holds a GitHub token.
 - **Not a proxy.** The Worker exposes the app's own operations (create and edit a proposal,
-  comment, set a status, fold, withdraw, update a branch, publish an edition, change the members
-  file, an admin's import and configuration change, and the single-proposal read of §7), each
+  comment, set a status, record formal consideration or its release, fold, withdraw, update a branch,
+  publish an edition, change the members file, an admin's import and configuration change, and the single-proposal read of §7), each
   checking the caller's role for the set it touches. It never forwards an arbitrary GitHub
   request. It writes only under `texts/<set>/` on that set's proposal branches and on the set's
   reports branch (§18), never to workflow files, and to `main` for exactly three things: the
-  members file, an admin's configuration change, and an admin's import of a document (§19). It
+  members file, an admin's configuration change (never the `engine:` block of `librecanon.yml`,
+  §15), and an admin's import of a document (§19). It
   never writes proposal text to `main`. The only tags it creates are an edition's (§18) and an
   import's (§19). Since no member holds a credential, the adopted text is
   protected without a ruleset, which a private repo on a free GitHub plan cannot have.
@@ -1020,7 +1212,7 @@ members:
   |---|---|
   | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member |
   | `member` | also propose, amend, edit, set ordinary statuses, sign a minority report, and be listed in a roll call |
-  | `chair` | also record the decision statuses the config reserves, publish an edition, and add, remove and change the role of people in this set (alternate, nonvoting, member) |
+  | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove and change the role of people in this set (alternate, nonvoting, member) |
   | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term; no committee rights unless also given a role |
 
   There is no reader role. On a `public` instance anyone views without signing in; on a
@@ -1053,8 +1245,8 @@ members:
     always stays. A tidy that would remove more than half the policy's addresses is not applied:
     the Worker reports the count, and an admin confirms it in the Admin screen before it runs.
   - A failed step is reported ("Saved, but the sign-in list was not updated: run Check sign-in
-    list"), never retried silently. Until the next change or check, a leftover address can still
-    sign in and, on a `private` instance, read; it cannot write.
+    list"), never retried silently. A leftover address can still pass Access sign-in, but the
+    members-file check refuses writes immediately and private data reads within 5 minutes.
 
   Cloudflare offers no token scoped to a single policy, so this token
   could change any Access policy in its Cloudflare account (§20). An Access rule that asks the
@@ -1064,8 +1256,8 @@ members:
 - **Changes during a term.** Membership and roles change whenever the committee does: a new
   chair, a resignation, an alternate promoted to member. Each change is one action by the chair
   (for their set) or an admin in the Admin screen; the Worker commits the new `members.yml` and
-  updates the sign-in list together, so they cannot drift. The change takes effect on the
-  person's next request: the Worker reads the current file, never a role cached in the browser.
+  updates the sign-in list in the ordered steps above, reporting partial failure rather than
+  claiming an atomic change. Writes use the current file, never a role cached in the browser.
   Records are judged by the role held when they were made: a decision recorded by the chair
   stays valid after the chair changes, and the file's history shows who held which role on any
   date. Removing someone refuses their writes at once and, on a `private` instance, their reads
@@ -1179,12 +1371,14 @@ What a record's name rests on depends on who wrote it to GitHub.
      outside GitHub;
   6. clear the set's roles in `members.yml`, which also removes sign-in for anyone with no
      other role;
-  7. upgrade the engine to the current release (a pinned engine left for two years can stop
+  7. confirm the engine is current (updates are unattended, §15; this step catches an instance
+     whose updates have been failing. A pinned engine left for two years can stop
      deploying as GitHub retires old Actions runners; the deploy workflow stays minimal for the
      same reason);
   8. set the new cycle and convention date, and re-confirm the organization's rules that may
      have changed, each shown with its current value and basis: the minority-report minimum
-     (§5) and the amendment thresholds (`amendment_rules`, §15);
+     (§5), committee recommendation/quorum guidance (`committee_rules`) and convention adoption
+     thresholds (`amendment_rules` / `default_rule`, §15);
   9. assign the new chair, who adds the members; seed if there is an outside document (§12).
 
   An admin can do step 6 alone at any time to stop writing, for example at adjournment.
@@ -1240,12 +1434,58 @@ blank `[[X]]` with candidate "10".
   as an old block followed by a new block); a test asserts one block per changed passage.
 - Decisions, locking and order (§5, decided 2026-11-12): a marker with `without_objection` and a tally
   reads as a tally; the outcome line for each form (tally, without objection, as amended); an author's edit
-  and withdraw are accepted before a recorded decision and refused after one, in the app and by the
-  Worker; a `reconsiders` record returns the item to its default status and unlocks it; a withdrawn
+  and withdraw are accepted on an unlocked draft and refused under formal consideration or after a
+  decision, in both app and Worker; a `reconsiders` record returns the item to its default and releases its earlier lock; a withdrawn
   proposal restores with its earlier status; `report_order` with listed, unlisted and unknown ids
   (unknown ids are ignored, unlisted follow in document order); two recommended alternatives are
   accepted; `condition` is displayed as text and never parsed; a set's `minority_report` overrides the
   organization's, and `allowed: false` hides filing and signing.
+- Exact-wording decisions (§5): a multi-document decision resolves to its recorded head/base;
+  an amendment uses its recorded parent revision; subsequent edits, folds and rebases do not
+  change the earlier decision's text. Blank definitions and confirmed choices round-trip without
+  taking another reader's exploratory choices. A missing reference is refused when recording;
+  an existing unbound record is labelled as such, never attached to the current head. Referenced
+  wording remains readable after branch deletion and a new term: each binding has its durable
+  ref, and a record is refused when the ref cannot be created. A signed-out viewer can open the
+  decided wording from the snapshot alone; an unresolvable binding says so and shows no text.
+- Formal consideration (§5, §9): informal discussion leaves a draft editable; only the set's chair
+  may freeze a confirmed revision or record its committee-authorized release. Release requires
+  authorization, preserves the earlier wording, permits drafting again, and is refused after a
+  substantive decision. A stale client cannot bypass the lock through Edit, Withdraw, blank changes
+  or Update. Members may propose amendments without unlocking the parent; an authorized fold records
+  the resulting revision and preserves the earlier pending wording. A renewed consideration freezes
+  a new revision; returning a parent to drafting does not discard its children or their decisions.
+- Voting guidance (§5): bodies with different recommendation denominators and quorum rules show
+  their own configured guidance, not a national or engine default. Convention requirements are
+  labelled separately; a whole-plank deletion and an amendment show the applicable alternatives
+  when their requirements differ. Missing guidance is explicit. Entering a tally neither selects
+  an outcome nor certifies quorum; the recorder's externally determined outcome is preserved.
+- Decision semantics (§5): a chair-only ordinary status neither creates a decision binding nor
+  locks an otherwise editable draft. A `decided` status binds wording, shows the outcome and locks
+  author editing even without a `roles` restriction; permissions remain checked separately.
+  An ordinary status cannot clear a recorded decision or its lock, and readers never infer
+  `decided` from role restrictions.
+- Proposal entry (§9): a permitted member can begin from New proposal without a text selection,
+  choose an existing section or add a section/plank at a chosen location, and use the same preview
+  and save path as highlight-to-edit. The entry remains visible on an empty set; sign-in returns
+  to the same set, and signed-in people without proposing rights cannot use it.
+- Coordinated changes (§9): one proposal changes multiple separated passages and multiple documents,
+  previews them together by document, and saves a single complete text revision. Concurrent change
+  to any edited document or the expected head refuses the save without partial visible text changes
+  or lost drafts. A new PR is not opened with only some requested changes; metadata/label failures
+  after a text save are reported accurately. Single-passage proposals use the same path.
+- Editor disclosure (§9): required fields remain visible for each configured template; optional
+  sections with existing content and blank controls for used blanks open automatically. Collapsing
+  a section never drops its content on save, and validation reveals the field needing correction.
+- Text context (§8): readers can distinguish adopted, proposed, hypothetical and published wording
+  without relying on colour. Changing a what-if selection or blank choice does not record a
+  decision, change committee recommendations or alter adopted text.
+- Freshness (§7): a confirmed save followed by failed read-back is distinguished from a failed or
+  unconfirmed save, with no instruction to resubmit a known-saved proposal. A successful read-back
+  remains visible over an older shared snapshot; its pending-shared indicator clears only when the
+  saved revision/record or a verified successor is present. Nothing about a saved change is written
+  to browser storage; a full reload shows the shared snapshot with its age. Live patches do not alter `generatedAt`,
+  and updates with different document bases never combine incompatible edit coordinates.
 
 - `uv run tools/check_seed.py <seed> <set folder> --fixtures <dir>` regenerates fixtures; run it once
   per set (`seed/lpo-2027.yml` → `fixtures/lpo-2027`, `seed/lp-national-2026-test.yml` →
@@ -1310,6 +1550,13 @@ the App; a chair cannot change another set, assign
   behind proposal (rebased, conflict, empty), a changed and an untouched document, and the parent
   taken from the base branch. On the sandbox, the parity check: the reader's `edits` equal the seed
   builder's for every proposal of the seeded set.
+- **Independent readiness before committee use** (decided 2026-11-14): develop and exercise as
+  much functionality as practical without requiring committee participation. Use local scenarios,
+  realistic bylaws/platform fixtures, browser checks and the isolated sandbox's real sign-in,
+  broker, GitHub and snapshot path; mocked/replayed writes alone do not prove that path.
+  Before LPO starts using it, resolve known text-display consistency and required access/identity
+  blockers, and demonstrate the workflows needed at the committee's current stage without
+  retyping or losing its work. Further scope remains planned, not silently dropped or claimed built.
 - Acceptance (manual, against a seeded test repo):
   1. A viewer opens the site on a phone and a projector; no API calls in the network log.
   2. Selecting 2 + 3 + 4.2 + 6 + 7 + 8 + 9 shows the merged text with one soft-conflict notice
@@ -1330,8 +1577,10 @@ the App; a chair cannot change another set, assign
   9. Publish "Draft 1"; revise #4.2; publish "Draft 2". Report history lists both with the
      changelog line "#4.2 revised", the edition comparison shows only #4.2's change, and every
      PDF page footer names its edition and date. Draft 1's PDF and page are unchanged.
-  10. The Composite refuses while the package has a hard conflict and names it; with a
-      conflict-free package it renders, watermarked "Unofficial composite" on every page.
+  10. With a hard conflict or unresolved alternative choices, publish Report and Notice without
+      a Composite: both retain all separately recommended items, and the frozen edition explains
+      the omission without offering a nonexistent download. A requested conflict-free Composite
+      renders, watermarked "Unofficial composite", with any illustrative choices printed.
   11. New term: the admin imports an amended text in which one proposal was adopted as written,
       one was adopted with a changed word, and one was not reached. The first shows "already in"
       and is closed, the second shows a conflict, and the third is carried forward into the new
@@ -1366,9 +1615,32 @@ itself; fork-based proposals; narrated (voice-over) videos — clips are caption
 
 The instance's deploy workflow downloads the release **pinned in `librecanon.yml`**, verifies
 the SHA-256 before using it, runs the bundled snapshot script against the instance repo, adds
-the snapshot, and deploys the site and its Worker script. Upgrading = changing the version and hash
-(a PR the instance's admin reviews). `editions.yml` (§18) is pinned the same way. An organization
-never runs code it did not pin.
+the snapshot, and deploys the site and its Worker script. `editions.yml` (§18) is pinned the same
+way. An instance runs only the release its pin names.
+
+**Engine updates are unattended** (decided 2026-11-14; replaces "a PR the instance's admin
+reviews"): administration stays within reach of a non-technical admin, and nothing a person or
+the App writes chooses the engine version.
+- A scheduled update job in the instance (started by the cron Worker, below) asks the engine
+  repository for its latest stable release. The repository's address is fixed in the workflow,
+  never read from `librecanon.yml` or any other file the App can write.
+- **Waiting period:** a release is taken 7 days after it was published; one that carries a
+  data-format step (Format versions, below), 14 days; one the engine marks as a security fix,
+  at once. The wait is the control that matters: it is the time in which a bad release can be
+  withdrawn, and a withdrawn release is never taken.
+- The job verifies the release's SHA-256, runs any format step, builds the snapshot and deploys
+  with the new engine, and **only then commits the new `engine:` version and hash**. A failure at
+  any step leaves the old engine, old pin and old data in place.
+- No person approves an update, and there is no "upgrade" button: an admin has nothing to judge
+  it by, and the build-and-deploy check protects the instance either way. The Admin page reports
+  the running engine version, when it last updated, and a plain notice when an update failed and
+  the instance is staying on the old version.
+- The admin's configuration change (§10) never writes the `engine:` block, and the App needs no
+  permission to start workflows.
+- What this rests on: trust in whoever can publish a release in the engine repository. The hash
+  shows only that the download was not altered on the way; it is published with the release, so
+  it is no defence against a release that is itself bad. That is the waiting period's job.
+- A dev instance's `nightly` or `ENGINE_SHA` pin (Dev mode, below) is outside this job.
 
 ### Hosting and scheduling
 
@@ -1478,16 +1750,20 @@ one-time jobs of setup: the account, the Access application and the tokens.
   constitution | platform | rules | resolutions` (its `title` is already there). UI strings say "the document"/its title, not "bylaws".
   Platforms (planks) use the same mechanism, and caucuses or parties may use it for those too.
   A platform's amendments are whole-plank additions and deletions or sentence-level edits; both
-  are plain edits to the line-based merge, and its `default_rule` carries whatever vote the
-  organization requires.
+  are plain edits to the line-based merge. Convention guidance must distinguish their vote
+  requirements when the organization's rules do (§5), rather than apply one threshold to all.
 - **Structure labels:** each document's `structure: { level1: Article | Rule, level2: Section,
   numbering: roman | arabic | decimal, level2_marker: "Sec. N." | "N.", item_markers: ["(a)",
   "a.", "o"] }`. National documents write sections as bare `1.` items under `ARTICLE 15:` /
   `RULE 8:` headings, sub-items as `a.`, and bullets as `o`, yet are cited as "Article 15
   Section 1"; the importer and badges must handle that.
-- **Procedure rules:** `amendment_rules` and `default_rule` stay in config, per document, and
-  may target a whole article or one section (national: 7/8 for Article 3 Section 1 and
-  Article 17 Section 2, 2/3 otherwise).
+- **Procedure rules:** `amendment_rules` and `default_rule` remain per-document convention adoption
+  guidance, with the denominator and `basis` (a governing-rule citation or link). They may target
+  an article or section, but action-dependent requirements must also be explained (§5).
+  The set's `committee_rules.recommendation` and `committee_rules.quorum` use the same `Rule`
+  shape for the particular body's guidance. A quorum requirement may differ between organizations
+  and between bodies in one organization; neither membership count nor a recorded tally supplies
+  a default. Setup and each new term confirm these rules with their basis.
   Add `parliamentary_authority: RONR` (default) and `max_amendment_depth: 2` so an
   organization with different rules can change the warning.
 - **Cycle:** config `cycle` is free text ("2027", "2026-27"); some bodies amend every year.
@@ -1657,6 +1933,19 @@ licenses its own data.
 
 ### Order of work
 
+**Development and adoption policy** (decided 2026-11-14): work independently as far as practical,
+building confidence through the isolated checks of §13. An early committee pilot is not a gate
+on any development milestone, and the existing broker/UI/milestone sequence remains available.
+Once there is reasonable demonstrated confidence that the required workflow is functional, bring
+the LPO Bylaws Committee in at whatever stage its work has reached. Do not require a new cycle,
+restart its deliberations or re-enter work unnecessarily: import the current adopted text,
+proposals and recorded decisions from their actual sources, preserving known ids and provenance.
+Historical decisions whose exact wording cannot be established remain explicitly unbound (§5);
+never attach them to today's wording by assumption.
+First committee use provides the real-user validation of navigation and efficiency; it is not
+a prerequisite to taking development further in isolation. Broader affiliate rollout still follows
+the setup and operator checks below. This changes adoption timing, not the application's scope.
+
 1. **M1, read-only.** Done: snapshot; Proposals, Combined, Proposal, Text and Present screens;
    both test sets; the reader, and a sandbox deploying from real pull requests.
 2. **M2, committee work.** The editor, comments, statuses with tallies, fold-in, rebase and
@@ -1665,8 +1954,8 @@ licenses its own data.
    location labels (§5), roll calls and minority reports (§5), live reads (§7), and the removal
    of the earlier shared-passphrase code. Acceptance 3–6, 12, 13 and 15.
 3. **Interim record** (§18): needs only the snapshot, so it comes before editions.
-4. **M3, publishing.** Editions; Report, Notice and Composite; history and compare. Acceptance
-   9 and 10.
+4. **M3, publishing.** Editions; Report and Notice with an optional Composite; history and compare.
+   Acceptance 9 and 10.
 5. **M4, a new term** (§19). Import the official text as the new base; outcomes; carry forward;
    archive. Acceptance 11, 14 and 16.
 6. **M5, 1.0.** Engine/instance split, template, `SETUP.md` with the scripted setup, docs and
@@ -1761,14 +2050,19 @@ numbers below are LP-specific and belong in an instance's configuration, never i
 - **Votes are the committee's and are printed as tallies.** Reports show "Adopted 9-3-1 3/3/22",
   "Approved 11-1", "Approved as amended 11-2-0", "Adopted Without Objection 1/30/22"; the words Adopted,
   Approved and Passed are used for the same thing. Votes are taken in meetings and by email ballot
-  (numbered by the secretary, open seven days, majority of votes cast, replies to the whole list). Reports
-  print counts, not names. → §5: recorded decisions, counts without names, `without_objection`,
-  `as_amended`, configurable labels.
+  (numbered by the secretary, open seven days, replies to the whole list). Reports print counts,
+  not names. The current national bylaws, Article 11 §6(a), require a majority of committee members
+  present for a do-pass recommendation; "majority of votes cast" is not an interchangeable
+  denominator. Source: https://lp.org/wp-content/uploads/2026-Indexed-LP-Bylaws-and-Convention-Rules-w-2026-JC-Rules-1.pdf.
+  This national rule is configuration guidance, not an engine default for affiliates; quorum and
+  other applicable requirements are confirmed for each body (§5).
+  → §5: recorded decisions, counts without names, `without_objection`, `as_amended`, configurable labels.
 - **Rejected proposals drop out quietly;** there is no "failed" label in the reports. → §5 three kinds of
   status; §8 the quiet chip.
-- **Authors revise ("v2") and withdraw informally before a vote; after a vote, change needs
-  reconsideration.** A withdrawn proposal has been revived. → §5 editing and withdrawing follow the vote;
-  restore.
+- **Authors revise ("v2") and withdraw informally before a vote; after a vote, changes are
+  committee business.** A withdrawn proposal has been revived. This sampled drafting practice is not
+  permission to replace formally pending wording: §5 distinguishes drafts, formal consideration,
+  committee-authorized release and post-decision changes; restore retains the relevant locks.
 - **Alternatives are independent proposals** flagged in words ("if proposal 16 does not pass"), each shown
   against current text, with a standing note that the report does not account for other proposals; the
   committee recommends several on one plank. → §5 `condition`, no bar on recommending alternatives.
@@ -1823,7 +2117,7 @@ v2:
 |---|---|---|
 | **Committee Report** | delegates, members | Front matter from `reports/<set>/<cycle-slug>/front.md` (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the latest decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section; **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
 | **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. |
-| **Composite** | delegates | Each document as it would read if the whole package passed: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. Refuses while the package has a hard conflict and lists the conflicts; where the package holds alternatives, the publisher picks one per pair for the composite and the choice is printed in its header. |
+| **Composite (optional)** | delegates | Each document as it would read under the illustrated selection: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. No Composite is produced while that selection has a hard conflict. Where recommendations are alternatives, the publisher may choose an illustration and print those choices in its header, or omit the Composite. This never removes recommendations from the Report or Notice. |
 
 Front matter is edited in the app (plain section editor, same save path as proposals) and is
 the only free text the publication adds.
@@ -1835,10 +2129,17 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - Names per cycle: `Draft 1`, `Draft 2`, … then `Final` (once), then `Supplement 1`, `2`, …
   for corrections after Final. The app suggests the next name; slugs are `draft-1`, `final`,
   `supplement-1`.
-- One edition = Report + Notice + Composite published together, from the same frozen state.
+- One edition = Report + Notice, with an optional Composite, from the same frozen state
+  (decided 2026-11-14). Separately recommended alternatives or overlapping changes may prevent a
+  single Composite without preventing a valid Report or Notice. The publisher chooses whether to
+  include it; if omitted, the edition preserves and displays the reason (for example, conflicting
+  recommendations or unresolved alternative choices). No download is offered for an omitted file.
+  Omitting the Composite never waives Report/Notice validation or committed-text requirements.
+  Inclusion or omission is fixed at publication; later changes require a new edition.
 - **Publish** (the chair, after a confirmation; the publisher's name comes from their sign-in,
   §10) writes `reports/<set>/<cycle-slug>/editions/<slug>.yml` (`v: 1`): name, date,
-  published_by, notes, the package and its order, alternative picks for the Composite, each
+  published_by, notes, the package and its order, whether the Composite is included or its omission
+  reason, any illustrative alternative choices for an included Composite, each
   proposal's head SHA and each document's base SHA, plus a frozen copy of every other publication
   input: each package proposal's PR body sections and its status record at publish time (status,
   date, recorder, tally, roll call, ballot). `editions.yml` renders from these frozen copies,
@@ -1850,16 +2151,21 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   pushed by an App should (to confirm on the sandbox).
 - **Frozen output:** a separate workflow, `editions.yml`, runs on an edition tag. Like the deploy
   workflow it runs only the pinned engine release (§15), and the App cannot change workflow
-  files (§10). It renders the three documents' print views to PDF with headless Chromium,
+  files (§10). It renders the Report, Notice and any included Composite to PDF with headless Chromium,
   commits them and `edition.json` (`v: 1`) to `reports/<set>/<cycle-slug>/editions/<slug>/` on
   the reports branch with the workflow's own `GITHUB_TOKEN`, so no App secret is stored in
-  Actions, and attaches the same files to a GitHub Release for the tag as the archive copy. A
-  commit pushed with `GITHUB_TOKEN` starts no other workflow (only `workflow_dispatch` and
+  Actions, and attaches the same files to a GitHub Release for the tag as the archive copy.
+  Only an intentional omission recorded at publication leaves out a Composite; an unexpected
+  rendering failure is reported, never silently converted into an omitted output.
+  A commit pushed with `GITHUB_TOKEN` starts no other workflow (only `workflow_dispatch` and
   `repository_dispatch` are exempt), so it finishes by dispatching the deploy workflow (§7). The deploy build copies editions from the branch
   into the site, so the site never fetches release assets (they send no CORS headers) and the CSP
   is unchanged. Chromium lives only in `editions.yml`: the deploy workflow stays minimal, and if
   rendering ever breaks the site still deploys. An edition never changes even if branches are
   later edited, rebased or deleted.
+  The frozen decision inputs include each decision's exact-wording binding and blank data (§5),
+  even when a later approved amendment means the report's current wording differs from the wording
+  of an earlier vote. Publication and cycle archives retain the material those decisions reference.
 - **Every PDF page** has a footer: "<organization> <body> Report <cycle> — <edition> —
   <date> — page x of y". Drafts also carry "DRAFT — not for adoption" in the header.
 - **Interim record.** The record of everything approved so far, available to any member at any
@@ -1881,10 +2187,10 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   - A header on `report.md` says it is **interim and unofficial**, names the moment and the
     snapshot's age, lists any proposal that was behind (and shown rebased) and any status record the
     build ignored (§5), and says which names come from a verified sign-in and which do not (§10).
-  What it does not claim: it is a record of what the system showed, not a signed document. For a
-  tamper-evident copy, publish an edition (above), which is frozen in the repository and tagged. An
-  interim record taken by several members at different times is also a check on the system: their
-  manifests must agree about commits they share.
+  What it does not claim: it is a record of what the system showed, not a signed document.
+  An edition freezes and tags its inputs, but neither a tag nor hashes stored alongside the files
+  prevent a privileged operator from replacing them. Independently retained copies provide a
+  comparison point; interim manifests must agree about commits they share.
 - **Report history** (`#/<set>/reports`): editions newest first, each with date, publisher,
   notes, PDF downloads, a permanent link, and an automatic plain-English changelog against
   the previous edition: proposals added to or dropped from the package, status changes,
@@ -1900,6 +2206,10 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   presenting; joining; proposing; amending; commenting; setting status and recording votes;
   publishing an edition; keeping an interim record; managing the committee's list; and an admin
   set: instance setup (§15) and starting a new term. Each screen's "?" opens its page.
+- Publishing help is `docs/publishing.md`. It explains a clean package with all outputs, alternatives
+  illustrated by a printed choice or left without a Composite, and overlapping recommendations
+  published separately without a Composite. It states that the illustration is not a committee
+  decision, that omitted-output reasons stay with the edition, and that all other validation remains.
 - **Help renders in the app** (decided 2026-11-14): the "?" opens that screen's page inside the
   app, through the one Markdown component (no raw HTML, §10). A member is never sent to GitHub
   to read help.
@@ -1954,19 +2264,99 @@ text (§20).
 
 ## 20. Threat model
 
-This section states the model the design rests on. A full pass with STRIDE and LINDDUN against
-this spec is in progress (`threat-model/2026-11-11-deep-web-2`, stopped after the system model);
-the earlier 2026-11-11 run predates the write broker.
+This is the **durable security and privacy design contract**, reviewed against the current
+design on 2026-11-14. Read it when developing or auditing LibreCanon. Requirements below are
+not claims that controls are implemented or deployed. §5, §7, §10, §11, §15, §18 and §19 define
+the detailed behavior; HANDOFF.md records implementation progress.
 
-Inventory: §10 (sign-in, the Worker, the members file, identity), §7 (snapshot build and its
-triggers), §5 (status markers, fold, rebase and Update), §18 (editions), §19 (import). All
-PR-controlled strings (titles, branch names, bodies, comments, status notes, labels) and all
-repo text that lands in the snapshot are **untrusted input**. Assets: the adopted text on
-`main`; the record of decisions; the members' email addresses; the Worker's secrets.
+The dated files under `threat-model/` are historical, local-only analysis, not the current
+contract or a release approval. The broker-era report is
+`threat-model/2026-11-11-deep-web-2/report.md`; the earlier run predates the broker.
+That report is partial; its selected STRIDE per element and LINDDUN PRO methods did not run.
+This review updates durable design only: no findings were added, closed, re-rated or verified.
+It read the relevant design sections and historical Markdown context, not current implementation,
+instance configuration or live services; it makes no new assurance or regulatory-compliance claim.
 
-Actors: a viewer (anonymous on a `public` instance, signed in on a `private` one); a signed-in
-person with a role; a chair; an admin; a GitHub owner of the repo; whoever controls the
-Cloudflare account; and an outsider.
+### Scope, assets and authority
+
+- **Assets:** adopted text; proposals and their revision-bound decisions; attribution, roles and
+  membership; frozen editions and recoverable archives; unpublished committee work; personal
+  data; credentials; and enough read/write availability to conduct committee business.
+- **Actors:** anonymous viewers; signed-in nonmembers and removed members; commenters, members,
+  chairs and instance admins; direct GitHub writers/owners; engine maintainers and release
+  publishers; Cloudflare operators; outsiders and compromised accounts. GitHub, Cloudflare and
+  the member's email provider are trusted dependencies, not authorities on committee decisions.
+- **Authority:** LibreCanon records business conducted outside it. A verified recorder is not
+  proof of a vote, quorum, consent, eligibility or adoption. The organization's published text,
+  not a composite or recorded status, establishes the adopted text (§19).
+- **Modes:** broker-mode members receive no GitHub credential. `personal-token` instead grants
+  the user's GitHub authority directly and cannot enforce broker roles against direct API use.
+  Sets separate writes, not readers, admins, credentials or budgets. Different private audiences
+  need separate instances (§15); separate instances in one Cloudflare account still share its
+  operator and the account-wide Access-policy credential's blast radius.
+- **Input trust:** all PR-controlled strings, repo text, configuration values and imported
+  documents remain data, never executable instructions. Valid syntax or App attribution does
+  not make their text safe to render, interpolate into commands, or use as paths.
+
+### Trust boundaries and invariants
+
+| Crossing | Required invariant |
+|---|---|
+| Browser → Access → Worker | Validate the token independently of edge routing, then membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. |
+| Caller → broker operation → GitHub App | Bind the request to the configured instance repo, set, PR, allowed paths, actual base/head and current state. Never accept arbitrary upstream URLs or GitHub operations. Browser controls are not authorization. |
+| Members file ↔ Access policy | The file governs authority. Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; writes use current membership, private data reads allow at most the stated five-minute cache. |
+| GitHub records → reader → browser | Enforce provenance before interpreting markers, and safe rendering afterwards. Snapshot, targeted live read, print and export must not disagree about trust or decision meaning. |
+| Repo/event/package → privileged build → deployment | Execute only the pinned, verified engine and trusted workflow/dependencies; instance records and PR content are data. No PR checkout or shell interpolation; credentials belong only in the steps that need them. |
+| Repo records → site/publications/downloads | Apply visibility to every derived artifact, not just `snapshot.json`: private record-derived files belong under protected `/data/*`, with private/no-store responses. Public/redacted output contains only the intended public projection. |
+| Member browser → local storage/export/link | Drafts and remembered tokens are sensitive on shared devices; honor the Remember/Leave rules. Exported files and shared URLs must not accidentally carry credentials or private state. A saved copy cannot be revoked. |
+| Operator/admin → configuration/import/release | Administrative authority is distinct from committee rights. Configuration can change identity trust, readers and executable engine pins; treat it as a privileged change, not harmless styling. |
+| GitHub/Cloudflare → archive/recovery | History, tags and releases remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
+
+The broker is a shared-credential boundary: its App can do more than any one member may.
+Revalidate authority and the target revision for each state-changing operation; a stale tab,
+concurrent update or changed PR base must not turn an authorized operation into another one.
+Report conflicting or partially completed writes honestly; do not silently repeat an uncertain write.
+In particular, fold targets an eligible amendment's parent branch, **never `main`**.
+
+Formal consideration and substantive decisions bind immutable head/base commits and blank data
+(§5). Author edits, restoration, ordinary status changes, rebases and folds must preserve those
+locks and earlier decisions; a vote never silently transfers to different wording. Publishing
+freezes the actual inputs and illustrative choices (§18), not whatever live PRs contain later.
+
+### Personal data and lifecycle
+
+Email addresses pass through the email provider, Access and Worker memory; never persist them
+in the repo or application logs. Cloudflare/GitHub operational logs, backups and retention are
+separate provider/operator surfaces to inspect, not covered by "no database".
+The roster's keyed fingerprints are stable **pseudonyms, not anonymization**: they link records
+even without the key; key compromise enables testing guessed emails. Names, membership, named
+votes and authored prose can reveal political association and opinions.
+
+The permanent-record notice, optional tally-only recording and limited deletion promises in §10
+apply across snapshots, live reads, editions, archives and browser copies. `redacted` is only
+structured-identity stripping, including roll calls and any newly added identity fields; free prose,
+links and contextual clues can still identify people. Audit every output's projection rather than
+assuming a private repo makes a public export safe. Removal stops future authorized access within
+the documented bounds; it cannot retract downloaded records, git history or previously public data.
+
+### Development and future audit use
+
+- For a change to identity, roles, write targets, decision state, rendering, data fields,
+  publication, visibility, storage, dependencies, deployment or recovery, identify the affected
+  boundary above and preserve its invariant. Update this section with intentional design changes
+  in the same change; do not leave the durable decision only in a chat or dated audit.
+- Verify the changed boundary's refusal and success paths at its enforcement point, including
+  the applicable unauthorized, cross-set, stale/concurrent and partial-failure cases. Reuse
+  existing checks; a hidden UI action is not evidence that a direct request is refused.
+- An audit starts from this contract and the actual deployed revision, then traces each relevant
+  boundary through code, workflows and instance settings. Distinguish specified, implemented,
+  tested and deployed controls; retain evidence and unknowns rather than inheriting old verdicts.
+  Include alternate hostnames, static downloads, publication jobs and direct GitHub access.
+- Keep dated findings, severity, remediation and verification status separate. An accepted risk
+  applies only while its stated conditions hold; changes to operators, collaborators, account
+  contents, visibility, access mode or credential scope require renewed review, not automatic
+  acceptance. A future audit may challenge those conditions without reopening settled product
+  choices merely because a stronger design exists.
 
 ### Spoofing
 
@@ -1983,7 +2373,7 @@ Cloudflare account; and an outsider.
 
 ### Tampering
 
-- No member holds a GitHub credential. The Worker checks the caller's role for the set, writes
+- In broker mode no ordinary member holds a GitHub credential. The Worker checks the caller's role for the set, writes
   only where §10 allows, and never forwards an arbitrary request. It writes to `main` only for
   the members file, an admin's configuration change and an admin's import.
 - **Who can still change `main` directly:** the repo's GitHub owners and anyone given write
@@ -1995,17 +2385,21 @@ Cloudflare account; and an outsider.
   Worker secret: the App key, the fingerprint key and the Access-policies token. A private repo
   on a free plan has no deployment environments, so the token is a plain repository secret that
   any workflow run can read. That includes a workflow file changed on any branch by someone with write access, and any package the
-  deploy job installs. The App cannot reach it: changing a workflow file needs the Workflows
-  permission, which the App does not have. So whoever has write access on GitHub can take over
-  the Worker and, with it, every member's writes, the sign-in list and the means to test guessed
+  deploy job installs. The App lacks permission to change workflow files directly, but that alone
+  does not isolate the deploy secret: App-writable configuration or other files consumed by a
+  privileged job must not select untrusted executable code. So the engine version is chosen only by
+  the instance's own update job from a repository address fixed in the workflow (§15), and the
+  admin's configuration change refuses the `engine:` block. Whoever has GitHub write access can
+  take over the Worker and, with it, every member's writes, the sign-in list and the means to test guessed
   emails against the members file. What limits this: keep GitHub write access to the operators;
   scope the deploy token to the instance's own Workers with an expiry (the sandbox's is one Worker,
   one year); install from the lockfile (`npm ci`). On a public repo, a deployment environment
   limited to `main` would hold the token instead (§16).
 - A chair can add or remove members of their own set and record decisions; the members file's
   history and the status history show each act.
-- Editions freeze their inputs at publish time (§18), so later edits cannot rewrite one. The
-  interim record (§18) lets any member hold a copy the system cannot alter.
+- Editions freeze their inputs at publish time (§18); normal app operations never rewrite one.
+  This is not immutability against privileged operators. Independently retained copies provide
+  a record the system cannot subsequently alter.
 - The workflow layer: `pull_request_target` runs in `main` context, **never checks out PR
   code**, and reads everything through the API with `GITHUB_TOKEN`. No PR-controlled string is
   interpolated into a shell command or a `run:` block. Deploy steps run only for the
@@ -2014,10 +2408,10 @@ Cloudflare account; and an outsider.
 
 ### Repudiation
 
-- Every write leaves GitHub history: PRs, comments, labels, merges, the members file. The Worker
-  writes the acting member's name into each record; there is no separate audit log, so "who did
-  this" rests on the Worker having written the right name. Commit author fields and messages are
-  claims.
+- Writes leave GitHub records, but those records are not an append-only independent audit log:
+  comments, labels, refs and history can be edited or deleted by privileged accounts. Attribution
+  rests on the Worker having written the right member name and the record retaining trusted
+  provenance. Commit author fields and messages are claims; a name does not prove human intent.
 
 ### Information disclosure
 
@@ -2025,9 +2419,9 @@ Cloudflare account; and an outsider.
   the repo is private. The Worker validates the sign-in itself before serving the snapshot or
   any API call (§10), so a hostname Access does not cover leaks no records. On a `public` one everything in the repo is public by design. `redacted`
   publishes a snapshot with structured names removed; names in free prose leak (§15).
-- Email addresses exist only in Cloudflare Access. The repo holds a keyed fingerprint, useless
-  without the Worker's key (§10). Names and roles are in the repo, so they are public on a
-  `public` instance.
+- Emails are stored in Cloudflare Access and processed transiently by the Worker, never written
+  to the repo. The keyed fingerprint prevents testing guessed addresses without the key, but
+  still links records (§10). Names and roles are public on a `public` instance.
 - Worker secrets (the App key, the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser. A `personal-token` user's token goes only to
   `https://api.github.com`, is never logged or rendered, and is stored in `localStorage` only
@@ -2050,9 +2444,10 @@ Cloudflare account; and an outsider.
 ### Elevation of privilege
 
 - Roles are checked by the Worker against the current members file on every request, per set;
-  nothing in the browser decides a permission. A chair cannot assign a chair or an admin.
-- The App's permissions exclude Workflows and Administration, so even its key cannot change
-  workflow files or repo settings.
+  nothing in the browser decides a permission. A chair cannot assign a chair or an admin;
+  an instance admin has no committee rights without a role in that set (§10).
+- The App's permissions exclude Workflows and Administration, preventing direct changes to
+  workflow files or repo settings, not indirect influence through files a workflow consumes.
 - The Worker's Access-policies token can change any Access policy in its Cloudflare account
   (accepted below).
 - The deploy token sits above the Worker: GitHub write access is enough to replace the Worker

@@ -123,9 +123,9 @@ Colour comes from what the status *does*:
 
 | Kind (SPEC §5) | Condition | Chip |
 |---|---|---|
-| Undecided | everything not below | `.chip` (outline, `--ink-2` text) |
-| Decided, in the report | `in_package`, or `enables_fold` on an amendment | `.chip.is-gold` (gold fill, black text) |
-| Decided, not in the report | has `roles:` and neither flag above | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
+| Undecided | `decided` absent or false, regardless of `roles` | `.chip` (outline, `--ink-2` text) |
+| Decided, in the report | `decided: true`, plus either `in_package` or an amendment's `enables_fold` | `.chip.is-gold` (gold fill, black text) |
+| Decided, not in the report | `decided: true` and neither flag above | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
 | Withdrawn | closed without merge | `.chip.is-off` (struck through, `--ink-3`) |
 
 Gold on a chip means exactly one thing: this is in the committee's report. A proposal the
@@ -245,6 +245,11 @@ phone (< 48rem)
 - **Failure**: an `.empty` block in the screen area: a serif sentence saying what happened in
   plain words, one line of what to do, a quiet Retry button. Offline and rate-limit states use
   the same block. Never a bare paragraph, never a blank screen.
+- **Freshness:** label the shared snapshot's age separately from local writes. A read-back change
+  awaiting deployment has quiet `.meta` text, “Saved; awaiting shared update”. A confirmed save
+  whose read-back failed says “Saved, but the display could not be refreshed” and offers Refresh,
+  not another submission. A write with unknown outcome says it could not be confirmed.
+  Do not imply other readers' open pages have refreshed. No polling is added.
 - **Set picker** (`#/` with several sets): the display title “Choose a body of rules”, then
   one large row per set: name in `--t-title`, a line of counts (documents, open proposals).
 
@@ -377,13 +382,24 @@ serif italic with a 2 px `--line-strong` left rule. Unverified authors get the p
 
 Each screen has one job and one primary action. Layouts are in `design.html` for Proposals,
 Combined and Proposal; build the others from the same parts.
+Reading surfaces carry a quiet context label using `.label`: “Adopted text”, “Proposal”,
+“What-if combination”, or “Committee report — [edition]”, as appropriate. Keep navigation names.
+Combined adds a brief persistent `.meta` explanation that selections and blank choices explore
+wording, not votes or adopted changes; a clean text combination is not a ruling on compatibility
+or admissibility. Show this in all its reading views without adding a warning panel.
+
 
 **Proposals `#/<set>`** — job: decide what to look at. Display title is the organization's
 name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”). A toolbar:
 status filter as chips you toggle (“All 15”, then one per status with its count; overflow
 scrolls horizontally inside the bar, never the page), a search field filtering title, id and
-proposer as you type, the section/plank filter (a `<select>`), and “Select package” (quiet).
+proposer as you type, the section/plank filter (a `<select>`), “Select package” (quiet), and
+“New proposal” (quiet) for people allowed to propose. Signed-out viewers instead see “Sign in to
+propose”; signed-in people without proposing rights see neither. This entry remains available
+when there are no proposals. It opens the document/section chooser, including “Add a new
+section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
 Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”.
+Combine remains the tray's only gold primary action; New proposal does not compete with it.
 
 **Combined `#/<set>/combine`** — job: read the rules as they would be. The signature screen.
 
@@ -404,6 +420,8 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
 - Rail: every proposal as a compact row (check, id, one-line title, status as a dot-less
   word in `--ink-2`), grouped “Selected” first then “Not selected”; a filter field at the top
   when there are more than 12; the procedure summary and any warnings pinned at the bottom.
+  Convention vote guidance is labelled “Convention adoption”, never an unqualified “Required vote”.
+  Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
   Print, Notice), Present. Under it one summary line: the word-count chip (omitted while any
@@ -436,18 +454,32 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
   failed one shows a `.notice` under the header.
 - Justification, problems and notes are the proposer's argument, not rule text: sans,
   `--t-body`, measure 60ch. Only the text being changed is serif.
-- **The decision is the committee's.** The chair's action reads “Record the committee’s
-  decision” (never “Set status” for a reserved status). Its dialog asks, in order: the outcome
+- **The decision is the committee's.** For a status with `decided: true`, the action reads “Record
+  the committee’s decision”; otherwise “Set status”, even if chair-only. Its dialog asks, in order: the outcome
   (the statuses the role may record, as radio rows), how it was decided (a `.seg`: Without
   objection / Count / Roll call; Count shows three number fields, Roll call the roster with a
   four-way `.seg` per member and a live total), the date, an optional note. The latest
   decision is shown at the top of the aside as a block: the chip with its vote, then
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
-- **Locked after a decision** (SPEC §5). Before any decision the author sees Edit and
-  Withdraw. After one, both are absent and the aside says, in `--ink-2`: “The committee has
-  decided this. It can change by amendment, or if the committee reconsiders it.” The chair
-  then has “Reconsider” as a plain button. A withdrawn proposal shows “Restore” to its author
-  and the chair. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
+  Each substantive decision also offers “View decided wording”, resolving its preserved revision
+  and blank data, not the current branch. Older unbound records say “Exact wording not recorded”.
+  Separately labelled help shows “Committee recommendation” and “Committee quorum”, with each
+  body's configured requirement, denominator and basis; convention adoption guidance is distinct.
+  Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.
+  The recorder confirms the applicable rule and enters the externally determined outcome;
+  tally fields never select the outcome. Missing guidance reads “Rule not configured”.
+- **Draft versus under consideration** (SPEC §5, decided 2026-11-14). On an unlocked draft the
+  author sees Edit and Withdraw. The chair has “Mark under consideration”, confirming the exact
+  revision. While pending, ordinary Edit and Withdraw are absent and the aside says “The committee
+  is considering this wording. Propose an amendment, or ask the chair to return it to drafting.”
+  Amend remains available. The chair's “Return to drafting” asks for the committee's authorization;
+  it records permission, not a unilateral override. History links the preserved pending wording
+  and shows who released it, when and the authorization. A new consideration freezes a new revision.
+- **After a decision** (SPEC §5), ordinary Edit and Withdraw stay absent; there is no generic
+  Return to drafting. The aside says “The committee has decided this. It can change by amendment,
+  or if the committee reconsiders it.” The chair then has “Reconsider” as a plain button.
+  A withdrawn proposal shows “Restore” to its author and the chair; restoration does not bypass a
+  remaining lock. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
   as the first item of its meta line, on its page and in its row.
 - **Condition line.** A proposal with a `condition` shows it directly under the title, in
@@ -477,6 +509,15 @@ The quoted passage in serif on `--surface`; the edit area is a serif textarea at
 below; then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),
 with the permanent-record line in `--ink-2` above them. Validation errors appear at the field
 and are summarized at the top with links.
+“Add another change” reuses the document/section chooser for another passage or document in the
+same set. Keep one title and explanation; review all changed passages grouped under document
+headings before saving. Each document has one shared draft, including when a passage is revisited.
+Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
+Keep current/editable wording, preview, title and every required template field visible initially.
+Optional explanation sections and blank controls use labelled native `<details>` / `<summary>`,
+not a separate wizard. Open existing optional content and controls for blanks used by the draft;
+validation opens sections with errors. Collapsing a section never discards its content.
+Every configured section remains available; working ids stay automatic, with no Id field.
 
 **Join `#/join`** — one calm centred column, 28rem: the wordmark, the display title, the
 permanent-record notice as serif text (it is a rule, in effect), the one field or the sign-in

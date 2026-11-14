@@ -4,6 +4,8 @@ State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and p
 (engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are done (slice 6 built and reviewed 2026-11-14); slice 7 (Text) is next and needs a
 plan. A `## ` inside a conflicting side is a known
 deviation, for slice 7. Next broker design: edit and withdraw. The operator commits; agents never do.
+Design review 2026-11-14: the approved changes under "Specified, not built" are documentation
+only. They do not change the historical implementation/check results below.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
 ## Where things stand
@@ -27,18 +29,55 @@ Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures
 1. DONE: code cleanup to match the spec. DONE: threat-model redo (decisions below).
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
    limits (SPEC §16). A cheaper model builds; Sonnet or Fable reviews; design questions go to Fable.
-3. IN PROGRESS, alongside 2: UI overhaul (slices 0-2 done, 3-10 to build).
+3. IN PROGRESS, alongside 2: UI overhaul (slices 0-6 reported done; 7-10 remain). Incorporate the
+   approved design changes as their core/Worker support is built.
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
+Development/adoption policy (decided 2026-11-14): take the work as far as practical independently,
+using local/browser checks, realistic bylaws/platform scenarios and the real sandbox integration.
+Do not require an early LPO committee pilot or pause later milestones waiting for participants.
+Before actual use, resolve the known Combined stale-redline failure and required access/identity
+protections, and demonstrate functional member workflows rather than rely on mocked write tests.
+Then onboard the LPO Bylaws Committee at its current stage, importing existing work and decisions
+without a forced restart/new cycle. Preserve known ids/provenance and label unknown historical
+wording as unbound. First use supplies user-value/usability evidence; no planned scope is removed.
+
+Review follow-through (2026-11-14; retained here so the separate review packet is disposable):
+- Observed Combined defect: changing `sel=4.0,4.1` to `sel=4.0,4.2` within the same page updated
+  the selection/summary but left the old redline; `passageBlocks` threw on undefined `newLines`.
+  Reloading rendered the conflict correctly. Root cause is not established; do not treat reload
+  as a fix. Investigate `Redline.svelte` and `core/redline.ts`.
+- Source-observed Update discrepancy: `core/edit/save.ts` `rebaseThenUpdate` obtains authorization
+  headers but does not pass them to `core/api.ts` `updateBranch`; its writes have no authorization.
+  No live failure was induced. Resolve and verify the actual request path.
+- Before committee use, prove real broker writes/read-back, concurrent/stale edits and partial
+  write failures; mocked acceptance tests and historical green counts are not that proof.
+  Private-data routing and App last-editor attestation remain the existing production prerequisites.
+- Independent validation also needs a complete platform scenario, realistic scale and actual
+  Worker/API-budget measurements. Before broad rollout, exercise setup, upgrades, recovery and
+  operator succession. Reconcile contradictory historical verification claims when reporting readiness.
+- Review suggestion not separately approved as a new feature: make existing email-list use easy
+  with stable proposal/revision links; do not require all discussion to migrate into the app.
+  Evaluate that detail before implementation rather than assume mutable proposal links pin wording.
+- Preserve the current architecture; no database/framework rewrite was recommended. All approved
+  behavioral changes are in SPEC and DESIGN above, with publishing examples in `docs/publishing.md`.
+- The dropped second-account fork-PR test is not a human action; recheck after the engine is public.
+  Verify sandbox #2's Recommended status through the API-reader workflow and resulting snapshot,
+  including the collaborator-permission lookup; a displayed label alone is not sufficient proof.
+  These are engineering verification tasks, not requests for the operator to inspect by eye.
+
 ## Waiting on the human
-1. Read SPEC §10, §20 and §15 "Several sets in one instance" (added 2026-11-11, never read back). A read, not a
-   decision: the three undiscussed points were ACCEPTED 2026-11-13 (statuses reserved by `roles:`; a marker on
-   the App's record is a verified name; no write without a same-origin `Origin`).
-2. DROPPED 2026-11-14: the live fork-PR test (needs a second account). Covered by the reader's replayed-response unit tests (SPEC §17). Recheck once the engine is public (after the LPO data split).
-3. Phone look at the sandbox site after UI slice 5. No projector look (no projector effort, decided 2026-11-12).
-4. Cloudflare account: passkey or hardware key.
-5. Check by eye that sandbox #2 shows "Recommended". This proves the workflow token can read collaborator
-   permissions.
+All current spec decisions accepted by the operator (2026-11-14); no further spec read-back or
+approval is pending. This acceptance is not implementation or verification evidence.
+
+Cloudflare account security action closed: the operator confirms MFA is enabled (2026-11-14).
+No particular MFA method or recovery check is asserted.
+
+Remaining operator action:
+1. When the member workflow is functional, do a short real-phone usability check: sign in, find a
+   proposal, read its changes and try the authoring/selection controls on the sandbox. This is
+   deferred until that workflow is ready, not a blocker to independent development. No projector
+   review is requested. This does not require committee participation.
 
 ## Settled (do not raise again)
 - Statuses: LPO's seven stay, with their names. `ratify` is reserved to the chair (`roles: [chair]`) in
@@ -136,6 +175,9 @@ reserved status as a member, a status on a closed PR, then delete the probe comm
 message), §10 The write broker and Identity (Authorship: `proposer_id`), §13. Read Slice B's code first and copy its
 shape; read `core/edit/save.ts` `saveNew` (the personal-token version of the same writes). Endpoint only: the
 Editor keeps its personal-token path until broker step 7.
+The later coordinated-changes design (SPEC §9, decided 2026-11-14) supersedes this built
+single-document request/write contract when implemented; the Slice P description below records
+what exists today, not the final multi-document interface.
 
 1. **Request** `{set, doc, baseSha, text, title, sections, parent?, blanks?}`; any other key → 400.
    - `doc`: a document id from the set's `config.yml` `documents:`. The Worker builds the path
@@ -204,9 +246,11 @@ dependency. Sandbox probe after review: a member proposes on `lpo` (gets the nex
 an `alternate` refused, a stale `baseSha` → 409; then close the probe PRs and delete their branches.
 
 **Later slices, not designed yet:**
-- C: decision fields (`without_objection`, `as_amended`, `reconsiders`, `roll`) + reader + lock rule (§5
-  "Editing and withdrawing follow the vote", §13). With them, the `StatusChip` suffixes "· without objection"
-  and "as amended" (DESIGN §3). The chip has no field to read until then, so UI slices leave them out.
+- C: decision fields (`without_objection`, `as_amended`, `reconsiders`, `roll`, exact-wording binding)
+  + reader + formal-consideration and decision locks (SPEC §5, §9, §13). The chair records pending
+  wording and committee-authorized Return to drafting; no generic reset after a decision. With the
+  decision fields, `StatusChip` gains "· without objection" and "as amended" (DESIGN §3).
+  UI slices must not draw these controls or suffixes before their core/Worker support exists.
 - Edit and withdraw compare the caller's fingerprint to the PR's `proposer_id` (written by Slice P); the chair
   may withdraw and restore on the author's behalf (SPEC §10 Authorship).
 - Fold must refuse any PR whose base is `main` (threat-model note 1).
@@ -270,7 +314,7 @@ Done:
    alternatives as `.row.no-check`, comments as `.comment`, `fmtDate` in `core/format.ts`. `Popover` opens
    upward when there is no room below. The page's actions are one derived list (`actions` in
    `Proposal.svelte`): slice 9's role gating goes there. Decided: no "vs parent" control (core work), one
-   Amend action, empty sections absent, "Set status" keeps its name until the decision dialog. Found in
+   Amend action (LPO has one document; revisit for a set with two, such as national's Bylaws and Convention Rules), empty sections absent, "Set status" keeps its name until the decision dialog. Found in
    review: the rewrite had dropped the Editor's `prNumber` (now restored, with a test); Changes shows changed
    passages only. 351 vitest, 95 e2e, JS 92 KB gz (budget 100).
 
@@ -289,17 +333,54 @@ user; the answer is written into DESIGN.md, and `ui.css`/`design.html` are updat
 ## Specified, not built
 Spec and guide are written; **no code reads any of it yet**, and the fixtures and both snapshot builders are
 unchanged.
+- Unattended engine updates (SPEC §15, §20; decided 2026-11-14): the instance's scheduled job takes the
+  engine's latest stable release after a wait (7 days; 14 with a data-format step; security fixes at
+  once), and commits the new pin only after the new engine builds and deploys. No admin approval and no
+  button; the Admin page only reports version, last update and a failed-update notice. The admin
+  config endpoint must refuse the `engine:` block. Not built: the update job, the engine's "security fix",
+  "format step" and "withdrawn" release markers, and the Admin page's report.
 - In-app help (SPEC §18; decided 2026-11-14): each screen's "?" opens its task page inside the app, never on
   GitHub, and every page says what is done in the app and what happens out of band, in meetings. Needs a
   design before any build: where the pages live and how they reach the app (bundled from the engine's `docs/`
   at build is the likely answer), the route, how the "?" is drawn (DESIGN has no help control yet), and whether
-  an instance can add its own pages. No `docs/` task pages exist yet.
+  an instance can add its own pages. `docs/publishing.md` is the first task page; the in-app help
+  route and delivery are not implemented.
 - Recorded decisions (SPEC §5, DESIGN §3, §8; decided 2026-11-12, from RONR and the national Platform Committee's
   practice): "Record the committee's decision", outcome line with tally / `without_objection` / `as_amended`;
   counts without names; decided chips carry the vote. Tallies read yes–no–abstain and each report's key says so.
+- Exact-wording decisions (SPEC §5, §7, §9, §13, §18; decided 2026-11-14): each new substantive
+  decision binds the proposal head and comparison-base commits across all affected documents,
+  plus frozen blank definitions and confirmed choices. Historical wording stays accessible after
+  later edits/folds/rebases and branch deletion; later amendment decisions never rewrite earlier
+  votes. Existing unbound records say "Exact wording not recorded". No application code changed.
+- Explicit decision semantics (SPEC §5, §7, §9, §13; DESIGN §3, §8; decided 2026-11-14):
+  `decided: true` marks a substantive decision; `roles` controls only who may record it.
+  Decision wording, outcome presentation and locks follow `decided`, not restricted access.
+  Ordinary statuses cannot clear a decision lock. Preserve LPO's seven names and chair-only
+  decisions; migrate every set config and reader together when implementing, with no roles-based
+  fallback. Application code and configurations have not yet been migrated.
+- Voting/quorum guidance (SPEC §5, §7, §9, §13, §15; DESIGN §8; decided 2026-11-14):
+  separately label committee recommendation, committee quorum and convention adoption requirements,
+  with denominator and governing-rule basis. Quorum varies by organization and body/set; configure
+  it, never assume one LP-wide rule or infer it from tallies. The recorder confirms the applicable
+  rule and records the external outcome; no automatic passage judgment. Action-dependent adoption
+  requirements (such as platform deletion versus amendment) cannot rely on article matching alone.
+  Missing guidance is explicit. Configuration and UI/core support are not yet built.
+- Independent publication (SPEC §18; decided 2026-11-14): an edition freezes Report + Notice
+  and an optional Composite. Alternatives or overlaps do not alone block the two formal outputs.
+  Inclusion, illustrative choices or the omission reason are frozen; show no missing-file download.
+  All other validation remains, and renderer failures are reported rather than silently omitted.
+  `docs/publishing.md` explains clean packages, alternatives and hard-overlap use cases for members;
+  edition publishing and delivery of this help inside the app are not yet implemented.
 - Roll call on a status record (`roll`), tally computed from it; `members:` roster in config.
-- Locking: the author edits and withdraws freely until a decision is recorded, then not at all; `reconsiders`
-  unlocks; withdrawn proposals can be restored. The Worker's edit and withdraw endpoints must refuse.
+- Drafting and formal consideration (SPEC §5, §7, §9, §10, §13; DESIGN §8; decided 2026-11-14):
+  drafts are author-editable until the chair records the exact wording formally before the
+  committee. The chair may Return to drafting before a substantive decision only by recording
+  committee permission (including unanimous consent), preserving wording and release history.
+  Members can propose amendments without unlocking the parent; authorized folds retain earlier
+  wording and record the result. After a decision, use committee-authorized amendment or
+  reconsideration, never a generic reset. Enforce in the Worker and personal-token UI.
+  This replaces the earlier rule permitting free author edits until the first outcome.
 - Alternatives: a `condition:` line, displayed only; recommending several alternatives is allowed.
 - `report_order` in the set's `config.yml`, set by the chair by hand; no automatic ordering.
 - Minority reports: on by default, `allowed: false` bars them, per-set override, own section in the report;
@@ -309,6 +390,33 @@ unchanged.
   carried-over proposal (page, row, report); struck text before added text everywhere.
 - Proposal ids: new proposals get an automatic, permanent working letter (A, B, … AA); the editor no longer asks
   for one. Seeded ids are kept. Also the location label beside every id and the section/plank filter.
+- Discoverable creation (SPEC §8, §9, §13; DESIGN §8; decided 2026-11-14): a quiet New proposal
+  action opens a document/section chooser (including adding a section/plank) and the existing
+  editor, without text selection. Keep highlight-to-edit as a shortcut and the creation entry
+  on empty sets. Signed-out viewers see Sign in to propose; signed-in people without proposing
+  rights do not get a creation action. Same role checks, preview and save path; no second editor.
+- Coordinated changes (SPEC §5, §9, §13; DESIGN §8; decided 2026-11-14): Add another change
+  supports multiple passages/documents under one proposal id, title and explanation, with a
+  grouped preview and shared draft per document. Create/edit validate every base and the expected
+  head, then publish one coherent text commit, never a partially updated proposal. Stale saves
+  preserve the complete draft. Migrate broker and personal-token paths together; the built
+  single-document Slice P endpoint is not yet this contract. Cross-document proposals are real:
+  the national 2026 report's Proposals 4 and 8 each amend the Bylaws and the Convention Rules
+  (checked 2026-11-14; both are in the national test seed). LPO has one document.
+- Editor disclosure (SPEC §9, §13; DESIGN §8; decided 2026-11-14): wording, preview, title and
+  required template fields are initially visible; optional sections/blank controls use native
+  disclosures. Existing optional content and used blanks start open; errors reveal their fields.
+  Preserve all content and configured sections; automatic ids, no wizard or second editor.
+- Text context (SPEC §8, §13; DESIGN §8; decided 2026-11-14): quietly label adopted, proposed,
+  what-if and published-edition wording. Combined explains that selection/blank choices do not
+  record decisions or alter adopted text, and a clean merge is no procedural ruling.
+  Keep current navigation and workflows; no new warning panel.
+- Save freshness (SPEC §7, §13; DESIGN §6; decided 2026-11-14): distinguish confirmed save,
+  targeted read-back and shared availability. Preserve confirmed newer changes over an older
+  snapshot; show awaiting-shared context until the saved revision/record or verified successor
+  is present. A saved-but-unrefreshed write offers Refresh, not resubmission. Keep shared
+  `generatedAt` unchanged on local patches; never splice different document bases. No polling.
+  Confirmed local changes live in memory only, never browser storage; a full reload shows the shared snapshot.
 - Conflicts on the Proposals list (DESIGN §7, §8): the "N conflicts" count and the row's "conflicts with your
   selection" indicator. Needs a core helper first (every pair for the count; one merge per unselected row for
   the indicator), with its cost measured. UI slice 3 leaves both out.
@@ -336,6 +444,12 @@ it too); it goes in prod's own deploy. Order: Access application for the hostnam
 application's `POLICY_AUD`.
 
 ## Threat model (report in `threat-model/2026-11-11-deep-web-2/report.md`, local only)
+**Durable contract: SPEC.md §20** (reviewed against the design 2026-11-14). Read it before
+security-relevant development and future audits; it covers boundaries, invariants, privacy,
+accepted-risk conditions and audit expectations. This design-only review did not validate
+implementation or refresh findings. The dated report and notes below retain their historical
+scope/status; do not treat them as current assurance or copy them over the durable contract.
+
 Notes and where each lands:
 1. Fold merges a PR into its base: the fold endpoint must refuse any PR whose base is `main`.
 2. Name injection into the trusted marker: DONE in the comment endpoint (`isSafeName`, `core/marker.ts`) and in
