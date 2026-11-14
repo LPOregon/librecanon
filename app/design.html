@@ -478,6 +478,25 @@
       </section>
 
       <section class="specimen">
+        <span class="label">Editor and selection menu</span>
+        <button class="btn" onclick="document.getElementById('demo-editor').showModal()">Open editor</button>
+        <button class="btn" popovertarget="demo-edit-menu">Select wording</button>
+        <div id="demo-edit-menu" popover="auto" class="menu selection-menu"><button>Propose a change</button><button>Comment</button></div>
+        <dialog id="demo-editor" class="sheet is-wide">
+          <header><h2>Propose a change</h2><button class="btn is-plain is-icon" aria-label="Close" onclick="this.closest('dialog').close()">×</button></header>
+          <div class="body"><section class="editor" aria-label="Proposal editor">
+            <p class="editor-context">Example bylaws</p>
+            <p>Missing required: <a href="#">Reason</a></p>
+            <blockquote class="editor-quote">The committee meets each month.</blockquote>
+            <div class="editor-grid"><label class="field">Paragraph<textarea class="is-rule" rows="8">The committee meets each month.</textarea></label><div class="editor-preview"><span class="label">Preview</span><p>No changes yet.</p></div></div>
+            <div class="editor-actions"><button class="btn">Add a new section after this one</button><button class="btn">Insert blank</button></div>
+            <label class="field">Title<input></label><label class="field">Id<input placeholder="4.2"></label><label class="field">Reason<textarea rows="3"></textarea><span class="help">Required for a complete proposal.</span></label>
+          </section></div>
+          <footer><div class="editor-footer"><p>Comments and proposals are part of the permanent record.</p><div class="editor-actions"><button class="btn is-plain" onclick="this.closest('dialog').close()">Cancel</button><button class="btn is-primary">Propose</button></div></div></footer>
+        </dialog>
+      </section>
+
+      <section class="specimen">
         <span class="label">Dialog</span>
         <button class="btn" onclick="document.getElementById('demo-dialog').showModal()">Open dialog</button>
         <dialog id="demo-dialog" class="sheet">

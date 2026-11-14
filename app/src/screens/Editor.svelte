@@ -13,6 +13,7 @@
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
+  import Sheet from "../Sheet.svelte";
   import type { Proposal, SetSnap } from "../core/snapshot";
   import { editedDocLines } from "../core/edit/split";
   import {
@@ -74,6 +75,10 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let fresh = $state<string | null>(null);
+  let sheetOpen = $state(true);
+  let paragraph: HTMLTextAreaElement = $state()!;
+  const uid = $props.id();
+  $effect(() => { if (!sheetOpen) onClose(); });
 
   $effect(() => {
     try {
@@ -202,118 +207,62 @@
   };
 
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
-  const saveLabel = $derived(proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose a change");
+  const saveLabel = $derived(proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
 </script>
 
-<section aria-label="Proposal editor">
-  <h2>{proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"}</h2>
-  {#if warnThird}
-    <p role="alert">
-      This would be a third-degree amendment; fold the amendment it builds on first, or amend the proposal directly.
-    </p>
+{#snippet footer()}
+  <div class="editor-footer">
+    <p>Comments and proposals are part of the permanent record.</p>
+    <div class="editor-actions">
+      <button class="btn is-plain" type="button" onclick={() => (sheetOpen = false)}>Cancel</button>
+      {#if !open.commentOnly && prNumber !== undefined}<button class="btn is-plain" type="button" disabled={busy || !joined} onclick={() => save("comment")}>Comment</button>{/if}
+      {#if proposal}<button class="btn is-plain" type="button" disabled={busy || !joined} onclick={() => save("patch")}>Save title/body</button>{/if}
+      {#if proposal || (!proposal && !open.commentOnly)}<button class="btn is-primary" type="button" disabled={busy || !joined} onclick={() => save(proposal ? "edit" : "new")}>{saveLabel}</button>{/if}
+      {#if open.commentOnly && prNumber !== undefined}<button class="btn is-primary" type="button" disabled={busy || !joined} onclick={() => save("comment")}>Comment</button>{/if}
+    </div>
+  </div>
+{/snippet}
+<Sheet bind:open={sheetOpen} wide title={open.commentOnly ? "Comment" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
+<section aria-label="Proposal editor" class="editor">
+  <p class="editor-context">{doc.title}</p>
+  {#if warnThird}<p role="alert">This would be a third-degree amendment; fold the amendment it builds on first, or amend the proposal directly.</p>{/if}
+  {#if !joined}<p><a href={`#/${set.id}/join`}>Join</a> the committee to save.</p>{/if}
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if !open.commentOnly && !proposal && missingRequired.length}
+    <p>Missing required: {#each missingRequired as item, i}<a href={`#${uid}-section-${set.config.template.indexOf(item)}`} onclick={(e) => { e.preventDefault(); document.getElementById(`${uid}-section-${set.config.template.indexOf(item)}`)?.focus(); }}>{item.heading}</a>{i < missingRequired.length - 1 ? ", " : ""}{/each}</p>
   {/if}
-  {#if !joined}
-    <p>
-      <a href={`#/${set.id}/join`}>Join</a> the committee to save.
-    </p>
-  {/if}
-  {#if fresh !== null}
-    <section aria-label="Upstream change">
-      <p>Changed upstream. Latest text reloaded below; your draft is kept above.</p>
-      <pre>{fresh}</pre>
-    </section>
-  {/if}
+  {#if fresh !== null}<section aria-label="Upstream change"><p>Changed upstream. Latest text reloaded below; your draft is kept above.</p><pre>{fresh}</pre></section>{/if}
+  {#if open.quote}<blockquote class="editor-quote">{open.quote}</blockquote>{/if}
   {#if !open.commentOnly}
-    {#if !proposal}
-      <label>
-        Title <input value={title} oninput={(e) => (title = e.currentTarget.value)} />
-      </label>
-    {/if}
-    {#if !proposal}
-      <label>
-        Id <input value={id} oninput={(e) => (id = e.currentTarget.value)} placeholder={parent ? `${parent.id}.a1` : "4.2"} />
-      </label>
-    {/if}
-    <label>
-      Paragraph
-      <textarea value={para} oninput={(e) => (para = e.currentTarget.value)} rows={8}></textarea>
-    </label>
-    <div>
-      <button type="button" onclick={() => (para = `${para.replace(/\s+$/, "")}\n\n### Sec. . \n\nNew text.`)}>
-        Add a new section after this one
-      </button>
-      <button
-        type="button"
-        onclick={() => {
-          const ta = document.querySelector("section[aria-label='Proposal editor'] textarea");
-          const sel = ta instanceof HTMLTextAreaElement ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : "";
-          const name = (sel || "X").replace(/[\W]+/g, "").slice(0, 12) || "X";
-          if (ta instanceof HTMLTextAreaElement && sel) {
-            const v = ta.value;
-            para = `${v.slice(0, ta.selectionStart)}[[${name}]]${v.slice(ta.selectionEnd)}`;
-          }
-          blanks = blanks.some((x) => x.name === name) ? blanks : [...blanks, { name, label: "", candidates: "" }];
-        }}
-      >
-        Insert blank
-      </button>
+    <div class="editor-grid">
+      <label class="field">Paragraph<textarea class="is-rule" bind:this={paragraph} value={para} oninput={(e) => (para = e.currentTarget.value)} rows={8}></textarea></label>
+      <div class="editor-preview"><span class="label">Preview</span>{#if preview}<Redline base={splitlines(baseText)} segments={preview.segments} mode="redline" blanks={{}} picks={{}} onPick={() => {}} titles={{}} />{:else}<p>No changes yet.</p>{/if}</div>
+    </div>
+    <div class="editor-actions">
+      <button class="btn" type="button" onclick={() => (para = `${para.replace(/\s+$/, "")}\n\n### Sec. . \n\nNew text.`)}>Add a new section after this one</button>
+      <button class="btn" type="button" onclick={() => {
+        const sel = paragraph.value.slice(paragraph.selectionStart, paragraph.selectionEnd);
+        const name = (sel || "X").replace(/[\W]+/g, "").slice(0, 12) || "X";
+        if (sel) para = `${paragraph.value.slice(0, paragraph.selectionStart)}[[${name}]]${paragraph.value.slice(paragraph.selectionEnd)}`;
+        blanks = blanks.some((x) => x.name === name) ? blanks : [...blanks, { name, label: "", candidates: "" }];
+      }}>Insert blank</button>
     </div>
     {#each blanks as b, i (b.name || i)}
-      <label>
-        Blank [[{b.name}]] label/candidates (comma-separated)
+      <label class="field">Blank [[{b.name}]] label/candidates (comma-separated)
         <input value={b.label} oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)))} placeholder="Label" />
         <input value={b.candidates} oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, candidates: e.currentTarget.value } : x)))} placeholder="10, 25" />
       </label>
     {/each}
-    {#if preview}<Redline base={splitlines(baseText)} segments={preview.segments} mode="redline" blanks={{}} picks={{}} onPick={() => {}} titles={{}} />{/if}
     {#if !proposal}
+      <label class="field">Title<input value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
+      <label class="field">Id<input value={id} oninput={(e) => (id = e.currentTarget.value)} placeholder={parent ? `${parent.id}.a1` : "4.2"} /></label>
       {#each sections as s, i (s.heading)}
-        <label>
-          {s.heading}
-          <textarea value={s.text} oninput={(e) => (sections = sections.map((x, j) => (j === i ? { ...x, text: e.currentTarget.value } : x)))} rows={3}></textarea>
-        </label>
+        <label class="field" for={`${uid}-section-${i}`}>{s.heading}<textarea id={`${uid}-section-${i}`} value={s.text} oninput={(e) => (sections = sections.map((x, j) => (j === i ? { ...x, text: e.currentTarget.value } : x)))} rows={3}></textarea>{#if missingRequired.some((t) => t.heading === s.heading)}<span class="help">Required for a complete proposal.</span>{/if}</label>
       {/each}
     {/if}
-    {#if missingRequired.length > 0}<p>Missing required: {missingRequired.map((t) => t.heading).join(", ")}</p>{/if}
   {/if}
   {#if prNumber !== undefined}
-    <label>
-      Comment
-      <textarea value={comment} oninput={(e) => (comment = e.currentTarget.value)} rows={3}></textarea>
-    </label>
-  {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
-  <div>
-    {#if !open.commentOnly && prNumber !== undefined}
-      <button type="button" disabled={busy || !joined} onclick={() => save("comment")}>Comment</button>
-    {/if}
-    {#if proposal}
-      <button type="button" disabled={busy || !joined} onclick={() => save("edit")}>{saveLabel}</button>
-      <button type="button" disabled={busy || !joined} onclick={() => save("patch")}>Save title/body</button>
-    {/if}
-    {#if !proposal && !open.commentOnly}
-      <button type="button" disabled={busy || !joined} onclick={() => save("new")}>{saveLabel}</button>
-    {/if}
-    {#if open.commentOnly && prNumber !== undefined}
-      <button type="button" disabled={busy || !joined} onclick={() => save("comment")}>Comment</button>
-    {/if}
-    {#if open.commentOnly && prNumber === undefined}
-      <p>Nothing to comment on here — open a proposal to comment.</p>
-    {/if}
-    <button type="button" onclick={onClose}>Cancel</button>
-  </div>
+    <label class="field">Comment<textarea value={comment} oninput={(e) => (comment = e.currentTarget.value)} rows={3} aria-invalid={error === "Write the comment first." ? "true" : undefined} aria-describedby={error === "Write the comment first." ? `${uid}-comment-error` : undefined}></textarea>{#if error === "Write the comment first."}<span class="error" id={`${uid}-comment-error`}>{error}</span>{/if}</label>
+  {:else if open.commentOnly}<p>Nothing to comment on here — open a proposal to comment.</p>{/if}
 </section>
-
-<style>
-  label {
-    display: block;
-    margin: var(--space-1) 0;
-  }
-  input,
-  textarea {
-    display: block;
-    margin-top: 0.25rem;
-    width: 100%;
-    max-width: 100%;
-  }
-</style>
+</Sheet>

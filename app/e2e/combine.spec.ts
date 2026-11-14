@@ -326,3 +326,18 @@ test("an inserted section keeps its heading and its paragraphs", async ({ page }
   await expect(hunk.getByText(/^#{2,3} /)).toHaveCount(0);
   await expect(hunk.locator("p")).toHaveCount(4);
 });
+
+test("Combined selection passes exact captured rule text to editor", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  const quoted = await page.locator(".doc p").first().evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return selection.toString();
+  });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Paragraph")).toHaveValue(quoted);
+});

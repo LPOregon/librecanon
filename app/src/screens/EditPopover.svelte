@@ -1,52 +1,54 @@
 <script lang="ts">
-  let {
-    onPropose,
-    onComment,
-  }: {
-    onPropose: (quote: string) => void;
-    onComment: (quote: string) => void;
-  } = $props();
+  let { onPropose, onComment }: { onPropose: (quote: string) => void; onComment: (quote: string) => void } = $props();
+  let menu: HTMLDivElement = $state()!;
+  let quote = "";
+  let x = $state(0);
+  let y = $state(0);
+  let selectionRect: DOMRect | undefined;
+  let pending: ReturnType<typeof setTimeout> | undefined;
 
-  let quote = $state<string | null>(null);
-  let pos = $state({ x: 0, y: 0 });
-
-  const onUp = (e: MouseEvent) => {
-    const t = e.target as HTMLElement;
-    if (t.closest("input, textarea, section[aria-label='Proposal editor']")) return;
-    const sel = window.getSelection()?.toString() ?? "";
-    if (sel.trim().length < 3) {
-      quote = null;
-      return;
-    }
-    pos = { x: e.clientX, y: e.clientY };
-    quote = sel;
+  const dismiss = () => { clearTimeout(pending); pending = undefined; if (menu?.matches(":popover-open")) menu.hidePopover(); quote = ""; };
+  const capture = () => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !selection.rangeCount) return dismiss();
+    const parent = (node: Node | null) => node instanceof Element ? node : node?.parentElement;
+    const start = parent(selection.anchorNode);
+    const end = parent(selection.focusNode);
+    const doc = start?.closest(".doc");
+    if (!doc || end?.closest(".doc") !== doc || start?.closest("dialog, [popover]") || end?.closest("dialog, [popover]") || selection.toString().trim().length < 3) return dismiss();
+    const range = selection.getRangeAt(0);
+    if ([...doc.querySelectorAll(".note, .conflict .heading, .conflict .id, a, button, input, textarea, select")].some((el) => range.intersectsNode(el))) return dismiss();
+    const rect = range.getBoundingClientRect();
+    selectionRect = rect;
+    quote = selection.toString();
+    clearTimeout(pending);
+    pending = setTimeout(() => {
+      pending = undefined;
+      if (!quote) return;
+      if (!menu.matches(":popover-open")) menu.showPopover();
+      const box = menu.getBoundingClientRect();
+      x = Math.max(0, Math.min(rect.left, window.innerWidth - box.width));
+      y = Math.max(0, Math.min(window.innerHeight - box.height, rect.bottom + box.height <= window.innerHeight ? rect.bottom : rect.top - box.height));
+    });
   };
-
+  const onMouseUp = (event: MouseEvent) => { if (!(event.target as Element).closest("[popover]")) capture(); };
+  const onScroll = () => {
+    const current = window.getSelection();
+    if (!current?.rangeCount || !selectionRect) return dismiss();
+    const rect = current.getRangeAt(0).getBoundingClientRect();
+    if (rect.top !== selectionRect.top || rect.left !== selectionRect.left) dismiss();
+  };
+  const onKeyUp = (event: KeyboardEvent) => { if (event.shiftKey && event.key.startsWith("Arrow")) capture(); };
   $effect(() => {
-    document.addEventListener("mouseup", onUp);
-    return () => document.removeEventListener("mouseup", onUp);
+    document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("keyup", onKeyUp);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", dismiss);
+    return () => { clearTimeout(pending); document.removeEventListener("mouseup", onMouseUp); document.removeEventListener("keyup", onKeyUp); window.removeEventListener("scroll", onScroll, true); window.removeEventListener("resize", dismiss); };
   });
 </script>
 
-{#if quote}
-  <div style="position: fixed; left: {pos.x}px; top: {pos.y + 12}px; z-index: 50">
-    <button
-      type="button"
-      onclick={() => {
-        onPropose(quote);
-        quote = null;
-      }}
-    >
-      Propose a change
-    </button>
-    <button
-      type="button"
-      onclick={() => {
-        onComment(quote);
-        quote = null;
-      }}
-    >
-      Comment
-    </button>
-  </div>
-{/if}
+<div bind:this={menu} popover="auto" class="menu selection-menu" style={`--selection-x: ${x}px; --selection-y: ${y}px`} ontoggle={(e) => { if (e.newState === "closed") quote = ""; }}>
+  <button type="button" onclick={() => { const value = quote; dismiss(); onPropose(value); }}>Propose a change</button>
+  <button type="button" onclick={() => { const value = quote; dismiss(); onComment(value); }}>Comment</button>
+</div>

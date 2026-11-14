@@ -55,12 +55,12 @@ test("highlight to edit: Propose a change opens the editor on the selected line"
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(editor(page).getByRole("heading", { name: "Propose a change" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Propose a change" })).toBeVisible();
   const para = editor(page).getByLabel("Paragraph");
   await expect(para).toHaveValue(/^One-fifth of the members of the Executive Committee/);
   await para.fill("One-fifth of the members of the Executive Committee shall constitute a quorum. Two members may call a meeting.");
   await expect(editor(page).locator("ins").first()).toContainText("Two members may call a meeting.");
-  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("dialog", { name: "Propose a change" }).getByRole("button", { name: "Cancel" }).click();
   await expect(editor(page)).toHaveCount(0);
 });
 
@@ -194,4 +194,103 @@ test.describe("phone", () => {
     await expect(h).toBeInViewport();
     await expect(h).toBeFocused();
   });
+});
+
+test("selection menu dismisses on Escape and ignores interface text", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  const line = page.locator(".doc p").first();
+  await line.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
+  const menu = page.getByRole("button", { name: "Propose a change" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+});
+
+test("keyboard selection keeps focus and opens the captured quote", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  const line = page.locator(".doc .line").filter({ hasText: "One-fifth of the members of the Executive Committee" });
+  await line.evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.firstChild!, 0);
+    range.setEnd(el.firstChild!, 9);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", shiftKey: true, bubbles: true }));
+  });
+  const menu = page.getByRole("button", { name: "Propose a change" });
+  await expect(menu).toBeVisible();
+  await expect(menu).not.toBeFocused();
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press("Tab");
+    if (await menu.evaluate(el => el === document.activeElement)) break;
+  }
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Paragraph")).toHaveValue("One-fifth");
+});
+
+test("selection in document margin notes does not offer editing", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  const note = page.locator(".doc .note").first();
+  await note.evaluate(el => { const range = document.createRange(); range.selectNodeContents(el); const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
+  await expect(page.getByRole("button", { name: "Propose a change" })).toBeHidden();
+});
+
+test("selection followed by navigation leaves no popover callback error", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto("/#/lpo/text");
+  await page.locator(".doc .line").first().evaluate(el => {
+    const range = document.createRange(); range.selectNodeContents(el);
+    const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    location.hash = "#/lpo";
+  });
+  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+for (const width of [390, 1440]) {
+  test(`selection menu stays in viewport and dismisses on scroll and resize at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/#/lpo/text");
+    const line = page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true });
+    await line.scrollIntoViewIfNeeded();
+    await line.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 8));
+    expect((await line.boundingBox())!.y + (await line.boundingBox())!.height).toBeGreaterThan(800);
+    const select = () => line.evaluate(el => {
+      const range = document.createRange(); range.selectNodeContents(el);
+      const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await select();
+    const menu = page.locator("[popover].selection-menu");
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.y + box.height).toBeLessThanOrEqual(844);
+    if (width === 390) for (const button of await menu.getByRole("button").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.evaluate(() => window.scrollBy(0, 100));
+    await expect(menu).toBeHidden();
+    await select();
+    await expect(menu).toBeVisible();
+    await page.setViewportSize({ width: width - 1, height: 844 });
+    await expect(menu).toBeHidden();
+  });
+}
+
+test("remounting Text leaves one selection menu and one action", async ({ page }) => {
+  for (let i = 0; i < 3; i++) {
+    await page.goto("/#/lpo/text");
+    await expect(page.locator("[popover].selection-menu")).toHaveCount(1);
+    await page.goto("/#/lpo");
+    await expect(page.locator("[popover].selection-menu")).toHaveCount(0);
+  }
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(1);
 });

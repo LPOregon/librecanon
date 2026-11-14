@@ -114,7 +114,7 @@ test("Edit opens the editor on this proposal", async ({ page }) => {
   await join(page);
   await page.goto("/#/lpo/p/4.2");
   await aside(page).getByRole("button", { name: "Edit", exact: true }).click();
-  const editor = page.locator("section[aria-label='Proposal editor']");
+  const editor = page.getByRole("dialog", { name: "Edit #4.2" });
   await expect(editor.getByRole("button", { name: "Save title/body" })).toBeVisible();
   // The editor's own Comment button exists only when it knows the proposal's number.
   await expect(editor.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
@@ -154,6 +154,8 @@ test("set status from the sheet", async ({ page }) => {
   await page.goto("/#/lpo/p/4.2");
   await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Set status" });
+  await expect(dlg).not.toHaveClass(/is-wide/);
+  expect((await dlg.boundingBox())!.width).toBeLessThanOrEqual(640);
   await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByLabel("Note").fill("After discussion.");
   await dlg.getByRole("button", { name: "Set status" }).click();

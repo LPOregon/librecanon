@@ -1405,3 +1405,25 @@ dialog.sheet > .body {
     break-after: avoid;
   }
 }
+
+/* Editor */
+.editor > * + * { margin-top: var(--s-4); }
+.editor-context { color: var(--ink-2); }
+.editor-quote { max-width: var(--measure); margin-inline: 0; padding: var(--s-4); background: var(--surface); font: var(--t-read) var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+.editor-grid { display: grid; gap: var(--s-4); }
+.editor-grid > * { min-width: 0; }
+.editor-grid .is-rule { max-width: var(--measure); font: var(--t-read) var(--serif); }
+.editor-preview .doc { max-width: var(--measure); }
+.editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.editor-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.editor-footer { width: 100%; }
+.editor-footer p { color: var(--ink-2); margin: 0 0 var(--s-2); }
+.editor-footer .editor-actions { justify-content: flex-end; }
+@media (width >= 56rem) { .editor-grid { grid-template-columns: 1fr 1fr; } }
+@media (width < 48rem) { dialog.sheet:has(.editor) { height: 100dvh; max-height: 100dvh; } }
+@media (width >= 48rem) {
+  [popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); }
+}
+@media (width < 48rem) {
+  .selection-menu > button { min-height: 44px; }
+}
