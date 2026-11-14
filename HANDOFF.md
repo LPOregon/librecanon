@@ -1,8 +1,8 @@
 # Handoff — LibreCanon
 
 State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-5 are done (slice 5 built and reviewed 2026-11-14, uncommitted until the operator commits);
-slice 6 (Proposal) is next: its plan (`docs/superpowers/plans/2026-11-14-ui-slice-6-proposal.md`) is approved (2026-11-14, its 6 questions accepted as written) and ready for the builder. Its code was never run: the builder may correct selectors and test data but must list each correction. A `## ` inside a conflicting side is a known
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are done (slice 6 built and reviewed 2026-11-14); slice 7 (Text) is next and needs a
+plan. A `## ` inside a conflicting side is a known
 deviation, for slice 7. Next broker design: edit and withdraw. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
@@ -264,8 +264,18 @@ Done:
    slice 10. The unpicked picker's placeholder reads `[[label]]` (accepted: DESIGN §7's "blank's name" rule
    is about the slot in the text, which complies).
 
+6. Proposal (2026-11-14). Header with one meta line, two columns at 64rem (aside: actions, history timeline),
+   a bottom action bar with one gold button and a More menu below that, status form and withdraw
+   confirmation in `Sheet`s (`Sheet` has an optional footer), toasts for finished writes, amendments and
+   alternatives as `.row.no-check`, comments as `.comment`, `fmtDate` in `core/format.ts`. `Popover` opens
+   upward when there is no room below. The page's actions are one derived list (`actions` in
+   `Proposal.svelte`): slice 9's role gating goes there. Decided: no "vs parent" control (core work), one
+   Amend action, empty sections absent, "Set status" keeps its name until the decision dialog. Found in
+   review: the rewrite had dropped the Editor's `prNumber` (now restored, with a test); Changes shows changed
+   passages only. 351 vitest, 95 e2e, JS 92 KB gz (budget 100).
+
 To build, in order:
-6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
+7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
 
@@ -279,6 +289,11 @@ user; the answer is written into DESIGN.md, and `ui.css`/`design.html` are updat
 ## Specified, not built
 Spec and guide are written; **no code reads any of it yet**, and the fixtures and both snapshot builders are
 unchanged.
+- In-app help (SPEC §18; decided 2026-11-14): each screen's "?" opens its task page inside the app, never on
+  GitHub, and every page says what is done in the app and what happens out of band, in meetings. Needs a
+  design before any build: where the pages live and how they reach the app (bundled from the engine's `docs/`
+  at build is the likely answer), the route, how the "?" is drawn (DESIGN has no help control yet), and whether
+  an instance can add its own pages. No `docs/` task pages exist yet.
 - Recorded decisions (SPEC §5, DESIGN §3, §8; decided 2026-11-12, from RONR and the national Platform Committee's
   practice): "Record the committee's decision", outcome line with tally / `without_objection` / `as_amended`;
   counts without names; decided chips carry the vote. Tallies read yes–no–abstain and each report's key says so.

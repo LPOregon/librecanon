@@ -1,17 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { lpo, patch, proposal } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
-
-/** Rewrite the snapshot in flight; `fn` receives the whole parsed snapshot. */
-async function patch(page: Page, fn: (json: any) => void) {
-  await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
-    fn(json);
-    await route.fulfill({ response: res, json });
-  });
-}
-const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
-const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);
 
 test("hard conflict names the conflict", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=4.0,4.2");

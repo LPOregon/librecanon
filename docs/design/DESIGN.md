@@ -421,13 +421,19 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
 **Proposal `#/<set>/p/<id>`** — job: understand and act on one proposal.
 - Header: back link (“← Proposals”), the id large in the sans beside the title in
   `--t-display`, the status chip, then a meta line (proposer · location · procedure · relations).
+  A separator is glued to the item after it (`·` then a no-break space), so a wrap never leaves a
+  lone “·”.
 - Two columns at ≥ 64rem: main (justification, the redline with its “vs parent / vs current”
   segmented control, blanks, amendments, alternatives, comments) and a 18rem aside that
   stays in view holding the actions and the status history as a small timeline. Below 64rem
   the aside's actions become a sticky bottom bar with the primary action and a “⋯” for the rest.
 - Primary action depends on role and state: a member's is “Comment”; a chair's is “Record the
   committee’s decision”. Only that one is gold. Actions a role cannot take are absent, not disabled.
-- Amendments are rows (the same `.row`) with their decision chips.
+- Amendments and alternatives are rows (the same `.row`, as `.no-check`: no check column) with
+  their decision chips. A section with nothing in it is absent.
+- The redline here shows the changed passages only (“Changes only”), not the whole document.
+- A destructive action (Withdraw) asks first, in a dialog. A finished write says so in a toast; a
+  failed one shows a `.notice` under the header.
 - Justification, problems and notes are the proposer's argument, not rule text: sans,
   `--t-body`, measure 60ch. Only the text being changed is serif.
 - **The decision is the committee's.** The chair's action reads “Record the committee’s

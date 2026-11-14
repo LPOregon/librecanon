@@ -1899,7 +1899,13 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - `docs/` in the engine: task pages written for non-technical members — viewing and
   presenting; joining; proposing; amending; commenting; setting status and recording votes;
   publishing an edition; keeping an interim record; managing the committee's list; and an admin
-  set: instance setup (§15) and starting a new term. Each screen's "?" links to its page.
+  set: instance setup (§15) and starting a new term. Each screen's "?" opens its page.
+- **Help renders in the app** (decided 2026-11-14): the "?" opens that screen's page inside the
+  app, through the one Markdown component (no raw HTML, §10). A member is never sent to GitHub
+  to read help.
+- **Every task page says where the task happens** (decided 2026-11-14): what is done in the app,
+  and what happens out of band, in the committee's meetings (debate, the vote itself, rulings),
+  with the app only recording the result.
 - **Videos:** one task per clip, 30–90 s, 1280×720. Each is a Playwright script
   (`docs/videos/<task>.spec.ts`) run against a freshly reset sandbox (§15) with
   `recordVideo`; every step declares caption text, and the runner writes timestamps into a

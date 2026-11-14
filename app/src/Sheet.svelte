@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
-  let { open = $bindable(false), title, children }: { open?: boolean; title: string; children: Snippet } = $props();
+  let { open = $bindable(false), title, children, footer }: { open?: boolean; title: string; children: Snippet; footer?: Snippet } = $props();
 
   const uid = $props.id();
   let dlg: HTMLDialogElement | undefined = $state();
@@ -25,4 +25,7 @@
   <div class="body">
     {#if open}{@render children()}{/if}
   </div>
+  {#if footer && open}
+    <footer>{@render footer()}</footer>
+  {/if}
 </dialog>

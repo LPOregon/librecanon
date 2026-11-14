@@ -19,16 +19,6 @@
       .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr)); gap: var(--s-3); }
       .swatch { font-size: var(--t-micro); color: var(--ink-2); }
       .swatch i { display: block; height: 3rem; border: 1px solid var(--line); margin-bottom: var(--s-1); }
-      .head { margin-bottom: var(--s-6); }
-      .head .meta { margin-top: var(--s-2); }
-      .proposal { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: var(--s-7); align-items: start; }
-      .proposal-title { display: flex; align-items: baseline; gap: var(--s-4); flex-wrap: wrap; }
-      .proposal-title .id { font-size: var(--t-title); color: var(--ink-2); }
-      .actions { display: grid; gap: var(--s-2); position: sticky; top: calc(var(--bar-h) + var(--s-4)); }
-      .timeline { list-style: none; padding: 0; margin: var(--s-5) 0 0; font-size: var(--t-small); }
-      .timeline li { padding: 0 0 var(--s-3) var(--s-4); border-left: 1px solid var(--line-strong); position: relative; }
-      .timeline li::before { content: ""; position: absolute; left: -4px; top: 0.45em; width: 7px; height: 7px; background: var(--ink); }
-      @media (width < 64rem) { .proposal { grid-template-columns: minmax(0, 1fr); } .actions { position: static; } }
     </style>
   </head>
   <body>
@@ -284,29 +274,37 @@
         <p><a class="meta" href="#proposals">← Proposals</a></p>
         <div class="head">
           <div class="proposal-title"><span class="id">#4</span><h1>Raise the quorum for special conventions</h1></div>
-          <p class="meta"><span class="chip">Submitted</span> &nbsp;A. Okafor · Art. V §2 · exceptional procedure · alternative: <a href="#proposal">#7</a></p>
+          <p class="meta"><span class="chip">Submitted</span> · A. Okafor · Art. V §2 · <span class="chip" title="The default rule for this document">ordinary procedure</span> · alternative: <a href="#proposal">#7</a></p>
         </div>
         <div class="proposal">
           <div>
-            <h2>Why</h2>
-            <p>Twenty members can now bind a party of several thousand. A higher quorum makes a special convention speak for more of the membership.</p>
-            <div class="stack" style="margin-top: var(--s-6)">
-              <h2 style="margin-right: auto">Changes</h2>
-              <fieldset class="seg">
-                <legend class="visually-hidden">Compare with</legend>
-                <label><input type="radio" name="vs" checked />vs current text</label>
-                <label><input type="radio" name="vs" />vs parent</label>
-              </fieldset>
-            </div>
+            <section class="argument">
+              <h2>Why</h2>
+              <p>Twenty members can now bind a party of several thousand. A higher quorum makes a special convention speak for more of the membership.</p>
+            </section>
+            <h2>Changes</h2>
             <article class="doc">
               <div class="hunk">
                 <div class="note"><span>Art. V §2</span></div>
                 <p>A quorum is <del>twenty</del><ins><span class="blank is-empty">number</span></ins> members.</p>
               </div>
             </article>
+            <h2>Amendments</h2>
+            <ul class="rows">
+              <li class="row no-check">
+                <span class="id">#4.1</span>
+                <a class="title" href="#proposal">Fix the quorum at one tenth of the membership</a>
+                <span class="status"><span class="chip">Submitted</span></span>
+              </li>
+              <li class="row no-check">
+                <span class="id">#4.2</span>
+                <a class="title" href="#proposal">Count members present in person and remotely toward the quorum</a>
+                <span class="status"><span class="chip is-gold">Recommended</span></span>
+              </li>
+            </ul>
             <h2 style="margin: var(--s-7) 0 var(--s-4)">Discussion</h2>
             <article class="comment">
-              <header><span class="name">Maya Chen</span><span class="chip">Chair</span><time title="9 Nov 2026, 14:02">3 days ago</time></header>
+              <header><span class="name">Maya Chen</span><time>9 Nov 2026</time></header>
               <blockquote>A quorum is twenty members.</blockquote>
               <p>Thirty is workable for us. Fifty would have blocked both special conventions held since 2019.</p>
             </article>
@@ -315,19 +313,27 @@
               <textarea rows="3"></textarea>
               <span class="help">Comments are part of the permanent record.</span>
             </label>
+            <p><button class="btn">Post comment</button></p>
           </div>
           <aside>
             <div class="actions">
-              <button class="btn is-primary">Record the committee’s decision</button>
+              <button class="btn is-primary">Comment</button>
               <button class="btn">Amend</button>
               <button class="btn">Edit</button>
+              <button class="btn">Set status</button>
               <button class="btn is-danger">Withdraw</button>
             </div>
+            <span class="label">History</span>
             <ol class="timeline">
               <li><strong>Submitted</strong><br /><span class="meta">A. Okafor · 2 Nov 2026</span></li>
-              <li><strong>Amendment #4.2 recommended</strong><br /><span class="meta">M. Chen, chair · 9 Nov 2026</span></li>
+              <li><strong>Recommended</strong> · 5 yes, 2 no, 1 abstaining<br /><span class="meta">Maya Chen · 9 Nov 2026 · ballot B-7</span><br /><span class="meta">After discussion.</span></li>
             </ol>
           </aside>
+        </div>
+        <!-- Sticky above the phone nav in the app; static here. -->
+        <div class="tray action-bar" style="display: flex">
+          <button class="btn is-primary">Comment</button>
+          <button class="btn is-plain is-icon" aria-label="More actions"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
         </div>
       </section>
 

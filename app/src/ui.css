@@ -366,6 +366,16 @@ label.chip:has(:checked) {
 .field :is(input, select, textarea)[aria-invalid="true"] {
   border-color: var(--danger);
 }
+/* A stack of fields in a form or dialog. */
+.fields {
+  display: grid;
+  gap: var(--s-4);
+}
+.fields > .trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-3);
+}
 
 .check {
   appearance: none;
@@ -596,6 +606,11 @@ label.chip:has(:checked) {
     place-items: center center;
   }
 }
+/* A row that is only a link (amendments, alternatives): no check column. */
+.row.no-check {
+  grid-template-columns: 0 3.5rem minmax(0, 1fr) auto auto;
+}
+
 @container (width < 40rem) {
   .row:not(.is-compact) {
     grid-template-columns: 2.75rem 3rem minmax(0, 1fr);
@@ -604,6 +619,7 @@ label.chip:has(:checked) {
       ".     .  status"
       ".     .  meta";
   }
+  .row.no-check { grid-template-columns: 0 3rem minmax(0, 1fr); }
   .row > .status {
     justify-self: start;
     margin-top: var(--s-1);
@@ -1170,6 +1186,103 @@ dialog.sheet > .body {
   }
 }
 
+/* ---- Proposal page ---- */
+
+.head {
+  margin-bottom: var(--s-6);
+}
+.head .meta {
+  margin-top: var(--s-2);
+}
+/* A separator glued to its chip never strands alone at a wrap. Labels are short config text. */
+.head .meta > .pair {
+  white-space: nowrap;
+}
+.proposal-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-4);
+}
+.proposal-title .id {
+  font-size: var(--t-title);
+  color: var(--ink-2);
+}
+.proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: var(--s-7);
+  align-items: start;
+}
+.proposal > aside {
+  position: sticky;
+  top: calc(var(--bar-h) + var(--s-4));
+}
+.actions {
+  display: grid;
+  gap: var(--s-2);
+}
+.proposal > aside > .label {
+  display: block;
+  margin-top: var(--s-5);
+}
+.timeline {
+  list-style: none;
+  padding: 0;
+  margin: var(--s-3) 0 0;
+  font-size: var(--t-small);
+}
+.timeline li {
+  padding: 0 0 var(--s-3) var(--s-4);
+  border-left: 1px solid var(--line-strong);
+  position: relative;
+}
+.timeline li::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 0.45em;
+  width: 7px;
+  height: 7px;
+  background: var(--ink);
+}
+
+.proposal > div > section {
+  margin-bottom: var(--s-6);
+}
+.proposal .field {
+  max-width: 60ch;
+}
+
+/* The proposer's argument is not rule text: sans, at a reading measure (DESIGN §8). */
+.argument {
+  max-width: 60ch;
+  margin-bottom: var(--s-6);
+  font: 400 var(--t-body) / 1.55 var(--sans);
+}
+
+.action-bar {
+  display: none;
+}
+.action-bar > .btn.is-primary,
+.action-bar > a.btn {
+  flex: 1;
+}
+@media (width < 64rem) {
+  .proposal {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .proposal > aside {
+    position: static;
+  }
+  .proposal > aside > .actions {
+    display: none;
+  }
+  .action-bar {
+    display: flex;
+  }
+}
+
 /* ---- Print ---- */
 
 @media print {
@@ -1177,6 +1290,7 @@ dialog.sheet > .body {
   .nav,
   .rail,
   .tray,
+  .action-bar,
   .toolbar,
   .sticky-tools,
   .jumper,

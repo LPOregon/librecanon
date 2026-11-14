@@ -11,7 +11,8 @@
     if (!r) return;
     node.style.position = "fixed";
     node.style.inset = "auto";
-    node.style.top = `${r.bottom + 8}px`;
+    const below = r.bottom + 8;
+    node.style.top = `${below + node.offsetHeight > window.innerHeight ? r.top - 8 - node.offsetHeight : below}px`;
     node.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - node.offsetWidth - 8))}px`;
   }
 </script>

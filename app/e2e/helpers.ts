@@ -43,3 +43,15 @@ export async function join(page: Page) {
   await expect(page.getByText("Joined as E2E Member")).toBeVisible();
   await expect(page.getByRole("button", { name: "Leave" })).toBeVisible();
 }
+
+/** Rewrite the snapshot in flight; `fn` receives the whole parsed snapshot. */
+export async function patch(page: Page, fn: (json: any) => void) {
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    fn(json);
+    await route.fulfill({ response: res, json });
+  });
+}
+export const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
+export const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);

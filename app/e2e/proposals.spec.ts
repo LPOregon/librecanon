@@ -65,10 +65,10 @@ test("switching sets in place shows the other set's data", async ({ page }) => {
 
 test("switching sets in place on a proposal page shows the other set's proposal", async ({ page }) => {
   await page.goto("/#/lpo/p/1");
-  await expect(page.getByRole("heading", { name: /#1 / })).toContainText("ExComm");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("ExComm");
   await page.evaluate(() => { window.location.hash = "#/lp-national/p/1"; });
-  await expect(page.getByRole("heading", { name: /#1 / })).not.toContainText("ExComm");
-  await expect(page.getByRole("heading", { name: /#1 / })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).not.toContainText("ExComm");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
 test("switching sets in place on the combine and text screens shows the other set", async ({ page }) => {
