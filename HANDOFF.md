@@ -129,13 +129,84 @@ from `note`/`ballot`; comment endpoint behavior unchanged (Slice A tests still p
 dependency. Sandbox probe after review: member and chair statuses on #22 (an amendment) and a proposal, a
 reserved status as a member, a status on a closed PR, then delete the probe comments and reset the labels.
 
+**Slice P: `POST /api/propose`** (designed 2026-11-14; a new proposal or amendment, written by the App). Rules: SPEC
+§5 Branch and PR (working letters, amendment ids, PR body), §9 Highlight to edit (the write sequence and commit
+message), §10 The write broker and Identity (Authorship: `proposer_id`), §13. Read Slice B's code first and copy its
+shape; read `core/edit/save.ts` `saveNew` (the personal-token version of the same writes). Endpoint only: the
+Editor keeps its personal-token path until broker step 7.
+
+1. **Request** `{set, doc, baseSha, text, title, sections, parent?, blanks?}`; any other key → 400.
+   - `doc`: a document id from the set's `config.yml` `documents:`. The Worker builds the path
+     `texts/<set>/<file>` from config; `file` must match `/^[a-z0-9][a-z0-9._-]*\.md$/` (no slash) or 502.
+     No path ever comes from the request.
+   - `baseSha`: the blob sha of the document the client edited from (`/^[0-9a-f]{40}$/`). The Worker reads the
+     current blob at the base ref (main, or the parent's head); a different sha → 409 `base-moved` (the
+     client reloads and shows the difference, SPEC §9).
+   - `text`: the whole new document. ≤ 1,000,000 chars, no `\r`, no `<!--`; differs from the base text
+     (else 400 `no-change`); the front matter (`bodyStart` in `core/redline.ts`) is byte-identical to the
+     base's (else 400 `front-matter`).
+   - `title`: 1–120 chars, one line, no `<!--`.
+   - `sections`: 1–10 of `{heading, text}`; heading 1–80 chars, one line, not starting with `#`; text 1–10,000
+     chars, no `<!--`. Headings outside the template are allowed (SPEC §5).
+   - `blanks`: optional `{name: {label, candidates}}`, ≤ 10; name `/^[A-Za-z][A-Za-z0-9]{0,15}$/`; label 1–200,
+     one line; candidates 1–20 strings of 1–100 chars, one line; no `<!--` anywhere. Every declared name
+     appears as `[[name]]` in `text`, and every `[[name]]` in `text` that is not in the base text is declared
+     (else 400 `bad-blanks`).
+   - `parent`: an open PR number of the same set (via Slice B's `proposal()`): absent → a proposal on `main`;
+     present → an amendment on the parent's head ref. Parent not found, other set → 404; closed → 409 `closed`.
+     No depth limit (SPEC §5: a third-degree amendment is warned in the app, not refused). The parent being
+     behind is not checked here (the update-branch endpoint comes later).
+2. **Role**: `MAY.propose = ["member", "chair"]`; else 403 `forbidden`. Same check order as Slice B.
+3. **Lookup additions.** `proposal()` also returns `id` and `cycle` (from the PR body's `<!-- proposal` marker,
+   parsed with js-yaml; unreadable → null fields) and `head: {ref, sha}`. An amendment whose parent has no
+   readable `id` → 409 `parent-unreadable`. Validate `branch_prefix` in `setBranchPrefix`'s callers in the
+   Worker: `/^[a-z0-9][a-z0-9-]*\/$/`, else 502 (it reaches API paths).
+4. **Id.** Pure functions in a new `core/proposalRecord.ts` (imports only js-yaml and `core/marker.ts`), each
+   with vitest cases:
+   - `nextLetter(used: string[]): string`: bijective base 26 (`A`…`Z`, `AA`, `AB`…), one past the highest
+     used letter, never a gap (letters are never reused, SPEC §5). Non-letter ids (`4.2`, `5-alt`) are ignored.
+   - `nextAmendment(parentId, used: string[]): string`: `<parentId>.a<n>`, n one past the highest `.a<n>`
+     directly under that parent.
+   The Worker collects `used` by listing `GET /pulls?state=all&per_page=100` (pages until short, at most 20
+   pages, else 502) and reading ids from head refs under the set's prefix: `^<prefix>(<id>)-` where the id is
+   `[A-Z]+` for letters, and `<escaped parentId>\.a(\d+)` for amendments. For letters, count only PRs whose body
+   marker's `cycle` equals the set's `cycle`, or is unreadable (counted, so a letter is never reused by mistake).
+   **Claim race**: after creating its branch, the Worker lists `GET /git/matching-refs/heads/<prefix><id>-`.
+   If more than one branch claims the id, the branch whose name sorts first keeps it; a loser deletes its own
+   branch and retries with a fresh `used` list, at most 3 tries, then 503 `busy`.
+5. **Writes**, in order: create the branch `<prefix><id>-<slug>` at the base head (`POST /git/refs`); write the
+   file (`PUT /contents/<path>` with `baseSha`, `branch`, message `#<id> <title> — proposed by <name> via
+   LibreCanon`); open the PR (`POST /pulls`, title `#<id> <title>`, base `main` or the parent's head ref, body
+   from `buildProposalBody`); then `syncLabels` with `status:<default>` (the status with `default: true` that
+   applies to the kind; none → 502). A failure after the branch exists deletes the branch (best effort), then
+   502. Label failure → 201 `{ok, number, id, labelSynced: false}`; success → 201 `{ok, number, id}`.
+   - `buildProposalBody(meta, sections)` and `slugify`, `commitMessage` move from `core/edit/save.ts` to
+     `core/proposalRecord.ts` (save.ts re-exports, callers unchanged). Body: `dump(…, { lineWidth: -1 })`;
+     meta `v: 1, id, set, cycle, proposer: member.name, proposer_id: member.id, parent?, blanks?`.
+   - Branch and PR names use only config values, the assigned id and `slugify(title)` (`[a-z0-9-]`).
+
+Tests (fake fetch, as in Slice B): every 400/403/404/409 above, each its own case; an `alternate` → 403; a
+member proposes → 201 with `id: "A"` on an empty repo and the next letter after `A`,`B`,`Z` → `AA`; a closed
+`C` still counts; a letter from another cycle does not; an unreadable body counts; amendment ids `C.a1` then
+`C.a2`, and `C.a1.a1` under `C.a1`; the claim race (two branches for `D`: the later-sorting one deletes and
+retries; three losses → 503); `base-moved`; front matter changed → 400; a `[[X]]` undeclared → 400; the body
+round-trips through the reader's `parsePrBody` with `proposer_id` present and not displayed; the commit
+message and PR title; no request string reaches a URL except through `slugify` or validated config; a failed
+PR create deletes the branch; label failure → `labelSynced: false`. `nextLetter`/`nextAmendment` unit cases
+in `proposalRecord.test.ts`, including `Z`→`AA`, `AZ`→`BA`, `ZZ`→`AAA`.
+
+Reviewer checklist: the path, branch and base come from config and the lookup, never the request; nothing is
+written to `main`; a member cannot reuse or pick an id; `proposer_id` is the caller's fingerprint; the body
+marker cannot be closed or extended from any field; Slice A and B tests pass unchanged; bundle builds; no new
+dependency. Sandbox probe after review: a member proposes on `lpo` (gets the next letter), an amendment to it,
+an `alternate` refused, a stale `baseSha` → 409; then close the probe PRs and delete their branches.
+
 **Later slices, not designed yet:**
 - C: decision fields (`without_objection`, `as_amended`, `reconsiders`, `roll`) + reader + lock rule (§5
   "Editing and withdrawing follow the vote", §13). With them, the `StatusChip` suffixes "· without objection"
   and "as amended" (DESIGN §3). The chip has no field to read until then, so UI slices leave them out.
-- Propose introduces `proposer_id` (authorship DECIDED 2026-11-12, SPEC §10 Authorship): the author's
-  `members.yml` fingerprint goes in the PR block. Edit and withdraw compare the caller's fingerprint to it, and
-  the chair may withdraw and restore on the author's behalf.
+- Edit and withdraw compare the caller's fingerprint to the PR's `proposer_id` (written by Slice P); the chair
+  may withdraw and restore on the author's behalf (SPEC §10 Authorship).
 - Fold must refuse any PR whose base is `main` (threat-model note 1).
 
 ## UI overhaul (decided 2026-11-12): read this first if you are building a UI slice
