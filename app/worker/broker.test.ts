@@ -3,7 +3,7 @@ import { parseStatusComment } from "../src/core/api";
 import { toStatusEntry } from "../src/core/harness";
 import { buildStatusComment } from "../src/core/statusRecord";
 import { handle, reply, type Deps, type Member } from "./broker";
-import type { ProposalInfo } from "./proposals";
+import { ProposeError, type ProposeArgs, type ProposalInfo } from "./proposals";
 
 const ID = "0".repeat(64);
 
@@ -28,7 +28,8 @@ const STATUSES: ProposalInfo["statuses"] = [
 ];
 
 const info = (set: string, over: Partial<ProposalInfo> = {}): ProposalInfo => ({
-  set, kind: "proposal", open: true, labels: ["status:discussing"], statuses: STATUSES, ...over,
+  set, kind: "proposal", open: true, labels: ["status:discussing"], statuses: STATUSES,
+  id: "7", cycle: "2027", head: { ref: "lpo/p/7-foo", sha: "0".repeat(40) }, ...over,
 });
 
 function setup(over: Partial<Deps["github"]> = {}) {
@@ -45,6 +46,7 @@ function setup(over: Partial<Deps["github"]> = {}) {
       proposal: async (n) => { asked.push(n); return n === 7 ? info("lpo") : n === 8 ? info("other", { labels: [] }) : null; },
       comment: async (number, text) => { posted.push({ number, text }); },
       syncLabels: async (number, add, remove) => { synced.push({ number, add, remove }); },
+      propose: async () => ({ number: 7, id: "A", labelSynced: true }),
       ...over,
     },
   };
@@ -326,5 +328,123 @@ describe("GET /api/whoami", () => {
   it("returns the verified email", async () => {
     const r = await run(new Request(`${ORIGIN}/api/whoami`, { headers: { "x-test-email": "mem@x" } }));
     expect(r).toMatchObject({ status: 200, json: { email: "mem@x" } });
+  });
+});
+
+describe("POST /api/propose", () => {
+  const ppost = (body: unknown, h: Record<string, string> = {}): Request =>
+    new Request(`${ORIGIN}/api/propose`, {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json", "x-test-email": "mem@x", ...h },
+      body: JSON.stringify(body),
+    });
+  const pgood = {
+    set: "lpo", doc: "bylaws", baseSha: "a".repeat(40), text: "Line one.\n",
+    title: "Seasoning", sections: [{ heading: "Justification", text: "Why." }],
+  };
+  async function prun(req: Request, s = setup()) {
+    const res = await handle(req, s.deps);
+    return { status: res.status, json: (await res.json()) as Record<string, unknown>, ...s };
+  }
+  function proposing(impl?: (a: ProposeArgs) => Promise<{ number: number; id: string; labelSynced: boolean }>) {
+    const proposed: ProposeArgs[] = [];
+    const s = setup({
+      propose: async (a) => {
+        proposed.push(a);
+        return impl ? impl(a) : { number: 7, id: "A", labelSynced: true };
+      },
+    });
+    return { ...s, proposed };
+  }
+  it("refuses a missing Origin and a GET", async () => {
+    const req = new Request(`${ORIGIN}/api/propose`, { method: "POST", headers: { "content-type": "application/json", "x-test-email": "mem@x" }, body: JSON.stringify(pgood) });
+    expect(await prun(req)).toMatchObject({ status: 403, json: { error: "bad-origin" } });
+    expect((await prun(new Request(`${ORIGIN}/api/propose`))).status).toBe(405);
+  });
+  it("refuses a request that is not signed in, not on the list, or has a bad member name", async () => {
+    expect(await prun(ppost(pgood, { "x-test-email": "" }))).toMatchObject({ status: 401 });
+    expect(await prun(ppost(pgood, { "x-test-email": "stranger@x" }))).toMatchObject({ status: 403, json: { error: "not-on-list" } });
+    expect(await prun(ppost(pgood, { "x-test-email": "tag@x" }))).toMatchObject({ status: 500, json: { error: "bad-member-name" } });
+  });
+  it("refuses a malformed request", async () => {
+    for (const bad of [
+      { ...pgood, extra: 1 },
+      { ...pgood, by: "Someone Else" },
+      { ...pgood, set: "Not A Set" },
+      { ...pgood, doc: "" },
+      { ...pgood, doc: 5 },
+      { ...pgood, baseSha: "abc" },
+      { ...pgood, baseSha: "A".repeat(40) },
+      { ...pgood, text: "" },
+      { ...pgood, text: "a\rb" },
+      { ...pgood, text: "<!-- proposal" },
+      { ...pgood, title: "" },
+      { ...pgood, title: "x".repeat(121) },
+      { ...pgood, title: "a\nb" },
+      { ...pgood, title: "<!-- x" },
+      { ...pgood, title: "x --> y" },
+      { ...pgood, sections: [] },
+      { ...pgood, sections: [{ heading: "J", text: "t", extra: 1 }] },
+      { ...pgood, sections: [{ heading: "", text: "t" }] },
+      { ...pgood, sections: [{ heading: "# H", text: "t" }] },
+      { ...pgood, sections: [{ heading: "H", text: "" }] },
+      { ...pgood, sections: [{ heading: "H", text: "<!-- x" }] },
+      { ...pgood, sections: "nope" },
+      { ...pgood, parent: 0 },
+      { ...pgood, parent: "7" },
+      { ...pgood, blanks: [] },
+      { ...pgood, blanks: {} },
+      { ...pgood, blanks: { "bad name": { label: "L", candidates: ["a"] } } },
+      { ...pgood, blanks: { X: { label: "", candidates: ["a"] } } },
+      { ...pgood, blanks: { X: { label: "L", candidates: [] } } },
+      { ...pgood, blanks: { X: { label: "L", candidates: ["a"], extra: 1 } } },
+      { ...pgood, blanks: { X: { label: "L", candidates: ["<!--"] } } },
+      { ...pgood, blanks: { X: { label: "a --> b", candidates: ["c"] } } },
+    ]) {
+      const s = proposing();
+      const r = await prun(ppost(bad), s);
+      expect(r, JSON.stringify(bad)).toMatchObject({ status: 400, json: { error: "bad-request" } });
+      expect(s.proposed).toEqual([]);
+    }
+  });
+  it("accepts a 200 KB document under the propose cap", async () => {
+    const s = proposing();
+    const r = await prun(ppost({ ...pgood, text: "x".repeat(200_000) }), s);
+    expect(r).toMatchObject({ status: 201, json: { ok: true, number: 7, id: "A" } });
+    expect(s.proposed).toHaveLength(1);
+  });
+  it("refuses an oversized body before reading it", async () => {
+    const over = proposing();
+    expect(await prun(ppost({ ...pgood, text: "x".repeat(1_300_000) }), over)).toMatchObject({ status: 413, json: { error: "too-large" } });
+    expect(over.proposed).toEqual([]);
+    const big = proposing();
+    expect(await prun(ppost({ ...pgood, text: "x".repeat(1_000_001) }), big)).toMatchObject({ status: 400, json: { error: "bad-request" } });
+    expect(big.proposed).toEqual([]);
+  });
+  it("refuses a role that may not propose", async () => {
+    for (const email of ["alt@x", "non@x", "admin@x", "odd@x", "ctor@x"]) {
+      expect(await prun(ppost(pgood, { "x-test-email": email })), email).toMatchObject({ status: 403, json: { error: "forbidden" } });
+    }
+  });
+  it("passes the caller's name and fingerprint, answering 201 with the number and id", async () => {
+    const s = proposing();
+    const r = await prun(ppost(pgood), s);
+    expect(r).toMatchObject({ status: 201, json: { ok: true, number: 7, id: "A" } });
+    expect(s.proposed).toEqual([{ ...pgood, byName: "Mem Ber", byId: ID }]);
+  });
+  it("flags an unsynced label instead of failing", async () => {
+    const s = proposing(async () => ({ number: 9, id: "B", labelSynced: false }));
+    const r = await prun(ppost(pgood), s);
+    expect(r).toMatchObject({ status: 201, json: { ok: true, number: 9, id: "B", labelSynced: false } });
+  });
+  it("maps ProposeErrors to their status and code, and anything else to a 502 without detail", async () => {
+    for (const [status, code] of [[404, "not-found"], [409, "base-moved"], [400, "bad-blanks"], [400, "bad-doc"], [503, "busy"]] as const) {
+      const s = proposing(async () => { throw new ProposeError(status, code); });
+      expect(await prun(ppost(pgood), s)).toMatchObject({ status, json: { error: code } });
+    }
+    const s = proposing(async () => { throw new Error("secret token ghp_x leaked"); });
+    const r = await prun(ppost(pgood), s);
+    expect(r).toMatchObject({ status: 502, json: { error: "github-failed" } });
+    expect(JSON.stringify(r.json)).not.toContain("ghp_");
   });
 });

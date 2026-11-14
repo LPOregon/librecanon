@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { parsePrBody } from "../src/core/harness";
 import { resetTokenCache, type AppConfig } from "./githubApp";
-import { postComment, proposal, syncLabels } from "./proposals";
+import { postComment, proposal, proposeNew, ProposeError, syncLabels, type ProposeArgs } from "./proposals";
 
 const pemOf = (der: ArrayBuffer): string =>
   `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(der))).replace(/(.{64})/g, "$1\n")}\n-----END PRIVATE KEY-----\n`;
@@ -8,17 +9,33 @@ const keys = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulu
 const PEM = pemOf(await crypto.subtle.exportKey("pkcs8", keys.privateKey));
 const cfg: AppConfig = { appId: "12345", privateKey: PEM, repo: "LPOregon/librecanon-sandbox" };
 
-type PrOver = { status?: number; ref?: string; repo?: string | null; base?: string; extra?: Record<string, unknown> };
+const marker = (id: string, cycle = "2027"): string =>
+  `<!-- proposal\nv: 1\nid: "${id}"\nset: lpo\ncycle: "${cycle}"\nproposer: Jane Doe\n-->\n\n## Justification\nWhy.\n`;
+type PrOver = { status?: number; ref?: string; sha?: string; repo?: string | null; base?: string; body?: string | null; extra?: Record<string, unknown> };
 function fakeGithub(over: {
   prs?: Record<number, PrOver>;
+  pullsList?: Array<{ ref: string; body?: string | null }>;
+  pullsSeq?: Array<Array<{ ref: string; body?: string | null }>>;
   instance?: { status?: number; text?: string };
   sets?: Record<string, { status?: number; text?: string }>;
+  files?: Record<string, { sha: string; text: string }>;
+  fileStatus?: number;
+  baseHead?: string;
+  seedRefs?: string[];
+  hiddenRefs?: string[];
+  hiddenOnce?: string[];
   commentStatus?: number;
   labelDeleteStatus?: number;
   labelAddStatus?: number;
+  putStatus?: number;
+  prCreateStatus?: number;
+  prNumber?: number;
 } = {}) {
   const calls: string[] = [];
   const bodies: unknown[] = [];
+  const createdRefs: string[] = [...(over.seedRefs ?? [])];
+  const hiddenOnce: string[] = [...(over.hiddenOnce ?? [])];
+  let listCalls = 0;
   const f = (async (url: unknown, init?: RequestInit) => {
     const u = String(url);
     calls.push(`${init?.method ?? "GET"} ${u}`);
@@ -26,24 +43,72 @@ function fakeGithub(over: {
     if (u.endsWith("/access_tokens")) {
       return new Response(JSON.stringify({ token: "ghs_test", expires_at: new Date(Date.now() + 3600_000).toISOString() }), { status: 201 });
     }
+    const listMatch = u.match(/\/pulls\?state=all/);
+    if (listMatch && (init?.method ?? "GET") === "GET") {
+      const page = Number(new URL(u).searchParams.get("page") ?? 1);
+      const seq = over.pullsSeq ?? (over.pullsList !== undefined ? [over.pullsList] : undefined);
+      const items = page === 1 ? (seq ? (seq[Math.min(listCalls++, seq.length - 1)] ?? []) : []) : [];
+      return new Response(
+        JSON.stringify(items.map((p, i) => ({ number: 100 + i, head: { ref: p.ref }, body: p.body ?? null }))),
+        { status: 200 },
+      );
+    }
     const prMatch = u.match(/\/pulls\/(\d+)$/);
     if (prMatch && (init?.method ?? "GET") === "GET") {
       const n = Number(prMatch[1]);
       if (over.prs !== undefined && !(n in over.prs)) return new Response("no such PR number secret-body", { status: 404 });
       const pr = over.prs?.[n] ?? {};
       if ((pr.status ?? 200) !== 200) return new Response("secret-body", { status: pr.status });
+      const body = pr.body === undefined ? marker("7") : pr.body;
       return new Response(
         JSON.stringify({
           number: n,
           state: "open",
           merged_at: null,
           labels: [],
-          head: { ref: pr.ref ?? "lpo/p/7-foo", repo: pr.repo === null ? null : { full_name: pr.repo ?? cfg.repo } },
+          head: { ref: pr.ref ?? "lpo/p/7-foo", sha: pr.sha ?? "e".repeat(40), repo: pr.repo === null ? null : { full_name: pr.repo ?? cfg.repo } },
           base: { ref: pr.base ?? "main" },
+          body,
           ...(pr.extra ?? {}),
         }),
         { status: 200 },
       );
+    }
+    const refMatch = u.match(/\/git\/ref\/heads\/(.+)$/);
+    if (refMatch && (init?.method ?? "GET") === "GET" && !u.includes("/matching-refs/")) {
+      return new Response(JSON.stringify({ object: { sha: over.baseHead ?? "b".repeat(40) } }), { status: 200 });
+    }
+    const claimedMatch = u.match(/\/git\/matching-refs\/heads\/(.+)$/);
+    if (claimedMatch && (init?.method ?? "GET") === "GET") {
+      const key = decodeURIComponent(claimedMatch[1]!.split("?")[0]!);
+      // A trailing slash lists the whole prefix (orphan scan); anything longer is one id's claim check,
+      // which also sees a concurrent creator's branch that the scan above did not.
+      const seen = key.endsWith("/")
+        ? createdRefs
+        : [...createdRefs, ...(over.hiddenRefs ?? []), ...hiddenOnce.splice(0).filter((r) => r.startsWith(key))];
+      return new Response(JSON.stringify(seen.filter((r) => r.startsWith(key)).map((r) => ({ ref: `refs/heads/${r}` }))), { status: 200 });
+    }
+    const createMatch = u.match(/\/git\/refs$/);
+    if (createMatch && init?.method === "POST") {
+      const parsed: unknown = JSON.parse(String(init.body));
+      const ref = typeof parsed === "object" && parsed !== null && "ref" in parsed ? String(parsed.ref).replace(/^refs\/heads\//, "") : "";
+      createdRefs.push(ref);
+      return new Response(JSON.stringify({}), { status: 201 });
+    }
+    const delRefMatch = u.match(/\/git\/refs\/heads\/(.+)$/);
+    if (delRefMatch && init?.method === "DELETE") {
+      const idx = createdRefs.indexOf(decodeURIComponent(delRefMatch[1]!));
+      if (idx >= 0) createdRefs.splice(idx, 1);
+      return new Response(JSON.stringify({}), { status: 200 });
+    }
+    const fileMatch = u.match(/\/contents\/(.+)\?ref=/);
+    if (fileMatch && (init?.method ?? "GET") === "GET" && !fileMatch[1]!.endsWith("config.yml") && fileMatch[1] !== "librecanon.yml") {
+      if ((over.fileStatus ?? 200) !== 200) return new Response("secret-body", { status: over.fileStatus });
+      const file = over.files?.[fileMatch[1]!] ?? { sha: "a".repeat(40), text: "Line one.\n" };
+      const bytes = new TextEncoder().encode(file.text);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]!);
+      return new Response(JSON.stringify({ sha: file.sha, content: btoa(bin) }), { status: 200 });
     }
     if (u.includes("/contents/librecanon.yml?ref=main")) {
       return new Response(over.instance?.text ?? "v: 1\nsets: [lpo]\n", { status: over.instance?.status ?? 200 });
@@ -53,6 +118,16 @@ function fakeGithub(over: {
       const setId = setMatch[1]!;
       const s = over.sets?.[setId];
       return new Response(s?.text ?? "statuses: []\ndocuments: []\n", { status: s?.status ?? 200 });
+    }
+    if (u.match(/\/pulls$/) && init?.method === "POST") {
+      bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
+      if ((over.prCreateStatus ?? 201) !== 201) return new Response("secret-body", { status: over.prCreateStatus });
+      return new Response(JSON.stringify({ number: over.prNumber ?? 42 }), { status: 201 });
+    }
+    const putMatch = u.match(/\/contents\/.+$/) && init?.method === "PUT";
+    if (putMatch) {
+      bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
+      return new Response(JSON.stringify({}), { status: over.putStatus ?? 201 });
     }
     if (u.match(/\/issues\/\d+\/labels$/) && init?.method === "POST") {
       bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
@@ -69,14 +144,28 @@ function fakeGithub(over: {
     }
     throw new Error(`unexpected request: ${u}`);
   }) as typeof fetch;
-  return { f, calls, bodies };
+  return { f, calls, bodies, createdRefs };
 }
 
 beforeEach(resetTokenCache);
 
 describe("proposal", () => {
   it("returns the set, kind, openness, labels and statuses for an open in-set PR", async () => {
-    expect(await proposal(cfg, 7, fakeGithub().f)).toEqual({ set: "lpo", kind: "proposal", open: true, labels: [], statuses: [] });
+    expect(await proposal(cfg, 7, fakeGithub().f)).toEqual({ set: "lpo", kind: "proposal", open: true, labels: [], statuses: [], id: "7", cycle: "2027", head: { ref: "lpo/p/7-foo", sha: "e".repeat(40) } });
+  });
+  it("returns the marker id and cycle plus the head ref and sha", async () => {
+    const g = fakeGithub({ prs: { 7: { ref: "lpo/p/C-foo", sha: "f".repeat(40), body: marker("C") } } });
+    expect(await proposal(cfg, 7, g.f)).toMatchObject({ id: "C", cycle: "2027", head: { ref: "lpo/p/C-foo", sha: "f".repeat(40) } });
+  });
+  it("returns null id and cycle when the body has no readable marker", async () => {
+    for (const body of [null, "No marker here.", "<!-- proposal\nv: 1\nid: 4.2\n-->\n"]) {
+      const g = fakeGithub({ prs: { 7: { body } } });
+      expect(await proposal(cfg, 7, g.f), String(body)).toMatchObject({ id: null, cycle: null });
+    }
+  });
+  it("throws on a bad branch_prefix before it reaches an API path", async () => {
+    const g = fakeGithub({ sets: { lpo: { text: "branch_prefix: ../evil/\nstatuses: []\ndocuments: []\n" } } });
+    await expect(proposal(cfg, 7, g.f)).rejects.toThrow("texts/lpo/config.yml: bad branch_prefix");
   });
   it("still resolves the set for a closed or merged in-set PR, but marks it closed", async () => {
     const g = fakeGithub({ prs: { 7: { extra: { state: "closed" } }, 8: { ref: "lpo/p/8-bar", extra: { state: "closed", merged_at: "2026-11-01T00:00:00Z" } } } });
@@ -98,9 +187,8 @@ describe("proposal", () => {
   });
   it("returns null when two sets both match, so it fails closed", async () => {
     const g = fakeGithub({
-      prs: { 7: { ref: "lpo/p/ex/p/7-x" } },
       instance: { text: "v: 1\nsets: [lpo, special]\n" },
-      sets: { lpo: {}, special: { text: "branch_prefix: lpo/p/ex/\nstatuses: []\ndocuments: []\n" } },
+      sets: { lpo: {}, special: { text: "branch_prefix: lpo/\nstatuses: []\ndocuments: []\n" } },
     });
     expect(await proposal(cfg, 7, g.f)).toBeNull();
   });
@@ -218,5 +306,176 @@ describe("syncLabels", () => {
     const g = fakeGithub();
     await expect(syncLabels(cfg, 0, ["status:x"], [], g.f)).rejects.toThrow("sync labels: 400");
     expect(g.calls).toHaveLength(0);
+  });
+});
+
+describe("proposeNew", () => {
+  const SET_CONFIG = [
+    "v: 1", "id: lpo", 'cycle: "2027"',
+    "documents:", "  - { id: bylaws, file: bylaws.md }",
+    "statuses:",
+    "  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }",
+    "  - { id: pending, label: Pending, applies_to: [amendment], default: true }",
+  ].join("\n") + "\n";
+  const withSet = (extra = {}): Parameters<typeof fakeGithub>[0] => ({ sets: { lpo: { text: SET_CONFIG } }, ...extra });
+  const args = (over: Partial<ProposeArgs> = {}): ProposeArgs => ({
+    set: "lpo", doc: "bylaws", baseSha: "a".repeat(40), text: "Line one.\nLine two.\n",
+    title: "Seasoning", sections: [{ heading: "Justification", text: "Why." }],
+    byName: "Mem Ber", byId: "0".repeat(64), ...over,
+  });
+  const refused = async (p: Promise<unknown>): Promise<ProposeError> => {
+    const err = await p.then((): unknown => null, (e: unknown): unknown => e);
+    expect(err).toBeInstanceOf(ProposeError);
+    return err as ProposeError;
+  };
+  it("opens a proposal as A on an empty repo, with the commit message, PR title, body and default label", async () => {
+    const g = fakeGithub(withSet());
+    const r = await proposeNew(cfg, args(), g.f);
+    expect(r).toEqual({ number: 42, id: "A", labelSynced: true });
+    const branch = "lpo/p/A-seasoning";
+    expect(g.calls).toContain(`POST https://api.github.com/repos/${cfg.repo}/git/refs`);
+    expect(g.createdRefs).toEqual([branch]);
+    const put = g.bodies.find((b) => typeof b === "object" && b !== null && "content" in b) as Record<string, unknown>;
+    expect(put["message"]).toBe("#A Seasoning — proposed by Mem Ber via LibreCanon");
+    expect(put["branch"]).toBe(branch);
+    expect(put["sha"]).toBe("a".repeat(40));
+    const pr = g.bodies.find((b) => typeof b === "object" && b !== null && "head" in b) as Record<string, unknown>;
+    expect(pr["title"]).toBe("#A Seasoning");
+    expect(pr["head"]).toBe(branch);
+    expect(pr["base"]).toBe("main");
+    const { meta, sections } = parsePrBody(String(pr["body"]));
+    expect(meta).toMatchObject({ v: 1, id: "A", set: "lpo", cycle: "2027", proposer: "Mem Ber", proposer_id: "0".repeat(64) });
+    expect(String(pr["body"])).not.toContain("proposer_id: " + "0".repeat(64) + "\nCommittee");
+    expect(sections).toEqual([{ heading: "Justification", text: "Why." }]);
+    expect(g.bodies.at(-1)).toEqual({ labels: ["status:discussing"] });
+    expect(g.calls.join("\n")).not.toContain("Seasoning");
+  });
+  it("picks the next letter after A, B, Z and counts a closed C, an unreadable body, but no other cycle", async () => {
+    const g = fakeGithub(withSet({
+      pullsList: [
+        { ref: "lpo/p/A-x", body: marker("A") },
+        { ref: "lpo/p/B-x", body: marker("B") },
+        { ref: "lpo/p/Z-x", body: marker("Z") },
+        { ref: "lpo/p/C-x", body: marker("C") },
+        { ref: "lpo/p/D-x", body: marker("D", "2026") },
+        { ref: "lpo/p/E-x", body: "junk" },
+      ],
+    }));
+    const r = await proposeNew(cfg, args(), g.f);
+    expect(r.id).toBe("AA");
+  });
+  it("assigns amendment ids C.a1 then C.a2, and C.a1.a1 under C.a1", async () => {
+    const parent = { prs: { 7: { ref: "lpo/p/C-foo", body: marker("C") } } };
+    const first = fakeGithub(withSet({ ...parent, pullsList: [] }));
+    expect((await proposeNew(cfg, args({ parent: 7 }), first.f)).id).toBe("C.a1");
+    const second = fakeGithub(withSet({ ...parent, pullsList: [{ ref: "lpo/p/C.a1-x", body: marker("C.a1") }] }));
+    expect((await proposeNew(cfg, args({ parent: 7 }), second.f)).id).toBe("C.a2");
+    const nested = fakeGithub(withSet({
+      prs: { 7: { ref: "lpo/p/C.a1-x", body: marker("C.a1") } },
+      pullsList: [{ ref: "lpo/p/C.a1.a1-x", body: marker("C.a1.a1") }],
+    }));
+    expect((await proposeNew(cfg, args({ parent: 7 }), nested.f)).id).toBe("C.a1.a2");
+  });
+  it("retires an orphan branch's letter: D claimed by a branch with no PR means the next proposal gets E", async () => {
+    const g = fakeGithub(withSet({ pullsList: [], seedRefs: ["lpo/p/D-x"] }));
+    const r = await proposeNew(cfg, args(), g.f);
+    expect(r).toMatchObject({ id: "E" });
+  });
+  it("keeps the id when its own branch sorts first in a claim race", async () => {
+    const g = fakeGithub(withSet({
+      pullsList: [{ ref: "lpo/p/A-x", body: marker("A") }],
+      hiddenRefs: ["lpo/p/B-zzz"],
+    }));
+    const r = await proposeNew(cfg, args({ title: "Aaa" }), g.f);
+    expect(r).toMatchObject({ id: "B" });
+    expect(g.createdRefs).toEqual(["lpo/p/B-aaa"]);
+  });
+  it("deletes its branch and retries on a lost race, winning when the fresh list names the taken id", async () => {
+    const g = fakeGithub(withSet({
+      pullsSeq: [
+        [{ ref: "lpo/p/A-x", body: marker("A") }, { ref: "lpo/p/B-x", body: marker("B") }, { ref: "lpo/p/C-x", body: marker("C") }],
+        [{ ref: "lpo/p/A-x", body: marker("A") }, { ref: "lpo/p/B-x", body: marker("B") }, { ref: "lpo/p/C-x", body: marker("C") }, { ref: "lpo/p/D-x", body: marker("D") }],
+      ],
+      hiddenOnce: ["lpo/p/D-aaa"],
+    }));
+    const r = await proposeNew(cfg, args({ title: "Zzz" }), g.f);
+    expect(r).toMatchObject({ id: "E" });
+    expect(g.createdRefs).toEqual(["lpo/p/E-zzz"]);
+    expect(g.calls.filter((c) => c.startsWith("DELETE")).length).toBe(1);
+  });
+  it("gives up after three lost races with a 503 and no PR", async () => {
+    const g = fakeGithub(withSet({
+      pullsList: [{ ref: "lpo/p/A-x", body: marker("A") }],
+      hiddenRefs: ["lpo/p/B-aaa"],
+    }));
+    const err = await refused(proposeNew(cfg, args({ title: "Zzz" }), g.f));
+    expect(err).toMatchObject({ status: 503, code: "busy" });
+    expect(g.calls.filter((c) => c.startsWith("DELETE")).length).toBe(3);
+    expect(g.calls.filter((c) => c.startsWith("POST") && c.endsWith("/pulls"))).toEqual([]);
+    expect(g.createdRefs).toEqual([]);
+  });
+  it("refuses a moved base, an unchanged text and changed front matter, writing nothing", async () => {
+    const moved = fakeGithub(withSet({ files: { "texts/lpo/bylaws.md": { sha: "b".repeat(40), text: "Line one.\n" } } }));
+    expect(await refused(proposeNew(cfg, args(), moved.f))).toMatchObject({ status: 409, code: "base-moved" });
+    expect(moved.calls.some((c) => c.includes("/git/refs") && c.startsWith("POST"))).toBe(false);
+    const same = fakeGithub(withSet());
+    expect(await refused(proposeNew(cfg, args({ text: "Line one.\n", baseSha: "a".repeat(40) }), same.f))).toMatchObject({ status: 400, code: "no-change" });
+    const fm = fakeGithub(withSet({ files: { "texts/lpo/bylaws.md": { sha: "c".repeat(40), text: "---\ntitle: T\n---\nLine one.\n" } } }));
+    expect(await refused(proposeNew(cfg, args({ baseSha: "c".repeat(40), text: "---\ntitle: X\n---\nLine one.\n" }), fm.f))).toMatchObject({ status: 400, code: "front-matter" });
+  });
+  it("refuses undeclared and missing blanks, and records declared ones in the body", async () => {
+    const undeclared = fakeGithub(withSet());
+    expect(await refused(proposeNew(cfg, args({ text: "Line one.\nSee [[X]].\n" }), undeclared.f))).toMatchObject({ status: 400, code: "bad-blanks" });
+    const missing = fakeGithub(withSet());
+    expect(await refused(proposeNew(cfg, args({ blanks: { X: { label: "L", candidates: ["a"] } } }), missing.f))).toMatchObject({ status: 400, code: "bad-blanks" });
+    const g = fakeGithub(withSet());
+    const r = await proposeNew(cfg, args({ text: "Line one.\nVote [[X]] now.\n", blanks: { X: { label: "L", candidates: ["a".repeat(100)] } } }), g.f);
+    expect(r).toMatchObject({ id: "A" });
+    const pr = g.bodies.find((b) => typeof b === "object" && b !== null && "head" in b) as Record<string, unknown>;
+    const { meta } = parsePrBody(String(pr["body"]));
+    expect(meta["blanks"]).toEqual({ X: { label: "L", candidates: ["a".repeat(100)] } });
+    expect(String(pr["body"])).toContain("- " + "a".repeat(100));
+  });
+  it("refuses a missing, foreign, closed or unreadable parent", async () => {
+    const missing = fakeGithub(withSet({ prs: {} }));
+    expect(await refused(proposeNew(cfg, args({ parent: 7 }), missing.f))).toMatchObject({ status: 404, code: "not-found" });
+    const foreign = fakeGithub(withSet({ prs: { 7: { ref: "other/p/7-x", body: marker("7") } } }));
+    expect(await refused(proposeNew(cfg, args({ parent: 7 }), foreign.f))).toMatchObject({ status: 404, code: "not-found" });
+    const closed = fakeGithub(withSet({ prs: { 7: { ref: "lpo/p/C-foo", body: marker("C"), extra: { state: "closed" } } } }));
+    expect(await refused(proposeNew(cfg, args({ parent: 7 }), closed.f))).toMatchObject({ status: 409, code: "closed" });
+    const unreadable = fakeGithub(withSet({ prs: { 7: { ref: "lpo/p/C-foo", body: "junk" } } }));
+    expect(await refused(proposeNew(cfg, args({ parent: 7 }), unreadable.f))).toMatchObject({ status: 409, code: "parent-unreadable" });
+  });
+  it("refuses an unknown document and a bad file or prefix in config", async () => {
+    expect(await refused(proposeNew(cfg, args({ doc: "rules" }), fakeGithub(withSet()).f))).toMatchObject({ status: 400, code: "bad-doc" });
+    const badFile = fakeGithub({ sets: { lpo: { text: SET_CONFIG.replace("file: bylaws.md", "file: sub/dir.md") } } });
+    await expect(proposeNew(cfg, args(), badFile.f)).rejects.toThrow("texts/lpo/config.yml: bad documents");
+    const badPrefix = fakeGithub({ sets: { lpo: { text: `branch_prefix: "../evil/"\n` + SET_CONFIG } } });
+    await expect(proposeNew(cfg, args(), badPrefix.f)).rejects.toThrow("texts/lpo/config.yml: bad branch_prefix");
+  });
+  it("deletes the branch when the file write or PR create fails, and reports a 502 without detail", async () => {
+    const put = fakeGithub(withSet({ putStatus: 500 }));
+    await expect(proposeNew(cfg, args(), put.f)).rejects.toThrow("file write: 500");
+    expect(put.createdRefs).toEqual([]);
+    const pr = fakeGithub(withSet({ prCreateStatus: 500 }));
+    await expect(proposeNew(cfg, args(), pr.f)).rejects.toThrow("PR create: 500");
+    expect(pr.createdRefs).toEqual([]);
+  });
+  it("still succeeds when the label step fails, flagging the sync", async () => {
+    const g = fakeGithub(withSet({ labelAddStatus: 500 }));
+    const r = await proposeNew(cfg, args(), g.f);
+    expect(r).toEqual({ number: 42, id: "A", labelSynced: false });
+  });
+  it("refuses without a default status for the kind, before creating any branch", async () => {
+    const noDefault = fakeGithub({ sets: { lpo: { text: SET_CONFIG.replace(", default: true", "") } } });
+    await expect(proposeNew(cfg, args(), noDefault.f)).rejects.toThrow("no default status");
+    expect(noDefault.createdRefs).toEqual([]);
+    expect(noDefault.calls.some((c) => c.includes("/git/refs") && c.startsWith("POST"))).toBe(false);
+  });
+  it("writes nothing for an invalid parent number", async () => {
+    const g = fakeGithub(withSet());
+    await expect(proposeNew(cfg, { ...args(), parent: 0 }, g.f)).rejects.toThrow("proposal lookup: 400");
+    expect(g.calls.filter((c) => (c.startsWith("POST") || c.startsWith("PUT")) && c.includes("/repos/"))).toEqual([]);
+    expect(g.createdRefs).toEqual([]);
   });
 });
