@@ -1,7 +1,11 @@
 # Handoff — LibreCanon
 
-State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slice B is merged
-(engine `fb61b33`), not yet probed on the sandbox. UI overhaul slices 0-4 are done; slice 5 (Combined) is next. The operator commits; agents never do.
+State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-4 are done; slice 5 (Combined) is next: its plan
+(`docs/superpowers/plans/2026-11-14-ui-slice-5-combined.md`) is approved: its 7 open questions were accepted as written
+(2026-11-14). Its code was never run (unlike slice 4's), so the builder may tweak e2e selectors but must list each tweak,
+and must stop and report a compile error rather than loosen types. A `## ` inside a conflicting side is a known
+deviation, for slice 7. Next broker design: edit and withdraw. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
 ## Where things stand
@@ -129,7 +133,7 @@ from `note`/`ballot`; comment endpoint behavior unchanged (Slice A tests still p
 dependency. Sandbox probe after review: member and chair statuses on #22 (an amendment) and a proposal, a
 reserved status as a member, a status on a closed PR, then delete the probe comments and reset the labels.
 
-**Slice P: `POST /api/propose`** (designed 2026-11-14; a new proposal or amendment, written by the App). Rules: SPEC
+**Slice P: DONE 2026-11-14** (engine `0aaaef0`; sandbox probe below still to run). **`POST /api/propose`** (designed 2026-11-14; a new proposal or amendment, written by the App). Rules: SPEC
 §5 Branch and PR (working letters, amendment ids, PR body), §9 Highlight to edit (the write sequence and commit
 message), §10 The write broker and Identity (Authorship: `proposer_id`), §13. Read Slice B's code first and copy its
 shape; read `core/edit/save.ts` `saveNew` (the personal-token version of the same writes). Endpoint only: the
