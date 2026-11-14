@@ -1,7 +1,197 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+import { patch, proposal } from "./helpers";
+
+const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
+const editor = (page: Page) => page.locator("section[aria-label='Proposal editor']");
+const secHead = (page: Page, name: string) =>
+  page.locator(".sec-head", { has: page.getByRole("heading", { name, exact: true }) });
 
 test("view the bylaws text", async ({ page }) => {
   await page.goto("/#/lpo/text");
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party of Oregon Bylaws" })).toBeVisible();
   await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+});
+
+test("head: context label, one title, the status line, no switch for one document", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await expect(page.getByText("Adopted text", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+  await expect(page.getByText("15 open proposals change this document. Some of them change the same text.")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
+  await expect(page.getByLabel("Document")).toHaveCount(0);
+});
+
+test("the body skips the front matter and the title line", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await expect(page.locator(".doc")).toContainText("Article I – Name");
+  await expect(page.locator(".doc")).not.toContainText("adopted: 2025-10-15");
+  await expect(page.getByText("Libertarian Party of Oregon Bylaws", { exact: true })).toHaveCount(1);
+});
+
+test("the margin lists the open proposals touching each section", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  const links = secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link");
+  await expect(links).toHaveText(["#2", "#7", "#9"]);
+  await expect(links.nth(1)).toHaveAttribute("href", "#/lpo/p/7");
+  await expect(links.nth(1)).toHaveAttribute("title", /notice of all board meetings/i);
+  await expect(secHead(page, "Article XI – Nominating Conventions").locator(".note").getByRole("link")).toHaveText(["#3", "#4.0", "#4.1", "#4.2", "#6"]);
+  await expect(secHead(page, "Article I – Name").locator(".note")).toHaveCount(0);
+  await page.goto("/#/lp-national/text/special-rules");
+  await expect(secHead(page, "Section 2").locator(".note").getByRole("link")).toHaveText(["#4", "#8"]);
+  await expect(secHead(page, "Section 3").locator(".note").getByRole("link")).toHaveText(["#10", "#11"]);
+  await expect(secHead(page, "Section 4").locator(".note").getByRole("link")).toHaveText(["#8", "#9"]);
+});
+
+test("closed proposals leave the margin and the count", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "7"), { state: "closed", merged: false });
+  });
+  await page.goto("/#/lpo/text");
+  await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#9"]);
+  await expect(page.getByText(/^14 open proposals change this document\./)).toBeVisible();
+});
+
+test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(editor(page).getByRole("heading", { name: "Propose a change" })).toBeVisible();
+  const para = editor(page).getByLabel("Paragraph");
+  await expect(para).toHaveValue(/^One-fifth of the members of the Executive Committee/);
+  await para.fill("One-fifth of the members of the Executive Committee shall constitute a quorum. Two members may call a meeting.");
+  await expect(editor(page).locator("ins").first()).toContainText("Two members may call a meeting.");
+  await editor(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test("a selection across lines keeps its line breaks", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".doc .line")];
+    const a = lines.find((l) => l.textContent!.startsWith("Notice of the time"))!;
+    const b = lines.find((l) => l.textContent!.startsWith("One-fifth of the members"))!;
+    const r = document.createRange();
+    r.setStart(a.firstChild!, 0);
+    r.setEnd(b.firstChild!, b.textContent!.length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
+    b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+  });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(editor(page).getByLabel("Paragraph")).toHaveValue(/day of the meeting\.\nOne-fifth of the members/);
+});
+
+test("highlight to edit: Comment opens the editor in comment-only mode", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(editor(page)).toContainText("Nothing to comment on here — open a proposal to comment.");
+});
+
+test("the editor opens on the document shown, with its saved draft", async ({ page }) => {
+  await page.goto("/#/lp-national/text/special-rules");
+  await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
+  const sha = await page.evaluate(async () => {
+    const snap = await (await fetch("/data/snapshot.json")).json();
+    const set = snap.sets.find((s: { id: string }) => s.id === "lp-national");
+    return set.documents.find((d: { id: string }) => d.id === "special-rules").base.sha as string;
+  });
+  await page.evaluate((key) => localStorage.setItem(key, "A saved draft of Rule 8."), `librecanon/draft/lp-national/special-rules/${sha}`);
+  await page.reload();
+  await page.getByText("Nominations for Party officers shall be from the floor.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(editor(page).getByLabel("Paragraph")).toHaveValue("A saved draft of Rule 8.");
+});
+
+test("document switch: a segmented control for two documents", async ({ page }) => {
+  await page.goto("/#/lp-national/text");
+  const sw = page.getByRole("group", { name: "Document" });
+  await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
+  await expect(sw.getByRole("radio", { name: "Libertarian Party Bylaws" })).toBeChecked();
+  await expect(page.getByText("2 open proposals change this document. They combine cleanly.")).toBeVisible();
+  await sw.getByText("Convention Special Rules of Order", { exact: true }).click();
+  await expect(page).toHaveURL(/#\/lp-national\/text\/special-rules$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
+  await expect(sw.getByRole("radio", { name: "Convention Special Rules of Order" })).toBeChecked();
+  await expect(page.getByText("6 open proposals change this document. Some of them change the same text.")).toBeVisible();
+  await expect(toc(page).getByRole("button", { name: "Rule 8 – Election of Officers and National Committee" })).toBeVisible();
+});
+
+test("document switch: an unknown document shows the first", async ({ page }) => {
+  await page.goto("/#/lp-national/text/nope");
+  await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Libertarian Party Bylaws" })).toBeChecked();
+});
+
+test("document switch: a select for five documents", async ({ page }) => {
+  await patch(page, (json) => {
+    const s = json.sets.find((x: { id: string }) => x.id === "lp-national");
+    for (const k of ["a", "b", "c"]) {
+      s.config.documents.push({ ...s.config.documents[0], id: `extra-${k}`, title: `Extra ${k}` });
+      s.documents.push({ ...s.documents[0], id: `extra-${k}` });
+    }
+  });
+  await page.goto("/#/lp-national/text");
+  await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Document" }).selectOption("extra-b");
+  await expect(page).toHaveURL(/#\/lp-national\/text\/extra-b$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Extra b" })).toBeVisible();
+});
+
+test("contents: choosing an article lands its heading under the bar and marks it", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toHaveCount(0);
+  const entry = toc(page).getByRole("button", { name: "Article VII – Executive Committee", exact: true });
+  await entry.click();
+  const h = page.getByRole("heading", { level: 2, name: "Article VII – Executive Committee", exact: true });
+  await expect(h).toBeFocused();
+  await expect.poll(() => h.evaluate((el) => Math.abs(el.getBoundingClientRect().top - parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)))).toBeLessThanOrEqual(1);
+  await expect(entry).toHaveAttribute("aria-current", "location");
+  await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toBeVisible();
+});
+
+test("contents: scrolling marks the section you are reading", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.getByRole("heading", { level: 3, name: "Sec. 5. Meetings", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toHaveAttribute("aria-current", "location");
+  await expect(toc(page).getByRole("button", { name: "Article VII – Executive Committee", exact: true })).not.toHaveAttribute("aria-current", "location");
+  await expect(toc(page).getByRole("button", { name: "Sec. 9. Assistant Treasurer", exact: true })).toHaveCount(0);
+});
+
+test.describe("short window", () => {
+  test.use({ viewport: { width: 1440, height: 600 } });
+  test("contents: the rail keeps the marked entry in view", async ({ page }) => {
+    await page.goto("/#/lpo/text");
+    await page.getByRole("heading", { level: 2, name: "Article XV – National Convention Delegates", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    const entry = toc(page).getByRole("button", { name: "Article XV – National Convention Delegates", exact: true });
+    await expect(entry).toHaveAttribute("aria-current", "location");
+    await expect(entry).toBeInViewport({ ratio: 1 });
+  });
+});
+
+test.describe("desktop", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  test("contents: an entry near the end stays marked after the jump", async ({ page }) => {
+    await page.goto("/#/lpo/text");
+    const entry = toc(page).getByRole("button", { name: "Article XIX – Parliamentary Authority", exact: true });
+    await entry.click();
+    await expect(page.getByRole("heading", { level: 2, name: "Article XIX – Parliamentary Authority", exact: true })).toBeInViewport();
+    await expect(entry).toHaveAttribute("aria-current", "location");
+    await expect(toc(page).getByRole("button", { name: "Provisos", exact: true })).not.toHaveAttribute("aria-current", "location");
+  });
+});
+
+test.describe("phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test("contents is a sheet opened from a button", async ({ page }) => {
+    await page.goto("/#/lpo/text");
+    await expect(toc(page)).toBeHidden();
+    await page.getByRole("button", { name: "Contents", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Contents" });
+    await dlg.getByRole("button", { name: "Article XI – Nominating Conventions", exact: true }).click();
+    await expect(dlg).toBeHidden();
+    const h = page.getByRole("heading", { level: 2, name: "Article XI – Nominating Conventions", exact: true });
+    await expect(h).toBeInViewport();
+    await expect(h).toBeFocused();
+  });
 });

@@ -72,6 +72,7 @@ for (const route of [
   "/#/lpo",
   "/#/lpo/combine?sel=2,3,4.2,6,7,8,9",
   "/#/lpo/text",
+  "/#/lp-national/text",
   "/#/lpo/p/4.2",
   "/#/lpo/p/1",
   "/#/lpo/join",

@@ -1,0 +1,77 @@
+// The Text screen's reading of a document: the blocks it draws, its table of contents, and
+// which proposals touch which heading. Pure; no Svelte.
+import type { Edit } from "./merge/merge";
+import { bodyStart } from "./redline";
+
+export type TextBlock =
+  | { kind: "heading"; level: 2 | 3; text: string; line: number }
+  | { kind: "para"; lines: string[] };
+
+export type TocEntry = { line: number; text: string; sections: { line: number; text: string }[] };
+
+const HEADING = /^(#{2,3}) (.*)$/;
+
+/** Front matter and the `# ` title are skipped; `## `/`### ` lines become headings; each run of
+ *  other non-blank lines is one paragraph that keeps its source lines (one sentence per line). */
+export function textBlocks(lines: string[]): TextBlock[] {
+  const out: TextBlock[] = [];
+  let para: string[] | null = null;
+  for (let i = bodyStart(lines); i < lines.length; i++) {
+    const l = lines[i]!;
+    const m = HEADING.exec(l);
+    if (m) {
+      out.push({ kind: "heading", level: m[1]!.length === 2 ? 2 : 3, text: m[2]!, line: i });
+      para = null;
+    } else if (l.trim() === "" || l.startsWith("# ")) {
+      para = null;
+    } else {
+      if (!para) {
+        para = [];
+        out.push({ kind: "para", lines: para });
+      }
+      para.push(l);
+    }
+  }
+  return out;
+}
+
+/** Articles (`## `) with their sections (`### `). A section before any article is an entry of its own. */
+export function tocOf(blocks: TextBlock[]): TocEntry[] {
+  const out: TocEntry[] = [];
+  let article: TocEntry | null = null;
+  for (const b of blocks) {
+    if (b.kind !== "heading") continue;
+    const entry: TocEntry = { line: b.line, text: b.text, sections: [] };
+    if (b.level === 3 && article) article.sections.push({ line: b.line, text: b.text });
+    else out.push(entry);
+    if (b.level === 2) article = entry;
+  }
+  return out;
+}
+
+/** Proposal ids by heading line. Replacements/deletions touch every section intersected by
+ *  [i1, i2), including a heading at i1; insertions use the heading strictly before i1.
+ *  Edits entirely above the first heading are not listed. Ids keep the order given, once per heading. */
+export function touchedHeadings(lines: string[], edits: Array<[id: string, edits: Edit[]]>): Map<number, string[]> {
+  const out = new Map<number, string[]>();
+  for (const [id, list] of edits) {
+    for (const [i1, i2] of list) {
+      let head = -1;
+      for (let n = i1 - 1; n >= 0; n--) {
+        if (lines[n]!.startsWith("## ") || lines[n]!.startsWith("### ")) {
+          head = n;
+          break;
+        }
+      }
+      for (let n = i1; n < Math.max(i1 + 1, i2); n++) {
+        if (n < i2 && HEADING.test(lines[n]!)) head = n;
+        else if (n !== i1) continue;
+        if (head < 0) continue;
+        const ids = out.get(head) ?? [];
+        if (!ids.includes(id)) ids.push(id);
+        out.set(head, ids);
+      }
+    }
+  }
+  return out;
+}

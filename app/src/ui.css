@@ -1283,6 +1283,86 @@ dialog.sheet > .body {
   }
 }
 
+/* ---- Text screen ---- */
+
+/* A reading surface's context label, above its title (DESIGN §8). */
+.head > .label {
+  display: block;
+  margin: 0 0 var(--s-2);
+}
+
+/* One source line (one sentence) per line: a selection keeps its line breaks for the editor's quote. */
+.doc .line {
+  display: block;
+}
+
+/* The first article follows the page head; .head already spaces it. */
+.doc > .sec-head:first-child > h2 {
+  margin-top: 0;
+}
+
+/* Table of contents: articles, and the current article's sections. */
+.toc,
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.toc ol {
+  padding-left: var(--s-4);
+}
+.toc button {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: var(--s-1) var(--s-2) var(--s-1) var(--s-3);
+  border: 0;
+  border-radius: var(--r-1);
+  background: none;
+  color: var(--ink-2);
+  font: 500 var(--t-small) / 1.4 var(--sans);
+  text-align: left;
+  cursor: pointer;
+}
+.toc button:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--gold);
+}
+.toc button[aria-current="location"] {
+  color: var(--ink);
+}
+.toc button[aria-current="location"]::before {
+  content: "";
+  position: absolute;
+  inset: var(--s-1) auto var(--s-1) 0;
+  width: 3px;
+  background: var(--gold);
+}
+
+/* A heading and the proposals that touch its section: under it when narrow, in the margin when wide. */
+.sec-head > .note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-1) var(--s-2);
+  margin: 0 0 var(--s-2);
+  font: 400 var(--t-small) / 1.4 var(--sans);
+  color: var(--ink-2);
+}
+@container (width >= 52rem) {
+  .doc .sec-head {
+    display: grid;
+    grid-template-columns: minmax(0, var(--measure)) 15rem;
+    column-gap: var(--s-6);
+    align-items: baseline;
+  }
+  .sec-head > .note {
+    margin: 0;
+  }
+}
+
 /* ---- Print ---- */
 
 @media print {
@@ -1312,6 +1392,9 @@ dialog.sheet > .body {
     color: black;
   }
   .doc .hunk {
+    display: block;
+  }
+  .doc .sec-head {
     display: block;
   }
   .workspace {

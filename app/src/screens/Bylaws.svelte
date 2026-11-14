@@ -1,156 +1,181 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
-  import { bodyStart } from "../core/redline";
+  import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnap } from "../core/snapshot";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
-  import IdChip from "../IdChip.svelte";
-  import StatusChip from "../StatusChip.svelte";
-
-  const slug = (heading: string): string =>
-    heading
-      .replace(/^###?\s*/, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
+  import Seg from "../Seg.svelte";
+  import Sheet from "../Sheet.svelte";
 
   let { set, doc }: { set: SetSnap; doc?: string } = $props();
 
   let edit = $state<EditOpen | null>(null);
-  const linesByDoc = $derived.by(() => {
-    const m = new Map<string, string[]>();
-    for (const d of set.documents) m.set(d.id, splitlines(d.base.text));
-    return m;
-  });
-  const statuses = $derived.by(() => {
-    const m = new Map<string, string>();
-    for (const d of set.documents) {
-      const edits = set.proposals
-        .filter((p) => (p.edits[d.id] ?? []).length > 0)
-        .map((p) => [p.id, [...(p.edits[d.id] ?? [])]] as [string, [number, number, string[]][]]);
-      m.set(d.id, statusOf(mergeEdits(linesByDoc.get(d.id)!, edits)));
-    }
-    return m;
-  });
-  // Invert articlesTouched: nearest ## / ### heading above each edit's i1
-  // (same scan as compute.articlesTouched), grouping proposal ids under slugs.
-  const touched = $derived.by(() => {
-    const m = new Map<string, Map<string, string[]>>();
-    for (const d of set.documents) {
-      const base = linesByDoc.get(d.id)!;
-      const bySlug = new Map<string, string[]>();
-      for (const p of set.proposals) {
-        for (const [i1] of p.edits[d.id] ?? []) {
-          let head = -1;
-          for (let n = i1 - 1; n >= 0; n--) {
-            if (base[n]!.startsWith("## ") || base[n]!.startsWith("### ")) {
-              head = n;
-              break;
-            }
-          }
-          if (head < 0) continue;
-          const key = slug(base[head]!);
-          const list = bySlug.get(key) ?? [];
-          if (!list.includes(p.id)) list.push(p.id);
-          bySlug.set(key, list);
-        }
-      }
-      m.set(d.id, bySlug);
-    }
-    return m;
-  });
-  const cur = $derived(set.documents.find((d) => d.id === doc) ?? set.documents[0]!);
-  const base = $derived(linesByDoc.get(cur.id)!);
-  // Display-only: skip a leading YAML front-matter block (---...---). Base text,
-  // indices, and merge coordinates are untouched; only rendering starts after it.
-  const bodyFrom = $derived(bodyStart(base));
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;
   };
+  const cur = $derived(set.documents.find((d) => d.id === doc) ?? set.documents[0]!);
+  const base = $derived(splitlines(cur.base.text));
+  const blocks = $derived(textBlocks(base));
+  const toc = $derived(tocOf(blocks));
+  const headLines = $derived(blocks.flatMap((b) => b.kind === "heading" ? [b.line] : []));
+  const openEdits = $derived(set.proposals
+    .filter((p) => p.state === "open" && (p.edits[cur.id] ?? []).length > 0)
+    .map((p) => [p.id, [...p.edits[cur.id]!]] as [string, typeof p.edits[string]]));
+  const touched = $derived(touchedHeadings(base, openEdits));
+  const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
+  const statusLine = $derived.by(() => {
+    const n = openEdits.length;
+    if (n === 0) return "No open proposals change this document.";
+    const status = statusOf(mergeEdits(base, openEdits));
+    const lead = n === 1 ? "1 open proposal changes this document." : `${n} open proposals change this document.`;
+    if (n === 1) return lead;
+    if (status === "conflict") return `${lead} Some of them change the same text.`;
+    if (status === "clean-ordered") return `${lead} They combine in automatic order.`;
+    return `${lead} They combine cleanly.`;
+  });
+  const showDoc = (id: string) => {
+    window.location.hash = hashFor({ kind: "text", set: set.id, doc: id });
+  };
+
+  let sheetOpen = $state(false);
+  let current = $state(-1);
+  const openArticle = $derived(toc.find((a) => a.line === current || a.sections.some((s) => s.line === current))?.line ?? -1);
+
+  // A heading is current once it reaches the landing line: html's scroll padding plus its own scroll
+  // margin (where scrollIntoView puts it). At the bottom of the page the marker stays: a short last
+  // section can never reach the line, and this keeps the entry the reader chose.
+  // shortcut: reads layout on every scroll event; fine for a hundred headings, throttle if a document has many more.
+  const track = () => {
+    if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) return;
+    const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    let at = -1;
+    for (const line of headLines) {
+      const el = document.getElementById(`h-${line}`);
+      if (el && el.getBoundingClientRect().top <= pad + parseFloat(getComputedStyle(el).scrollMarginTop) + 1) at = line;
+    }
+    current = at;
+  };
+  $effect(() => {
+    void headLines; // re-run when the document changes
+    let alive = true;
+    void tick().then(() => alive && track());
+    const on = () => track();
+    window.addEventListener("scroll", on, { passive: true });
+    window.addEventListener("resize", on);
+    return () => {
+      alive = false;
+      window.removeEventListener("scroll", on);
+      window.removeEventListener("resize", on);
+    };
+  });
+
+  const go = async (line: number) => {
+    if (sheetOpen) {
+      sheetOpen = false;
+      await tick();
+    }
+    const heading = document.getElementById(`h-${line}`);
+    if (!heading) return;
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
+    current = line;
+  };
+
+  $effect(() => {
+    const line = current;
+    if (line < 0) return;
+    let alive = true;
+    void tick().then(() => {
+      if (!alive) return;
+      const entry = document.querySelector<HTMLElement>('.rail .toc [aria-current="location"]');
+      const list = entry?.closest<HTMLElement>(".rail-list");
+      if (!entry || !list) return;
+      const entryRect = entry.getBoundingClientRect();
+      const listRect = list.getBoundingClientRect();
+      // Round outward: browsers can quantize scrollTop and leave a fractional edge clipped.
+      if (entryRect.top < listRect.top) list.scrollTop -= Math.ceil(listRect.top - entryRect.top);
+      else if (entryRect.bottom > listRect.bottom) list.scrollTop += Math.ceil(entryRect.bottom - listRect.bottom);
+    });
+    return () => { alive = false; };
+  });
 </script>
 
-{#snippet touchedBy(ids: string[])}
-  {#if ids.length > 0}
-    <p>
-      touched by
-      {#each ids as id, i (id)}
-        <span>
-          {#if i > 0}, {/if}
-          <a href={hashFor({ kind: "proposal", set: set.id, id })}>
-            <IdChip {id} />
-          </a>
-        </span>
-      {/each}
-    </p>
-  {/if}
+{#snippet contents(inRail: boolean)}
+  <div class="rail-body">
+    <div class="rail-list">
+      {#if inRail}<div class="label"><span>Contents</span></div>{/if}
+      {#if toc.length === 0}
+        <p class="meta">This document has no headings.</p>
+      {:else}
+        <ol class="toc">
+          {#each toc as a (a.line)}
+            <li>
+              <button type="button" aria-current={current === a.line ? "location" : undefined} onclick={() => go(a.line)}>{a.text}</button>
+              {#if a.line === openArticle && a.sections.length > 0}
+                <ol>
+                  {#each a.sections as s (s.line)}
+                    <li><button type="button" aria-current={current === s.line ? "location" : undefined} onclick={() => go(s.line)}>{s.text}</button></li>
+                  {/each}
+                </ol>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </div>
+  </div>
 {/snippet}
 
 <main>
   <EditPopover onPropose={(quote) => (edit = { quote })} onComment={(quote) => (edit = { quote, commentOnly: true })} />
   {#if edit}
-    <Editor
-      {set}
-      docId={cur.id}
-      baseText={cur.base.text}
-      baseSha={cur.base.sha}
-      open={edit}
-      onClose={() => (edit = null)}
-    />
+    <Editor {set} docId={cur.id} baseText={cur.base.text} baseSha={cur.base.sha} open={edit} onClose={() => (edit = null)} />
   {/if}
-  <h1>{set.config.name}</h1>
-  <ul>
-    {#each set.documents as d (d.id)}
-      <li>
-        {titleOf(d.id)} <StatusChip def={null} id={statuses.get(d.id)!} />
-      </li>
-    {/each}
-  </ul>
-  {#if set.documents.length > 1}
-    <label>
-      Document
-      <select
-        value={cur.id}
-        oninput={(e) => {
-          window.location.hash = hashFor({ kind: "text", set: set.id, doc: e.currentTarget.value });
-        }}
-      >
-        {#each set.documents as d (d.id)}
-          <option value={d.id}>
-            {titleOf(d.id)}
-          </option>
+  <div class="workspace">
+    <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
+    <div>
+      {#if set.documents.length >= 2 && set.documents.length <= 4}
+        <div class="scroll-x doc-switch">
+          <Seg label="Document" name="doc" options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} bind:value={() => cur.id, showDoc} />
+        </div>
+      {:else if set.documents.length > 4}
+        <label class="field doc-switch">Document <select value={cur.id} oninput={(e) => showDoc(e.currentTarget.value)}>
+          {#each set.documents as d (d.id)}<option value={d.id}>{titleOf(d.id)}</option>{/each}
+        </select></label>
+      {/if}
+      <div class="head">
+        <p class="label">Adopted text</p>
+        <h1>{titleOf(cur.id)}</h1>
+        <p class="meta">{statusLine}</p>
+      </div>
+      <article class="doc">
+        {#each blocks as b, i (i)}
+          {#if b.kind === "heading"}
+            <div class="sec-head">
+              {#if b.level === 2}<h2 id={`h-${b.line}`} tabindex="-1">{b.text}</h2>
+              {:else}<h3 id={`h-${b.line}`} tabindex="-1">{b.text}</h3>{/if}
+              {#if touched.get(b.line)?.length}
+                <p class="note"><span class="label">Proposals</span>
+                  {#each touched.get(b.line)! as id (id)}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id })} title={titles.get(id)}>#{id}</a>{/each}
+                </p>
+              {/if}
+            </div>
+          {:else}
+            <p>{#each b.lines as l, k (k)}<span class="line">{l}</span>{/each}</p>
+          {/if}
         {/each}
-      </select>
-    </label>
-  {/if}
-  <h2>
-    {titleOf(cur.id)} <StatusChip def={null} id={statuses.get(cur.id)!} />
-  </h2>
-  {#each base.slice(bodyFrom) as line, i (i)}
-    {#if line.startsWith("### ")}
-      <div>
-        <h3 id={slug(line)}>{line.slice(4)}</h3>
-        {@render touchedBy(touched.get(cur.id)!.get(slug(line)) ?? [])}
-      </div>
-    {:else if line.startsWith("## ")}
-      <div>
-        <h2 id={slug(line)}>{line.slice(3)}</h2>
-        {@render touchedBy(touched.get(cur.id)!.get(slug(line)) ?? [])}
-      </div>
-    {:else}
-      <div>{line}</div>
-    {/if}
-  {/each}
+      </article>
+    </div>
+  </div>
+  <button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>
+  <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
 </main>
 
 <style>
-  main > label {
-    display: inline-block;
-    margin: var(--space-1) var(--space-2) var(--space-1) 0;
-  }
-  h2[id],
-  h3[id] {
-    scroll-margin-top: var(--space-2);
+  .doc-switch {
+    margin-bottom: var(--s-5);
   }
 </style>

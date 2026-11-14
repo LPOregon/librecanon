@@ -1,0 +1,115 @@
+import { describe, expect, it } from "vitest";
+import { textBlocks, tocOf, touchedHeadings } from "./outline";
+
+const DOC = [
+  "---",
+  "title: T",
+  "---",
+  "",
+  "# Bylaws",
+  "",
+  "## Article I – Name",
+  "",
+  "The name is X.",
+  "",
+  "## Article II – Members",
+  "",
+  "### Sec. 1. Classes",
+  "",
+  "There are two classes.",
+  "Each has dues.",
+  "",
+  "Second paragraph.",
+  "",
+  "### Sec. 2. Eligibility",
+  "",
+  "#### Not a heading",
+];
+
+describe("textBlocks", () => {
+  it("skips front matter and the title, groups lines into paragraphs, keeps each source line", () => {
+    expect(textBlocks(DOC)).toEqual([
+      { kind: "heading", level: 2, text: "Article I – Name", line: 6 },
+      { kind: "para", lines: ["The name is X."] },
+      { kind: "heading", level: 2, text: "Article II – Members", line: 10 },
+      { kind: "heading", level: 3, text: "Sec. 1. Classes", line: 12 },
+      { kind: "para", lines: ["There are two classes.", "Each has dues."] },
+      { kind: "para", lines: ["Second paragraph."] },
+      { kind: "heading", level: 3, text: "Sec. 2. Eligibility", line: 19 },
+      { kind: "para", lines: ["#### Not a heading"] },
+    ]);
+  });
+  it("a heading ends a paragraph even without a blank line", () => {
+    expect(textBlocks(["One.", "## A", "Two."])).toEqual([
+      { kind: "para", lines: ["One."] },
+      { kind: "heading", level: 2, text: "A", line: 1 },
+      { kind: "para", lines: ["Two."] },
+    ]);
+  });
+});
+
+describe("tocOf", () => {
+  it("nests sections under their article", () => {
+    expect(tocOf(textBlocks(DOC))).toEqual([
+      { line: 6, text: "Article I – Name", sections: [] },
+      {
+        line: 10,
+        text: "Article II – Members",
+        sections: [
+          { line: 12, text: "Sec. 1. Classes" },
+          { line: 19, text: "Sec. 2. Eligibility" },
+        ],
+      },
+    ]);
+  });
+  it("a section before any article is an entry of its own", () => {
+    expect(tocOf(textBlocks(["### Preamble", "Text.", "## Article I"]))).toEqual([
+      { line: 0, text: "Preamble", sections: [] },
+      { line: 2, text: "Article I", sections: [] },
+    ]);
+  });
+});
+
+describe("touchedHeadings", () => {
+  it("files each proposal under the nearest heading above its edit, once, in the order given", () => {
+    const m = touchedHeadings(DOC, [
+      ["7", [[14, 15, ["x"]], [15, 16, ["y"]]]],
+      ["2", [[8, 9, ["z"]], [17, 18, ["w"]]]],
+    ]);
+    expect([...m.entries()].sort((a, b) => a[0] - b[0])).toEqual([
+      [6, ["2"]],
+      [12, ["7", "2"]],
+    ]);
+  });
+  it("two headings with the same words stay apart", () => {
+    const lines = ["## A", "### Sec. 2. Eligibility", "one", "## B", "### Sec. 2. Eligibility", "two"];
+    const m = touchedHeadings(lines, [["9", [[5, 6, ["x"]]]]]);
+    expect([...m.entries()]).toEqual([[4, ["9"]]]);
+  });
+  it("an edit entirely above the first heading is not filed under it", () => {
+    expect(touchedHeadings(["Intro.", "## A", "Text."], [["1", [[0, 1, ["x"]]]]]).size).toBe(0);
+  });
+  it("replacing the first heading is filed under that heading", () => {
+    expect([...touchedHeadings(["## A", "Text."], [["3", [[0, 1, ["## B"]]]]])]).toEqual([[0, ["3"]]]);
+  });
+  it("deleting a section including its heading is not filed under the preceding section", () => {
+    const lines = ["## A", "### Section 1", "one", "### Section 2", "two"];
+    expect([...touchedHeadings(lines, [["10", [[3, 5, []]]]])]).toEqual([[3, ["10"]]]);
+  });
+  it("a replacement crossing sections marks each one, but excludes a heading at its end", () => {
+    const lines = ["## A", "### Section 1", "one", "### Section 2", "two", "### Section 3", "three"];
+    expect([...touchedHeadings(lines, [["5", [[2, 5, ["new"]]]]])]).toEqual([[1, ["5"]], [3, ["5"]]]);
+  });
+  it("insertions use the heading strictly before the boundary, including at EOF", () => {
+    const lines = ["## A", "one", "## B", "two"];
+    expect([...touchedHeadings(lines, [
+      ["1", [[2, 2, ["added"]]]],
+      ["2", [[4, 4, ["last"]]]],
+      ["3", [[0, 0, ["intro"]]]],
+    ])]).toEqual([[0, ["1"]], [2, ["2"]]]);
+  });
+  it("a range starting above the first heading still marks headings it replaces", () => {
+    const lines = ["Intro.", "## A", "Text.", "## B"];
+    expect([...touchedHeadings(lines, [["6", [[0, 3, []]]]])]).toEqual([[1, ["6"]]]);
+  });
+});
