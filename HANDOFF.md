@@ -1,16 +1,26 @@
 # Handoff — LibreCanon
 
-State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are done (slice 6 built and reviewed 2026-11-14); next is a fix plan for the two
-Combined defects (stale redline after an in-place selection change; a `## ` inside a conflicting side), then
-slice 7 (Text), whose plan is approved (see "Order of work"). Next broker design: edit and withdraw. The operator commits; agents never do.
-Design review 2026-11-14: the approved changes under "Specified, not built" are documentation
-only. They do not change the historical implementation/check results below.
-Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
+State at 2026-11-14. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are reported done
+(slice 6 built and reviewed 2026-11-14). The separate Combined prerequisite fixes are implemented
+and independently reviewed: build passed, 35 covering e2e tests passed, and browser captures at
+390/820/1440 in both themes recorded no page errors or horizontal overflow.
+Slice 7's prerequisite gate is cleared locally; its approved plan has not been implemented.
+Next broker design: edit and withdraw. The operator commits; agents never do.
+Design/reconciliation updates are documentation only, not implementation or verification evidence.
+Historical checks reported at the earlier close: `tsc` 0, unit/e2e green on a fresh build, fixtures
+regenerated with no diff. These do not establish that the known defects or untested workflows are fixed.
+
+Working-doc authority: SPEC defines product behavior/security; DESIGN defines appearance; this file
+records implementation and verification status. Approved plans define a bounded execution scope.
+Completed plans and their proposed test counts are historical, not current requirements or fresh proof.
+When requirements intentionally exceed the code, keep the gap explicit rather than weakening the spec.
 
 ## Where things stand
-- M1 (read-only) and M2 (committee work) are built and tested. The reader, the sandbox deploy and broker steps
-  1-3 have run against real GitHub and Cloudflare (sandbox only); write endpoints other than comment have not.
+- M1's initial read-only implementation and the existing M2 personal-token features are built;
+  M2 as currently specified is not complete. Broker coverage and end-to-end member workflows remain
+  partial. The reader, sandbox deploy and broker steps 1-3 have run against real GitHub and
+  Cloudflare (sandbox only); write endpoints other than comment have not been sandbox-probed.
 - The engine's deploy workflow (`.github/workflows/deploy.yml`) still builds the snapshot from the **seeds**
   (`tools/build_snapshot_local.py`). The reader (`app/src/core/read.ts`, SPEC §7; CI entry `npm run snapshot:api`)
   builds it from real PRs. Only the sandbox workflow runs it, and no screen calls it yet (live mode).
@@ -22,19 +32,22 @@ Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures
   passphrase mode, `core/cloudflare.ts` and the floor statuses are gone. **Before bumping the sandbox's
   `ENGINE_SHA`,** still to change in that repo: drop the workflow's `access/` copy step, and set
   `access:` in its `librecanon.yml` (`access: passphrase` now fails the reader).
-- After the reader: split LPO's data into private `LPOregon/librecanon-lpo`, replace the LPO fixtures with
-  public ones, rewrite the engine's history, make the engine public (free rulesets).
+- The engine/instance data split and public release belong to M5/1.0 after the intervening milestones
+  (SPEC §15), not immediately after the reader: move LPO's data into private `LPOregon/librecanon-lpo`,
+  replace LPO fixtures with public ones, rewrite the engine's history, then make it public.
 
 ## Order of work
 1. DONE: code cleanup to match the spec. DONE: threat-model redo (decisions below).
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
-   limits (SPEC §16). A cheaper model builds; Sonnet or Fable reviews; design questions go to Fable.
+   limits (SPEC §16). Use a suitable implementation model and an independent capable reviewer;
+   unresolved design decisions go to the operator.
 3. IN PROGRESS, alongside 2: UI overhaul (slices 0-6 reported done; 7-10 remain). Incorporate the
-   approved design changes as their core/Worker support is built. NEXT, before slice 7: a fix plan
-   for the two Combined defects in `Redline.svelte`/`core/redline.ts` (the stale redline after the
-   selection changes in place, a blocker before committee use; and a `## ` printed inside a
-   conflicting side). Reproduce each in a failing test first; reload is not a fix. Then slice 7
-   (Text): its plan `docs/superpowers/plans/2026-11-14-ui-slice-7-text.md` is approved (2026-11-14).
+   approved design changes as their core/Worker support is built. DONE before slice 7:
+   `docs/superpowers/plans/2026-11-14-combined-regressions.md`. Variant-bearing keys prevent reused
+   renderer items crossing edit/conflict or base/hunk shapes; conflict versions share the heading
+   renderer. The 35 passing covering e2e tests include genuine in-place selection changes and reverse
+   transitions. NEXT: slice 7 (Text), whose plan
+   `docs/superpowers/plans/2026-11-14-ui-slice-7-text.md` is approved and ready to start.
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 Development/adoption policy (decided 2026-11-14): take the work as far as practical independently,
@@ -49,8 +62,22 @@ wording as unbound. First use supplies user-value/usability evidence; no planned
 Review follow-through (2026-11-14; retained here so the separate review packet is disposable):
 - Observed Combined defect: changing `sel=4.0,4.1` to `sel=4.0,4.2` within the same page updated
   the selection/summary but left the old redline; `passageBlocks` threw on undefined `newLines`.
-  Reloading rendered the conflict correctly. Root cause is not established; do not treat reload
-  as a fix. Investigate `Redline.svelte` and `core/redline.ts`.
+  Reloading rendered the conflict correctly; root cause was not established at that observation.
+  Resolution and verification are recorded below; reload was not used as a fix.
+- Slice 7 prerequisite gate (Terra report, 2026-11-14): stopped before implementation. Conflict-side
+  lines still render directly as paragraphs (`app/src/Redline.svelte:167–168` at report time);
+  stale in-place selection is not established fixed, and the existing `page.goto` test does not
+  cover it. No files changed; no slice 7 tests, build or screenshots ran. This is a reported
+  prerequisite finding, not a fresh reproduction by this documentation reconciliation.
+- Combined prerequisite resolution (2026-11-14): `Redline.svelte` now includes each union variant
+  in piece/segment keys, preventing an existing variant-specific snippet receiving a different
+  shape through its reactive item getter. Conflict lines reuse `baseLine`, preserving headings,
+  blanks and paragraph styling. Build passed; 35 covering e2e tests passed, including same-page
+  edit→conflict→edit in Redline and Changes only, gap preservation, conflict headings, blanks,
+  Present and Clean. Independent production/test reviews found no blockers. Visual captures at
+  390/820/1440 in both themes reported no errors/overflow; images inspected. Evidence:
+  `/tmp/librecanon-combined-E6dH4s/`. No full-suite or sandbox claim; existing Proposals build
+  warnings remain. Both local slice-7 gates are cleared; slice 7 itself is still unimplemented.
 - Source-observed Update discrepancy: `core/edit/save.ts` `rebaseThenUpdate` obtains authorization
   headers but does not pass them to `core/api.ts` `updateBranch`; its writes have no authorization.
   No live failure was induced. Resolve and verify the actual request path.
@@ -272,12 +299,13 @@ The UI is rebuilt screen by screen. **`docs/design/DESIGN.md` is the authority**
 holds the tokens, `app/src/ui.css` the shared classes, `app/src/fonts.css` the two self-hosted fonts. Decisions:
 design quality outranks the slow-device concessions (SPEC §2, §8); LP colours in one `--brand-*` block; serif for
 rule text, sans for the interface; desktop, tablet and phone, no projector effort; layout and interaction are in
-scope, core logic is not.
+scope; core logic changes require the named, explicitly reviewed exceptions in an approved plan.
 
-Rules for the builder are DESIGN.md §12: plan first and wait; one slice then stop; screenshots at 390, 820 and
-1440 in both themes, **opened and looked at**, saved to the session scratchpad; tests, build and e2e; never
-commit. Execute a slice's plan inline in one session (no subagent per task: the slices are sequential and mostly
-one file). Plans live in `docs/superpowers/plans/`.
+Rules for the builder are DESIGN.md §12: obtain approval for a new plan; an instruction to execute
+an already-approved plan does not need another approval pause. Honor prerequisites; one slice then
+stop; screenshots at 390, 820 and 1440 in both themes, **opened and looked at**, saved to the scratchpad;
+tests, build and e2e; never commit. Execute a slice inline in one session (no subagent per task:
+the slices are sequential and mostly one file). Plans live in `docs/superpowers/plans/`.
 
 Done:
 0. Foundations. Fonts Latin-only, 149 KB woff2; contrast and 360px tests in `e2e/design.spec.ts`. Margin notes
@@ -296,9 +324,9 @@ Done:
    row indicator. Ticking rows updates the `selection` atom, so the nav's Combined count shows from this
    screen (it was a slice 1 gap). An amendment whose parent is hidden is promoted to a top-level row. One
    core touch: `articleToken` exported. 274 vitest, 48 e2e, JS 85 KB gz.
-   Open: the location label still reads "VII Sec. 4" where DESIGN §7 and the mockup say "Art. V §1"
-   (operator to decide; the short form means updating tests). Conflict counts wait for core (see
-   "Specified, not built").
+   Remaining implementation gap: the reported location label still reads "VII Sec. 4"; DESIGN §7
+   requires the short "Art. V §1" form. Convert it with the corresponding behavior-based tests;
+   this is not a pending naming decision. Conflict counts wait for core (see "Specified, not built").
 4. Redline (2026-11-13). One inline paragraph per changed passage (struck before added), margin notes with id
    links (`linkFor`), blank slots drawn from `[[name]]` markers via `diffWithBlanks` in `core/redline.ts`
    (never by searching for picked values), `.conflict` blocks with per-version Drop, gaps in changes-only
@@ -329,8 +357,12 @@ Done:
    review: the rewrite had dropped the Editor's `prNumber` (now restored, with a test); Changes shows changed
    passages only. 351 vitest, 95 e2e, JS 92 KB gz (budget 100).
 
+
 To build, in order:
-7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
+7. **Text:** approved, review-corrected plan, not implemented. Its 12 embedded unit checks and
+   three snapshot assertions passed during plan verification. The Combined prerequisite fixes now
+   have passing build/covering e2e evidence and independent review; slice 7 is ready to begin.
+8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
 
@@ -342,8 +374,9 @@ Review: the operator looks at each slice in the browser. A design question the g
 user; the answer is written into DESIGN.md, and `ui.css`/`design.html` are updated with it.
 
 ## Specified, not built
-Spec and guide are written; **no code reads any of it yet**, and the fixtures and both snapshot builders are
-unchanged.
+The following approved capabilities or extensions remain pending unless a bullet explicitly identifies
+a built subset. Existing features in the historical slice notes remain built; that is not proof that
+their later extensions, format migrations, app wiring or sandbox validation are complete.
 - Unattended engine updates (SPEC §15, §20; decided 2026-11-14): the instance's scheduled job takes the
   engine's latest stable release after a wait (7 days; 14 with a data-format step; security fixes at
   once), and commits the new pin only after the new engine builds and deploys. No admin approval and no
@@ -393,7 +426,8 @@ unchanged.
   reconsideration, never a generic reset. Enforce in the Worker and personal-token UI.
   This replaces the earlier rule permitting free author edits until the first outcome.
 - Alternatives: a `condition:` line, displayed only; recommending several alternatives is allowed.
-- `report_order` in the set's `config.yml`, set by the chair by hand; no automatic ordering.
+- `report_order` in the set's `config.yml`, set manually by the chair through Proposals › Set report
+  order (drag or move up/down, then Save); no inferred order by proposal kind, size or report number.
 - Minority reports: on by default, `allowed: false` bars them, per-set override, own section in the report;
   `min_signers` per organization in `librecanon.yml` (LPO's bylaws are silent, so 1 by RONR); entry in the
   editor, display on the proposal page.
@@ -490,18 +524,19 @@ Also decided:
   availability first (SPEC §10, §16).
 - Before 1.0: a workflow flagging commits to `main`, members-file changes and status markers not made by the App
   (SPEC §20).
-- Ready now (Sonnet): link policy treats any link that resolves off-origin as external (`//`, `/\`, `\\`); deploy
-  workflow queues instead of cancelling; editor drafts follow "Remember this device" and clear on Leave.
+- Queued hardening; completion is not established here: treat links resolving off-origin as external
+  (`//`, `/\`, `\\`); queue deploy workflows instead of cancelling; make editor drafts follow
+  "Remember this device" and clear on Leave.
 - After the broker is feature-complete: Grim Prompter change review against this model.
 
 ## Traps
-- `ui.css` is global, so its class names (`.row`, `.conflict`, `.chip`, `.label`, `.meta`, `.id`, `.note`, `.gap`,
-  `.title`, `.status` ...) hit any unconverted screen that uses the same name. `Redline.svelte`'s old conflict
-  class is renamed `old-conflict` until slice 4 (Proposals' `old-row` is gone since slice 3). Before adding a class to `ui.css`,
-  grep the unconverted screens for it.
+- `ui.css` is global, so shared classes (`.row`, `.conflict`, `.chip`, `.label`, `.meta`, `.id`,
+  `.note`, `.gap`, `.title`, `.status` ...) can hit unconverted screens. Check those screens before
+  adding a rule. Temporary `old-*` names in completed slice notes are historical migration details,
+  not instructions to reintroduce obsolete classes.
 - Svelte `{@const x = $store}` does NOT subscribe; use `$derived($store)`.
 - `npm run typecheck | tail` masks failures; check the real exit code (`set -o pipefail`).
 - vite preview holds its port; kill it before Playwright runs. e2e runs the built app: rebuild first.
 - `pull_request_target` workflows must pin `ref: main`; never check out PR code.
 - The CSP allowlist lives in three places: `app/index.html`, SPEC §10, SPEC §20.
-- Browser storage keys are `librecanon/…` (renamed from `bylaws-broker/…`; nothing was deployed).
+- Browser storage keys are `librecanon/…` (renamed from `bylaws-broker/…`).

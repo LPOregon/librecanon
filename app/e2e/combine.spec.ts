@@ -31,6 +31,34 @@ test("conflict block versions and drop", async ({ page }) => {
   await expect(page).toHaveURL(/sel=(4\.0|4\.2)$/);
 });
 
+for (const view of ["Redline", "Changes only"]) {
+  test(`${view}: same-page selection changes edit to conflict and back`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto("/#/lpo/combine?sel=4.0,4.1");
+    await page.getByText(view, { exact: true }).click();
+    const selected = (id: string) => rail(page).getByRole("checkbox", { name: `Select #${id}`, exact: true });
+    const blank = page.getByRole("combobox", { name: /Minimum registered members/ });
+    await expect(blank).toBeVisible();
+    await selected("4.2").check();
+    await selected("4.1").uncheck();
+    await expect(page).toHaveURL(/sel=4\.0,4\.2$/);
+    await expect(selected("4.0")).toBeChecked();
+    await expect(selected("4.2")).toBeChecked();
+    await expect(selected("4.1")).not.toBeChecked();
+    const conflict = page.locator(".doc .conflict");
+    await expect(conflict).toContainText("registered in attendance");
+    await expect(conflict).toContainText("forty-five days");
+    await expect(blank).toHaveCount(0);
+    await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
+    await expect(page).toHaveURL(/sel=4\.0$/);
+    await expect(selected("4.2")).not.toBeChecked();
+    await expect(conflict).toHaveCount(0);
+    await expect(page.locator(".doc .hunk ins")).toHaveText(["all", "offices"]);
+    expect(errors).toEqual([]);
+  });
+}
+
 test("gap button collapses and expands unchanged sections", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2,3");
   await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
@@ -45,9 +73,10 @@ test("gap button collapses and expands unchanged sections", async ({ page }) => 
 
 test("gap stays expanded when the selection changes", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2,3");
-  await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
+  await page.getByText("Changes only", { exact: true }).click();
   await page.locator(".doc button.gap").click();
-  await page.goto("/#/lpo/combine?sel=2,3,4.1");
+  await rail(page).getByRole("checkbox", { name: "Select #4.1", exact: true }).check();
+  await expect(page).toHaveURL(/sel=2,3,4\.1$/);
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toBeVisible();
 });
 

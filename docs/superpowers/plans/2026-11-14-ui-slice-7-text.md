@@ -10,7 +10,9 @@
 
 **Spec:** `docs/design/DESIGN.md` §2 (hard rules), §4 (type), §7 (Document `.doc`, Panel/rail, Sheet, Segmented control, Field), §8 intro (context labels) and §8 Text, §10 (writing), §11 (never), §12 (builder method and review checklist); SPEC §8 item 4; `app/design.html` section `#combined` (the rail and `.doc` this screen copies; there is no Text specimen until Task 3 adds one); `HANDOFF.md` "UI overhaul".
 
-**Status:** Approved 2026-11-14: the six questions at the end were accepted as recommended, with one change to the sixth (the two Combined defects are fixed in their own plan BEFORE this slice is built, not after). None of its e2e test code was run, so the builder may correct a selector or test data that does not match the fixture, but must list each correction and may not change what an assertion means.
+**Status:** Approved 2026-11-14; **ready to begin, not implemented**. Terra originally stopped at the Combined prerequisite gate; those fixes have since passed build, 35 covering e2e tests and independent review under `2026-11-14-combined-regressions.md`. No slice 7 implementation files changed and no slice 7 app tests, build or screenshots ran. The twelve embedded unit examples and three snapshot attribution assertions were checked during plan revision, not as app verification. None of this plan's e2e code was run, so the builder may correct a selector or test data that does not match the fixture, but must list each correction and may not change what an assertion means.
+
+**Review correction (2026-11-14):** Task 2 now attributes replaced/deleted headings to themselves and includes every section intersected by a replacement/deletion. Insertions at a heading boundary still belong to the preceding section. Task 1 replaces the test that preserved the omission, adds five boundary cases, and checks the national fixture's deleted sections in the existing margin e2e test. This changes only the planned `outline.ts`; `compute.articlesTouched` and procedure rules remain untouched.
 
 ## Global Constraints
 
@@ -31,7 +33,7 @@
 - Role gating is slice 9. This screen shows the same things to everyone, as today.
 - `Editor.svelte` and `EditPopover.svelte` are slice 8: untouched, opened exactly as today. The Editor still appears inline at the top of the page, above the layout; slice 8 makes it a sheet.
 - `Redline.svelte`, `Seg.svelte`, `Sheet.svelte`, `Popover.svelte`, `App.svelte` and `core/route.ts` are untouched.
-- Not built here (see the open questions): the find-in-text field, a per-section anchor link, hanging section numbers, flowing paragraphs, and HANDOFF's two Combined/Redline defects (a `## ` inside a conflicting side; the stale redline after changing `sel=`).
+- Not built here (see the settled decisions): the find-in-text field, a per-section anchor link, hanging section numbers, flowing paragraphs, and HANDOFF's two Combined/Redline defects (a `## ` inside a conflicting side; the stale redline after changing `sel=`).
 
 ## Judgement calls (decided here; the implementer does not revisit)
 
@@ -44,8 +46,8 @@
    Other documents' status shows when you switch to them.
 4. **Body.** `core/outline.ts` `textBlocks(base)`: front matter and the `# ` title line are skipped (today the title line printed as a plain line under the title), `## ` lines are `h2`, `### ` lines are `h3`, and each run of other non-blank lines is one `<p>` holding **one `<span class="line">` per source line**, displayed as a block. This keeps one sentence per line on screen and, more importantly, keeps the line breaks in a text selection: the Editor matches a quote to the document line by line (`core/edit/split.ts` `editedDocLines`), and a flowing paragraph would turn a two-sentence selection into one line that matches nothing. Checked in Chromium while planning: block spans give `"a\nb"`, inline text gives `"a b"`, separate `<p>`s give `"a\n\nb"` (which ends the match after the first line).
 5. **Headings** are `<h2 id="h-<line>" tabindex="-1">` / `<h3 …>` where `<line>` is the heading's 0-based line in the document. Ids by line are unique (slugs are not: LPO has "Sec. 2. Eligibility" in Articles VI and IX). Nothing links to the old slug ids (the hash is the route). `tabindex="-1"` lets the contents move focus to the heading. No `scroll-margin-top` on headings: `html`'s `scroll-padding-top` already clears the top bar and this screen has no sticky toolbar. Today's `scroll-margin-top: var(--space-2)` rule is deleted.
-6. **Margin notes.** Every heading sits in `div.sec-head`. When open proposals touch it (`touchedHeadings`, judgement 11), the heading is followed by `<p class="note"><span class="label">Proposals</span>` and one `<a class="id" href="#/<set>/p/<id>" title="<proposal title>">#<id></a>` per id. At ≥ 52rem of document width the note sits in a 15rem margin column beside the heading, on its baseline (the hunk notes' rule); narrower, it is a line under the heading. No note when nothing touches the section. Today's "touched by" sentence and its `IdChip` links go.
-7. **Proposals that count** for judgements 3 and 6: open ones only. Today every proposal in the snapshot counted, so a withdrawn or a closed one still showed as touching the text (open question 2).
+6. **Margin notes.** Every heading sits in `div.sec-head`. When open proposals touch it (`touchedHeadings`, Task 2), the heading is followed by `<p class="note"><span class="label">Proposals</span>` and one `<a class="id" href="#/<set>/p/<id>" title="<proposal title>">#<id></a>` per id. A replacement/deletion touches every heading-delimited section intersecting its half-open base range `[i1, i2)`, including a heading at `i1`, but not one at `i2`. An insertion (`i1 === i2`) belongs to the nearest heading strictly before it; edits entirely above the first heading have no note. These are display-only locations, not changes to procedure classification. At ≥ 52rem of document width the note sits in a 15rem margin column beside the heading, on its baseline (the hunk notes' rule); narrower, it is a line under the heading. No note when nothing touches the section. Today's "touched by" sentence and its `IdChip` links go.
+7. **Proposals that count** for judgements 3 and 6: open ones only. Today every proposal in the snapshot counted, so a withdrawn or a closed one still showed as touching the text (settled decision 2).
 8. **Layout.** `div.workspace`: `nav.rail.no-print aria-label="Contents"` then a `div` holding the switch, the head and `article.doc`. Below 48rem the rail is hidden by the existing `.workspace > .rail` rule and a fixed `button.btn.sel-btn.no-print` "Contents" opens `Sheet title="Contents"` with the same contents body. The Editor and `EditPopover` stay first inside `<main>`, before the workspace, exactly as today.
 9. **Contents body** (one snippet, drawn in the rail and in the sheet): `div.rail-body > div.rail-list`; in the rail only, first a `div.label` with `<span>Contents</span>`. Then `ol.toc`: one `li` per article (`tocOf`) holding a `button type="button"` with the article's heading text; under the **open** article (the one containing the current heading) an `ol` of its sections as buttons. Other articles show no sections. With no headings at all: `<p class="meta">This document has no headings.</p>` in place of the list. Buttons wrap long text; nothing truncates.
 10. **Current section.** `current` is the line of the heading the reader is in, or −1 above the first. A heading is current once its top reaches the landing line: `html`'s scroll padding plus that heading's own scroll margin, plus 1 px (Combined's `track`, the same line `scrollIntoView` lands on; slice 5's review found a double-counted bar when this was guessed). At the bottom of the page `current` does not change, because a short last section can never reach the landing line; this keeps the entry the reader clicked. The marked entry has `aria-current="location"` and the gold bar; only that one entry is marked (an article's button is not marked while one of its sections is current). Scroll and resize listeners, as in Combined; no `IntersectionObserver` (open question 3).
@@ -90,6 +92,7 @@ Other specs that visit the Text route, checked against the new markup (no change
 - Clicking a contents entry lands its heading on the landing line and marks that same entry, including near the end of the page (Task 1 "contents:" tests). No timer anywhere.
 - One document, several, five or more: each has its switch (Task 1 "document switch" tests).
 - 360 px: no sideways scroll with two long document titles (design.spec route added).
+- Replacing/deleting a heading marks that heading, not the preceding section; a range crossing section boundaries marks each section it intersects. National #10 appears under Section 3, and #8 under Section 4 (Task 1 unit boundary cases and the margin e2e test).
 
 ---
 
@@ -97,7 +100,7 @@ Other specs that visit the Text route, checked against the new markup (no change
 
 **Files:** `app/src/core/outline.test.ts` (create), `app/e2e/bylaws.spec.ts`, `app/e2e/design.spec.ts`
 
-- [ ] **Step 1: unit tests for `core/outline.ts`.** Create `app/src/core/outline.test.ts`. These seven cases were run while planning against the Task 2 code and pass.
+- [ ] **Step 1: unit tests for `core/outline.ts`.** Create `app/src/core/outline.test.ts`. These twelve cases cover rendering, contents nesting, and attribution, including replacement/deletion ranges and insertion boundaries.
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -188,8 +191,31 @@ describe("touchedHeadings", () => {
     const m = touchedHeadings(lines, [["9", [[5, 6, ["x"]]]]]);
     expect([...m.entries()]).toEqual([[4, ["9"]]]);
   });
-  it("an edit above the first heading, or replacing it, is not filed under it", () => {
-    expect(touchedHeadings(["Intro.", "## A", "Text."], [["1", [[0, 1, ["x"]]]], ["3", [[1, 2, ["## B"]]]]]).size).toBe(0);
+  it("an edit entirely above the first heading is not filed under it", () => {
+    expect(touchedHeadings(["Intro.", "## A", "Text."], [["1", [[0, 1, ["x"]]]]]).size).toBe(0);
+  });
+  it("replacing the first heading is filed under that heading", () => {
+    expect([...touchedHeadings(["## A", "Text."], [["3", [[0, 1, ["## B"]]]]])]).toEqual([[0, ["3"]]]);
+  });
+  it("deleting a section including its heading is not filed under the preceding section", () => {
+    const lines = ["## A", "### Section 1", "one", "### Section 2", "two"];
+    expect([...touchedHeadings(lines, [["10", [[3, 5, []]]]])]).toEqual([[3, ["10"]]]);
+  });
+  it("a replacement crossing sections marks each one, but excludes a heading at its end", () => {
+    const lines = ["## A", "### Section 1", "one", "### Section 2", "two", "### Section 3", "three"];
+    expect([...touchedHeadings(lines, [["5", [[2, 5, ["new"]]]]])]).toEqual([[1, ["5"]], [3, ["5"]]]);
+  });
+  it("insertions use the heading strictly before the boundary, including at EOF", () => {
+    const lines = ["## A", "one", "## B", "two"];
+    expect([...touchedHeadings(lines, [
+      ["1", [[2, 2, ["added"]]]],
+      ["2", [[4, 4, ["last"]]]],
+      ["3", [[0, 0, ["intro"]]]],
+    ])]).toEqual([[0, ["1"]], [2, ["2"]]]);
+  });
+  it("a range starting above the first heading still marks headings it replaces", () => {
+    const lines = ["Intro.", "## A", "Text.", "## B"];
+    expect([...touchedHeadings(lines, [["6", [[0, 3, []]]]])]).toEqual([[1, ["6"]]]);
   });
 });
 ```
@@ -235,6 +261,10 @@ test("the margin lists the open proposals touching each section", async ({ page 
   await expect(links.nth(1)).toHaveAttribute("title", /notice of all board meetings/i);
   await expect(secHead(page, "Article XI – Nominating Conventions").locator(".note").getByRole("link")).toHaveText(["#3", "#4.0", "#4.1", "#4.2", "#6"]);
   await expect(secHead(page, "Article I – Name").locator(".note")).toHaveCount(0);
+  await page.goto("/#/lp-national/text/special-rules");
+  await expect(secHead(page, "Section 2").locator(".note").getByRole("link")).toHaveText(["#4", "#8"]);
+  await expect(secHead(page, "Section 3").locator(".note").getByRole("link")).toHaveText(["#10", "#11"]);
+  await expect(secHead(page, "Section 4").locator(".note").getByRole("link")).toHaveText(["#8", "#9"]);
 });
 
 test("closed proposals leave the margin and the count", async ({ page }) => {
@@ -422,7 +452,7 @@ Notes for the builder, each a place where this plan could not run the code; if o
 
 **Produces:** `type TextBlock`, `type TocEntry`, `textBlocks(lines: string[]): TextBlock[]`, `tocOf(blocks: TextBlock[]): TocEntry[]`, `touchedHeadings(lines: string[], edits: Array<[id: string, edits: Edit[]]>): Map<number, string[]>`.
 
-- [ ] **Step 1: create the file** with exactly this code (it is what passed the Task 1 unit tests while planning):
+- [ ] **Step 1: create the file** with exactly this code. The attribution contract is the corrected display-only rule in judgement 6, not `compute.articlesTouched`'s preceding-line scan:
 
 ```ts
 // The Text screen's reading of a document: the blocks it draws, its table of contents, and
@@ -476,13 +506,13 @@ export function tocOf(blocks: TextBlock[]): TocEntry[] {
   return out;
 }
 
-/** Proposal ids by the heading line their edits fall under: the nearest `## `/`### ` line above each
- *  edit's start (the scan of `compute.articlesTouched`). Edits above the first heading are not listed.
- *  Ids keep the order given, once per heading. */
+/** Proposal ids by heading line. Replacements/deletions touch every section intersected by
+ *  [i1, i2), including a heading at i1; insertions use the heading strictly before i1.
+ *  Edits entirely above the first heading are not listed. Ids keep the order given, once per heading. */
 export function touchedHeadings(lines: string[], edits: Array<[id: string, edits: Edit[]]>): Map<number, string[]> {
   const out = new Map<number, string[]>();
   for (const [id, list] of edits) {
-    for (const [i1] of list) {
+    for (const [i1, i2] of list) {
       let head = -1;
       for (let n = i1 - 1; n >= 0; n--) {
         if (lines[n]!.startsWith("## ") || lines[n]!.startsWith("### ")) {
@@ -490,17 +520,21 @@ export function touchedHeadings(lines: string[], edits: Array<[id: string, edits
           break;
         }
       }
-      if (head < 0) continue;
-      const ids = out.get(head) ?? [];
-      if (!ids.includes(id)) ids.push(id);
-      out.set(head, ids);
+      for (let n = i1; n < Math.max(i1 + 1, i2); n++) {
+        if (n < i2 && HEADING.test(lines[n]!)) head = n;
+        else if (n !== i1) continue;
+        if (head < 0) continue;
+        const ids = out.get(head) ?? [];
+        if (!ids.includes(id)) ids.push(id);
+        out.set(head, ids);
+      }
     }
   }
   return out;
 }
 ```
 
-- [ ] **Step 2:** `npm --prefix app test; echo "exit $?"`: 358 passing (351 + 7). `npm --prefix app run typecheck; echo "exit $?"`: 0.
+- [ ] **Step 2:** `npm --prefix app test; echo "exit $?"`: 363 passing (351 + 12). `npm --prefix app run typecheck; echo "exit $?"`: 0.
 
 ### Task 3: `ui.css` and `design.html`
 
@@ -768,7 +802,7 @@ The `.toc button` rule sits after the old `button:not([class])` rule at the top 
   Write the `span.line`s with no whitespace between them (as above), so the selection text is exactly the lines joined by `\n`.
 
 - [ ] **Step 3: scoped `<style>`:** delete the two old rules. Add only `.doc-switch { margin-bottom: var(--s-5); }`. Nothing else.
-- [ ] **Step 4:** `npm --prefix app test; echo "exit $?"`, `npm --prefix app run typecheck; echo "exit $?"`, `npm --prefix app run build; echo "exit $?"`, `pkill -f "vite preview"; npm --prefix app run e2e; echo "exit $?"`. Expected: 358 unit; e2e 95 − 1 (old bylaws test, replaced) + 17 (bylaws.spec) + 1 (360 px route) = 112; all exit 0.
+- [ ] **Step 4:** `npm --prefix app test; echo "exit $?"`, `npm --prefix app run typecheck; echo "exit $?"`, `npm --prefix app run build; echo "exit $?"`, `pkill -f "vite preview"; npm --prefix app run e2e; echo "exit $?"`. Expected: 363 unit; e2e 95 − 1 (old bylaws test, replaced) + 17 (bylaws.spec) + 1 (360 px route) = 112; all exit 0.
 
 ### Task 5: Screenshots, comparison, report
 
@@ -787,13 +821,15 @@ The `.toc button` rule sits after the old `button:not([class])` rule at the top 
 - [ ] **Step 3: keyboard:** tab order is rail, then the switch, then the document's links; Enter on an entry moves focus to its heading; Esc closes the sheet and focus returns to the Contents button; the focus ring shows on entries and headings.
 - [ ] **Step 4: report,** in the slice 5 report's eight sections: files changed; tests (changed, added, counts); gzip sizes of JS and CSS before and after (budget: JS 100 KB); screenshot paths; mockup comparison; deviations and questions; suggested DESIGN/HANDOFF wording (not applied); verification with exit codes. For every deviation give the cause you found, not only the change you made.
 
-## Settled by the operator (2026-11-14): accepted as recommended below; do not raise again
+## Settled by the operator (2026-11-14)
 
-Question 6 is settled differently from its recommendation: the two Combined defects get their own fix plan and are fixed before this slice is built. This slice still does not touch `Redline.svelte` or `core/redline.ts`.
+All six decisions are accepted; no further approval is pending. These are current constraints,
+not open questions or instructions to restore superseded DESIGN wording.
 
-1. **One sentence per line instead of flowing paragraphs.** DESIGN §7 `.doc` says lines "render as flowing paragraphs". On this screen that breaks highlight-to-edit for any selection longer than one sentence: the Editor matches a quote line by line, and a flowing paragraph hands it the sentences joined by spaces. If accepted, the plan draws each sentence on its own line, paragraphs spaced apart (judgement 4), and DESIGN §7 gets a note. Recommendation: accept now and revisit in slice 8, because flowing text needs the Editor's quote matching changed (core) and slice 8 rebuilds that path anyway.
-2. **Only open proposals count.** Today a withdrawn or closed proposal still shows as touching the text and counts in the merge status. If accepted, the margin and the status line use open proposals only (judgement 7). Recommendation: accept, because a closed proposal no longer proposes anything for this text.
-3. **"Where am I" by scroll position, not `IntersectionObserver`.** DESIGN §8 names `IntersectionObserver`. The plan uses Combined's landing-line check (judgement 10) and keeps the marker still at the bottom of the page. If accepted, DESIGN §8's wording changes to "as you scroll". Recommendation: accept, because one method for both screens is the one slice 5's review already corrected, and it is tested here to the pixel.
-4. **Find-in-text field.** DESIGN §8 allows one; nothing in the code does it. If accepted, it is dropped from DESIGN rather than built later. Recommendation: drop it, because the whole document is in the page, so the browser's own Find (desktop and phone) already finds any word.
-5. **Section anchor links and hanging section numbers** (DESIGN §4, §7 `.doc`; SPEC §8 "section anchors"). A shareable link to a section needs a route form for it (`#/<set>/text/<doc>?at=…`; `parseHash` already ignores the query here), and hanging numbers need each instance's numbering pattern ("Sec. 1.", "Section 1", "Rule 8"). If accepted, both stay out of this slice and Combined's headings stay as they are too. Recommendation: accept, and schedule the anchor link as a small later slice with its route test, because members will want to send a link to "Article VII §5"; drop hanging numbers, because guessing a numbering format would be instance-specific code in the engine.
-6. **HANDOFF's two Combined defects** (a `## ` inside a conflicting side, marked "for slice 7"; and the stale redline after `sel=` changes). Both live in `Redline.svelte`/`core/redline.ts`, which this slice does not touch. If accepted, they become one small fix plan of their own before slice 8. Recommendation: accept, because mixing a root-cause investigation into a layout slice is how the 800 ms timer happened.
+1. **One sentence per visible line.** Text preserves source-line breaks so a multi-sentence selection matches the Editor's quote line by line. Flowing paragraphs require the selection/edit path to support them first; revisit that in slice 8, not this slice.
+2. **Only open proposals count.** The margin and document status line exclude withdrawn and closed proposals.
+3. **Current section by scroll position.** Use Combined's landing-line method, not `IntersectionObserver`, and preserve the chosen entry at the bottom of the page.
+4. **No find-in-text field.** The whole document is present, so use the browser's native Find rather than adding an app control.
+5. **Section links and numbering.** Shareable section links remain a later route-backed slice, outside slice 7. Hanging numbers are dropped: retain each organization's numbering in its heading text rather than guessing a numbering pattern. Combined's headings remain inline too.
+6. **Combined defects are prerequisites.** Fix the stale redline after an in-place selection change and raw `## ` inside a conflicting side in their own plan **before slice 7**, not before slice 8. This slice still does not modify `Redline.svelte` or `core/redline.ts`; report the prerequisite gate if either fix lacks the required regression evidence.
+

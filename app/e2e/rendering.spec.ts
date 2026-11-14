@@ -1,4 +1,60 @@
 import { expect, test } from "@playwright/test";
+import { lpo, patch, proposal } from "./helpers";
+
+for (const view of ["Redline", "Changes only"]) {
+  test(`${view}: conflict versions share semantic headings and blank rendering`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let baseWording = "";
+    await patch(page, (json) => {
+      const range = proposal(json, "4.0").edits.bylaws[0].slice(0, 2);
+      baseWording = lpo(json).documents.find((d: { id: string }) => d.id === "bylaws")
+        .base.text.split("\n").slice(...range).join("\n");
+      proposal(json, "4.0").edits.bylaws = [[...range, [
+        "## Attendance eligibility", "", "### Registered members",
+        "Attendance requires [[X]] registered members.",
+      ]]];
+      proposal(json, "4.0").blanks = { X: { label: "Attendance minimum", candidates: ["12"] } };
+      proposal(json, "4.2").edits.bylaws = [[...range, [
+        "## Seasoning eligibility", "", "### Seasoned members",
+        "Members must register forty-five days before the convention.",
+      ]]];
+    });
+    await page.goto("/#/lpo/combine?sel=4.0,4.2");
+    await page.getByText(view, { exact: true }).click();
+    const conflict = page.locator(".doc .conflict");
+    const attendance = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.0", exact: true }) });
+    const seasoning = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.2", exact: true }) });
+    await expect(attendance.getByRole("heading", { level: 2, name: "Attendance eligibility", exact: true })).toBeVisible();
+    await expect(attendance.getByRole("heading", { level: 3, name: "Registered members", exact: true })).toBeVisible();
+    await expect(seasoning.getByRole("heading", { level: 2, name: "Seasoning eligibility", exact: true })).toBeVisible();
+    await expect(seasoning.getByRole("heading", { level: 3, name: "Seasoned members", exact: true })).toBeVisible();
+    await expect(attendance.getByText("Attendance requires X registered members.", { exact: true })).toBeVisible();
+    await expect(attendance.locator(".blank.is-empty")).toHaveText("X");
+    await expect(seasoning.getByText("Members must register forty-five days before the convention.", { exact: true })).toBeVisible();
+    await expect(conflict.getByText(/^#{2,3} /)).toHaveCount(0);
+    await expect(attendance.getByRole("link", { name: "#4.0", exact: true })).toHaveAttribute("href", "#/lpo/p/4.0");
+    await expect(seasoning.getByRole("link", { name: "#4.2", exact: true })).toHaveAttribute("href", "#/lpo/p/4.2");
+    await expect(page.getByRole("combobox", { name: "Attendance minimum", exact: true })).toHaveValue("");
+    await page.getByRole("combobox", { name: "Attendance minimum", exact: true }).selectOption("12");
+    await expect(attendance.getByText("Attendance requires 12 registered members.", { exact: true })).toBeVisible();
+    await expect(attendance.locator(".blank")).toHaveText("12");
+    await page.getByRole("button", { name: "Present", exact: true }).click();
+    await expect(conflict.getByRole("heading", { level: 2, name: "Attendance eligibility", exact: true })).toBeVisible();
+    await expect(conflict.getByRole("heading", { level: 3, name: "Seasoned members", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Exit present", exact: true }).click();
+    await page.getByText("Clean", { exact: true }).click();
+    await expect(page.locator(".doc")).toContainText(baseWording);
+    await expect(page.locator(".doc")).not.toContainText("Attendance eligibility");
+    await expect(page.locator(".doc")).not.toContainText("Seasoning eligibility");
+    await page.getByText(view, { exact: true }).click();
+    await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
+    await expect(page).toHaveURL(/sel=4\.0&/);
+    await expect(conflict).toHaveCount(0);
+    await expect(page.locator(".doc").getByRole("heading", { level: 2, name: "Attendance eligibility", exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
 
 // A PR body carrying raw HTML and a dangerous-scheme link must render as
 // inert text: no elements, no href, nothing executed (§10, §20).

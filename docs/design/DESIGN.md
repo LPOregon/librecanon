@@ -1,8 +1,8 @@
 # LibreCanon design guide
 
-The authority for how LibreCanon looks and behaves. SPEC §8 says what each screen contains;
-this file says how it is drawn. If the two disagree about appearance, this file wins; about
-content or behaviour, SPEC wins.
+The authority for LibreCanon's appearance. SPEC defines content, behavior and security; this
+file defines how those requirements are drawn. SPEC wins on content or behavior; this file
+wins on appearance. HANDOFF.md records what is built and verified, not additional requirements.
 
 **Read this whole file before touching any `.svelte` or `.css` file.** Then open
 `app/design.html` (`npm --prefix app run dev`, then `/design.html`): it is the working
@@ -47,11 +47,13 @@ These stay, whatever else relaxes:
 
 - Plain CSS and semantic HTML. No CSS framework, no component library, no icon font, no
   animation library, no CSS-in-JS.
-- Core (`app/src/core/`) never imports Svelte or CSS. This work touches screens and
-  components only; a design change that seems to need a core change is a question for the reviewer.
+- Core (`app/src/core/`) never imports Svelte or CSS. UI slices normally touch screens and
+  components only. A core change requires an explicitly reviewed exception naming its scope in
+  the approved slice plan; that exception does not authorize unrelated core work.
 - Never render raw HTML from PR bodies or comments; Markdown goes through `Markdown.svelte` only.
-- No third-party requests at runtime: fonts are self-hosted, the CSP in `app/index.html` does
-  not change.
+- No third-party scripts, fonts, CDNs or other UI assets at runtime: fonts are self-hosted and
+  the CSP in `app/index.html` does not change. This does not prohibit the GitHub API requests
+  explicitly permitted by SPEC §10 in `personal-token` mode.
 - Colour is never the only signal. Insertions are underlined, deletions struck through,
   conflicts carry a word and an icon, status is always text.
 - Text contrast at least 4.5:1 (3:1 for text 24 px and larger and for control outlines), in both themes.
@@ -181,8 +183,8 @@ Rules:
   `text-wrap: pretty` on paragraphs, `text-wrap: balance` on headings.
 - Use real typographic characters in interface copy: “ ” ’ – − × …. Ids print as `#4.2`.
 - Numbers that line up in a column use `tabular-nums`.
-- Hanging section numbers: in `.doc`, a section's number sits in the left gutter at ≥ 48rem
-  container width so the text block keeps a clean left edge (see `design.html`).
+- Keep section numbers in their source heading text. Do not infer an organization's numbering
+  pattern to draw hanging numbers (decided 2026-11-14; Text and Combined headings stay inline).
 
 ## 5. Space, shape, depth
 
@@ -306,8 +308,8 @@ the whole row where a row is selectable.
 
 - Grid: check (44 px hit area) | id (3.5rem) | title + meta | status | indicators.
   The id is plain text; the title is the row's one link to the proposal.
-  Exception, the compact rail row (Combine, Text): the id is the link and the title is plain one-line
-  text with a `title` tooltip, because the title truncates and the id never does.
+  Exception, the compact proposal rail row (Combined): the id is the link and the title is plain
+  one-line text with a `title` tooltip, because the title truncates and the id never does.
 - Title: serif 600 `--t-body`→`18px`, `--ink`, a link; wraps to at most two lines.
 - Meta line: sans `--t-small` `--ink-2`, items joined by “ · ”. Location first (Art./§ or
   plank), then proposer, then relations (“amends #4”, “alternative to #7”), then procedure
@@ -326,9 +328,10 @@ phone nav) once anything is selected: “3 selected · #2 #4.2 #9” + Clear (pl
 proposals” (primary). It slides up when the first item is selected. This is the screen's one gold button.
 
 **Document `.doc`**: the rule text container. Serif `--t-read`, `--measure`, headings in serif
-600; article headings get `--s-7` above and a hairline; section numbers hang (section 4);
-each section has an anchor link that appears on hover/focus. Lines keep one sentence per line
-in the source but render as flowing paragraphs.
+600; article headings get `--s-7` above and a hairline. Section numbers remain inline (section 4).
+Source keeps one sentence per line; paragraphs normally flow, but Text preserves visible source
+line breaks until its selection/edit path supports flowing text (§8). Shareable section links
+are deferred to a route-backed slice (§8), not a requirement of the current document component.
 
 **Redline** (inside `.doc`):
 - **One inline text, not two blocks** (decided 2026-11-12). A changed passage is drawn once,
@@ -500,8 +503,10 @@ Combine remains the tray's only gold primary action; New proposal does not compe
 contents (articles, then sections on expansion; the current section marked with the gold bar
 as you scroll, by scroll position against the same landing line a jump uses, not
 `IntersectionObserver`), the `.doc`, and in the margin beside each
-section the ids of the open proposals that touch it (withdrawn and closed ones do not count). Several documents: a segmented control above the
-title. Selecting text shows the highlight-to-edit popover (“Propose a change”, “Comment”).
+section the ids of the open proposals that touch it (withdrawn and closed ones do not count).
+Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
+the title; no switch for one. Selecting text shows the highlight-to-edit popover (“Propose a
+change”, “Comment”).
 This screen must be the most restful: no toolbar beyond the document switch. There is no
 find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
 Find works. Here the text prints one sentence per line, not as flowing paragraphs, until the
@@ -618,17 +623,20 @@ brief for each slice.
 
 For every slice:
 
-1. Read this file, the slice brief, and the screen's part of SPEC §8. Reply with a short plan
-   and wait.
-2. Change markup and styles only. Logic in `app/src/core/` is not touched. Keep every
-   existing behaviour; if the new layout drops a control, that is a bug.
+1. Read this file, the slice brief, and the screen's part of SPEC §8. For a new or unapproved
+   slice, propose a short plan and wait for approval. An explicit instruction to execute an
+   already-approved plan is that approval; do not ask for it again. Honor its prerequisite gates.
+2. Change markup and styles, plus only the core exceptions explicitly reviewed in that slice's
+   approved plan. Keep existing behavior except for explicitly approved changes; dropping an
+   existing control without such a decision is a bug. Do not build future core/Worker features
+   merely because this guide describes their eventual appearance; HANDOFF lists pending work.
 3. Keep e2e tests passing. Prefer role and label selectors; where a test relied on old
    structure, update the test to find the same thing by role, and list each such change.
 4. **Look at your work.** After building, run the built app and take Playwright screenshots
-   of each screen you touched at 390×844, 820×1180 and 1440×900, in light and dark (12 per
-   screen), save them to the scratchpad, and open every one. Also screenshot the matching
-   `design.html` section (served by `npm --prefix app run dev` at `/design.html`) at the same
-   widths, open each pair together, and list every difference in the report: fix it, or say
+   of each screen you touched at 390×844, 820×1180 and 1440×900, in light and dark: six app
+   images per screen. Save them to the scratchpad and open every one. Also take six matching
+   `design.html` reference images (served by `npm --prefix app run dev` at `/design.html`):
+   twelve images total, compared as six pairs. List every difference in the report: fix it, or say
    why it is deliberate. Comparing against memory of the reference is not comparing. Then
    check each shot against the list below. Fix what you see before reporting. A slice reported
    without screenshots having been looked at is not done.

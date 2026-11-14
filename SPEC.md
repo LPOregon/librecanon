@@ -4,7 +4,8 @@ License: **The Unlicense** (engine code only; texts and seed data belong to thei
 (also the instance template); LPO instance `LPOregon/librecanon-lpo`.
 
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
-both between meetings and on a projector during them. Proposals live as git branches and
+between meetings and during them. Desktop, tablet and phone are the design targets; existing Present
+mode remains available without a separate projector redesign (§8). Proposals live as git branches and
 pull requests in a GitHub repo; the app is a static Svelte site (§15). Committee
 members never touch GitHub: they sign in with an emailed code and the instance's Worker writes
 for them (§10). Only the admin, who sets the instance up and imports adopted text, needs a
@@ -40,12 +41,12 @@ the labels.
 
 | Decision | Choice |
 |---|---|
-| Storage | GitHub only. No database. The one piece of server code is the instance's Worker, which brokers members' writes and stores nothing (§10 Write broker; decided 2026-11-11, replacing "no server"). |
+| Storage | GitHub holds the application records; no database. Cloudflare runs the instance's site/write-broker Worker (§10) and a separate scheduling/dispatch Worker (§15), replacing the earlier "no server" rule. |
 | Distribution | One engine repo publishes versioned releases; each organization has its own instance repo with its data, config, members file and GitHub App (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One branch + one pull request. |
-| Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment); one more level allowed (secondary). §5. |
+| Amendment to a proposal | PR whose base branch is the proposal's branch (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
 | Hosting | Cloudflare (a Worker serving static assets) behind Cloudflare Access (private by default; a public committee can open it). |
-| Viewers | No account. Read from a static snapshot (§7). |
+| Viewers | No GitHub account or API calls needed; read the static snapshot (§7). A private instance still requires Access sign-in and membership (§10, §15). |
 | Committee members | No GitHub account. They sign in through Cloudflare Access with an emailed code; the instance's Worker holds the GitHub credential and writes for them, so identity and roles are real (§10). Someone with a GitHub account can also act as themselves (`personal-token`, §15). |
 | Admin | Flagged in the members file (§10). Imports adopted text and changes configuration through the Worker; uses a personal GitHub token only for first setup. |
 | Discussion | In the app: comments are posted as PR comments, with the member's assigned name (§9, §10). |
@@ -55,7 +56,7 @@ the labels.
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Ported from React 19 (plan: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`). |
-| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party request is made. Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (permitted GitHub API access follows §10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. |
 
 ## 3. Repo layout
 
@@ -87,8 +88,8 @@ tools/test_redact.py       self-check of --redact-authors (§15, Visibility)
 tools/reset_sandbox        (to build) resets a dev/test instance (§15)
 tools/verify_import.py     (to build) word-sequence check of an import against its PDF text
 app/                       the Vite + Svelte app; `src/core/` is framework-free (CLAUDE.md)
-                           (seeding: Admin › Seed in the app, one document per proposal; and
-                           `tools/seed_repo.py` for a dev instance, §12)
+                           (seeding: Admin › Seed in the app, and `tools/seed_repo.py` for a dev
+                           instance; seed format and existing seeding limits in §12)
 app/e2e/                   Playwright end-to-end tests
 app/src/core/read.ts       the reader: real PRs to a Snapshot through the GitHub API (§7)
 app/scripts/build-snapshot.ts runs the reader in CI (`npm run snapshot:api`) and writes data/snapshot.json
@@ -104,8 +105,9 @@ HANDOFF.md                 notes for the next session
 .github/workflows/editions.yml (to build) renders an edition's PDFs on its tag (§18)
 ```
 
-`main` always holds the **currently adopted** text. It changes only when an admin imports a
-document: at setup, and after a convention (§19).
+`main` holds the **currently adopted** document text. Those document files change only when an admin
+imports the organization's adopted text: at setup and after a convention (§19). Membership and
+configuration changes also commit to `main` (§10); they do not change the adopted document text.
 
 ## 4. Text conventions
 
@@ -271,7 +273,8 @@ statuses:
   `carry_forward` (New term offers to carry these into the next cycle, §19) and
   `enables_fold` (an amendment in it shows "Fold into #parent").
 - An `id` is lowercase letters, digits and hyphens, unique in the list: it appears in GitHub
-  label names. The PR carries the label `status:<id>`, which mirrors the newest history entry.
+  label names. The PR carries the label `status:<id>`, which mirrors the current status derived under
+  the decision and reconsideration rules below, not blindly the last raw comment.
 - PR statuses record the committee's stage. What the convention adopted is the text the
   organization publishes (§19); a config may add outcome statuses ("adopted at convention",
   "failed", "not reached") for the record. Carry-forward sets `ratify` on a first-passage item
@@ -317,9 +320,13 @@ statuses:
   Committee status (2026-11-08): adopted — Reconciles 4.0 and 4.2 — recorded by Jane Doe
   ```
 
-  The status comments in order are `statusHistory`; the latest is authoritative for the recorded
-  outcome and the label mirrors it. Routine status records may omit the optional fields. New
-  substantive decisions also require the exact-wording binding below.
+  The trusted status comments in order are `statusHistory`. The latest valid transition sets the
+  current status and its mirrored label, subject to the decision and reconsideration rules above
+  and below. A later ordinary entry cannot supersede an unreconsidered substantive outcome or its
+  lock; retain that decision separately in history and outcome presentation. An authorized
+  `reconsiders` record returns the item to its kind's default and releases the earlier lock.
+  Routine status records may omit optional fields. New substantive decisions also require the
+  exact-wording binding below.
 - **A decision is the committee's, and is shown that way** (decided 2026-11-12, from RONR and from the
   national LP committees' practice, see "Practice this follows" below). The action on a `decided` status
   is labelled "Record the committee's decision", never "Set status": the chair or recorder writes down
@@ -663,7 +670,7 @@ type Snapshot = {
       proposer?: string;               // the name in the PR block: Worker-attested when the App wrote it (§10)
       cycle: string;
       labels: string[];
-      status?: string;                 // id in config.statuses: the newest history entry, else the kind's default
+      status?: string;                 // derived from valid history under §5 decision/reconsideration rules, else the kind's default
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
       considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
       reportNumber?: string;           // sorted naturally (§17)
@@ -855,7 +862,8 @@ and 500/hour). A meeting where ten members each poll freely would exhaust it. So
 
 ## 8. Screens
 
-Hash routes. Every screen works at phone width and on a projector.
+Hash routes. Every screen works on desktop, tablet and phone. Preserve existing Present mode;
+projector-specific redesign is not a current target.
 
 ### Visual design
 
@@ -934,7 +942,10 @@ context text, not another warning panel; existing navigation and workflows stay.
    (statuses with `enables_fold`), Reconsider, the chair's Mark under consideration / Return to drafting,
    and for the author Edit and Withdraw only on an unlocked draft, Restore after a withdrawal (§5).
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
-   set has several; the screen is labelled with the document's `kind`, e.g. Bylaws or Platform) with section anchors; each section lists proposals touching it. Highlight-to-edit starts new proposals here.
+   set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
+   Label the reading surface “Adopted text”; each section lists open proposals touching it.
+   Highlight-to-edit starts new proposals here. Shareable section links remain wanted, but are
+   deferred beyond UI slice 7 to a small route-backed slice (decided 2026-11-14; DESIGN §8).
 5. **Join** `#/join` — the permanent-record notice (§10), and in `personal-token` mode the token
    field. Shown when a person first tries to change anything.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
@@ -1215,7 +1226,7 @@ members:
   | Role | May |
   |---|---|
   | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member |
-  | `member` | also propose, amend, edit, set ordinary statuses, sign a minority report, and be listed in a roll call |
+  | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, sign a minority report, and be listed in a roll call |
   | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove and change the role of people in this set (alternate, nonvoting, member) |
   | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term; no committee rights unless also given a role |
 
@@ -1315,11 +1326,12 @@ What a record's name rests on depends on who wrote it to GitHub.
   refuses, and tells the member that an owner edited the proposal on GitHub and an admin must
   sort it out. (To confirm on the sandbox: that `editor` reports an edit made through the web UI
   and through the API.)
-- **Written with a person's own account** (`personal-token`, or an admin). No marker is written
-  and a marker is ignored: the GitHub account is the evidence. Show the login first and the
-  profile name second, "Jane Doe (@jdoe)", or "@jdoe" when the profile name is empty, because the
-  profile name is typed by the account holder. Compare and key accounts by the numeric `id`:
-  logins can be renamed.
+- **Written with a person's own account** (`personal-token`, or an admin). No Worker name-attestation
+  marker is written or trusted: the GitHub account is the identity evidence. This does not prohibit
+  the proposal metadata or `<!-- status ... -->` records required by §5; their free-text names do
+  not attest a verified member identity. Show the login first and the profile name second,
+  "Jane Doe (@jdoe)", or "@jdoe" when the profile name is empty, because the profile name is typed
+  by the account holder. Compare and key accounts by numeric `id`: logins can be renamed.
 - **Anything else is unverified.** An account of type `Bot` that is not listed, or a listed
   account's record with no marker, shows the account as it is. A deleted account comes back as
   `ghost` and shows as "former account".
@@ -1927,7 +1939,8 @@ licenses its own data.
     authors and comments are real GitHub identities. For bodies whose members all have accounts
     and prefer GitHub's own record.
   The app talks to an `AccessProvider` interface so screens do not change with the mode.
-  `personal-token` is built; `worker` is next.
+  Current implementation and integration evidence for each mode are tracked in HANDOFF.md; the
+  existence of a mode or an endpoint is not proof that its complete member workflow is verified.
 - **Scale:** paginate every list API call; snapshot stores edits, not full texts (§7);
   Proposals list virtualizes long lists and filters by article; Combined view renders
   collapsed sections lazily. Acceptance includes a synthetic test: a 60-page document with
@@ -1950,13 +1963,16 @@ First committee use provides the real-user validation of navigation and efficien
 a prerequisite to taking development further in isolation. Broader affiliate rollout still follows
 the setup and operator checks below. This changes adoption timing, not the application's scope.
 
-1. **M1, read-only.** Done: snapshot; Proposals, Combined, Proposal, Text and Present screens;
-   both test sets; the reader, and a sandbox deploying from real pull requests.
-2. **M2, committee work.** The editor, comments, statuses with tallies, fold-in, rebase and
-   Update, import and seed are built and run in `personal-token` mode. To build: the write
-   broker (the App, the Worker's endpoints, the members file and roles, §10), working letters and
-   location labels (§5), roll calls and minority reports (§5), live reads (§7), and the removal
-   of the earlier shared-passphrase code. Acceptance 3–6, 12, 13 and 15.
+1. **M1, read-only.** Initial implementation: snapshot; Proposals, Combined, Proposal, Text and Present
+   screens; both test sets; the reader, and a sandbox deploying from real pull requests. Current
+   defects and verification limits are recorded in HANDOFF.md.
+2. **M2, committee work.** Existing personal-token implementation includes the editor, comments,
+   statuses with tallies, fold-in, rebase/Update, import and seed. Completion of the write broker,
+   end-to-end working-letter/location support (§5), coordinated changes (§9), decision/consideration
+   records and locks, roll calls and minority reports (§5), and live reads (§7) remains required.
+   Passphrase removal is complete; HANDOFF.md tracks the partially built broker and the real-service
+   verification still owed. This milestone list is scope, not a claim those workflows all passed.
+   Acceptance 3–6, 12, 13 and 15.
 3. **Interim record** (§18): needs only the snapshot, so it comes before editions.
 4. **M3, publishing.** Editions; Report and Notice with an optional Composite; history and compare.
    Acceptance 9 and 10.
@@ -2021,17 +2037,19 @@ v1:
 - Several documents per set (§4, §15).
 - Section-level and per-document amendment thresholds (§15).
 - Configurable status vocabulary per instance (`statuses`, §5), including triage (keep / cut /
-  hold → carried to the next cycle) and a **report number** separate from the working id; the
-  report number sets the default selection and consideration order.
+  hold → carried to the next cycle) and a **report number** separate from the working id.
+  The number is report-facing; consideration order follows the chair-set `report_order` and its
+  document-order fallback (§5), not the report number.
 - Status changes record tallies (yes / no / abstain), a ballot reference, and an optional
   rationale (`Recorded`, §7); the app records results, it does not run ballots.
 - Minority reports: `minority_report: {for, signers}` in the PR block, a substitute for the
-  proposal `for`; exports print it under that proposal once it has the organization's minimum
-  number of signers (`min_signers`, §5). The editor can declare one and the proposal page shows
-  it with its signers (to build: today the field is only carried through).
+  proposal `for`; once the organization's minimum number of signers is met (`min_signers`, §5),
+  exports print it in the separate minority-report section after the package, with a pointer
+  from the majority proposal (§18). The editor can declare one and its page shows the signers
+  (implementation status in HANDOFF.md).
 - Proposal template per instance (`template`, §5; e.g. Problem / Solution / Benefit / Proviso,
   or Justification / Problems / Notes) plus `origin:` (carried over from an earlier report).
-- **Report export** (built as the Report edition, §18) in the national shape: formatting key, thresholds header, per proposal
+- **Report export** (to be implemented as the Report edition, §18) in the national shape: formatting key, thresholds header, per proposal
   the computed (Amend)/(New)/(Delete) section tags, template sections, marked text, minority
   reports, and an **Interactions appendix** listing every pair of proposals that conflict,
   make identical changes, touch the same section, or renumber/delete sections another cites.

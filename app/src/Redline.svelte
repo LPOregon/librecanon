@@ -95,14 +95,14 @@
   {/each}
 {/snippet}
 
-{#snippet baseLine(l: string)}
+{#snippet baseLine(l: string, conflict = false)}
   {@const h = headingOf(l)}
   {#if h?.level === 2}
     <h2>{@render marks(lineParts(h.text))}</h2>
   {:else if h?.level === 3}
     <h3>{@render marks(lineParts(h.text))}</h3>
-  {:else if l.trim() !== ""}
-    <p>{@render marks(lineParts(l))}</p>
+  {:else if l.trim() !== "" || conflict}
+    <p class:text={conflict}>{@render marks(lineParts(l))}</p>
   {/if}
 {/snippet}
 
@@ -165,7 +165,7 @@
       <div class="version">
         {#if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
         {#each side.lines as l, k (k)}
-          <p class="text">{@render marks(lineParts(l))}</p>
+          {@render baseLine(l, true)}
         {/each}
         {#if onDrop}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
@@ -176,7 +176,7 @@
 {#snippet hunkBlock(h: Hunk, index: number)}
   <div class="hunk" id={idPrefix ? `${idPrefix}-${index}` : undefined}>
     {@render note(hunkIds(h), hunkBlanks(h))}
-    {#each h.segments as s, j (j)}
+    {#each h.segments as s, j (s.kind + ":" + j)}
       {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
     {/each}
   </div>
@@ -197,7 +197,7 @@
       {@render baseLine(l)}
     {/each}
   {:else if mode === "changes-only"}
-    {#each pieces as piece, i (i)}
+    {#each pieces as piece, i (piece.kind + ":" + i)}
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index)}
       {:else if i > 0 && i < pieces.length - 1 && !isBlankRun(piece.start, piece.end)}
@@ -213,7 +213,7 @@
       {/if}
     {/each}
   {:else}
-    {#each pieces as piece, i (i)}
+    {#each pieces as piece, i (piece.kind + ":" + i)}
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index)}
       {:else}
