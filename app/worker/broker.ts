@@ -5,7 +5,7 @@
 import { buildIssueComment, isSafeName } from "../src/core/marker";
 import { buildStatusComment, labelSyncOps } from "../src/core/statusRecord";
 import type { Member } from "../src/core/members";
-import type { ProposalInfo } from "./proposals";
+import { ProposeError, type ProposeArgs, type ProposalInfo } from "./proposals";
 
 export type { Member };
 
@@ -18,6 +18,7 @@ export type Deps = {
     /** The proposal a pull request belongs to, or null when it is not a proposal of this instance. */
     proposal(number: number): Promise<ProposalInfo | null>;
     comment(number: number, text: string): Promise<void>;
+    propose(args: ProposeArgs): Promise<{ number: number; id: string; labelSynced: boolean }>;
     syncLabels(number: number, add: string[], remove: string[]): Promise<void>;
   };
 };
@@ -25,6 +26,7 @@ export type Deps = {
 /** Roles that may do each operation (SPEC.md §10, Members and roles). An unknown role may do nothing. */
 const MAY: Record<string, readonly string[]> = {
   comment: ["alternate", "nonvoting", "member", "chair"],
+  propose: ["member", "chair"],
   status: ["member", "chair"],
 };
 
@@ -41,12 +43,12 @@ export const reply = (status: number, body: Record<string, unknown>): Response =
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 /** Parse the JSON object body, allowing only the listed keys. */
-async function readJson(request: Request, keys: readonly string[]): Promise<Record<string, unknown> | Response> {
+async function readJson(request: Request, keys: readonly string[], maxBody: number = MAX_BODY): Promise<Record<string, unknown> | Response> {
   if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return reply(415, { error: "json-required" });
   const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > MAX_BODY) return reply(413, { error: "too-large" });
+  if (declared > maxBody) return reply(413, { error: "too-large" });
   const text = await request.text();
-  if (text.length > MAX_BODY) return reply(413, { error: "too-large" });
+  if (text.length > maxBody) return reply(413, { error: "too-large" });
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -184,6 +186,107 @@ async function status(request: Request, deps: Deps, now: Date): Promise<Response
   return reply(201, { ok: true });
 }
 
+const MAX_TEXT = 1_000_000;
+const MAX_TITLE = 120;
+const MAX_SECTIONS = 10;
+const MAX_HEADING = 80;
+const MAX_SECTION_TEXT = 10_000;
+const MAX_BLANKS = 10;
+const MAX_LABEL = 200;
+const MAX_CANDIDATES = 20;
+const MAX_CANDIDATE = 100;
+const BLANK_NAME = /^[A-Za-z][A-Za-z0-9]{0,15}$/;
+const BASE_SHA = /^[0-9a-f]{40}$/;
+
+/** A non-empty string with no marker syntax; oneLine also refuses line breaks. */
+const field = (v: unknown, max: number, oneLine: boolean): string | undefined =>
+  typeof v === "string" && v.length >= 1 && v.length <= max && v.includes("<!--") === false && v.includes("-->") === false &&
+  (!oneLine || (v.includes("\n") === false && v.includes("\r") === false)) ? v : undefined;
+
+/** A plain JSON object (narrowing guard, so field access below is checked). */
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** POST /api/propose {set, doc, baseSha, text, title, sections, parent?, blanks?}: a member or the chair opens a proposal or amendment. */
+async function propose(request: Request, deps: Deps): Promise<Response> {
+  const who = await deps.verify(request);
+  if (who instanceof Response) return who;
+  let member: Member | undefined;
+  try {
+    member = await deps.member(who.email);
+  } catch {
+    return reply(503, { error: "members-unavailable" });
+  }
+  if (!member) return reply(403, { error: "not-on-list" });
+  if (!isSafeName(member.name)) return reply(500, { error: "bad-member-name" });
+
+  const b = await readJson(request, ["set", "doc", "baseSha", "text", "title", "sections", "parent", "blanks"], 1_200_000);
+  if (b instanceof Response) return b;
+  const set = b["set"];
+  const doc = typeof b["doc"] === "string" && b["doc"] !== "" ? b["doc"] : undefined;
+  const baseSha = typeof b["baseSha"] === "string" && BASE_SHA.test(b["baseSha"]) ? b["baseSha"] : undefined;
+  const text = field(b["text"], MAX_TEXT, false);
+  const title = field(b["title"], MAX_TITLE, true);
+  const sections = ((v: unknown): Array<{ heading: string; text: string }> | undefined => {
+    if (!Array.isArray(v) || v.length < 1 || v.length > MAX_SECTIONS) return undefined;
+    const out: Array<{ heading: string; text: string }> = [];
+    for (const s of v) {
+      if (!isObj(s) || Object.keys(s).length !== 2) return undefined;
+      const heading = field(s["heading"], MAX_HEADING, true);
+      const sectionText = field(s["text"], MAX_SECTION_TEXT, false);
+      if (heading === undefined || heading.startsWith("#") || sectionText === undefined) return undefined;
+      out.push({ heading, text: sectionText });
+    }
+    return out;
+  })(b["sections"]);
+  const parentNum = b["parent"] === undefined
+    ? undefined
+    : typeof b["parent"] === "number" && Number.isSafeInteger(b["parent"]) && b["parent"] >= 1
+      ? b["parent"]
+      : NaN;
+  const blanks: ProposeArgs["blanks"] | undefined = b["blanks"] === undefined ? undefined : (() => {
+    if (!isObj(b["blanks"])) return undefined;
+    const entries = Object.entries(b["blanks"]);
+    if (entries.length === 0 || entries.length > MAX_BLANKS) return undefined;
+    const out: Record<string, { label: string; candidates: string[] }> = {};
+    for (const [name, v] of entries) {
+      if (!BLANK_NAME.test(name) || !isObj(v) || Object.keys(v).length !== 2) return undefined;
+      const label = field(v["label"], MAX_LABEL, true);
+      if (label === undefined || !Array.isArray(v["candidates"])) return undefined;
+      const candidates: string[] = [];
+      for (const c of v["candidates"]) {
+        const candidate = field(c, MAX_CANDIDATE, true);
+        if (candidate === undefined) return undefined;
+        candidates.push(candidate);
+      }
+      if (candidates.length < 1 || candidates.length > MAX_CANDIDATES) return undefined;
+      out[name] = { label, candidates };
+    }
+    return out;
+  })();
+  if (
+    typeof set !== "string" || !SET_ID.test(set) || !doc || !baseSha || !text || text.includes("\r") || !title ||
+    !sections || (parentNum !== undefined && Number.isNaN(parentNum)) ||
+    (b["blanks"] !== undefined && !blanks)
+  ) {
+    return reply(400, { error: "bad-request" });
+  }
+
+  if (!MAY["propose"]!.includes(member.roles[set] ?? "")) return reply(403, { error: "forbidden" });
+
+  try {
+    const r = await deps.github.propose({
+      set, doc, baseSha, text, title, sections,
+      ...(parentNum === undefined || Number.isNaN(parentNum) ? {} : { parent: parentNum }),
+      ...(blanks === undefined ? {} : { blanks }),
+      byName: member.name, byId: member.id,
+    });
+    return reply(201, r.labelSynced ? { ok: true, number: r.number, id: r.id } : { ok: true, number: r.number, id: r.id, labelSynced: false });
+  } catch (e) {
+    if (e instanceof ProposeError) return reply(e.status, { error: e.code });
+    return reply(502, { error: "github-failed" });
+  }
+}
+
 export async function handle(request: Request, deps: Deps, now: Date = new Date()): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/api/whoami") {
@@ -201,6 +304,11 @@ export async function handle(request: Request, deps: Deps, now: Date = new Date(
     if (request.method !== "POST") return reply(405, { error: "method-not-allowed" });
     if (request.headers.get("origin") !== url.origin) return reply(403, { error: "bad-origin" });
     return status(request, deps, now);
+  }
+  if (url.pathname === "/api/propose") {
+    if (request.method !== "POST") return reply(405, { error: "method-not-allowed" });
+    if (request.headers.get("origin") !== url.origin) return reply(403, { error: "bad-origin" });
+    return propose(request, deps);
   }
   return reply(404, { error: "not-found" });
 }

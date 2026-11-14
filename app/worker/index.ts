@@ -4,7 +4,7 @@
 import { handle, reply, type Deps } from "./broker";
 import { memberLookup } from "../src/core/members";
 import { readMembersFile } from "./githubApp";
-import { postComment, proposal, syncLabels } from "./proposals";
+import { postComment, proposal, proposeNew, syncLabels } from "./proposals";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
 type Env = {
@@ -61,7 +61,7 @@ const deps = (env: Env): Deps => {
   return {
     verify: (request) => member(request, env),
     member: memberLookup(() => readMembersFile(app), env.FINGERPRINT_KEY ?? ""),
-    github: { proposal: (n) => proposal(app, n), comment: (n, text) => postComment(app, n, text), syncLabels: (n, add, remove) => syncLabels(app, n, add, remove) },
+    github: { proposal: (n) => proposal(app, n), comment: (n, text) => postComment(app, n, text), syncLabels: (n, add, remove) => syncLabels(app, n, add, remove), propose: (a) => proposeNew(app, a) },
   };
 };
 

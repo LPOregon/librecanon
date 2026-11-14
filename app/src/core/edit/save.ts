@@ -6,6 +6,8 @@ import { parsePrBody as parseHarnessBody, prBody as buildHarnessBody } from "../
 import { checkVersion, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type StatusDef } from "../snapshot";
 import { rebaseProposal } from "../compute";
 import { discardOn401, getAccess } from "../access";
+import { buildProposalBody as prBodyFor, commitMessage, slugify } from "../proposalRecord";
+export { prBodyFor, commitMessage, slugify };
 
 export const MAX_AMENDMENT_DEPTH = 2;
 
@@ -57,18 +59,6 @@ export function rejectNoOp(before: string[], after: string[]): void {
   }
 }
 
-export function slugify(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "proposal";
-}
-
-export function commitMessage(id: string, title: string, by: string): string {
-  return `#${id} ${title} — proposed by ${by} via LibreCanon`;
-}
-
 /** True when amending a proposal at `parentDepth` would exceed the allowed depth. */
 export function thirdDegreeWarning(parentDepth: number, maxDepth: number = MAX_AMENDMENT_DEPTH): boolean {
   return parentDepth + 1 > maxDepth;
@@ -77,26 +67,6 @@ export function thirdDegreeWarning(parentDepth: number, maxDepth: number = MAX_A
 export function defaultStatusId(statuses: StatusDef[], isAmendment: boolean): string {
   const kind = isAmendment ? "amendment" : "proposal";
   return statuses.find((s) => s.applies_to.includes(kind) && s.default)?.id ?? statuses[0]!.id;
-}
-
-
-/** SPEC.md §5 PR body: `<!-- proposal` yaml marker + one `##` section per heading. Unknown keys (report_number/origin/minority_report/future) round-trip (SPEC.md §15). */
-export function prBodyFor(meta: PrMeta, sections: PrSection[]): string {
-  const { id, set, cycle, proposer, parentId, alternatives, blanks, ...extra } = meta;
-  const data: Record<string, unknown> = {
-    v: 1,
-    id,
-    set,
-    cycle,
-    ...(proposer ? { proposer } : {}),
-    ...(parentId ? { parent: parentId } : {}),
-    ...(alternatives?.length ? { alternatives } : {}),
-    ...(blanks && Object.keys(blanks).length ? { blanks } : {}),
-    ...extra,
-  };
-  const head = `<!-- proposal\n${dump(data).trimEnd()}\n-->`;
-  const body = sections.map((s) => `## ${s.heading}\n${s.text}`).join("\n\n");
-  return `${head}\n\n${body}\n`;
 }
 
 /** Stale-tab guard (§15): refetch version.json before every write. */
