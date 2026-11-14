@@ -1,9 +1,9 @@
 # Handoff — LibreCanon
 
 State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are done (slice 6 built and reviewed 2026-11-14); slice 7 (Text) is next and needs a
-plan. A `## ` inside a conflicting side is a known
-deviation, for slice 7. Next broker design: edit and withdraw. The operator commits; agents never do.
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-6 are done (slice 6 built and reviewed 2026-11-14); next is a fix plan for the two
+Combined defects (stale redline after an in-place selection change; a `## ` inside a conflicting side), then
+slice 7 (Text), whose plan is approved (see "Order of work"). Next broker design: edit and withdraw. The operator commits; agents never do.
 Design review 2026-11-14: the approved changes under "Specified, not built" are documentation
 only. They do not change the historical implementation/check results below.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
@@ -30,7 +30,11 @@ Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
    limits (SPEC §16). A cheaper model builds; Sonnet or Fable reviews; design questions go to Fable.
 3. IN PROGRESS, alongside 2: UI overhaul (slices 0-6 reported done; 7-10 remain). Incorporate the
-   approved design changes as their core/Worker support is built.
+   approved design changes as their core/Worker support is built. NEXT, before slice 7: a fix plan
+   for the two Combined defects in `Redline.svelte`/`core/redline.ts` (the stale redline after the
+   selection changes in place, a blocker before committee use; and a `## ` printed inside a
+   conflicting side). Reproduce each in a failing test first; reload is not a fix. Then slice 7
+   (Text): its plan `docs/superpowers/plans/2026-11-14-ui-slice-7-text.md` is approved (2026-11-14).
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 Development/adoption policy (decided 2026-11-14): take the work as far as practical independently,
@@ -246,10 +250,17 @@ dependency. Sandbox probe after review: a member proposes on `lpo` (gets the nex
 an `alternate` refused, a stale `baseSha` → 409; then close the probe PRs and delete their branches.
 
 **Later slices, not designed yet:**
-- C: decision fields (`without_objection`, `as_amended`, `reconsiders`, `roll`, exact-wording binding)
-  + reader + formal-consideration and decision locks (SPEC §5, §9, §13). The chair records pending
-  wording and committee-authorized Return to drafting; no generic reset after a decision. With the
-  decision fields, `StatusChip` gains "· without objection" and "as amended" (DESIGN §3).
+- C is three slices, built in this order (split 2026-11-14; C2 and C3 depend on C1):
+  - C1: the `decided` flag and its migration: every set config, the Python reference and the TypeScript
+    reader, both fixtures, the chip mapping (DESIGN §3), and the format-version bump of `config.yml` and
+    the snapshot (SPEC §5, §15). No roles-based fallback.
+  - C2: decision fields (`without_objection`, `as_amended`, `reconsiders`, `roll`) and the exact-wording
+    binding: a durable ref per binding (`refs/librecanon/bound/<id>/<n>`), bound edits embedded in the
+    snapshot, "View decided wording" (SPEC §5, §7). With the decision fields, `StatusChip` gains
+    "· without objection" and "as amended" (DESIGN §3).
+  - C3: formal consideration and the locks: Mark under consideration, committee-authorized Return to
+    drafting, the Worker's refusals of Edit, Withdraw and Update on locked wording; no generic reset
+    after a decision (SPEC §5, §9, §13).
   UI slices must not draw these controls or suffixes before their core/Worker support exists.
 - Edit and withdraw compare the caller's fingerprint to the PR's `proposer_id` (written by Slice P); the chair
   may withdraw and restore on the author's behalf (SPEC §10 Authorship).

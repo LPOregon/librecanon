@@ -289,7 +289,11 @@ statuses:
   `roles` restricts its recorder. LPO keeps all seven names and its existing chair reservations.
   An ordinary status change cannot clear a decision lock or replace its outcome; use the authorized
   reconsideration path. Implementing this change migrates all set configurations and readers
-  together; there is no fallback that infers decision meaning from `roles`.
+  together; there is no fallback that infers decision meaning from `roles`. It raises the format
+  version of `config.yml` and of the snapshot (§15, Format versions; decided 2026-11-14), so an
+  engine and a configuration from either side of the change refuse each other with the "upgrade
+  the engine" message instead of silently reading every decision as undecided; as a release with
+  a data-format step it takes the 14-day wait of the unattended update (§15).
 - Setting a status posts a comment (by the instance's App, or the person's own account in `personal-token` mode, §10): a `<!-- status ... -->`
   marker, versioned like the PR block (§15), holding the `Recorded` fields (§7), then a
   readable line.

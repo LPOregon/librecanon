@@ -10,7 +10,7 @@
 
 **Spec:** `docs/design/DESIGN.md` §2 (hard rules), §4 (type), §7 (Document `.doc`, Panel/rail, Sheet, Segmented control, Field), §8 intro (context labels) and §8 Text, §10 (writing), §11 (never), §12 (builder method and review checklist); SPEC §8 item 4; `app/design.html` section `#combined` (the rail and `.doc` this screen copies; there is no Text specimen until Task 3 adds one); `HANDOFF.md` "UI overhaul".
 
-**Status:** Draft for review. Do not execute until the operator approves.
+**Status:** Approved 2026-11-14: the six questions at the end were accepted as recommended, with one change to the sixth (the two Combined defects are fixed in their own plan BEFORE this slice is built, not after). None of its e2e test code was run, so the builder may correct a selector or test data that does not match the fixture, but must list each correction and may not change what an assertion means.
 
 ## Global Constraints
 
@@ -787,7 +787,9 @@ The `.toc button` rule sits after the old `button:not([class])` rule at the top 
 - [ ] **Step 3: keyboard:** tab order is rail, then the switch, then the document's links; Enter on an entry moves focus to its heading; Esc closes the sheet and focus returns to the Contents button; the focus ring shows on entries and headings.
 - [ ] **Step 4: report,** in the slice 5 report's eight sections: files changed; tests (changed, added, counts); gzip sizes of JS and CSS before and after (budget: JS 100 KB); screenshot paths; mockup comparison; deviations and questions; suggested DESIGN/HANDOFF wording (not applied); verification with exit codes. For every deviation give the cause you found, not only the change you made.
 
-## Open questions for the operator
+## Settled by the operator (2026-11-14): accepted as recommended below; do not raise again
+
+Question 6 is settled differently from its recommendation: the two Combined defects get their own fix plan and are fixed before this slice is built. This slice still does not touch `Redline.svelte` or `core/redline.ts`.
 
 1. **One sentence per line instead of flowing paragraphs.** DESIGN §7 `.doc` says lines "render as flowing paragraphs". On this screen that breaks highlight-to-edit for any selection longer than one sentence: the Editor matches a quote line by line, and a flowing paragraph hands it the sentences joined by spaces. If accepted, the plan draws each sentence on its own line, paragraphs spaced apart (judgement 4), and DESIGN §7 gets a note. Recommendation: accept now and revisit in slice 8, because flowing text needs the Editor's quote matching changed (core) and slice 8 rebuilds that path anyway.
 2. **Only open proposals count.** Today a withdrawn or closed proposal still shows as touching the text and counts in the merge status. If accepted, the margin and the status line use open proposals only (judgement 7). Recommendation: accept, because a closed proposal no longer proposes anything for this text.

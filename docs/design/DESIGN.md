@@ -498,10 +498,16 @@ Combine remains the tray's only gold primary action; New proposal does not compe
 
 **Text `#/<set>/text[/<doc>]`** — job: read the adopted rules. A rail with the table of
 contents (articles, then sections on expansion; the current section marked with the gold bar
-as you scroll, via `IntersectionObserver`), the `.doc`, and in the margin beside each
-section the ids of proposals that touch it. Several documents: a segmented control above the
+as you scroll, by scroll position against the same landing line a jump uses, not
+`IntersectionObserver`), the `.doc`, and in the margin beside each
+section the ids of the open proposals that touch it (withdrawn and closed ones do not count). Several documents: a segmented control above the
 title. Selecting text shows the highlight-to-edit popover (“Propose a change”, “Comment”).
-This screen must be the most restful: no toolbar beyond the document switch and a find-in-text field.
+This screen must be the most restful: no toolbar beyond the document switch. There is no
+find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
+Find works. Here the text prints one sentence per line, not as flowing paragraphs, until the
+Editor can match a selection that spans sentences (slice 8): flowing text breaks highlight-to-edit.
+Hanging section numbers are not drawn (each organization numbers differently). A shareable link
+to one section is wanted and is a later small slice (it needs a route form).
 
 **Editor** (sheet/dialog) — job: change words safely. Title “Propose a change to Art. V §2”.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
