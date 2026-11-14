@@ -2,7 +2,7 @@
 
 State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
 (engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-5 are done (slice 5 built and reviewed 2026-11-14, uncommitted until the operator commits);
-slice 6 (Proposal) is next and needs a plan. A `## ` inside a conflicting side is a known
+slice 6 (Proposal) is next: its plan (`docs/superpowers/plans/2026-11-14-ui-slice-6-proposal.md`) is approved (2026-11-14, its 6 questions accepted as written) and ready for the builder. Its code was never run: the builder may correct selectors and test data but must list each correction. A `## ` inside a conflicting side is a known
 deviation, for slice 7. Next broker design: edit and withdraw. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
