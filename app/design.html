@@ -143,19 +143,33 @@
         <span class="label">Screen · Combined</span>
         <div class="workspace">
           <aside class="rail" aria-label="Selection">
-            <div class="label"><span>Selected</span><span>3</span></div>
-            <ul class="rows">
-              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">#2</span></label><a class="id" href="#proposal">#2</a><span class="title">Allow remote attendance at the annual convention</span></li>
-              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">#4</span></label><a class="id" href="#proposal">#4</a><span class="title">Raise the quorum for special conventions</span></li>
-              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">#4.2</span></label><a class="id" href="#proposal">#4.2</a><span class="title">Count members present in person and remotely</span></li>
-            </ul>
-            <div class="label"><span>Not selected</span><span>12</span></div>
-            <ul class="rows">
-              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">#7</span></label><a class="id" href="#proposal">#7</a><span class="title">Fix the quorum at one tenth of the membership</span><span class="meta">Changes the same text as #4</span></li>
-              <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">#11</span></label><a class="id" href="#proposal">#11</a><span class="title">Rename the Judicial Committee</span></li>
-            </ul>
-            <div class="label"><span>Procedure</span></div>
-            <p class="meta">Exceptional: two-thirds vote, with notice.</p>
+            <div class="rail-body">
+              <div class="rail-list">
+                <input class="input" type="search" placeholder="Filter by title or number" aria-label="Filter proposals" />
+                <div class="label"><span>Selected</span><span>3</span></div>
+                <ul class="rows">
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #2</span></label><a class="id" href="#proposal">#2</a><span class="title" title="Allow remote attendance at the annual convention">Allow remote attendance at the annual convention</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4</span></label><a class="id" href="#proposal">#4</a><span class="title" title="Raise the quorum for special conventions">Raise the quorum for special conventions</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4.2</span></label><a class="id" href="#proposal">#4.2</a><span class="title" title="Count members present in person and remotely">Count members present in person and remotely</span><span class="meta">Discussing</span></li>
+                </ul>
+                <div class="label"><span>Not selected</span><span>6</span></div>
+                <ul class="rows">
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #7</span></label><a class="id" href="#proposal">#7</a><span class="title" title="Fix the quorum at one tenth of the membership">Fix the quorum at one tenth of the membership</span><span class="meta">Discussing <span class="chip is-warn" title="Conflicts with newer current main: update needed.">Behind: conflict</span></span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #11</span></label><a class="id" href="#proposal">#11</a><span class="title" title="Rename the Judicial Committee">Rename the Judicial Committee</span><span class="meta">Recommended</span></li>
+                  <li class="row is-compact is-withdrawn"><label class="check-cell"><input class="check" type="checkbox" disabled /><span class="visually-hidden">Select #12</span></label><a class="id" href="#proposal">#12</a><span class="title" title="Withdrawn example">Withdrawn example</span><span class="meta">Withdrawn</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #13</span></label><a class="id" href="#proposal">#13</a><span class="title" title="Allow electronic meetings of the Executive Committee, its subcommittees and county affiliates, with notice and quorum rules kept as they are now">Allow electronic meetings of the Executive Committee, its subcommittees and county affiliates, with notice and quorum rules kept as they are now</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #14</span></label><a class="id" href="#proposal">#14</a><span class="title" title="Post meeting notices online">Post meeting notices online</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #15</span></label><a class="id" href="#proposal">#15</a><span class="title" title="Define a quorum for committees">Define a quorum for committees</span><span class="meta">Discussing</span></li>
+                </ul>
+              </div>
+              <div class="rail-foot">
+                <div class="label"><span>Procedure</span></div>
+                <p><span class="chip is-warn" title="Two-thirds vote, with notice.">Exceptional procedure</span></p>
+                <p class="meta">Two-thirds vote, with notice.</p>
+                <p class="meta">Combining: #2, #4, #4.2</p>
+                <p class="notice">Left out of the combination (behind the current text and in conflict with it): #7. Update before combining.</p>
+              </div>
+            </div>
           </aside>
 
           <div>
@@ -168,16 +182,21 @@
                   <label><input type="radio" name="view" />Changes only</label>
                 </fieldset>
                 <span class="spacer"></span>
-                <button class="btn is-plain">Share</button>
-                <button class="btn is-plain" popovertarget="export-menu">Export</button>
-                <div id="export-menu" class="menu" popover>
-                  <button>Markdown</button><button>Copy as plain text</button><button>Print</button><button>Notice</button>
-                </div>
+                <button class="btn is-plain only-wide">Share</button>
+                <button class="btn is-plain only-wide" popovertarget="export-menu">Export</button>
+                <button class="btn is-plain only-wide">Present</button>
+                <button class="btn is-plain is-icon only-narrow" popovertarget="more-menu" aria-label="More actions" style="margin-left: auto"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
               </div>
-              <div class="stack" style="margin: var(--s-3) 0 0">
-                <span class="chip">−12 words</span>
-                <span class="chip">Combined with 1 conflict</span>
-                <a class="meta" href="#conflict-1">Go to the conflict</a>
+              <div id="export-menu" class="menu" popover>
+                <button popovertarget="export-menu" popovertargetaction="hide">Markdown</button><button popovertarget="export-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="export-menu" popovertargetaction="hide">Print</button><button popovertarget="export-menu" popovertargetaction="hide">Notice</button>
+              </div>
+              <div id="more-menu" class="menu" popover>
+                <button popovertarget="more-menu" popovertargetaction="hide">Share</button><button popovertarget="more-menu" popovertargetaction="hide">Markdown</button><button popovertarget="more-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="more-menu" popovertargetaction="hide">Print</button><button popovertarget="more-menu" popovertargetaction="hide">Notice</button><button popovertarget="more-menu" popovertargetaction="hide">Present</button>
+              </div>
+              <div class="summary-line">
+                <span class="chip" title="Change in word count against the current text">−12 words</span>
+                <span class="chip">Combined with conflicts</span>
+                <button class="btn is-plain">1 conflict</button>
               </div>
             </div>
 
@@ -186,12 +205,12 @@
               <h3><span class="num">§1</span>Annual convention</h3>
               <p>The Party shall hold a convention in each calendar year. The time and place shall be set by the State Committee.</p>
               <div class="hunk">
-                <div class="note"><a class="id" href="#proposal">#2</a><span>Allow remote attendance at the annual convention</span><span>J. Rivera</span></div>
+                <div class="note"><a class="id" href="#proposal">#2</a><span>Allow remote attendance at the annual convention</span></div>
                 <p>Members shall attend <del>in person</del><ins>in person or by any means that lets every member hear and be heard</ins>. Notice shall be sent at least <span class="blank">45</span> days before the convention.</p>
               </div>
               <h3><span class="num">§2</span>Special conventions</h3>
               <div class="hunk">
-                <div class="note"><a class="id" href="#proposal">#4.2</a><span>Count members present in person and remotely</span><span>M. Chen · amends #4</span></div>
+                <div class="note"><a class="id" href="#proposal">#4.2</a><span>Count members present in person and remotely</span></div>
                 <p>A quorum is <del>twenty</del><ins>thirty</ins> members<ins> present in person or remotely</ins>.</p>
               </div>
               <div class="conflict" id="conflict-1">
@@ -207,17 +226,56 @@
                   <button class="btn">Drop #7 from the selection</button>
                 </div>
               </div>
-              <button class="gap btn is-plain">14 unchanged sections</button>
+              <div class="hunk">
+                <div class="note"><a class="id" href="#proposal">#9</a><span>Attendance requirement</span></div>
+                <h3><ins>Sec. 6. Attendance and Vacancies</ins></h3>
+                <p><ins>Members of the Executive Committee shall attend no fewer than seventy-five percent of regular meetings.</ins></p>
+              </div>
+              <button class="gap btn is-plain">· 14 unchanged sections ·</button>
               <h3><span class="num">§9</span>Rules of order</h3>
               <p>The current edition of Robert’s Rules of Order Newly Revised governs the Party where these bylaws are silent.</p>
             </article>
           </div>
         </div>
-        <div class="jumper" style="position: static; width: max-content; margin-top: var(--s-4)">
-          <button class="btn is-plain is-icon" aria-label="Previous change"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12l5-5 5 5" /></svg></button>
-          <span>3 / 12</span>
-          <button class="btn is-plain is-icon" aria-label="Next change"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg></button>
+
+        <!-- In the app both are fixed to the viewport; static here so the reference can be read. -->
+        <div class="stack" style="margin-top: var(--s-4)">
+          <div class="jumper" style="position: static" role="group" aria-label="Changes">
+            <button class="btn is-plain is-icon" aria-label="Previous change"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12l5-5 5 5" /></svg></button>
+            <span>3 / 12</span>
+            <button class="btn is-plain is-icon" aria-label="Next change"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg></button>
+          </div>
+          <button class="btn sel-btn" style="position: static" onclick="document.getElementById('demo-selection').showModal()">Selection · 3</button>
         </div>
+        <dialog id="demo-selection" class="sheet">
+          <header>
+            <h2>Selection</h2>
+            <button class="btn is-plain is-icon" aria-label="Close" onclick="this.closest('dialog').close()"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" /></svg></button>
+          </header>
+          <div class="body">
+            <div class="rail-body">
+              <div class="rail-list">
+                <div class="label"><span>Selected</span><span>3</span></div>
+                <ul class="rows">
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #2</span></label><a class="id" href="#proposal">#2</a><span class="title">Allow remote attendance at the annual convention</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4</span></label><a class="id" href="#proposal">#4</a><span class="title">Raise the quorum for special conventions</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #4.2</span></label><a class="id" href="#proposal">#4.2</a><span class="title">Count members present in person and remotely</span><span class="meta">Discussing</span></li>
+                </ul>
+                <div class="label"><span>Not selected</span><span>2</span></div>
+                <ul class="rows">
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #7</span></label><a class="id" href="#proposal">#7</a><span class="title">Fix the quorum at one tenth of the membership</span><span class="meta">Discussing</span></li>
+                  <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" /><span class="visually-hidden">Select #11</span></label><a class="id" href="#proposal">#11</a><span class="title">Rename the Judicial Committee</span><span class="meta">Recommended</span></li>
+                </ul>
+              </div>
+              <div class="rail-foot">
+                <div class="label"><span>Procedure</span></div>
+                <p><span class="chip is-warn">Exceptional procedure</span></p>
+                <p class="meta">Two-thirds vote, with notice.</p>
+                <p class="meta">Combining: #2, #4, #4.2</p>
+              </div>
+            </div>
+          </div>
+        </dialog>
       </section>
 
       <!-- PROPOSAL SCREEN -->
@@ -356,7 +414,7 @@
           <span class="skeleton is-row"></span><span class="skeleton is-row"></span><span class="skeleton is-row"></span>
         </div>
         <p class="notice" style="margin-top: var(--s-5)">#7 is behind the current text. Update it before it can be combined.</p>
-        <p class="toast" style="position: static; translate: none; width: max-content; margin-top: var(--s-5)" role="status">Link copied</p>
+        <div class="toast" style="position: static; translate: none; width: max-content; margin-top: var(--s-5)" role="status">Link copied</div>
       </section>
 
       <section class="specimen">
@@ -375,5 +433,18 @@
         </dialog>
       </section>
     </main>
+    <script>
+      // Reference only: pin a popover under its button on wide screens, like app/src/Popover.svelte.
+      document.querySelectorAll("[popover].menu").forEach((m) =>
+        m.addEventListener("toggle", () => {
+          if (!m.matches(":popover-open") || matchMedia("(width < 48rem)").matches) return;
+          const r = document.querySelector(`[popovertarget="${m.id}"]`).getBoundingClientRect();
+          m.style.position = "fixed";
+          m.style.inset = "auto";
+          m.style.top = `${r.bottom + 8}px`;
+          m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`;
+        }),
+      );
+    </script>
   </body>
 </html>

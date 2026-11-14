@@ -15,7 +15,7 @@
 ## Global Constraints
 
 - Markup and styles only. `app/src/core/` changes are exactly two: `core/redline.ts` gains `PassageBlock` and `passageBlocks` (Task 2 Step 3, code given), and `core/redline.test.ts` gains its tests (Task 1 Step 3, code given). No other core file, no change to any existing core function. If a step seems to need more, stop and put it in the report.
-- Tokens only: every colour, size, space, radius, duration is a `var(--*)`. Scoped `<style>` covers layout only. The only literal CSS values allowed are `0`, `none`, `100%`, `auto`, `content: ""`, the breakpoints `48rem` (viewport media queries, DESIGN §7) and `52rem` (container query, already in `ui.css`), and the existing Present-mode inline `style="font-size: 1.4em; line-height: 1.6"` on `main` (kept as is; slice 10 sweeps it). `PRINT_CSS` in `Combine.svelte` stays exactly as it is (print is slice 10).
+- Tokens only: every colour, size, space, radius, duration is a `var(--*)`. Scoped `<style>` covers layout only. Layout keywords and structural values are allowed (`display`, `position`, `flex`, `grid-template-*`, `z-index`, `0`, `none`, `100%`, `auto`, `content: ""`, `inherit`), plus the breakpoints `48rem` (viewport media queries, DESIGN §7) and `52rem` (container query, already in `ui.css`) and the existing Present-mode inline `style="font-size: 1.4em; line-height: 1.6"` on `main` (kept as is; slice 10 sweeps it). `PRINT_CSS` in `Combine.svelte` stays exactly as it is (print is slice 10).
 - No raw HTML from any source (Markdown rendering untouched); no new dependency; CSP unchanged; hash routing preserved exactly. Core modules never import Svelte.
 - One gold thing at most: this screen has no gold button (judgement 8). Gold appears only in selected-row wash and bar, and the nav count badge.
 - e2e selectors are role/label-based. The only class selectors allowed in tests: `.doc`, `.hunk`, `.note`, `.gap`, `.conflict`, `.version`, `.text`, `ul.rows`, `.chip.is-warn`, `ins`, `del` (all already used by earlier specs), and ids `#hunk-bylaws-N`.
@@ -41,7 +41,7 @@
 2. **Rail groups by the explicit selection (`cur.ids`)**, not `effIds`; a pulled-in ancestor stays in "Not selected" unchecked and is named in the rail foot's "Combining: …" line. Why: checkbox state and group must agree; today's checkbox already reads `cur.ids`.
 3. **Rail filter** shows when the set has more than 12 proposals (DESIGN §8), matches id (a leading `#` ignored) and title, case-insensitive substring, and filters only "Not selected". Why: hiding a selected row would hide state. The "Not selected" count is the number shown.
 4. **Focus survives a toggle.** A toggled row moves between groups (a DOM move drops focus), so `toggleKeep` re-focuses the same checkbox after `tick()`, found by `data-id` inside the same `.rail-body`. Why: keyboard users must not lose their place.
-5. **Rail row markup is the `design.html` row:** `.row.is-compact`, check cell (name "Select #id"), the id as a link to the proposal, the title as plain one-line text with a `title` attribute, and a `.meta` line with the status word (or "Withdrawn") plus the short `BehindBadge` when behind. Why: DESIGN §8 rail row; the title is the shrinkable text, so it carries the full-title tooltip. Withdrawn rows are `is-withdrawn` with a disabled checkbox.
+5. **Rail row markup is the `design.html` row:** `.row.is-compact`, check cell (name "Select #id"), the id as a link to the proposal, the title as plain one-line text with a `title` attribute, and a `.meta` line with the status word (or "Withdrawn") plus the short `BehindBadge` when behind. Why: DESIGN §8 rail row and `design.html`; the title is the shrinkable text, so it carries the full-title tooltip. This inverts DESIGN §7's list-row rule (id plain, title the link): a rail-compact exception, recorded in DESIGN §7 (already written, 2026-11-14; the builder does not touch DESIGN.md). Withdrawn rows are `is-withdrawn` with a disabled checkbox.
 6. **Warnings live in the rail foot and in a phone-only copy.** The `warnings` snippet (withdrawn note, left-out proposals, declared alternatives) renders in `.rail-foot` (DESIGN: "pinned at the bottom") and again in a `.only-narrow` block above the document, because on a phone the rail is closed in a sheet and a silently dropped proposal must still be seen. Tests use `.filter({ visible: true })` because both copies are in the DOM and exactly one is displayed.
 7. **Soft-conflict notes stay in the document column** (all widths), directly under the summary line: they carry an action ("Swap order") that belongs next to the document. Text and button name are unchanged.
 8. **No gold on this screen.** Share, Export, Present and Exit present are quiet (`btn is-plain` / `btn`). Why: DESIGN allows at most one gold button and none of these is the screen's primary action.
@@ -50,7 +50,7 @@
 11. **Toasts.** Share says "Link copied"; Copy as plain text says "Text copied"; a failed copy says "Couldn’t copy the link" / "Couldn’t copy the text". Markdown, Print and Notice show no toast (the browser or the page itself responds). Why: DESIGN §7 ("say what was copied").
 12. **`Toast.svelte`** is an always-mounted `<div role="status" aria-live="polite">` holding a `.toast` while text is set, with `export function show(text)` that re-arms a 6000 ms timer on each call. Why: a live region must exist before its text changes; re-arming makes a second Share restart the clock.
 13. **`Seg.svelte`** is a generic radio fieldset (`generics="T extends string"`, `bind:value`), legend visually hidden. e2e selects a view with `getByRole("radio", { name }).check({ force: true })`. Why: `.seg` hides the radios (`opacity: 0; pointer-events: none`), so Playwright's actionability check would otherwise refuse; force clicks the input's position, which the label covers.
-14. **`Sheet.svelte`** is a native `<dialog class="sheet">` with `showModal()`/`close()` driven by `open` (`$bindable`), a header with title and Close button, a `.body` that mounts children only while open, Esc closing natively, and focus returning to the opener natively. No backdrop-click close (DESIGN says only Esc and the close button). Opened by the fixed `Selection · N` button (`.sel-btn`).
+14. **`Sheet.svelte`** is a native `<dialog class="sheet">` with `showModal()`/`close()` driven by `open` (`$bindable`), a header with title and Close button (the phone grab bar is `dialog.sheet::before` in `ui.css`, DESIGN §7; no markup), a `.body` that mounts children only while open, Esc closing natively, and focus returning to the opener natively. No backdrop-click close (DESIGN says only Esc and the close button). Opened by the fixed `Selection · N` button (`.sel-btn`).
 15. **Summary line** = word-count chip, combined-state chip, and a conflicts control. Word chip text: `+33 words`, `−16 words` (real minus U+2212), `0 words`, singular `1 word`; omitted while any conflict remains (no merged text to count). State chip text: no proposals actually merged → `Nothing combined`; status `conflict` → `Combined with conflicts`; `clean-ordered` → `Combined in automatic order`; `clean` with five or more merged proposals and easter eggs on → `Combined cleanly: no coercion required` (SPEC §8 "voluntary exchange"); otherwise `Combined cleanly`. Chips are plain `.chip` (no new colours; DESIGN §3). The conflicts control appears only with conflicts and reads `1 conflict` / `N conflicts`.
 16. **The conflicts control is a `<button class="btn is-plain">`, not an `<a href="#…">`.** Why: this app routes on the hash, so a fragment link would navigate. It scrolls the first `.workspace .conflict` into view.
 17. **Voluntary exchange counts `mergeIds`** (proposals actually merged, not left-out ones), and needs status exactly `clean` (no hard and no soft conflicts). It did not exist in today's code; this slice builds it, gated by `snapshot.easterEggs`.
@@ -1346,7 +1346,7 @@ Replace everything from `<script lang="ts">` to its closing `</script>` with:
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if (!/^[a-zA-Z]$/.test(e.key)) return;
-      buf = (buf + e.key.toLowerCase()).slice(-8);
+      buf = (buf + e.key.toLowerCase()).slice(-9);
       if (buf.endsWith("tanstaafl")) {
         buf = "";
         toaster?.show("There ain't no such thing as a free lunch. (This software is, though: public domain.)");
@@ -1708,8 +1708,8 @@ Throwaway, outside the repo (it resolves the already-installed Playwright from `
 ```js
 import { mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
-// The script lives outside the repo, so resolve Playwright from the app package.
-const { chromium } = createRequire("/Users/mls/src/bylaws/app/package.json")("@playwright/test");
+// The script lives outside the repo; it runs with cwd = app/ (see Step 3), so resolve Playwright from there.
+const { chromium } = createRequire(`${process.cwd()}/package.json`)("@playwright/test");
 
 const OUT = `${process.env.SCRATCH}/slice-5`;
 mkdirSync(OUT, { recursive: true });
@@ -1933,7 +1933,7 @@ Look at each image (do not skip any). Confirm, fix before reporting, and say wha
 - Hunks: the edited heading and the inserted section draw as headings with no `## ` (`heading-*`); notes in the margin at 1440 and above the hunk at 390 and 820.
 - Conflict block as in slice 4, reachable by the "N conflicts" button.
 - Jumper bottom right above the phone nav, not overlapping the `Selection · N` button at 390; both clear of the last line when scrolled to the bottom.
-- Phone sheet: bottom-anchored, grab bar, title and close button, rows scroll inside it, the foot at its end; closed state shows the `Selection · N` button.
+- Phone sheet: bottom-anchored, grab bar (from `dialog.sheet::before`; confirm it is still centred above the header now that the dialog is a flex column), title and close button, rows scroll inside it, the foot at its end; closed state shows the `Selection · N` button.
 - Popovers: Export under its button on wide screens, the More menu bottom centre on the phone, items 44 px tall on touch.
 - Toast bottom centre above the phone nav, one line, readable in dark.
 - Empty state left-aligned at the top of the column with the rail still present; present mode shows no chrome except Exit present.

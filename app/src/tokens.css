@@ -129,6 +129,7 @@
   --ease-out: cubic-bezier(0.4, 0, 1, 1);
 
   --bar-h: 3.5rem;
+  --tools-h: 10rem; /* sticky toolbar + summary line: where a jump lands a hunk below them */
   --control-h: 2.25rem;
 
   /* Old names, kept so unconverted screens still render. Remove in slice 10. */

@@ -1,13 +1,14 @@
 <script lang="ts">
   import {
     diffWithBlanks,
-    fillBlanks,
     bodyStart,
     groupHunks,
     lineParts,
+    passageBlocks,
     type BlankDef,
     type BlankPart,
     type Changed,
+    type DiffPart,
     type Hunk,
     type RedlineMode,
   } from "./core/redline";
@@ -135,14 +136,26 @@
   {/if}
 {/snippet}
 
+{#snippet diffParts(parts: DiffPart[])}
+  {#each parts as p, i (i)}
+    {#if p.change === "ins"}<ins>{@render marks(p.tokens)}</ins>
+    {:else if p.change === "del"}<del>{@render marks(p.tokens)}</del>
+    {:else}{@render marks(p.tokens)}{/if}
+  {/each}
+{/snippet}
+
 {#snippet editPara(s: Extract<Changed, { kind: "edit" }>)}
-  <p>
-    {#each diffWithBlanks(base.slice(s.base[0], s.base[1]), s.lines) as p, i (i)}
-      {#if p.change === "ins"}<ins>{@render marks(p.tokens)}</ins>
-      {:else if p.change === "del"}<del>{@render marks(p.tokens)}</del>
-      {:else}{@render marks(p.tokens)}{/if}
+  {@const old = base.slice(s.base[0], s.base[1])}
+  {@const blocks = passageBlocks(old, s.lines)}
+  {#if blocks}
+    {#each blocks as b, i (i)}
+      {#if b.level === 2}<h2>{@render diffParts(b.parts)}</h2>
+      {:else if b.level === 3}<h3>{@render diffParts(b.parts)}</h3>
+      {:else}<p>{@render diffParts(b.parts)}</p>{/if}
     {/each}
-  </p>
+  {:else}
+    <p>{@render diffParts(diffWithBlanks(old, s.lines))}</p>
+  {/if}
 {/snippet}
 
 {#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>)}
@@ -180,11 +193,9 @@
       }
       return out;
     })()}
-    <div>
-      {#each fillBlanks(lines, picks) as l, i (i)}
-        <div>{l}</div>
-      {/each}
-    </div>
+    {#each lines as l, i (i)}
+      {@render baseLine(l)}
+    {/each}
   {:else if mode === "changes-only"}
     {#each pieces as piece, i (i)}
       {#if piece.kind === "hunk"}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyStart, diffWithBlanks, fillBlanks, groupHunks, type DiffPart } from "./redline";
+import { bodyStart, diffWithBlanks, fillBlanks, groupHunks, passageBlocks, type DiffPart } from "./redline";
 import type { Segment } from "./merge/merge";
 
 describe("fillBlanks", () => {
@@ -116,5 +116,55 @@ describe("bodyStart", () => {
 
   it("is 0 when the block is unclosed", () => {
     expect(bodyStart(["---", "title: T", "text"])).toBe(0);
+  });
+});
+
+describe("passageBlocks", () => {
+  /** One side of a block's diff, markers restored; `skip` leaves a side out. */
+  const side = (parts: DiffPart[], skip: "del" | "ins"): string =>
+    parts
+      .filter((p) => p.change !== skip)
+      .flatMap((p) => p.tokens)
+      .map((t) => ("blank" in t ? `[[${t.blank}]]` : t.text))
+      .join("");
+
+  it("is null when no line is a ## or ### heading", () => {
+    expect(passageBlocks(["a"], ["b"])).toBeNull();
+    expect(passageBlocks(["# Title"], ["# Title two"])).toBeNull();
+  });
+
+  it("draws an edited heading as one heading block with the marker removed", () => {
+    const blocks = passageBlocks(["## Article XI – Conventions"], ["## Article XI – Methods"])!;
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]!.level).toBe(2);
+    expect(side(blocks[0]!.parts, "ins")).toBe("Article XI – Conventions");
+    expect(side(blocks[0]!.parts, "del")).toBe("Article XI – Methods");
+  });
+
+  it("splits an inserted section into a heading block and one block per line, blanks dropped", () => {
+    const blocks = passageBlocks([], ["", "### Sec. 6. Attendance", "", "Text one.", "Text two."])!;
+    expect(blocks.map((b) => b.level)).toEqual([3, 0, 0]);
+    expect(blocks.every((b) => b.parts.every((p) => p.change === "ins"))).toBe(true);
+    expect(side(blocks[0]!.parts, "del")).toBe("Sec. 6. Attendance");
+  });
+
+  it("strikes a deleted section", () => {
+    const blocks = passageBlocks(["### Section 4", "", "Old."], [])!;
+    expect(blocks.map((b) => b.level)).toEqual([3, 0]);
+    expect(blocks.every((b) => b.parts.every((p) => p.change === "del"))).toBe(true);
+  });
+
+  it("with unequal line counts prints the old lines struck, then the new lines added", () => {
+    const blocks = passageBlocks(["## A"], ["## B", "Para."])!;
+    expect(blocks.map((b) => b.level)).toEqual([2, 2, 0]);
+    expect(blocks.map((b) => b.parts[0]!.change)).toEqual(["del", "ins", "ins"]);
+  });
+
+  it("with equal counts diffs line against line and keeps blank markers whole", () => {
+    const blocks = passageBlocks(["### Quorum", "Needs [[X]] members."], ["### Quorum", "Needs [[X]] members now."])!;
+    expect(blocks.map((b) => b.level)).toEqual([3, 0]);
+    expect(blocks[0]!.parts.every((p) => p.change === "same")).toBe(true);
+    expect(blocks[1]!.parts.flatMap((p) => p.tokens).some((t) => "blank" in t && t.blank === "X")).toBe(true);
+    expect(side(blocks[1]!.parts, "del")).toBe("Needs [[X]] members now.");
   });
 });

@@ -1,4 +1,17 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
+
+/** Rewrite the snapshot in flight; `fn` receives the whole parsed snapshot. */
+async function patch(page: Page, fn: (json: any) => void) {
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    fn(json);
+    await route.fulfill({ response: res, json });
+  });
+}
+const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
+const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);
 
 test("hard conflict names the conflict", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=4.0,4.2");
@@ -31,7 +44,7 @@ test("conflict block versions and drop", async ({ page }) => {
 
 test("gap button collapses and expands unchanged sections", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2,3");
-  await page.getByLabel("View").selectOption("changes-only");
+  await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
   const gap = page.locator(".doc button.gap");
   await expect(gap).toHaveCount(1);
   await expect(gap).toContainText(/\d+ unchanged sections?|unchanged text/);
@@ -43,7 +56,7 @@ test("gap button collapses and expands unchanged sections", async ({ page }) => 
 
 test("gap stays expanded when the selection changes", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2,3");
-  await page.getByLabel("View").selectOption("changes-only");
+  await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
   await page.locator(".doc button.gap").click();
   await page.goto("/#/lpo/combine?sel=2,3,4.1");
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toBeVisible();
@@ -56,4 +69,242 @@ test("base headings render as headings in redline view", async ({ page }) => {
   await expect(doc.getByText(/^#{2,3} /)).toHaveCount(0);
   await expect(doc.getByText("title: Libertarian Party of Oregon Bylaws")).toHaveCount(0);
   await expect(doc.getByText("---", { exact: true })).toHaveCount(0);
+});
+
+test("rail groups the selection first and keeps focus when a row moves", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  const lists = rail(page).locator("ul.rows");
+  await expect(lists).toHaveCount(2);
+  await expect(lists.nth(0).getByRole("checkbox")).toHaveCount(1);
+  await expect(lists.nth(0).getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
+  await expect(lists.nth(1).getByRole("checkbox")).toHaveCount(14);
+  await expect(rail(page).getByText("Not selected", { exact: true })).toBeVisible();
+  const box = rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true });
+  await box.check();
+  await expect(page).toHaveURL(/sel=2,4\.2/);
+  await expect(lists.nth(0).getByRole("checkbox")).toHaveCount(2);
+  await expect(box).toBeFocused();
+  await box.uncheck();
+  await expect(page).toHaveURL(/sel=2$/);
+  await expect(box).toBeFocused();
+});
+
+test("rail filter shows above 12 proposals and filters only the unselected rows", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await rail(page).getByRole("searchbox", { name: "Filter proposals" }).fill("#4.2");
+  await expect(rail(page).getByRole("checkbox")).toHaveCount(2);
+  await expect(rail(page).getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
+  await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeVisible();
+  await page.goto("/#/lp-national/combine?sel=4");
+  await expect(rail(page).getByRole("searchbox")).toHaveCount(0);
+});
+
+test("a link naming a withdrawn proposal drops it and says so", async ({ page }) => {
+  await patch(page, (json) => Object.assign(proposal(json, "9"), { state: "closed", merged: false, labels: [] }));
+  await page.goto("/#/lpo/combine?sel=2,9");
+  await expect(page.getByText("#9 was withdrawn.").filter({ visible: true })).toBeVisible();
+  await expect(page).toHaveURL(/sel=2$/);
+  await expect(rail(page).getByRole("checkbox", { name: "Select #9", exact: true })).toBeDisabled();
+});
+
+test("a proposal that conflicts with newer text is left out and flagged", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").behind = { onto: "main", result: "conflict" };
+  });
+  await page.goto("/#/lpo/combine?sel=2,7");
+  await expect(page.getByText(/Left out of the combination/).filter({ visible: true })).toContainText("#7");
+  const row = rail(page).getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: "Select #7", exact: true }) });
+  await expect(row.locator(".chip.is-warn")).toHaveText("Behind: conflict");
+});
+
+test("the view control switches Redline, Clean and Changes only", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+  await expect(page.locator(".doc ins").first()).toBeVisible();
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.locator(".doc ins")).toHaveCount(0);
+  await expect(page.locator(".doc h2").first()).toHaveText("Article I – Name");
+  await expect(page.locator(".doc").getByText(/^#{2,3} /)).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Changes", exact: true })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
+  await expect(page.locator(".doc .hunk")).toHaveCount(1);
+  await expect(page.getByRole("group", { name: "Changes", exact: true })).toBeVisible();
+});
+
+test("summary line shows the word change, the state and the porcupine only on a net cut", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await expect(page.getByText("+33 words", { exact: true })).toBeVisible();
+  await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: /porcupine approves/ })).toHaveCount(0);
+  await page.goto("/#/lpo/combine?sel=1");
+  await expect(page.getByText("−16 words", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: /porcupine approves/ })).toBeVisible();
+});
+
+test("five or more proposals combining cleanly earn the voluntary-exchange wording", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=1,2,3,4.1");
+  await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
+  await page.goto("/#/lpo/combine?sel=1,2,3,4.1,6");
+  await expect(page.getByText("Combined cleanly: no coercion required", { exact: true })).toBeVisible();
+});
+
+test("easter_eggs false turns off the porcupine, the exchange wording and tanstaafl", async ({ page }) => {
+  await patch(page, (json) => {
+    json.easterEggs = false;
+  });
+  await page.goto("/#/lpo/combine?sel=1");
+  await expect(page.getByText("−16 words", { exact: true })).toBeVisible();
+  await expect(page.getByRole("img", { name: /porcupine approves/ })).toHaveCount(0);
+  await page.keyboard.type("tanstaafl");
+  await expect(page.getByRole("status")).not.toContainText("free lunch");
+  await page.goto("/#/lpo/combine?sel=1,2,3,4.1,6");
+  await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
+});
+
+test("typing tanstaafl shows the free-lunch toast", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.keyboard.type("tanstaafl");
+  await expect(page.getByRole("status")).toContainText("free lunch");
+});
+
+test("the conflicts link jumps to the first conflict", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=4.0,4.2");
+  await expect(page.getByText("Combined with conflicts", { exact: true })).toBeVisible();
+  const block = page.locator(".doc .conflict").first();
+  await expect(block).not.toBeInViewport();
+  await page.getByRole("button", { name: "1 conflict", exact: true }).click();
+  await expect(block).toBeInViewport();
+});
+
+test("the jumper and the n and p keys walk the changes", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2,4.1");
+  const jumper = page.getByRole("group", { name: "Changes", exact: true });
+  await expect(jumper).toContainText("– / 2");
+  await page.getByRole("button", { name: "Next change" }).click();
+  await expect(jumper).toContainText("1 / 2");
+  await expect(page.locator("#hunk-bylaws-0")).toBeInViewport();
+  await page.keyboard.press("n");
+  await expect(jumper).toContainText("2 / 2");
+  await expect(page.locator("#hunk-bylaws-1")).toBeInViewport();
+  await page.keyboard.press("p");
+  await expect(jumper).toContainText("1 / 2");
+  await expect(page.locator("#hunk-bylaws-0")).toBeInViewport();
+});
+
+test("nothing selected shows the empty state and keeps the rail usable", async ({ page }) => {
+  await page.goto("/#/lpo/combine");
+  await expect(page.getByText("Nothing selected yet.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to proposals" })).toHaveAttribute("href", "#/lpo");
+  await expect(rail(page).getByRole("checkbox")).toHaveCount(15);
+  await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
+  await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
+  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+});
+
+test("Share copies the link and says so", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Link copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("/#/lpo/combine?sel=2");
+});
+
+test("Export > Markdown downloads combine.md", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Markdown", exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("combine.md");
+});
+
+test("Export > Copy as plain text copies the combined text and says so", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Copy as plain text", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Text copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^# Libertarian Party of Oregon Bylaws/);
+});
+
+test("Export > Print opens the print dialog", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.evaluate(() => {
+    const w = window as unknown as { printed: number };
+    w.printed = 0;
+    window.print = () => {
+      w.printed++;
+    };
+  });
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Print", exact: true }).click();
+  expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+});
+
+test("Export > Notice shows the notice and Hide notice removes it", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Notice", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toBeVisible();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Hide notice", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
+});
+
+test("phone: the selection opens in a sheet, edits the URL, and focus returns on Esc", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/lpo/combine?sel=2,4.1");
+  await expect(rail(page)).toBeHidden();
+  await page.getByRole("button", { name: "Selection · 2" }).click();
+  const sheet = page.getByRole("dialog", { name: "Selection" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("checkbox", { name: "Select #4.2", exact: true }).check();
+  await expect(page).toHaveURL(/sel=2,4\.1,4\.2/);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("button", { name: "Selection · 3" })).toBeFocused();
+});
+
+test("phone: the actions collapse into the More menu", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/lpo/combine?sel=2");
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeHidden();
+  await page.getByRole("button", { name: "More actions" }).click();
+  for (const name of ["Share", "Markdown", "Copy as plain text", "Print", "Notice", "Present"]) {
+    await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Link copied");
+});
+
+test("Present hides the chrome, keeps n and p, and exits", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2,4.1");
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await expect(page).toHaveURL(/present=1/);
+  await expect(rail(page)).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Changes", exact: true })).toHaveCount(0);
+  await page.keyboard.press("n");
+  await expect(page.locator("#hunk-bylaws-0")).toBeInViewport();
+  await page.getByRole("button", { name: "Exit present" }).click();
+  await expect(rail(page)).toBeVisible();
+});
+
+test("an edited heading is drawn as a heading with the marker removed", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=3");
+  const heading = page.locator(".doc .hunk").getByRole("heading", { level: 2, name: /Article XI – Nominating/ });
+  await expect(heading).toBeVisible();
+  await expect(heading.locator("del")).toContainText("Conventions");
+  await expect(heading.locator("ins")).toContainText("Methods");
+  await expect(page.locator(".doc .hunk").getByText(/^#{2,3} /)).toHaveCount(0);
+});
+
+test("an inserted section keeps its heading and its paragraphs", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=9");
+  const hunk = page.locator(".doc .hunk");
+  await expect(hunk.getByRole("heading", { level: 3, name: "Sec. 6. Attendance and Vacancies" })).toBeVisible();
+  await expect(hunk.getByText("Attendance may be in person or by electronic means where permitted.")).toBeVisible();
+  await expect(hunk.getByText(/^#{2,3} /)).toHaveCount(0);
+  await expect(hunk.locator("p")).toHaveCount(4);
 });

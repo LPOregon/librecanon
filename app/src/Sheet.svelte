@@ -1,0 +1,28 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+
+  let { open = $bindable(false), title, children }: { open?: boolean; title: string; children: Snippet } = $props();
+
+  const uid = $props.id();
+  let dlg: HTMLDialogElement | undefined = $state();
+
+  // Native modal dialog: Esc closes it and focus returns to the opener without any code here.
+  $effect(() => {
+    if (!dlg) return;
+    if (open && !dlg.open) dlg.showModal();
+    else if (!open && dlg.open) dlg.close();
+  });
+</script>
+
+<dialog class="sheet" bind:this={dlg} aria-labelledby={`${uid}-title`} onclose={() => (open = false)}>
+  <header>
+    <h2 id={`${uid}-title`}>{title}</h2>
+    <button type="button" class="btn is-plain is-icon" aria-label="Close" onclick={() => (open = false)}>
+      <Icon name="close" />
+    </button>
+  </header>
+  <div class="body">
+    {#if open}{@render children()}{/if}
+  </div>
+</dialog>

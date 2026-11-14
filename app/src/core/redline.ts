@@ -91,3 +91,32 @@ export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart
     return { change: p.added ? "ins" : p.removed ? "del" : "same", tokens };
   });
 }
+
+export type PassageBlock = { level: 0 | 2 | 3; parts: DiffPart[] };
+
+const HEADING = /^(#{2,3}) /;
+const levelOf = (line: string): 0 | 2 | 3 => {
+  const m = HEADING.exec(line);
+  return m ? (m[1]!.length === 2 ? 2 : 3) : 0;
+};
+
+/**
+ * A changed passage that has a `## ` or `### ` line on either side, as one block per non-blank line with the
+ * marker removed (the level is kept for the caller to draw a heading). Equal line counts are diffed line against
+ * line (level from the new line); otherwise the old lines come first, struck, then the new lines, added.
+ * Null when the passage has no such line: the caller draws one paragraph from `diffWithBlanks`.
+ */
+export function passageBlocks(oldLines: string[], newLines: string[]): PassageBlock[] | null {
+  const o = oldLines.filter((l) => l.trim() !== "");
+  const n = newLines.filter((l) => l.trim() !== "");
+  if (![...o, ...n].some((l) => levelOf(l) > 0)) return null;
+  const strip = (l: string) => l.replace(HEADING, "");
+  if (o.length === n.length) {
+    return n.map((l, i) => ({ level: levelOf(l), parts: diffWithBlanks([strip(o[i]!)], [strip(l)]) }));
+  }
+  const whole = (l: string, change: "del" | "ins"): PassageBlock => ({
+    level: levelOf(l),
+    parts: [{ change, tokens: lineParts(strip(l)) }],
+  });
+  return [...o.map((l) => whole(l, "del")), ...n.map((l) => whole(l, "ins"))];
+}

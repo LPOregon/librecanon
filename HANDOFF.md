@@ -1,10 +1,8 @@
 # Handoff — LibreCanon
 
 State at 2026-11-13. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-4 are done; slice 5 (Combined) is next: its plan
-(`docs/superpowers/plans/2026-11-14-ui-slice-5-combined.md`) is approved: its 7 open questions were accepted as written
-(2026-11-14). Its code was never run (unlike slice 4's), so the builder may tweak e2e selectors but must list each tweak,
-and must stop and report a compile error rather than loosen types. A `## ` inside a conflicting side is a known
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-5 are done (slice 5 built and reviewed 2026-11-14, uncommitted until the operator commits);
+slice 6 (Proposal) is next and needs a plan. A `## ` inside a conflicting side is a known
 deviation, for slice 7. Next broker design: edit and withdraw. The operator commits; agents never do.
 Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures regenerate with no diff.
 
@@ -36,7 +34,7 @@ Checks at close: `tsc` 0, unit tests green, e2e green on a fresh build, fixtures
 1. Read SPEC §10, §20 and §15 "Several sets in one instance" (added 2026-11-11, never read back). A read, not a
    decision: the three undiscussed points were ACCEPTED 2026-11-13 (statuses reserved by `roles:`; a marker on
    the App's record is a verified name; no write without a same-origin `Origin`).
-2. A second GitHub account, to exercise a fork pull request on the sandbox. Before the LPO data split.
+2. DROPPED 2026-11-14: the live fork-PR test (needs a second account). Covered by the reader's replayed-response unit tests (SPEC §17). Recheck once the engine is public (after the LPO data split).
 3. Phone look at the sandbox site after UI slice 5. No projector look (no projector effort, decided 2026-11-12).
 4. Cloudflare account: passkey or hardware key.
 5. Check by eye that sandbox #2 shows "Recommended". This proves the workflow token can read collaborator
@@ -253,11 +251,20 @@ Done:
    (`bodyStart`, shared with Bylaws.svelte). 310 vitest, 55 e2e, JS 86 KB gz. Known: an edited heading line
    prints its `## ` inside the hunk (slice 5, below); gap buttons show in Present mode (accepted).
 
+5. Combined (2026-11-14). Rail (Selected first, filter above 12, foot pinned: procedure, "Combining", warnings),
+   `Seg`/`Sheet`/`Toast` components, sticky toolbar (Share, Export popover, Present; one More menu on phones),
+   summary line, change jumper (`n`/`p`), phone `Selection · N` sheet. A changed passage with a `## `/`### `
+   line draws as headings (`passageBlocks` in `core/redline.ts`). Done in build, beyond the plan: the TANSTAAFL
+   buffer is `.slice(-9)` (the word has 9 letters); on coarse pointers the rail check cell spans
+   both rows (44×46). Done in review: the jumper's landing line counts
+   `html`'s `scroll-padding-top` plus the hunk's `scroll-margin-top` (the builder's 800 ms `navLock` timer hid a
+   double-counted top bar and is removed); Clean view draws headings and blank slots through the same line
+   renderer as the other views (it printed raw `## `). 348 vitest, 77 e2e, JS 90 KB gz (budget 100).
+   Known, left for later: the Notice view is today's markup (an empty package reads "below ()"); print is
+   slice 10. The unpicked picker's placeholder reads `[[label]]` (accepted: DESIGN §7's "blank's name" rule
+   is about the slot in the text, which complies).
+
 To build, in order:
-5. **Combined** (§8): rail, sticky toolbar, summary line, jumper, the phone sheet. Easter eggs keep working and
-   obey `snapshot.easterEggs`. Fable reviews the screenshots. Also (decided 2026-11-13): a hunk whose changed
-   line is a `## `/`### ` heading still prints the marker inside its paragraph after slice 4; strip it and
-   draw that hunk as a heading. Gap buttons showing in Present mode are accepted as they are.
 6. **Proposal.** 7. **Text.** 8. **Editor and `EditPopover`.** 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.

@@ -5,6 +5,10 @@
     text: "M5 3h10v14H5zM8 7h4M8 10h4",
     comment: "M4 4h12v9H9l-4 3v-3H4z",
     conflict: "M10 3l8 14H2zM10 8v4M10 14.5v.5",
+    more: "M5 10h.01M10 10h.01M15 10h.01",
+    up: "M5 12l5-5 5 5",
+    down: "M5 8l5 5 5-5",
+    close: "M5 5l10 10M15 5L5 15",
   } as const;
   let { name }: { name: keyof typeof PATHS | "admin" } = $props();
 </script>

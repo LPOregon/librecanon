@@ -1624,8 +1624,8 @@ allowances below; a production instance with `dev: true` should fail validation 
 **State (2026-11-11).** The sandbox deploys from its own workflow, reading its real pull requests
 with the reader (§7): 24 proposals across the two sets, including amendments that are behind
 their parent in all three ways. Writes there are made with the owner's own account until the
-write broker exists. Still to exercise: a fork pull request (needs a second account and the
-organization's permission to fork a private repo).
+write broker exists. Not exercised live: a fork pull request (needs a second account and the
+organization's permission to fork a private repo); covered by the reader's replayed-response tests, recheck once the engine is public.
 
 **Attribution check.** Make a commit through the contents API with an explicit `author` field,
 then compare the resulting `committer`, `author.login` and `verification`. Commits are claims

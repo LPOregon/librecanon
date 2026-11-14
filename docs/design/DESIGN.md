@@ -301,6 +301,8 @@ the whole row where a row is selectable.
 
 - Grid: check (44 px hit area) | id (3.5rem) | title + meta | status | indicators.
   The id is plain text; the title is the row's one link to the proposal.
+  Exception, the compact rail row (Combine, Text): the id is the link and the title is plain one-line
+  text with a `title` tooltip, because the title truncates and the id never does.
 - Title: serif 600 `--t-body`→`18px`, `--ink`, a link; wraps to at most two lines.
 - Meta line: sans `--t-small` `--ink-2`, items joined by “ · ”. Location first (Art./§ or
   plank), then proposer, then relations (“amends #4”, “alternative to #7”), then procedure
@@ -349,7 +351,7 @@ Combine selection and the Text table of contents. On phones a rail becomes a `.s
 
 **Sheet `.sheet`** and **dialog**: a native `<dialog>` (`showModal()`). Desktop: centred, max
 40rem, radius `--r-2`, `--shadow`, backdrop `--ink` at 40%. Phone: anchored to the bottom,
-full width, max 85dvh, top corners rounded, a 36 px grab bar (decorative). The editor is a
+full width, max 85dvh, top corners rounded, a 36 px grab bar (decorative; `dialog.sheet::before`, no markup). The editor is a
 full-height sheet on phones and a 56rem dialog on desktop. Always: a visible title, a close
 button, Esc closes, focus returns to the opener.
 
@@ -404,10 +406,12 @@ Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clea
   when there are more than 12; the procedure summary and any warnings pinned at the bottom.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
-  Print, Notice), Present. Under it one summary line: the word-count chip, the combined-state
-  chip, and “2 conflicts” as a link that jumps to the first.
+  Print, Notice), Present. Under it one summary line: the word-count chip (omitted while any
+  conflict remains: there is no merged text to count), the combined-state chip, and “2 conflicts”
+  as a button (not a link: the app routes on the hash) that scrolls to the first.
 - Document container < 52rem (viewport 48–78rem): the margin folds into the document (notes above hunks). < 48rem: the rail becomes
-  a sheet opened by a “Selection · 3” button fixed at the bottom left above the nav; the
+  a sheet opened by a “Selection · 3” button fixed at the bottom left above the nav, and the
+  warnings repeat above the document because the rail is closed in the sheet; the
   toolbar keeps the segmented control and collapses the actions into one “⋯” popover.
 - A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys) in all layouts.
 - Nothing selected: `.empty`, “Nothing selected yet”, with a link to Proposals.
