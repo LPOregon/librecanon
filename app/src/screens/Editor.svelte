@@ -9,7 +9,8 @@
 
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { discardOn401, getAccess } from "../core/access";
+  import { accessChanged, discardOn401, getAccess } from "../core/access";
+  import { snapshot } from "../core/state";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -60,7 +61,7 @@
   } = $props();
 
   const doc = $derived(set.config.documents.find((d) => d.id === docId)!);
-  const joined = $derived(getAccess(set.id) !== null);
+  const joined = $derived(($accessChanged, $snapshot?.access === "personal-token" && getAccess(set.id) !== null));
   let para = $state((() => {
     try {
       return localStorage.getItem(draftKey(set.id, docId, baseSha)) ?? open.quote;

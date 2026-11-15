@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from "vitest";
-import { forgetAccess, getAccess, joinWithToken, loadAccess, saveAccess, discardOn401 } from "./access";
+import { accessChanged, forgetAccess, getAccess, joinWithToken, loadAccess, saveAccess, discardOn401 } from "./access";
 import { resetInstanceRepo, setInstanceRepo } from "./api";
 
 beforeEach(() => {
@@ -48,4 +48,16 @@ describe("token storage", () => {
       resetInstanceRepo();
     }
   });
+});
+
+it("notifies consumers when credentials change or a 401 discards them", () => {
+  const start = accessChanged.get();
+  saveAccess("lpo", { mode: "personal-token", name: "Jane", token: "t" }, false);
+  expect(accessChanged.get()).toBe(start + 1);
+  discardOn401("lpo", 403);
+  expect(accessChanged.get()).toBe(start + 1);
+  discardOn401("lpo", 401);
+  expect(accessChanged.get()).toBe(start + 2);
+  forgetAccess("lpo");
+  expect(accessChanged.get()).toBe(start + 3);
 });

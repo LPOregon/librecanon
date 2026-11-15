@@ -1,5 +1,6 @@
 // Committee access: personal-token storage (SPEC.md §10).
 // The token only ever leaves via init.headers (apiFetch) and is never logged or rendered.
+import { atom } from "nanostores";
 import { apiFetch } from "./api";
 
 export type AccessMode = "personal-token";
@@ -18,6 +19,8 @@ export const JOIN_COPY =
 // --- storage: localStorage when remembered, otherwise module memory ---
 
 type Stored = { mode: AccessMode; name: string; token: string };
+export const accessChanged = atom(0);
+const notifyAccess = () => accessChanged.set(accessChanged.get() + 1);
 const memory = new Map<string, Stored>();
 const keyOf = (set: string): string => `librecanon/access/${set}`;
 
@@ -50,6 +53,7 @@ export function saveAccess(set: string, data: Stored, remember: boolean): void {
     }
     memory.set(set, data);
   }
+  notifyAccess();
 }
 
 export function forgetAccess(set: string): void {
@@ -59,6 +63,7 @@ export function forgetAccess(set: string): void {
   } catch {
     /* ignore */
   }
+  notifyAccess();
 }
 
 /** Discard cached credentials on a 401; viewing is unaffected. Returns true when discarded. */

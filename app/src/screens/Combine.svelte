@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { accessChanged, getAccess } from "../core/access";
   import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
   import { mergedLines, splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -38,12 +39,13 @@
     { value: "changes-only", label: "Changes only" },
   ];
 
-  let { set, sel }: { set: SetSnap; sel: Selection } = $props();
+  let { set, sel, onSignIn, resume, onResumeDone }: { set: SetSnap; sel: Selection; onSignIn: (docId: string, quote: string) => void; resume: { docId: string; quote: string } | null; onResumeDone: () => void } = $props();
   const cur = $derived($selection);
   let mode = $state<RedlineMode>("redline");
   let notice = $state(false);
   let withdrawnNote = $state<string[]>([]);
-  let edit = $state<EditOpen | null>(null);
+  let edit = $state<EditOpen | null>(untrack(() => resume ? { quote: resume.quote } : null));
+  let editDocId = $state<string | undefined>(untrack(() => resume?.docId));
   let sheetOpen = $state(false);
   let railQuery = $state("");
   let current = $state(-1); // index of the change the reader is at; -1 before the first
@@ -449,7 +451,7 @@
 
 {#snippet documents()}
   {#each docs as d (d.def.id)}
-    <section id={`doc-${d.def.id}`}>
+    <section id={`doc-${d.def.id}`} data-doc-id={d.def.id}>
       <h2 class="doc-title">{docTitle(set, d.def.id)}</h2>
       {#if d.proc.label}
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
@@ -589,16 +591,16 @@
 
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
-  <EditPopover onPropose={(quote) => (edit = { quote })} onComment={(quote) => (edit = { quote, commentOnly: true })} />
+  <EditPopover enabled={$snapshot?.access === "personal-token"} signedIn={($accessChanged, getAccess(set.id) !== null)} onPropose={(quote, docId) => { const id = docId ?? quoteDoc(set, quote)?.id ?? set.documents[0]!.id; if (getAccess(set.id)) { editDocId = id; edit = { quote }; } else onSignIn(id, quote); }} />
   {#if edit}
-    {@const first = quoteDoc(set, edit.quote) ?? set.documents[0]!}
+    {@const first = set.documents.find((d) => d.id === editDocId) ?? set.documents[0]!}
     <Editor
       {set}
       docId={first.id}
       baseText={first.base.text}
       baseSha={first.base.sha}
       open={edit}
-      onClose={() => (edit = null)}
+      onClose={() => { edit = null; onResumeDone(); }}
     />
   {/if}
   <h1 class="visually-hidden">Combined text</h1>

@@ -55,3 +55,9 @@ export async function patch(page: Page, fn: (json: any) => void) {
 }
 export const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
 export const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);
+
+/** Seed an existing personal-token session for tests of editor presentation. */
+export async function existingSession(page: Page, set = "lpo") {
+  await page.goto("/#/");
+  await page.evaluate((id) => localStorage.setItem(`librecanon/access/${id}`, JSON.stringify({ mode: "personal-token", name: "Member", token: "test" })), set);
+}

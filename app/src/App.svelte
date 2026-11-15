@@ -9,17 +9,19 @@
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
-  import { joined, rateLimit, route, selection, snapshot } from "./core/state";
+  import { rateLimit, route, selection, snapshot } from "./core/state";
   import { init } from "./core/state";
   import { hashFor, joinSet } from "./core/route";
-  import { forgetAccess, loadAccess } from "./core/access";
+  import { accessChanged, forgetAccess, loadAccess } from "./core/access";
 
+  type Pending = { set: string; sourceHash: string; docId: string; quote: string };
+  let pending = $state<Pending | null>(null);
+  let returning = $state(false);
   let failed = $state(false);
   let online = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
 
   const snap = $derived($snapshot);
   const r = $derived($route);
-  const j = $derived($joined);
   // $route is referenced so js recomputes on every hash change (location.hash is not reactive).
   const js = $derived(($route, snap ? joinSet(window.location.hash || "#/", snap.sets) : null));
 
@@ -41,9 +43,8 @@
       ? set.config.documents[0].kind!
       : "Text",
   );
-  // Person menu state. Roles live server-side (members.yml); the bar only knows
-  // joined vs not. Full role gating arrives with slice 9 (Join and Admin).
-  const storedName = $derived(($joined, set ? (loadAccess(set.id)?.name ?? null) : null));
+  // Personal-token mode has no roles; Worker role gating awaits an identity response.
+  const storedName = $derived(($accessChanged, snap?.access === "personal-token" && set ? (loadAccess(set.id)?.name ?? null) : null));
   const initials = $derived(
     (storedName ?? "")
       .split(/\s+/)
@@ -54,10 +55,22 @@
   );
   const joinHref = $derived(set ? `#/${set.id}/join` : "#/");
 
+  function startProposal(docId: string, quote: string) {
+    if (!set) return;
+    pending = { set: set.id, sourceHash: window.location.hash, docId, quote };
+    returning = false;
+    window.location.hash = `#/${set.id}/join`;
+  }
+
+  $effect(() => {
+    const hash = window.location.hash;
+    $route;
+    if (pending && hash !== `#/${pending.set}/join` && (!returning || hash !== pending.sourceHash)) { pending = null; returning = false; }
+  });
+
   function leave() {
     if (!set) return;
     forgetAccess(set.id);
-    joined.update((n) => n + 1);
   }
 
   onMount(() => {
@@ -68,16 +81,18 @@
 </script>
 
 <svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} />
-<a class="skip" href="#content">Skip to content</a>
+<a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
 {#if js}
   <!-- Join deliberately renders with no shell navigation (DESIGN §8). Unchanged. -->
-  {#key `${js}:${j}`}
+  {#key js}
     <Join
       set={js}
       mode={snap!.access}
       onDone={() => {
-        joined.set(j + 1);
-        window.location.hash = `#/${js}`;
+        if (pending?.set === js && snap?.access === "personal-token" && loadAccess(js)) {
+          returning = true;
+          window.location.hash = pending.sourceHash;
+        } else window.location.hash = `#/${js}`;
       }}
     />
   {/key}
@@ -130,7 +145,7 @@
       {/if}
     {/if}
   </header>
-  <div id="content">
+  <div id="content" tabindex="-1">
     {#if failed}
       {@const limited = $rateLimit.blockedUntil > Date.now()}
       <main>
@@ -184,13 +199,13 @@
         {#if r.kind === "set"}
           <Proposals {set} />
         {:else if r.kind === "combine"}
-          <Combine {set} sel={r.sel} />
+          <Combine {set} sel={r.sel} onSignIn={startProposal} resume={returning ? pending : null} onResumeDone={() => { pending = null; returning = false; }} />
         {:else if r.kind === "proposal"}
           {#key r.id}
             <Proposal {set} id={r.id} />
           {/key}
         {:else if r.kind === "text"}
-          <Bylaws {set} doc={r.doc} />
+          <Bylaws {set} doc={r.doc} onSignIn={startProposal} resume={returning ? pending : null} onResumeDone={() => { pending = null; returning = false; }} />
         {:else if r.kind === "admin"}
           <Admin {set} />
         {:else}

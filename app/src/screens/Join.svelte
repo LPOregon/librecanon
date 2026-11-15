@@ -48,46 +48,36 @@
   };
 </script>
 
-<main>
+<main id="content" tabindex="-1" class="join">
+  <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
   <h1>Join the committee</h1>
-  {#if stored}
-    <p>
-      Joined as {loadAccess(set)?.name}. <button onclick={leave}>Leave</button>
-    </p>
+  {#if personal && stored}
+    <p>Joined as {loadAccess(set)?.name}. <button class="btn" onclick={leave}>Leave</button></p>
   {/if}
-  <p>{JOIN_COPY}</p>
-  {#if personal}
-    <label>
-      Your name
-      <input value={name} oninput={(e) => (name = e.currentTarget.value)} autocomplete="name" />
-    </label>
-    <label>
-      Personal access token
-      <input type="password" value={secret} oninput={(e) => (secret = e.currentTarget.value)} autocomplete="off" />
-    </label>
-  {/if}
-  <label>
-    <input type="checkbox" checked={ack} onchange={(e) => (ack = e.currentTarget.checked)} />I understand: {JOIN_COPY}
-  </label>
-  {#if personal}
-    <label>
-      <input type="checkbox" checked={remember} onchange={(e) => (remember = e.currentTarget.checked)} />
-      Remember this device
-      <small>keeps the committee token in this browser even after the tab closes</small>
-    </label>
-  {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
-  <button onclick={submit} disabled={busy}>{personal ? "Join" : "Continue"}</button>
+  <p class="record">{JOIN_COPY}</p>
+  <div class="fields">
+    {#if personal}
+      <label class="field">Your name
+        <input value={name} oninput={(e) => (name = e.currentTarget.value)} autocomplete="name" />
+      </label>
+      <label class="field">Personal access token
+        <input type="password" value={secret} oninput={(e) => (secret = e.currentTarget.value)} autocomplete="off" />
+      </label>
+    {/if}
+    <label class="choice"><input class="check" type="checkbox" checked={ack} onchange={(e) => (ack = e.currentTarget.checked)} /><span>I understand: {JOIN_COPY}</span></label>
+    {#if personal}
+      <label class="choice"><input class="check" type="checkbox" checked={remember} onchange={(e) => (remember = e.currentTarget.checked)} /><span>Remember this device <small class="meta">keeps the committee token in this browser even after the tab closes</small></span></label>
+    {/if}
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    <div><button class="btn is-primary" onclick={submit} disabled={busy}>{personal ? "Join" : "Continue"}</button></div>
+  </div>
 </main>
 
 <style>
-  label {
-    display: block;
-    margin: var(--space-1) 0;
-  }
-  input {
-    display: block;
-    margin-top: 0.25rem;
-    max-width: 100%;
-  }
+  .join { box-sizing: content-box; max-width: 28rem; padding-top: var(--s-7); }
+  h1 { margin: var(--s-6) 0; }
+  .record { font: 400 var(--t-read) / 1.65 var(--serif); margin-bottom: var(--s-6); }
+  .choice { display: flex; gap: var(--s-3); align-items: flex-start; min-height: var(--control-h); }
+  .choice small { display: block; }
+  .error { color: var(--danger); }
 </style>

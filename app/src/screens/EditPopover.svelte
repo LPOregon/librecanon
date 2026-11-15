@@ -1,7 +1,8 @@
 <script lang="ts">
-  let { onPropose, onComment }: { onPropose: (quote: string) => void; onComment: (quote: string) => void } = $props();
+  let { onPropose, signedIn, enabled }: { onPropose: (quote: string, docId?: string) => void; signedIn: boolean; enabled: boolean } = $props();
   let menu: HTMLDivElement = $state()!;
   let quote = "";
+  let docId: string | undefined;
   let x = $state(0);
   let y = $state(0);
   let selectionRect: DOMRect | undefined;
@@ -9,6 +10,7 @@
 
   const dismiss = () => { clearTimeout(pending); pending = undefined; if (menu?.matches(":popover-open")) menu.hidePopover(); quote = ""; };
   const capture = () => {
+    if (!enabled) return dismiss();
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) return dismiss();
     const parent = (node: Node | null) => node instanceof Element ? node : node?.parentElement;
@@ -21,6 +23,7 @@
     const rect = range.getBoundingClientRect();
     selectionRect = rect;
     quote = selection.toString();
+    docId = doc.closest<HTMLElement>("[data-doc-id]")?.dataset.docId;
     clearTimeout(pending);
     pending = setTimeout(() => {
       pending = undefined;
@@ -49,6 +52,5 @@
 </script>
 
 <div bind:this={menu} popover="auto" class="menu selection-menu" style={`--selection-x: ${x}px; --selection-y: ${y}px`} ontoggle={(e) => { if (e.newState === "closed") quote = ""; }}>
-  <button type="button" onclick={() => { const value = quote; dismiss(); onPropose(value); }}>Propose a change</button>
-  <button type="button" onclick={() => { const value = quote; dismiss(); onComment(value); }}>Comment</button>
+  {#if enabled}<button type="button" onclick={() => { const value = quote; const doc = docId; dismiss(); onPropose(value, doc); }}>{signedIn ? "Propose a change" : "Sign in to propose"}</button>{/if}
 </div>

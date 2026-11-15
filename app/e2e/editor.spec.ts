@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { join, mockApi } from "./helpers";
+import { existingSession, join, mockApi } from "./helpers";
 
 test("amend and save", async ({ page }) => {
   await mockApi(page);
@@ -28,6 +28,7 @@ test("amend and save", async ({ page }) => {
 });
 
 test("required advisory navigates within the editor without changing route", async ({ page }) => {
+    await existingSession(page);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -101,6 +102,8 @@ test("401 during edit discards access and preserves draft", async ({ page }) => 
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("401");
   await expect(dialog.getByLabel("Your wording")).toHaveValue("My retained draft.");
+  await expect(dialog.getByRole("button", { name: "Save edit" })).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await page.goto("/#/lpo/join");
   await expect(page.getByLabel("Personal access token")).toBeVisible();
@@ -225,6 +228,7 @@ test("long upstream text fits the 360px reduced-motion editor with reachable foo
 });
 
 test("long selected quote wraps inside the 360px editor", async ({ page }) => {
+    await existingSession(page);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#/lpo/text");
@@ -244,6 +248,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
 });
 
  test("preview shows context and expands without changing wording", async ({ page }) => {
+    await existingSession(page);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -262,6 +267,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
   test(`wording grows within viewport at ${viewport.width}px`, async ({ page }) => {
+    await existingSession(page);
     await page.setViewportSize(viewport);
     await page.goto("/#/lpo/text");
     await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
@@ -281,6 +287,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
 }
 
 test("preview navigation preserves reading position while wording changes", async ({ page }) => {
+    await existingSession(page);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -308,6 +315,7 @@ test("preview navigation preserves reading position while wording changes", asyn
 
 for (const quote of ["the", "Unmatched selected wording"]) {
   test(`uncertain selection ${quote} shows actual change in full document`, async ({ page }) => {
+    await existingSession(page);
     await page.goto("/#/lpo/text");
     await page.locator(".doc .line").first().evaluate((el, text) => {
       el.textContent = text;
@@ -336,4 +344,104 @@ test("empty-quote amendment locates an appended change", async ({ page }) => {
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toContainText("An appended change.");
   await expect.poll(() => marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
+});
+
+test("selected text returns to its document after sign in", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/#/lpo/text");
+  const wording = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
+  await page.getByText(wording, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Sign in to propose" }).click();
+  await page.getByLabel("Your name", { exact: true }).fill("Member");
+  await page.getByLabel("Personal access token", { exact: true }).fill("token");
+  await page.getByRole("checkbox", { name: /I understand/ }).check();
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page).toHaveURL(/#\/lpo\/text$/);
+  await expect.poll(async () => (await page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording").inputValue()).trim()).toBe(wording);
+});
+
+test("abandoning sign-in cannot replay a previous selection", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Sign in to propose" }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/lpo\/text$/);
+  await page.goto("/#/lpo/join");
+  await page.getByLabel("Your name", { exact: true }).fill("Member");
+  await page.getByLabel("Personal access token", { exact: true }).fill("token");
+  await page.getByRole("checkbox", { name: /I understand/ }).check();
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page).toHaveURL(/#\/lpo$/);
+  await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(0);
+});
+
+test("sign in returns selected wording to the second document", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/#/lp-national/text/special-rules");
+  const wording = "Nominations for Party officers shall be from the floor.";
+  await page.getByText(wording, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Sign in to propose" }).click();
+  await page.getByLabel("Your name", { exact: true }).fill("Member");
+  await page.getByLabel("Personal access token", { exact: true }).fill("token");
+  await page.getByRole("checkbox", { name: /I understand/ }).check();
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page).toHaveURL(/#\/lp-national\/text\/special-rules$/);
+  await expect.poll(async () => (await page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording").inputValue()).trim()).toBe(wording);
+  await expect(page.getByRole("dialog", { name: "Propose a change" })).toContainText("Convention Special Rules of Order");
+});
+
+test("failed sign-in retains pending text for retry", async ({ page }) => {
+  await mockApi(page);
+  await page.route("https://api.github.com/**", route => route.fulfill({ json: { permissions: { push: false } } }), { times: 1 });
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Sign in to propose" }).click();
+  await page.getByLabel("Your name", { exact: true }).fill("Member");
+  await page.getByLabel("Personal access token", { exact: true }).fill("token");
+  await page.getByRole("checkbox", { name: /I understand/ }).check();
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page.getByRole("alert")).toContainText("rejected");
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/One-fifth/);
+});
+
+for (const exit of ["reload", "set change"]) {
+  test(`${exit} clears a pending selection`, async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/#/lpo/text");
+    await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+    await page.getByRole("button", { name: "Sign in to propose" }).click();
+    if (exit === "reload") await page.reload();
+    else { await page.goto("/#/lp-national"); await page.goto("/#/lpo/join"); }
+    await page.getByLabel("Your name", { exact: true }).fill("Member");
+    await page.getByLabel("Personal access token", { exact: true }).fill("token");
+    await page.getByRole("checkbox", { name: /I understand/ }).check();
+    await page.getByRole("button", { name: "Join" }).click();
+    await expect(page).toHaveURL(/#\/lpo$/);
+    await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(0);
+  });
+}
+
+test("Combined returns to the selected second document after sign-in", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/#/lp-national/combine?sel=4");
+  const text = page.locator('[data-doc-id="special-rules"] .doc p').filter({hasText: "Nominations for Party officers shall be from the floor."}).first();
+  await text.scrollIntoViewIfNeeded();
+  const quote = await text.evaluate(el => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let node: Node | null; while ((node = walker.nextNode()) && !(node.textContent ?? "").includes("Nominations for Party officers")) {}
+    const range = document.createRange(); range.selectNodeContents(node!);
+    const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return selection.toString();
+  });
+  await page.getByRole("button", { name: "Sign in to propose" }).click();
+  await page.getByLabel("Your name", { exact: true }).fill("Member");
+  await page.getByLabel("Personal access token", { exact: true }).fill("token");
+  await page.getByRole("checkbox", { name: /I understand/ }).check();
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page).toHaveURL(/#\/lp-national\/combine\?sel=4$/);
+  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  await expect(dialog.getByLabel("Your wording")).toHaveValue(quote);
+  await expect(dialog).toContainText("Convention Special Rules of Order");
 });

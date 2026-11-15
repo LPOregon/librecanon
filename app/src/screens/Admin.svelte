@@ -178,20 +178,20 @@
   const dupes = $derived(duplicateCycleSlugs([config.cycle]));
 </script>
 
-<main>
-  <h2>Admin — {config.name}</h2>
+<main class="admin">
+  <h1>Admin — {config.name}</h1>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if notice}<p>{notice}</p>{/if}
   <section>
-    <h3>Admin token</h3>
-    <label>
+    <h2>Admin token</h2>
+    <label class="field">
       Personal token (memory only, never stored)
       <input type="password" value={token} oninput={(e) => (token = e.currentTarget.value)} autocomplete="off" />
     </label>
   </section>
   <section>
-    <h3>Import one document</h3>
-    <label>
+    <h2>Import one document</h2>
+    <label class="field">
       Document
       <select value={importDoc} oninput={(e) => (importDoc = e.currentTarget.value)}>
         {#each config.documents as d (d.id)}
@@ -199,10 +199,11 @@
         {/each}
       </select>
     </label>
-    <label>
+    <label class="field">
       Pasted text or .md/.txt file (PDF is v2 and refused)
       <textarea value={importText} oninput={(e) => (importText = e.currentTarget.value)} rows={8}></textarea>
     </label>
+    <label class="field">Upload .md or .txt file
     <input
       type="file"
       accept=".md,.txt,.pdf"
@@ -216,18 +217,19 @@
         void f.text().then((t) => (importText = t));
       }}
     />
+    </label>
     <div>
-      <button disabled={busy} onclick={() => void importDocText()}>Check + commit via PR</button>
+      <button class="btn" disabled={busy} onclick={() => void importDocText()}>Check + commit via PR</button>
     </div>
   </section>
   <section>
-    <h3>Seed</h3>
-    <label>
+    <h2>Seed</h2>
+    <label class="field">
       Seed YAML
       <textarea value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)} rows={8}></textarea>
     </label>
     <div>
-      <button disabled={busy} onclick={() => void seed()}>Check + seed via PRs</button>
+      <button class="btn" disabled={busy} onclick={() => void seed()}>Check + seed via PRs</button>
     </div>
     {#if seedReport}
       <ul>
@@ -238,7 +240,7 @@
     {/if}
   </section>
   <section>
-    <h3>Configuration check</h3>
+    <h2>Configuration check</h2>
     <p>cycle_slug: {cycleSlug(config.cycle)}</p>
     {#each statusCheck.errors as e, i (i)}
       <p role="alert">{e}</p>
@@ -257,18 +259,8 @@
 </main>
 
 <style>
-  label {
-    display: block;
-    margin: var(--space-1) 0;
-  }
-  input,
-  textarea,
-  select {
-    display: block;
-    margin-top: 0.25rem;
-    max-width: 100%;
-  }
-  section {
-    margin-top: var(--space-3);
-  }
+  .admin { max-width: 68rem; }
+  section { margin-top: var(--s-7); }
+  section h2 { margin-bottom: var(--s-5); }
+  section .field, section > div { margin-top: var(--s-4); max-width: 40rem; }
 </style>

@@ -47,3 +47,11 @@ test("unknown route is plain with easter eggs off", async ({ page }) => {
   await expect(page.getByRole("img", { name: "The Nolan Chart, with a point outside it" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Back to the start" })).toBeVisible();
 });
+
+test("skip link focuses content without changing the route", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#content")).toBeFocused();
+  await expect(page).toHaveURL(/#\/lpo$/);
+});

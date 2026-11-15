@@ -266,3 +266,16 @@ test.describe("tablet", () => {
     await expect(page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
   });
 });
+
+
+test("401 posting a comment immediately removes joined actions", async ({ page }) => {
+  await mockApi(page);
+  await join(page);
+  await page.route("https://api.github.com/**/issues/**/comments", route => route.fulfill({ status: 401, json: {} }));
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByLabel("Add a comment").fill("A retained comment");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByRole("alert")).toContainText("401");
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
+});

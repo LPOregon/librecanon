@@ -1,15 +1,19 @@
 # Handoff — LibreCanon
 
 State at 2026-11-14. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-8 are built
-(slice 8 engine `20d2b4e`, contextual preview follow-up `8393574`). The separate Combined prerequisite fixes are implemented
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-8 and a partial slice 9 are built
+(slice 8 engine `20d2b4e`, contextual preview follow-up `8393574`; slice 9 operator review pending). The separate Combined prerequisite fixes are implemented
 and independently reviewed: build passed, 35 covering e2e tests passed, and browser captures at
 390/820/1440 in both themes recorded no page errors or horizontal overflow.
 Slice 7 passed 363 unit tests, 116 browser tests and build/typecheck; 37 screenshots and keyboard checks verified.
-Latest editor verification: 369 unit tests, 146 browser tests and build/typecheck passed;
-JS 95.66 KB gz, CSS 7.43 KB gz. Operator reviewed the initial slice 8 modal; contextual preview
-follow-up has automated/browser capture verification, with operator review still pending.
-Next UI work: plan slice 9 (Join and Admin, with role gating). Next broker design: edit and withdraw.
+Latest slice 9 verification: 370 unit tests, 162 browser tests and build/typecheck passed;
+JS 96.28 KB gz, CSS 7.50 KB gz. Root workspace unit/typecheck and transferred file hashes also verified.
+Operator reviewed the initial slice 8 modal and accepted the contextual preview follow-up as functional.
+The follow-up also has automated/browser capture verification.
+Next UI work: operator review of partial slice 9; Worker role gating awaits verified membership/role support.
+Next broker plan: `docs/superpowers/plans/2026-11-14-broker-format-compatibility-bootstrap.md`, independently reviewed and ready; no broker implementation started.
+The C1 migration draft remains unapproved: its legacy-snapshot refusal conflicts with SPEC §15 and needs an explicit compatible upgrade path.
+Final unstaged source/test diff reviewed against `a2bf5fe`, including a fresh independent review: no actionable findings. Earlier selection-cancellation, stale Worker identity and access-invalidation findings are resolved and covered by regressions. Changes remain unstaged and uncommitted.
 The operator stages, commits and pushes; agents never do.
 Design/reconciliation updates are documentation only, not implementation or verification evidence.
 Historical checks reported at the earlier close: `tsc` 0, unit/e2e green on a fresh build, fixtures
@@ -45,7 +49,7 @@ When requirements intentionally exceed the code, keep the gap explicit rather th
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
    limits (SPEC §16). Use a suitable implementation model and an independent capable reviewer;
    unresolved design decisions go to the operator.
-3. IN PROGRESS, alongside 2: UI overhaul (slices 0-8 built; 9-10 remain). Incorporate the
+3. IN PROGRESS, alongside 2: UI overhaul (slices 0-8 built; slice 9 partial and awaiting operator review; Worker role gating and slice 10 remain). Incorporate the
    approved design changes as their core/Worker support is built. DONE before slice 7:
    `docs/superpowers/plans/2026-11-14-combined-regressions.md`. Variant-bearing keys prevent reused
    renderer items crossing edit/conflict or base/hunk shapes; conflict versions share the heading
@@ -55,7 +59,7 @@ When requirements intentionally exceed the code, keep the gap explicit rather th
    DONE: slice 8 and contextual preview follow-up, under
    `docs/superpowers/plans/2026-11-14-ui-slice-8-editor.md` and
    `docs/superpowers/plans/2026-11-14-editor-preview-context.md`; evidence and limits below.
-   NEXT: operator review of contextual preview, then plan slice 9 (Join and Admin, with role gating).
+   NEXT: operator review of partial slice 9; contextual preview accepted as functional.
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 Development/adoption policy (decided 2026-11-14): take the work as far as practical independently,
@@ -411,12 +415,12 @@ Done:
    save behavior. Empty-quote Edit/Amend, draft persistence and metadata hydration semantics unchanged.
    Autosizing tested in Chromium only; existing Proposals build warnings remain. No live backend tested.
    Quoted PR-comment mode lacks a production entry point; unquoted PR comments are covered.
-   Anonymous viewers still open disabled-save editors. Slice 9 must settle entry gating: recommended
-   “Sign in to propose” / “Sign in to comment”, preserving selected passage through sign-in; this return
-   flow is not built. Discoverable creation and editor disclosures below remain pending.
+   At slice 8 close, anonymous viewers could open disabled-save editors; partial slice 9 below gates
+   proposal entry and restores selected wording after personal-token sign-in. Discoverable creation
+   and remaining editor disclosures below remain pending.
 
 To build, in order:
-9. **Join and Admin** (with role gating).
+9. **Join and Admin, partial** (2026-11-14): Join and existing Admin forms restyled; personal-token sign-in and 401/Leave update visible actions immediately. Selected wording returns after personal-token sign-in, including second documents; pending selection stays in memory and clears on cancellation, set change or reload. Text/Combined no longer offer quoted Comment without a proposal target. Direct Admin remains reachable with its separate memory-only token. Worker `/api/whoami` returns email, not roles: Worker role gating, member table and verified sign-in return remain pending broker work. No live backend verified. Visual evidence `/tmp/slice9-shots/ledger.md` and `urls.txt`; 30 captures opened at 390/820/1440 in both themes. Automated evidence: 370 unit tests, 162 e2e; build JS 96.28 KB gz, CSS 7.50 KB gz. Join and Admin fit at 360px under reduced motion; keyboard skip focuses content without changing routes. Existing Proposals build warnings remain. Operator browser review pending.
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Markdown from "../Markdown.svelte";
-  import { discardOn401, getAccess } from "../core/access";
+  import { snapshot } from "../core/state";
+  import { accessChanged, discardOn401, getAccess } from "../core/access";
   import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { ensureFresh } from "../core/edit/save";
@@ -61,7 +62,7 @@
   const eligible = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind)));
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
-  const joined = $derived(getAccess(set.id) !== null);
+  const joined = $derived(($accessChanged, $snapshot?.access === "personal-token" && getAccess(set.id) !== null));
   const statusId = $derived(stId ?? p?.status);
 
   /** Location line: same expressions as the Proposals row, for this one proposal. */

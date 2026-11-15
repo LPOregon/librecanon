@@ -1,17 +1,19 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { accessChanged, getAccess } from "../core/access";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnap } from "../core/snapshot";
+  import { snapshot } from "../core/state";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
-  let { set, doc }: { set: SetSnap; doc?: string } = $props();
+  let { set, doc, onSignIn, resume, onResumeDone }: { set: SetSnap; doc?: string; onSignIn: (docId: string, quote: string) => void; resume: { docId: string; quote: string } | null; onResumeDone: () => void } = $props();
 
-  let edit = $state<EditOpen | null>(null);
+  let edit = $state<EditOpen | null>(untrack(() => resume ? { quote: resume.quote } : null));
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;
@@ -130,9 +132,9 @@
 {/snippet}
 
 <main>
-  <EditPopover onPropose={(quote) => (edit = { quote })} onComment={(quote) => (edit = { quote, commentOnly: true })} />
+  <EditPopover enabled={$snapshot?.access === "personal-token"} signedIn={($accessChanged, getAccess(set.id) !== null)} onPropose={(quote) => { if (getAccess(set.id)) edit = { quote }; else onSignIn(cur.id, quote); }} />
   {#if edit}
-    <Editor {set} docId={cur.id} baseText={cur.base.text} baseSha={cur.base.sha} open={edit} onClose={() => (edit = null)} />
+    <Editor {set} docId={cur.id} baseText={cur.base.text} baseSha={cur.base.sha} open={edit} onClose={() => { edit = null; onResumeDone(); }} />
   {/if}
   <div class="workspace">
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>

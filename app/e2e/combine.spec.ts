@@ -328,6 +328,8 @@ test("an inserted section keeps its heading and its paragraphs", async ({ page }
 });
 
 test("Combined selection passes exact captured rule text to editor", async ({ page }) => {
+  const { existingSession } = await import("./helpers");
+  await existingSession(page);
   await page.goto("/#/lpo/combine?sel=2");
   const quoted = await page.locator(".doc p").first().evaluate(el => {
     const range = document.createRange();

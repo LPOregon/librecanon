@@ -9,7 +9,6 @@ import { loadSnapshot, type Snapshot } from "./snapshot";
 
 export const route = atom<Route>({ kind: "picker" });
 export const snapshot = atom<Snapshot | null>(null);
-export const joined = atom(0);
 export const selection = atom<Selection>({ ids: [], blanks: {} });
 export const rateLimit = atom<Limits>({ remaining: 5000, resetAt: 0, blockedUntil: 0 });
 
