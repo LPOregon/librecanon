@@ -609,25 +609,27 @@ Expected results from the current proposals (in `fixtures/lpo-2027/combos.json`)
 
 - Group consecutive changed lines into hunks against base; inside a hunk, word-diff old vs
   new (`diffWordsWithSpace` from `diff`/jsdiff).
-- Deleted words: orange-brown **strikethrough** (`#9a3b00` on `#fdf0e6`); inserted words: blue
-  **underline** (`#0b4fb3` on `#e8f0fd`). Blue/orange rather than red/green for colorblind
-  readers; the strike/underline carries the meaning in print.
-- A small badge `#4.2` at each hunk; hover/tap shows the proposal title.
-- Modes: **Redline**, **Clean** (merged text only), **Changes only** (unchanged sections
-  collapsed to "Sec. 1–4 unchanged").
+- Deleted words are struck through (`--del-fg` on `--del-bg`) and inserted words underlined
+  (`--ins-fg` on `--ins-bg`), meeting WCAG AA in both themes (§8, DESIGN.md §3); struck text
+  precedes added text where they meet, and strike/underline carry the meaning in print.
+- Attribution (`#id` link and title) and blank candidate pickers sit in the hunk's margin note
+  at wide container widths and inline above the hunk when narrower (DESIGN.md §7).
+- Modes: **Redline**, **Clean** (merged text only), **Changes only** (unchanged runs collapsed
+  to `"· N unchanged sections ·"`).
 
 ### Conflict view
 
-Each hard conflict shows the base sentence(s) and each proposal's version, side by side,
-with actions:
+Each hard conflict stacks the competing proposals' versions under their `#id`s as inline
+`<del>`/`<ins>` redlines against the shared base passage (DESIGN.md §7), with actions:
 - **Drop #x** from the selection;
 - **Write a reconciling amendment** (members): creates an amendment to one side, opened in the
   editor with that hunk pre-filled from the other side. This is the 4.0 → 4.2 case: result
   would read "All who have been registered members at least forty-five days prior to the
   convention shall be eligible to vote for all offices."
 
-Soft conflicts show a one-line notice with a **Swap order** control; the chosen order is
-part of the selection state.
+Adjacent insertions at the same base line (`soft`) show a plain-language ordering notice using
+the document's `title`, with **Swap order** offered only when selection order breaks the tie
+(plain text before headings is fixed above) and toggling back when clicked again (§8).
 
 ## 7. Data flow
 
@@ -855,15 +857,16 @@ and 500/hour). A meeting where ten members each poll freely would exhaust it. So
   else wait 60 s, then exponential backoff with a retry cap (GitHub warns that continuing
   while limited can get the integration banned). Fall back to **read-only from the snapshot**
   with a banner ("GitHub is rate-limiting this committee's writes; viewing is unaffected;
-  saving resumes at hh:mm"). Unsaved edits stay in the editor (in memory + `localStorage`
-  draft) until they can be saved.
+  saving resumes at hh:mm"). Unsaved edits stay in the editor in memory (and in a passage-keyed
+  `localStorage` draft only when "Remember this device" is enabled, cleared on Leave).
 - The Worker tracks the budget and returns the same states to the app. `personal-token` users
   have one budget each and are less exposed, but use the same rules.
 
 ## 8. Screens
 
-Hash routes. Every screen works on desktop, tablet and phone. Preserve existing Present mode;
-projector-specific redesign is not a current target.
+Hash routes, updating `document.title` per route and set (`"<Page or #id Title> · <Set> — LibreCanon"`;
+no server-side title rewriting on private sets). Every screen works on desktop, tablet and phone.
+Preserve existing Present mode; projector-specific redesign is not a current target.
 
 ### Visual design
 
@@ -881,7 +884,7 @@ Decisions of 2026-11-12:
   beside the text at wide widths.
 - **Colour:** the Libertarian Party's brand colours (Gold `#fed000`, Gray `#56565a`, Black `#231f20`), held in
   one `--brand-*` block in `tokens.css` so another organization can change them there and nowhere else. Gold
-  marks what a person has selected and the one primary action of a screen; it is never text on a light ground.
+  marks what a person has selected and the one primary action of the active layer; it is never text on a light ground.
   The LNC's Torch Eagle logo is not used; the wordmark is type only.
 - **Targets:** desktop, tablet and phone. No projector is expected for now: Present mode keeps working but
   gets no design effort beyond the shared type and colour.
@@ -926,15 +929,15 @@ context text, not another warning panel; existing navigation and workflows stay.
    filter by section or plank.
    Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
-   selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`).
+   selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`; disabled with an explanation when none apply).
    A visible, quiet **New proposal** action starts drafting without selecting text (§9), including
    when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
-   without proposing rights do not see a creation action. Combine remains the selection tray's
-   gold primary action.
+   without proposing rights do not see a creation action. The selection tray's action ("Read in
+   context" for 1 proposal, "Combine N proposals" for 2+) remains the screen's gold primary action.
 2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the main
    workspace. Selection rail; document in Redline / Clean / Changes-only; conflict panel;
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
-   hidden, `n`/`p` jump between changes). Text is selectable for highlight-to-edit (§9).
+   hidden, `n`/`p` jump between changes). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9).
 3. **Proposal** `#/<set>/p/<id>` — metadata, justification/problems/notes, its own redline
    (**vs parent / vs current text**), blanks and candidates, amendments with their
    decisions, alternatives, its `condition` line and minority report if any, comments, and actions:
@@ -946,8 +949,9 @@ context text, not another warning panel; existing navigation and workflows stay.
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
    Highlight-to-edit starts new proposals here. Shareable section links remain wanted, but are
    deferred beyond UI slice 7 to a small route-backed slice (decided 2026-11-14; DESIGN §8).
-5. **Join** `#/join` — the permanent-record notice (§10), and in `personal-token` mode the token
-   field. Shown when a person first tries to change anything.
+5. **Join** `#/<set>/join` (`personal-token` mode only, inside the app shell) — the permanent-record
+   notice (§10) and the fine-grained GitHub token form. In `worker` mode there is no Join screen:
+   **Sign in** checks `/api/whoami` in place and write forms carry the §10 notice inline.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest.
@@ -1043,8 +1047,12 @@ PR metadata or synchronize labels is reported as such, not as a reason to discar
     **Comment**.
   The action decides what is created: a new proposal (base `main`) or an amendment (base =
   that proposal's branch). Show the third-degree warning (§5) when it applies.
-- The selected sentence(s) become editable in place (the whole paragraph is editable; the
-  selection only sets the caret and highlight), with a live redline as they type. "Add a new
+- Rendered rule sentences carry their 0-based source-line index (decided 2026-11-15), so
+  highlight-to-edit passes an explicit `[startLine, endLine]` range in `docId` (expanded to the
+  enclosing paragraph or intersected paragraphs, including multi-paragraph selections) rather
+  than matching quoted text by first-occurrence substring or visible line breaks. Consecutive
+  source sentences therefore render as flowing paragraphs (§4) across Text, Combined and Proposal.
+  The selected sentence(s) become editable in place, with a live redline as they type. "Add a new
   section after this one" is available at section ends.
 - **Progressive disclosure** (decided 2026-11-14): initially show current wording, editable wording,
   live redline, title and every explanation field required by the set's template. Optional
@@ -1061,9 +1069,12 @@ PR metadata or synchronize labels is reported as such, not as a reason to discar
   opens the PR (`POST /pulls`) with title and §5 body, and adds the default label. The proposal's
   id is the next working letter (§5), assigned at this point.
   Commit message: `#<id> <title> — proposed by <name> via LibreCanon`.
-- **Edit an existing proposal:** same editor and coherent multi-document commit on its branch,
-  checked against the expected head and each edited document's base blob. A stale save reloads and
-  shows the difference while keeping all draft changes. Title/body use `PATCH /pulls/{n}`.
+- **Edit or amend from a proposal page:** both **Edit** and **Amend** seed the editor with the
+  proposal's changed passage range(s) (or open the section chooser when a proposal has no text
+  edits yet), never an empty selection that appends to the end of the document. Editing commits
+  one coherent multi-document revision on the proposal's branch, checked against the expected head
+  and each edited document's base blob. A stale save reloads and shows the difference while
+  keeping all draft changes. Title/body use `PATCH /pulls/{n}`.
   An existing item's consideration/decision lock is checked before any direct wording change,
   including blank definitions and a base update. A member may prepare an amendment to locked wording,
   but cannot use Edit, Withdraw or Update to bypass the lock (§5).
@@ -1288,9 +1299,11 @@ members:
 
 ### Joining
 
-- **Worker mode.** There is nothing to join: a signed-in person listed in the members file can
-  act within their role. The first time they change anything, the app shows the permanent-record
-  notice and requires ticking it: "Your name, proposals and comments are permanent and visible to
+- **Worker mode** (updated 2026-11-15). There is no separate Join screen: a signed-in person
+  listed in the members file acts within their role, and **Sign in** / write entry checks
+  `/api/whoami` through Cloudflare Access and returns in place. Write surfaces display the
+  permanent-record notice inline (acknowledged on the session's first write, or shown directly
+  above the submit action): "Your name, proposals and comments are permanent and visible to
   everyone who can read this committee's proposals. Comments can be removed on request by an
   admin; names in the change history cannot." The wording holds for every `visibility` value.
   A person who is signed in but not in the file sees "You are not on this committee's list; ask
@@ -1574,7 +1587,7 @@ the App; a chair cannot change another set, assign
   blockers, and demonstrate the workflows needed at the committee's current stage without
   retyping or losing its work. Further scope remains planned, not silently dropped or claimed built.
 - Acceptance (manual, against a seeded test repo):
-  1. A viewer opens the site on a phone and a projector; no API calls in the network log.
+  1. A viewer opens the site on desktop and a phone; no API calls in the network log.
   2. Selecting 2 + 3 + 4.2 + 6 + 7 + 8 + 9 shows the merged text with one soft-conflict notice
      and an "exceptional procedure" badge (Art. II).
   3. A member with no GitHub account signs in with an emailed code, highlights a sentence in
@@ -2225,7 +2238,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 ### End-user documentation and videos
 
 - `docs/` in the engine: task pages written for non-technical members — viewing and
-  presenting; joining; proposing; amending; commenting; setting status and recording votes;
+  presenting; signing in; proposing; amending; commenting; setting status and recording votes;
   publishing an edition; keeping an interim record; managing the committee's list; and an admin
   set: instance setup (§15) and starting a new term. Each screen's "?" opens its page.
 - Publishing help is `docs/publishing.md`. It explains a clean package with all outputs, alternatives
@@ -2447,7 +2460,8 @@ the documented bounds; it cannot retract downloaded records, git history or prev
 - Worker secrets (the App key, the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser. A `personal-token` user's token goes only to
   `https://api.github.com`, is never logged or rendered, and is stored in `localStorage` only
-  with "Remember this device" (default off).
+  with "Remember this device" (default off; `localStorage` otherwise holds only `librecanon/theme`,
+  plus passage-keyed editor drafts when "Remember this device" is on, cleared on Leave).
 - Errors shown to people never include raw GitHub or Cloudflare output.
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is

@@ -32,14 +32,14 @@ dashboard with text in it. Three decisions carry the whole design:
    buttons, status) is set in a sans, smaller and quieter. A reader always knows which words
    are the rules and which are the tool.
 2. **Gold is a highlighter, not a paint.** The Libertarian Party's gold appears where a
-   person has marked something: a selected proposal, the one primary action on a screen, the
+   person has marked something: a selected proposal, the one primary action of the active layer, the
    current place in the navigation. It never decorates. A screen with nothing selected is
    nearly black and white.
 3. **Marginalia.** What a change is and who proposed it sits in the margin beside the text,
    the way a scholar annotates a page, not in boxes that interrupt it.
 
-Tests for any screen: squint at it. You should see one column of text, one gold thing, and
-quiet grey around them. If you see boxes inside boxes, or more than one gold button, it is wrong.
+Tests for any screen: squint at it. You should see one column of text, at most one primary gold
+button on the active layer, and quiet grey around them. Boxes inside boxes are wrong.
 
 ## 2. Hard rules
 
@@ -109,7 +109,7 @@ Rules:
 - **Gold never carries text on a light ground** (it measures about 1.5:1 on white). On light,
   gold is a fill with `--on-gold` text on it, an underline, or a 3–4 px marker bar. On dark,
   gold may be text.
-- **One primary (gold) button per screen**, at most. Everything else is a quiet button or a link.
+- **One primary (gold) button per active layer** (the page, or an open modal `<dialog>` whose backdrop dims the page), at most. Everything else is a quiet button or a link.
 - Old tokens (`--bg`, `--fg`, `--muted`, `--border`, `--accent`, `--space-1..3`, `--text-s..xl`)
   remain as aliases so unconverted screens keep working. New and converted code uses the new
   names only. Remove the aliases in the last slice.
@@ -157,9 +157,8 @@ need attention (exceptional procedure, behind its base); otherwise plain.
 Install with `@fontsource-variable/source-serif-4` and `@fontsource-variable/schibsted-grotesk`
 (dev dependencies; Vite copies the woff2 into the build, same origin). Import only the Latin
 weight-axis files (`wght.css`, `wght-italic.css` for the serif; `wght.css` for the sans).
-Confirm each package exists with `npm view` before installing; if one does not, stop and ask.
-Fallback metrics are set in `tokens.css` (`size-adjust` faces named `"Serif Fallback"` and
-`"Sans Fallback"`) so the swap does not shift the layout; tune the numbers by eye in slice 0.
+Fallback metrics in `tokens.css` (`size-adjust` faces named `"Serif Fallback"` and `"Sans Fallback"`,
+tuned per weight) match the webfonts so the swap does not shift the layout.
 
 Scale (all fluid, defined in `tokens.css`; never write a font-size that is not one of these):
 
@@ -201,12 +200,12 @@ Rules:
 - Shadow: `--shadow` only on floating layers. The page itself is flat.
 - Icons: inline SVG, 20 px box, 1.5 px stroke, `currentColor`, round caps, no fill. One
   snippet file per icon set is not needed; define each icon once as a Svelte snippet in
-  `app/src/Icon.svelte` (create it in slice 2) and reuse. Never emoji, never an icon without
+  `app/src/Icon.svelte` and reuse. Never emoji, never an icon without
   either visible text or an `aria-label`.
 
 ## 6. The shell
 
-One shell wraps every screen (`App.svelte`; today there is none).
+One shell wraps every screen (`App.svelte`).
 
 ```
 desktop / tablet (≥ 48rem)
@@ -230,14 +229,21 @@ phone (< 48rem)
 - **Wordmark**: “*Libre*Canon” in the serif: “Libre” italic 400, “Canon” roman 600, no space,
   `--ink`, preceded by a 20 px gold square holding a black “§”. It links to `#/`. This is the
   only logo. The same mark is the favicon (SVG).
+- **Set switcher** (`.set-name` when multiple sets exist): quiet chrome in `--ink-2` with no
+  resting underline on any viewport (`--ink` on hover), so only `aria-current="page"` carries a
+  gold rule in the header.
 - **Nav items**: Proposals, Combined, Text (labelled by the document `kind` when the set has
   one document), Reports (when built), Admin (only when the person's role allows). Sans 500,
   `--ink-2`; the current item is `--ink` with a 2 px gold rule beneath (desktop) or a gold bar
   above the icon (phone). Use `aria-current="page"`.
 - The Combined nav item shows the selection count as a badge when it is not empty, and carries
   the current `sel` so the selection follows the person between screens.
-- **Person menu** (right): initials in a 32 px outline circle when signed in, opening a
-  popover with name, role and Leave; “Sign in” as a quiet button otherwise.
+- **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
+  popover with name, role, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
+  and applied via `document.documentElement.dataset.theme`) and Leave; when signed out, a quiet
+  theme control sits beside “Sign in”.
+- **Document title**: `document.title` updates with the route and set (`“#4.1 Heightened… · LPO — LibreCanon”`,
+  `“Bylaws · LPO — LibreCanon”`), keeping hash routing unchanged.
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
   nav stays.
 - A “Skip to content” link is the first focusable element.
@@ -277,7 +283,7 @@ Chips do not wrap internally and never exceed one line; long status labels trunc
 ellipsis and a `title`.
 
 **Id `.id`**: sans 600 tabular, `--ink`, with `#`. In lists it sits in a fixed 3.5rem column so
-titles align. It is a link to the proposal wherever it appears outside its own row.
+titles align, and links to the proposal (no resting gold underline in rows; `--ink` underline on hover).
 
 **Field `.field`**: label above (sans 500 `--t-small`), control 40 px (44 touch), `--paper`
 ground (`--surface` in dark), `--line-strong` outline, radius `--r-1`; focus = `--focus` ring;
@@ -307,9 +313,9 @@ the whole row where a row is selectable.
 ```
 
 - Grid: check (44 px hit area) | id (3.5rem) | title + meta | status | indicators.
-  The id is plain text; the title is the row's one link to the proposal.
-  Exception, the compact proposal rail row (Combined): the id is the link and the title is plain
-  one-line text with a `title` tooltip, because the title truncates and the id never does.
+  Both `#id` and the title link to the proposal on full rows; in the compact proposal rail row
+  (Combined), `#id` is the link and the title is plain one-line text with a `title` tooltip,
+  because the title truncates and the id never does.
 - Title: serif 600 `--t-body`→`18px`, `--ink`, a link; wraps to at most two lines.
 - Meta line: sans `--t-small` `--ink-2`, items joined by “ · ”. Location first (Art./§ or
   plank), then proposer, then relations (“amends #4”, “alternative to #7”), then procedure
@@ -324,35 +330,41 @@ the whole row where a row is selectable.
   hairline below, with the group's count at the right.
 
 **Tray `.tray`**: the selection summary, fixed to the bottom of the Proposals screen (above the
-phone nav) once anything is selected: “3 selected · #2 #4.2 #9” + Clear (plain) + “Combine 3
-proposals” (primary). It slides up when the first item is selected. This is the screen's one gold button.
+phone nav) once anything is selected: “3 selected · #2 #4.2 #9” + Clear (plain) + “Read in
+context” when 1 proposal is selected or “Combine N proposals” for 2+ (primary). It slides up
+when the first item is selected. This is the screen's one gold button.
 
 **Document `.doc`**: the rule text container. Serif `--t-read`, `--measure`, headings in serif
 600; article headings get `--s-7` above and a hairline. Section numbers remain inline (section 4).
-Source keeps one sentence per line; paragraphs normally flow, but Text preserves visible source
-line breaks until its selection/edit path supports flowing text (§8). Shareable section links
-are deferred to a route-backed slice (§8), not a requirement of the current document component.
+Source keeps one sentence per line, and consecutive non-blank, non-heading, non-list-item source
+lines flow together as one `<p>` paragraph in every reading view (`Text`, `Redline`, `Clean`),
+carrying `data-line` spans for selection (SPEC §4, §9). Shareable section links are deferred to
+a route-backed slice (§8), not a requirement of the current document component.
 
 **Redline** (inside `.doc`):
 - **One inline text, not two blocks** (decided 2026-11-12). A changed passage is drawn once,
   as a single flowing paragraph with `del` and `ins` in place, the way committee reports mark
-  text. The old rendering (the old version in one block, the new version in a second block
-  under it) is removed. Where struck and added text meet, the struck text comes first.
+  text. Never draw old and new versions as two stacked blocks. Where struck and added text meet,
+  the struck text comes first.
 - `ins`: `--ins-fg` on `--ins-bg`, underline 1.5 px, offset 3 px. `del`: `--del-fg` on
   `--del-bg`, line-through. Both get 1 px horizontal padding and radius 2 px; they never
   change line-height.
 - A changed passage (hunk) has a 2 px `--line-strong` bar in the left gutter for its full
-  height, so a reader scrolling fast sees where changes are.
+  height, so a reader scrolling fast sees where changes are. Omit the `.hunk` bar when the hunk
+  holds only a `.conflict` block, whose 4 px hazard edge already marks the gutter.
 - **Attribution in the margin**: at ≥ 52rem container the `.doc` grid gains a 15rem right
   column; each hunk's note sits there, top-aligned with it: id (link), short title, and for a
   blank the candidate picker. Below 52rem the note is a single line above the hunk. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
 - Unchanged text between hunks in “Changes only” collapses to a centred hairline with
   “· 14 unchanged sections ·” as a button that expands it.
 - **Blank** (`[[X]]`): a dotted-underline slot in the text showing the chosen value in sans
-  600, or the blank's name in `--ink-3` if none is chosen; the picker lives in the margin note.
+  600, or the blank's name in `--ink-3` if none is chosen; the picker lives in the margin note,
+  using plain human text for its unpicked option (`Choose…` or the unbracketed label, full label
+  in `title`/`aria-label`), never raw `[[…]]` syntax.
 - **Conflict `.conflict`**: `--surface` ground, the hazard edge on the left, a heading “These
-  proposals change the same text” with the conflict icon, the competing versions stacked
-  each under its id, and a quiet button per version (“Drop #7 from the selection”).
+  proposals change the same text” with the conflict icon, the competing versions stacked each
+  under its `#id` as an inline `<del>`/`<ins>` redline against the shared base passage, and a
+  quiet button per version (“Drop #7 from the selection”).
 
 **Panel / rail `.rail`**: a `--surface` column (18rem) with its own scroll, used for the
 Combine selection and the Text table of contents. On phones a rail becomes a `.sheet`.
@@ -367,6 +379,8 @@ button, Esc closes, focus returns to the opener.
 the person menu, Export menu and the highlight-to-edit bubble. Anchor positioning is
 progressive enhancement; without it the popover centres at the bottom on phones and sits
 under its button on desktop (position it in JS from the button's rect, 10 lines, no library).
+The highlight-to-edit bubble sits above the selection on desktop (or below the full selection
+box when near the top bar) so it never covers the continuation of the sentence being read.
 Phone here is < 48rem, the same breakpoint as the sheet. (The chip's vote hides at 40rem, §3:
 that one is about room in a list row, not the phone layout, and is deliberately different.)
 
@@ -383,7 +397,7 @@ serif italic with a 2 px `--line-strong` left rule. Unverified authors get the p
 
 ## 8. Screens
 
-Each screen has one job and one primary action. Layouts are in `design.html` for Proposals,
+Each screen has one job and at most one primary action per active layer. Layouts are in `design.html` for Proposals,
 Combined and Proposal; build the others from the same parts.
 Reading surfaces carry a quiet context label using `.label`: “Adopted text”, “Proposal”,
 “What-if combination”, or “Committee report — [edition]”, as appropriate. Keep navigation names.
@@ -395,14 +409,15 @@ or admissibility. Show this in all its reading views without adding a warning pa
 **Proposals `#/<set>`** — job: decide what to look at. Display title is the organization's
 name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”). A toolbar:
 status filter as chips you toggle (“All 15”, then one per status with its count; overflow
-scrolls horizontally inside the bar, never the page), a search field filtering title, id and
-proposer as you type, the section/plank filter (a `<select>`), “Select package” (quiet), and
-“New proposal” (quiet) for people allowed to propose. Signed-out viewers instead see “Sign in to
+scrolls horizontally inside the bar with a subtle trailing edge fade, never the page), a search
+field filtering title, id and proposer as you type, the section/plank filter (a `<select>`),
+“Select package” (quiet; disabled with a reason when `0` open proposals are in the package), and
+“New proposal” (quiet; kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose. Signed-out viewers instead see “Sign in to
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
 Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”.
-Combine remains the tray's only gold primary action; New proposal does not compete with it.
+The tray's action (“Read in context” / “Combine N proposals”) remains the screen's only gold primary button; New proposal does not compete with it.
 
 **Combined `#/<set>/combine`** — job: read the rules as they would be. The signature screen.
 
@@ -430,29 +445,39 @@ Combine remains the tray's only gold primary action; New proposal does not compe
   Print, Notice), Present. Under it one summary line: the word-count chip (omitted while any
   conflict remains: there is no merged text to count), the combined-state chip, and “2 conflicts”
   as a button (not a link: the app routes on the hash) that scrolls to the first.
+- Adjacent insertions at the same base line use plain words and the document `title` (“In Bylaws,
+  #2 is placed before #9”), show “Swap order” only when selection order governs the tie, and
+  toggle back on a second click.
 - Document container < 52rem (viewport 48–78rem): the margin folds into the document (notes above hunks). < 48rem: the rail becomes
-  a sheet opened by a “Selection · 3” button fixed at the bottom left above the nav, and the
+  a sheet opened by a “Selection · 3” button fixed at the bottom left above the nav, main content
+  pads below to clear floating `.sel-btn` and `.jumper` controls above `--nav-h`, and the
   warnings repeat above the document because the rail is closed in the sheet; the
   toolbar keeps the segmented control and collapses the actions into one “⋯” popover.
-- A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys) in all layouts.
+- A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys, named in the buttons' `title` tooltips: “Previous change (p)” / “Next change (n)”) in all layouts.
 - Nothing selected: `.empty`, “Nothing selected yet”, with a link to Proposals.
 - Present mode keeps working as it does now; it gets the new type and colours and no further
   design effort for now.
 
 **Proposal `#/<set>/p/<id>`** — job: understand and act on one proposal.
-- Header: back link (“← Proposals”), the id large in the sans beside the title in
-  `--t-display`, the status chip, then a meta line (proposer · location · procedure · relations).
+- Header: quiet `.meta` back link (“← Proposals”, no resting gold underline), the id large in
+  the sans beside the title in `--t-display`, the status chip, then a meta line (proposer · location · procedure · relations).
   A separator is glued to the item after it (`·` then a no-break space), so a wrap never leaves a
   lone “·”.
 - Two columns at ≥ 64rem: main (justification, the redline with its “vs parent / vs current”
   segmented control, blanks, amendments, alternatives, comments) and a 18rem aside that
   stays in view holding the actions and the status history as a small timeline. Below 64rem
   the aside's actions become a sticky bottom bar with the primary action and a “⋯” for the rest.
-- Primary action depends on role and state: a member's is “Comment”; a chair's is “Record the
-  committee’s decision”. Only that one is gold. Actions a role cannot take are absent, not disabled.
+- Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
+  “Post comment” while the comment field has text); a chair's is “Record the committee’s
+  decision”. Only one button on the active layer is gold (an open modal `<dialog>` such as Set
+  status / Record decision styles its own submit action `.is-primary`). Actions a role cannot
+  take are absent, not disabled.
 - Amendments and alternatives are rows (the same `.row`, as `.no-check`: no check column) with
   their decision chips. A section with nothing in it is absent.
-- The redline here shows the changed passages only (“Changes only”), not the whole document.
+- The redline here shows the changed passages only (“Changes only”), preceded by each hunk's
+  article/section heading context, omitting self-attribution (`#id` + title of this proposal)
+  from its own margin note, and omitting a separate `Blanks` list when every blank already
+  renders beside its hunk.
 - A destructive action (Withdraw) asks first, in a dialog. A finished write says so in a toast; a
   failed one shows a `.notice` under the header.
 - Justification, problems and notes are the proposer's argument, not rule text: sans,
@@ -500,18 +525,20 @@ Combine remains the tray's only gold primary action; New proposal does not compe
   that order with its number in the id column's place when sorted by “Report order”.
 
 **Text `#/<set>/text[/<doc>]`** — job: read the adopted rules. A rail with the table of
-contents (articles, then sections on expansion; the current section marked with the gold bar
-as you scroll, by scroll position against the same landing line a jump uses, not
-`IntersectionObserver`), the `.doc`, and in the margin beside each
+contents (every article's sections rendered inside native `<details>` / `<summary>`, auto-opening
+the scrolled article while letting any other article's sections open in place for a 1-click jump;
+the current heading marked with the gold bar as you scroll, by scroll position against the same
+landing line a jump uses, not `IntersectionObserver`), the `.doc`, and in the margin beside each
 section the ids of the open proposals that touch it (withdrawn and closed ones do not count).
 Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
 the title; no switch for one. Selecting text shows the highlight-to-edit popover (“Propose a
 change”, “Comment”).
 This screen must be the most restful: no toolbar beyond the document switch. There is no
 find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
-Find works. Here the text prints one sentence per line, not as flowing paragraphs, until the
-Editor can match a selection that spans sentences (slice 8): flowing text breaks highlight-to-edit.
-Hanging section numbers are not drawn (each organization numbers differently). A shareable link
+Find works. Consecutive source sentences flow as normal `<p>` paragraphs with `data-line` spans
+so highlight-to-edit resolves exact source-line ranges across sentence and paragraph boundaries
+(SPEC §4, §9; slice 10c). On `< 48rem`, main content pads below to clear the floating `Contents`
+`.sel-btn` above `--nav-h`. Hanging section numbers are not drawn (each organization numbers differently). A shareable link
 to one section is wanted and is a later small slice (it needs a route form).
 
 **Editor** (sheet/dialog) — job: change words safely. Title “Propose a change to Art. V §2”.
@@ -530,16 +557,20 @@ not a separate wizard. Open existing optional content and controls for blanks us
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
 
-**Join `#/join`** — one calm centred column, 28rem: the wordmark, the display title, the
-permanent-record notice as serif text (it is a rule, in effect), the one field or the sign-in
-button, and nothing else. No shell navigation.
+**Join `#/<set>/join` (`personal-token` mode only)** — rendered inside the normal app shell so
+set context and navigation stay visible, as one calm 28rem column: the display title, the
+permanent-record notice once as serif text (with a concise checkbox acknowledgement rather than
+repeating the full paragraph verbatim), the name and fine-grained GitHub token fields (with
+one-line scope instructions from SPEC §10), and Join / Cancel. In `worker` mode there is no
+Join screen: “Sign in” checks `/api/whoami` in place and write forms show the permanent-record
+notice inline (SPEC §10).
 
 **Admin `#/<set>/admin`** — forms and a members table. Sections separated by `--s-7` with
 `--t-title` headings; the members list is rows (name, role chip, actions as plain buttons);
 destructive actions are `.is-danger` and confirm. At < 40rem the table becomes stacked rows.
 
-**Not found** — the David Nolan tribute, as his chart (decided 2026-11-12; built in slice 2,
-until then the photograph version from slice 1 stays). An `.empty` block: the lead “You’re
+**Not found** — the David Nolan tribute, as his chart (decided 2026-11-12). An `.empty` block:
+the lead “You’re
 off the chart.”; a small original drawing of the Nolan Chart as inline SVG (about 160 px: a
 diamond in 1.5 px `--ink` strokes, divided into its four quarters by two hairlines that join
 the midpoints of opposite edges (an ×, parallel to the edges; not a + through the corners), no labels, and one `--gold`
@@ -547,8 +578,7 @@ dot sitting clearly outside the diamond; `role="img"` with the name “The Nolan
 point outside it”); then in `.meta`: “The Nolan Chart, after David Nolan (1943–2010), who
 founded the Libertarian Party in 1971.”; then the link “Back to the start”. It is an easter
 egg (SPEC §8): with `easter_eggs: false` the page is the lead “Page not found” and the link
-only. `nolan.jpg` and its attribution are then deleted (it was the one share-alike asset in
-the repo). Routes with no set (this page, the set picker) show the wordmark-only bar.
+only. Routes with no set (this page, the set picker) show the wordmark-only bar.
 
 **Print** — one stylesheet (`@media print` in `ui.css`): shell, rails, toolbars and chips'
 grounds hidden; serif 11pt, black on white; `ins` underlined and `del` struck with no
@@ -582,9 +612,10 @@ Motion explains a change of state; it never entertains. All durations and curves
 
 ## 10. Writing
 
-- Plain words for committee members, not Git words: “proposal”, “amendment”, “behind the
-  current text — update it”, never “PR”, “branch”, “rebase”, “merge conflict” (say “these
-  change the same text”).
+- Plain words for committee members, not Git or internal config words: “proposal”, “amendment”,
+  “behind the current text — update it”, never “PR”, “branch”, “rebase”, “merge conflict”,
+  “soft conflict” or a raw document `id` (say “these change the same text”, or name the
+  document's `title`).
 - Say what happened and what to do next: “Couldn’t reach the server. Your comment is still
   here; try again.”
 - Sentence case, no exclamation marks, no “please”, no “successfully”.
@@ -596,7 +627,7 @@ Motion explains a change of state; it never entertains. All durations and curves
 A reviewer rejects any of these on sight:
 
 - A colour, size, space, radius or duration written as a literal instead of a token.
-- A second gold button on a screen; gold text on a light ground; gold used as decoration.
+- A second gold button on the same active layer (page or open modal `<dialog>`); gold text on a light ground; gold used as decoration.
 - Boxes in boxes; a border and a fill on the same container; drop shadows on things in the page.
 - Gradients, glass blur, glows, coloured left-border “callout” cards, emoji as icons,
   centred hero text, rounded-everything, a purple anything.
@@ -619,6 +650,7 @@ brief for each slice.
    `BehindBadge`), segmented control, checkbox, toast, dialog/sheet and popover helpers.
 3. Proposals. 4. `Redline.svelte`. 5. Combined. 6. Proposal. 7. Text.
 8. Editor and the highlight popover. 9. Join and Admin.
+10a–10c. UI/UX remediation slices (`HANDOFF.md`).
 10. Print, remove the old token aliases, final pass over every screen against section 11.
 
 For every slice:
@@ -646,7 +678,7 @@ For every slice:
 
 Review checklist (builder first, then the reviewer):
 
-- [ ] Squint test: one text column, at most one gold thing, quiet elsewhere.
+- [ ] Squint test: one text column, at most one primary gold button on the active layer, quiet elsewhere.
 - [ ] Every value is a token; no literals in scoped styles except layout fractions and `ch`/`rem` grid tracks.
 - [ ] Rule text is serif at `--t-read` within `--measure`; interface text is sans.
 - [ ] One `--t-display`; heading levels are in order (`h1` once, no skipped levels).

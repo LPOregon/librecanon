@@ -1,6 +1,6 @@
 # Broker format compatibility bootstrap evidence
 
-Implemented by Terra on 2026-11-15 against `438ae29`; operator committed and pushed implementation at `78bcca5`. No external writes or deployment. Independent review found and prompted correction of malformed-YAML source disclosure; scoped re-review confirmed I1 resolved and work ready within scope, with minor M1 deferred.
+Implemented on 2026-11-15 against `438ae29`; operator committed and pushed implementation at `78bcca5`. No external writes or deployment. Independent review found and prompted correction of malformed-YAML source disclosure; scoped re-review confirmed I1 resolved and work ready within scope, with minor M1 deferred.
 
 ## Result
 

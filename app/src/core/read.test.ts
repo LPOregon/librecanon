@@ -246,7 +246,7 @@ describe("readSnapshot: amendments and behind", () => {
     const { snap } = read({
       pulls: [child, parent],
       files: { sha1: { [BYL]: parentHead }, sha2: { [BYL]: childHead } },
-      compares: { "main...sha1": cmp([BYL]), "lpo/p/4.0-x...sha2": cmp([BYL]) },
+      compares: { "main...sha1": cmp([BYL]), "sha1...sha2": cmp([BYL]) },
     });
     const ps = (await snap).sets[0]!.proposals;
     const c = ps.find((p) => p.number === 2)!;
@@ -254,6 +254,27 @@ describe("readSnapshot: amendments and behind", () => {
     expect(c.depth).toBe(1);
     expect(c.status).toBe("pending");
     expect(c.edits["bylaws"]).toEqual(editsOf(splitlines(BASE_TEXT), splitlines(childHead)));
+  });
+
+  it("reads closed amendments after their parent branch is deleted and rebases onto the parent head", async () => {
+    const oldParent = withLine(BASE_TEXT, "Beta", "Gamma");
+    const parentHead = withLine(oldParent, "The term is one year.", "The term is two years.");
+    const childHead = withLine(oldParent, "Alpha", "Delta");
+    const parent = pr(1, "A", "lpo/p/A-parent", { state: "closed" });
+    const child = pr(2, "A.a1", "lpo/p/A.a1-child", { state: "closed", base: { ref: "lpo/p/A-parent", repo: { full_name: "o/r" } } });
+    const { snap } = read({
+      pulls: [child, parent],
+      files: { sha1: { [BYL]: parentHead }, sha2: { [BYL]: childHead }, mb: { [BYL]: oldParent } },
+      compares: { "main...sha1": cmp([BYL]), "sha1...sha2": cmp([BYL], { behind_by: 1 }) },
+    });
+    const proposals = (await snap).sets[0]!.proposals;
+    const amendment = proposals.find((p) => p.number === 2)!;
+    expect(proposals.find((p) => p.number === 1)!.state).toBe("closed");
+    expect(amendment.state).toBe("closed");
+    expect(amendment.parentId).toBe("A");
+    expect(amendment.depth).toBe(1);
+    expect(amendment.behind).toEqual({ onto: "A", result: "rebased" });
+    expect(amendment.edits["bylaws"]).toEqual(editsOf(splitlines(BASE_TEXT), splitlines(withLine(parentHead, "Alpha", "Delta"))));
   });
 
   it("rebases a proposal that is behind main (rebased)", async () => {

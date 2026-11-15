@@ -346,7 +346,7 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
     for (const pr of [...s.proposals].sort((a, b) => depthOf(a) - depthOf(b) || a.number - b.number)) {
       const parent = parentOf(pr);
       const parentEff = parent ? effective.get(parent.number) : undefined;
-      const cmp = rec(await gh.json(`${gh.repo}/compare/${gh.encodePath(pr.baseRef)}...${encodeURIComponent(pr.headSha)}`));
+      const cmp = rec(await gh.json(`${gh.repo}/compare/${gh.encodePath(parent?.headSha ?? pr.baseRef)}...${encodeURIComponent(pr.headSha)}`));
       const changed = new Set((Array.isArray(cmp["files"]) ? cmp["files"] : []).map((f) => str(rec(f)["filename"])));
       const behind = (num(cmp["behind_by"]) ?? 0) > 0;
       const mergeBase = str(rec(cmp["merge_base_commit"])["sha"]);

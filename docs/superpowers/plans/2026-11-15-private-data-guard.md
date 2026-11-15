@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Use superpowers:executing-plans; track steps below. No commits or remote changes are authorized.
 
-**Status:** Implemented locally; independent Astra review cleared with no blocking findings. Changes remain unstaged and undeployed.
+**Status:** Implemented locally; independent review cleared with no blocking findings. Committed and pushed at `b7e6149bb4d557d8d453c8ff8755dab7cb71b986`; deployed to sandbox via PR #25, successful run `43720569129`. Authenticated member reads of both data files passed 200 with private/no-store; live nonmember/removal and alternate-hostname checks remain unverified.
 
 **Goal:** Enforce membership and independent Access JWT verification before serving private record-derived assets.
 
@@ -57,12 +57,12 @@
 
 ## Verification and rollout record
 
-Terra implemented against `78bcca5`. Baseline: 388 tests in 26 files. Final: 402 tests in 28 files, production build/typecheck, Python merge self-check and private/public Wrangler dry runs passed. Boundary and generated-config tests observed RED before implementation. Existing Svelte build warnings remain.
+Implemented against `78bcca5`. Baseline: 388 tests in 26 files. Final: 402 tests in 28 files, production build/typecheck, Python merge self-check and private/public Wrangler dry runs passed. Boundary and generated-config tests observed RED before implementation. Existing Svelte build warnings remain.
 
 Generated deployment config uses Wrangler’s native redirect and was verified with the existing sandbox deploy flags. Final local generated config restored to private. Local Wrangler direct and dot-segment data requests returned 401; encoded/repeated-slash aliases redirected 307 to the guarded canonical path without asset bodies. This is local evidence, not a deployed-hostname assurance. Routing reference: [Cloudflare Worker-first assets](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/).
 
 Rulings: reuse fresh membership on every read rather than adding a cache; redacted builds fail closed because complete API identity projection remains unimplemented; malformed/unsupported instance config aborts after resetting the deployment redirect to the checked-in private default. Redacted-mode availability is deferred, not asserted from the local seed-only projection. No status, role or write-authority changes. No staging, commits, remote mutations or deployment.
 
-Detailed implementation report `/private/tmp/private-data-guard-report.md`; logs `/private/tmp/private-data-guard-*.log`; local routing `/private/tmp/private-data-guard-routing.log`. Operator commits/pushes; then refresh reviewed engine pin and execute rollout prerequisites. The old pin-only patch to `78bcca5` lacks this guard and must not be used. Member/alternate assignments and real Access sessions remain missing for role probes.
+Detailed implementation report `/private/tmp/private-data-guard-report.md`; logs `/private/tmp/private-data-guard-*.log`; local routing `/private/tmp/private-data-guard-routing.log`. Operator committed/pushed at `b7e6149`; refresh reviewed engine pin to that commit and execute rollout prerequisites. The old pin-only patch to `78bcca5` lacks this guard and must not be used. Member/alternate assignments and real Access sessions remain missing for role probes.
 
 Independent final review: `/private/tmp/private-data-guard-review.md`. No Critical/Important findings or source changes required. Optional additional cache-header/asset-error/strict-marker assertions remain recommendations. A scalar-date concern was withdrawn after checking the installed YAML parser schema. Live hostname/provider behavior, historical caches/copies, future output projections/formats and concurrent hostile-filesystem generation are not established by this local review. Existing operator trust and unrelated security systems remain outside this bounded change.
