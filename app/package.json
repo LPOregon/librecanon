@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "node scripts/deploy-config.mjs && npm run typecheck && vite build",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "snapshot:api": "vite build -c vite.script.config.ts && node dist-scripts/build-snapshot.js",
     "snapshot": "cd .. && uv run tools/build_snapshot_local.py seed/lpo-2027.yml texts/lpo seed/lp-national-2026-test.yml texts/lp-national --out app/public/data/snapshot.json",

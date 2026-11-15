@@ -1,6 +1,6 @@
 # Broker format compatibility bootstrap evidence
 
-Implemented by Terra on 2026-11-15 against `438ae29`; changes remain unstaged and uncommitted. No external writes or deployment. Independent review found and prompted correction of malformed-YAML source disclosure; scoped re-review confirmed I1 resolved and work ready within scope, with minor M1 deferred.
+Implemented by Terra on 2026-11-15 against `438ae29`; operator committed and pushed implementation at `78bcca5`. No external writes or deployment. Independent review found and prompted correction of malformed-YAML source disclosure; scoped re-review confirmed I1 resolved and work ready within scope, with minor M1 deferred.
 
 ## Result
 
@@ -32,4 +32,4 @@ Detailed logs: `/private/tmp/broker-fix-final-{config,merge,test,typecheck,build
 
 ## Next
 
-Operator stages, commits and pushes. Then authorize sandbox engine pin/deployment and B/P/bridge probes from the implementation plan. Keep sandbox configs at v1. Revise C1 with an explicit compatible upgrade path before migration implementation; current C1 draft remains unapproved.
+Implementation committed and pushed at `78bcca5`. Next authorize sandbox engine pin/deployment and B/P/bridge probes from the implementation plan. Keep sandbox configs at v1. Revise C1 with an explicit compatible upgrade path before migration implementation; current C1 draft remains unapproved.

@@ -1,5 +1,5 @@
 // The site Worker's script (SPEC.md §10, Write broker). Static files never reach this code: only
-// `/api/*` does (`run_worker_first` in wrangler.toml). The request handling is in broker.ts; this file wires it to Cloudflare
+// `/api/*` and private `/data/*` do (`run_worker_first` in wrangler.toml). The request handling is in broker.ts; this file wires it to Cloudflare
 // (Access keys, secrets) and the instance repo (GitHub App in githubApp.ts, per-proposal reads in proposals.ts).
 import { handle, reply, type Deps } from "./broker";
 import { memberLookup } from "../src/core/members";
@@ -19,6 +19,7 @@ type Env = {
   GITHUB_APP_KEY?: string;
   /** `owner/name` of the instance repo; passed at deploy, unset means every write is refused. */
   GITHUB_REPO?: string;
+  VISIBILITY?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -67,7 +68,27 @@ const deps = (env: Env): Deps => {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (!new URL(request.url).pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    const path = new URL(request.url).pathname;
+    if (path.startsWith("/data/") && env.VISIBILITY !== "public" && env.VISIBILITY !== "redacted") {
+      const d = deps(env);
+      const who = await d.verify(request);
+      let response: Response;
+      if (who instanceof Response) response = who;
+      else {
+        let allowed = false;
+        try {
+          allowed = !!(await d.member(who.email));
+          response = allowed ? await env.ASSETS.fetch(request) : reply(403, { error: "not-on-list" });
+        } catch {
+          response = reply(503, { error: allowed ? "assets-unavailable" : "members-unavailable" });
+        }
+      }
+      const headers = new Headers(response.headers);
+      headers.set("cache-control", "private, no-store");
+      for (const name of ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control", "expires"]) headers.delete(name);
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
+    if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
     return handle(request, deps(env));
   },
 };

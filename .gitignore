@@ -16,3 +16,6 @@ CLAUDE.md
 app/test-results/
 threat-model/
 dist-scripts/
+
+app/.wrangler/
+app/wrangler.generated.toml

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax. Independent plan review precedes product code.
 
-**Status:** Implementation authorized on 2026-11-15, completed locally and independently reviewed. Important disclosure finding fixed and scoped re-review cleared; minor M1 deferred. Changes remain unstaged; no deployment or live sandbox probes. Evidence: [bootstrap report](2026-11-15-broker-format-compatibility-bootstrap-report.md).
+**Status:** Implementation authorized on 2026-11-15, completed locally and independently reviewed. Important disclosure finding fixed and scoped re-review cleared; minor M1 deferred. Committed and pushed at `78bcca5`; no deployment or live sandbox probes. Evidence: [bootstrap report](2026-11-15-broker-format-compatibility-bootstrap-report.md).
 
 **Goal:** Reject unsupported set-config formats before reading or writing records, and block stale browser writes when deployed format versions differ.
 
