@@ -1,12 +1,15 @@
 # Handoff — LibreCanon
 
 State at 2026-11-14. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
-(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-7 are done
-(slice 7 built and independently reviewed 2026-11-14, engine `5046458`). The separate Combined prerequisite fixes are implemented
+(engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-8 are built
+(slice 8 engine `20d2b4e`, contextual preview follow-up `8393574`). The separate Combined prerequisite fixes are implemented
 and independently reviewed: build passed, 35 covering e2e tests passed, and browser captures at
 390/820/1440 in both themes recorded no page errors or horizontal overflow.
 Slice 7 passed 363 unit tests, 116 browser tests and build/typecheck; 37 screenshots and keyboard checks verified.
-Next UI work: plan slice 8 (Editor and EditPopover). Next broker design: edit and withdraw.
+Latest editor verification: 369 unit tests, 146 browser tests and build/typecheck passed;
+JS 95.66 KB gz, CSS 7.43 KB gz. Operator reviewed the initial slice 8 modal; contextual preview
+follow-up has automated/browser capture verification, with operator review still pending.
+Next UI work: plan slice 9 (Join and Admin, with role gating). Next broker design: edit and withdraw.
 The operator stages, commits and pushes; agents never do.
 Design/reconciliation updates are documentation only, not implementation or verification evidence.
 Historical checks reported at the earlier close: `tsc` 0, unit/e2e green on a fresh build, fixtures
@@ -42,14 +45,17 @@ When requirements intentionally exceed the code, keep the gap explicit rather th
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
    limits (SPEC §16). Use a suitable implementation model and an independent capable reviewer;
    unresolved design decisions go to the operator.
-3. IN PROGRESS, alongside 2: UI overhaul (slices 0-7 done; 8-10 remain). Incorporate the
+3. IN PROGRESS, alongside 2: UI overhaul (slices 0-8 built; 9-10 remain). Incorporate the
    approved design changes as their core/Worker support is built. DONE before slice 7:
    `docs/superpowers/plans/2026-11-14-combined-regressions.md`. Variant-bearing keys prevent reused
    renderer items crossing edit/conflict or base/hunk shapes; conflict versions share the heading
    renderer. The 35 passing covering e2e tests include genuine in-place selection changes and reverse
    transitions. DONE: slice 7 (Text), under
    `docs/superpowers/plans/2026-11-14-ui-slice-7-text.md`; verification below.
-   NEXT: draft the slice 8 (Editor and EditPopover) implementation plan against the approved design.
+   DONE: slice 8 and contextual preview follow-up, under
+   `docs/superpowers/plans/2026-11-14-ui-slice-8-editor.md` and
+   `docs/superpowers/plans/2026-11-14-editor-preview-context.md`; evidence and limits below.
+   NEXT: operator review of contextual preview, then plan slice 9 (Join and Admin, with role gating).
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
 Development/adoption policy (decided 2026-11-14): take the work as far as practical independently,
@@ -382,8 +388,34 @@ Done:
    paragraphs/headings, remain outside this slice; no new support claimed. Plan's historical 112-test
    estimate differed from the actual 116; initial baseline e2e was not run. Detailed evidence above.
 
+8. Editor and `EditPopover` (2026-11-14, engine `20d2b4e`), plus contextual preview (`8393574`).
+   Responsive wide sheet retains proposal/amend/edit/comment operations, field advisories and
+   permanent-record footer. Native selection popover supports keyboard access, viewport placement,
+   dismissal and cleanup; excludes margin-note/interface selections. Initial slice: 363 unit,
+   138 e2e, build passed; 24 app/reference screenshots plus long 360px reduced-motion states inspected.
+   Operator pushed and accepted initial browser appearance; could not submit while unauthenticated.
+   Follow-up: “Your wording” textarea grows from four lines to a 45dvh cap; “Preview of change”
+   displays unchanged context immediately, defaults to affected section, and expands to article/document.
+   Pure `core/edit/context.ts` derives display ranges; optional Redline range/focus props preserve other
+   callers. Initial preview anchors the edit; typing preserves scroll, with “Back to change” when away.
+   Ambiguous/unmatched quote falls back to full document with notice; missing heading hierarchy also
+   falls back without falsely claiming ambiguous text. Scope changes never change save target/payload.
+   Independent review prompted hunk-intersection filtering, focus-visibility refresh and navigation tests;
+   scroll-drift regression reproduced a 40px movement and passed after disabling preview scroll anchoring.
+   Final totals: 369 unit, 146 e2e, build/typecheck and diff check passed; JS 95.66 KB gz, CSS 7.43 KB gz.
+   18 app/reference images at 390/820/1440 in both themes captured; refreshed after desktop alignment fix.
+   Existing 360px/reduced-motion checks pass. Evidence: `/tmp/editor-context-{unit-final,e2e-final,build}.log`,
+   `/tmp/editor-context-shots`, `/tmp/editor-context-ledger.md`; initial slice evidence `/tmp/slice8-report-final.txt`.
+   Limits: existing quote matcher can stop at blank lines and replace only the initial matched span;
+   no new cross-section selection/save support claimed. Duplicate matches still use existing first-match
+   save behavior. Empty-quote Edit/Amend, draft persistence and metadata hydration semantics unchanged.
+   Autosizing tested in Chromium only; existing Proposals build warnings remain. No live backend tested.
+   Quoted PR-comment mode lacks a production entry point; unquoted PR comments are covered.
+   Anonymous viewers still open disabled-save editors. Slice 9 must settle entry gating: recommended
+   “Sign in to propose” / “Sign in to comment”, preserving selected passage through sign-in; this return
+   flow is not built. Discoverable creation and editor disclosures below remain pending.
+
 To build, in order:
-8. **Editor and `EditPopover`: plan next; no approved implementation plan yet.**
 9. **Join and Admin** (with role gating).
 10. **Finish:** print styles checked on paper size, delete the old-token aliases and the `button:not([class])`
     rule, sweep every screen against DESIGN §11, record sizes in SPEC §2's measurement.
