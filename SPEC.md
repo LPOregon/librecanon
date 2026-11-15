@@ -55,7 +55,7 @@ the labels.
 | Text format | Markdown, one sentence per line (§4). |
 | Merge | Custom overlap-only three-way merge in the browser (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
-| Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. Ported from React 19 (plan: `docs/superpowers/plans/2026-11-09-react-to-svelte.md`). |
+| Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. |
 | Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any API call. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (permitted GitHub API access follows §10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. |
 
 ## 3. Repo layout

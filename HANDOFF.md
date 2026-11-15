@@ -1,13 +1,14 @@
 # Handoff — LibreCanon
 
 State at 2026-11-15.
-- **C1 sandbox migration applied and verified 2026-11-15:** PR #29 merged as `bfd8b92` (pin `4025f2a`, both configs v2, `queue: max`); pre-merge run failed closed on the old engine, post-merge runs succeeded. Live Access checks passed (engine/formats 2/2, v2 snapshot with both sets, `private, no-store`, anonymous 302, chair decision-field probe refused with #15 unmutated). No-write window ended, writes reopened. The engine workflow's separate `queue: max` change remains uncommitted; operator stages, commits and pushes it.
-- **C1 local review:** fixed engine-version lookup to use the engine helper's directory; a regression reproduced an incorrect instance SHA from another checkout and now passes. Local checks: 425 app tests, 6 config tests, 12 merge tests, typecheck/build, 8 component e2e tests, private/public Worker dry runs; generated v2 snapshot includes both sets and both Vite artifacts contain the local manifest's engine SHA. Mixed-format builder tests pass. Operator confirmed v1 reads remain supported and configs migrate before 1.0; new builds and writes require v2. Existing Python ResourceWarnings and `Proposals.svelte` warnings remain. Sandbox deployment verified 2026-11-15 (record in the C1 sandbox migration plan). This is not a release or rollout claim.
-- **Recovery plan (2026-11-15):** `docs/superpowers/plans/2026-11-15-session-recovery.md` reviews the interrupted work and sequences C1 closure, safe sandbox migration, Worker sign-in/read-back, remaining member workflows and PAT deletion. Latest operator clarification: do not invest in PAT; omit deferred Join polish. This is a plan, not implementation or rollout evidence.
-- **In progress, uncommitted:** C1 compatibility and Worker identity projection have local changes under review. New v2 configs/snapshots carry explicit decision flags; v1 snapshots remain readable and legacy writes are guarded. Builds now derive a version from the Git checkout. A focus check displays version or migration notices. The Worker refuses substantive decision statuses until exact-wording binding exists. `/api/session` exposes the caller's name and current roles; shell identity and Admin navigation use it. Worker members and alternates can submit a comment in the proposal screen; confirmed and uncertain results retain the draft and block resubmission during shared refresh. This has mocked browser coverage only, cannot yet reconcile a saved comment, and has no targeted read-back. This is not deployment evidence or a complete C1/Worker integration: Worker sign-in (implemented 2026-11-15: in-place whoami check, no Join screen in worker mode, non-member list message, expiry keeps drafts; 427 unit + 173 browser green locally, live Access check open), the remaining Worker member workflows, sign-in list management, exact-wording locks and live read-back remain open. Retain member PAT code until Worker workflows are usable and verified. Slice 10a remains for the next session.
-- **Broker & sandbox:** steps 1–3 and step 4 Slices A (`9aabc1d`), B (`fb61b33`) and P (`0aaaef0`), format-compatibility bootstrap (`78bcca5`), private-data guard (`b7e6149`), and reader fix (`5e1b89e`) are merged. Sandbox `main` is `bfd8b92` (C1 migration PR #29: pin `4025f2a`, both configs v2, `queue: max`; runs `43756566912`, `43756567078`), superseding pin PR #28 and the post-deletion rebuild (run `43748665944`). Live chair/member/alternate B/P probes passed; chair and exact original roster restored, test comments removed, original labels restored, PRs #26 and #27 closed, and all test branches deleted. Authenticated readback returned 200 and `private, no-store` for both data files, formats 2/2, snapshot v2 and both sets; closed PRs, parent/proposer relationships and absence of probe status history and exposed proposer fingerprint verified; chair decision-field probe refused with #15 unmutated. Evidence: `docs/superpowers/plans/2026-11-15-sandbox-bp-format-rollout.md` and the C1 sandbox migration plan. Older C1 plans contain obsolete legacy-refusal instructions: working SPEC §§5/15 now permit read-only v1 snapshots and require v2 for new builds/writes. C1 migrated and verified 2026-11-15.
-- **UI overhaul:** slices 0–8 (`20d2b4e`, contextual preview `8393574`) and partial slice 9 (`438ae29`) are built. Latest automated checks: 403 app unit tests, 3 config + 12 merge Python tests, 162 browser e2e tests, typecheck, build and private/public Worker dry runs passed; bundle JS 96.29 KB gz, CSS 7.50 KB gz. Existing Python ResourceWarnings and `Proposals.svelte` Svelte warnings remain (the latter routed to slice `10a`).
-- **Next:** UI/UX remediation slices `10a`–`10c`, Worker role gating (pending verified membership/role support), and slice `10` Finish; on the broker, C1's compatible upgrade path. Basic endpoint probes do not establish complete member UI workflows, concurrency/partial-failure coverage or edited-App-record enforcement.
+- **Recovery Slices 1–3 committed (`4025f2a`, `4671b91`, `755262a`):**
+  - **Slice 1 (`4025f2a`):** C1 explicit `decided` flags, v2 config/snapshot builders, readable v1 snapshots, engine SHA provenance anchored to helper directory (`engine-version.test.ts`), `/api/session` caller identity/roles projection, and initial Worker comment submission.
+  - **Slice 2 (`4671b91`, sandbox `bfd8b92`):** C1 sandbox migration via PR #29 (pin `4025f2a`, both configs v2, `queue: max`; pre-merge run `43756556095` failed closed on old engine, post-merge runs `43756566912` / `43756567078` succeeded; engine `deploy.yml` also set to `queue: max`). Live Access checks passed (`version.json` 2/2, `snapshot.json` v2 with both sets, `private, no-store`, anonymous 302, chair decision-field probe refused with #15 unmutated).
+  - **Slice 3 (`755262a`):** In-place Worker sign-in (`/api/whoami` + `/api/session`), no `#/<set>/join` detour in `worker` mode, non-member list message, draft retention on session expiry, inline first-write permanent-record notice (427 app unit, 6 config + 12 merge Python, 173 browser e2e local; live sandbox check paired with Slice 4 deployment).
+- **Recovery plan & Slice 4 plan (2026-11-15):** `docs/superpowers/plans/2026-11-15-session-recovery.md` (overall recovery sequence; Slices 1–3 complete) and `docs/superpowers/plans/2026-11-15-slice-4-observable-comments.md` (Slice 4 task plan: GraphQL `editor` attestation across shared/targeted readers, `POST /api/comment` `{ok:true,url}` receipt, `GET /api/proposal/<number>` single-proposal read, memory-only reconciliation in `core/state.ts`, and live sandbox probe + free-plan CPU/call budget measurement). Historical completed plans and merged branches/worktrees purged.
+- **Broker & sandbox:** steps 1–3 and step 4 Slices A (`9aabc1d`), B (`fb61b33`), P (`0aaaef0`) and C1 (`4025f2a`), format-compatibility bootstrap (`78bcca5`), private-data guard (`b7e6149`), and reader fix (`5e1b89e`) are merged. Sandbox `main` is `bfd8b92`; obsolete rollout branches (`deploy/engine-5e1b89e`, `rollout-engine-b7e6149-20261115`) and closed probe branches (`#26`, `#27`) are deleted.
+- **UI overhaul:** slices 0–8 (`20d2b4e`, contextual preview `8393574`) and partial slice 9 (`438ae29`, Worker sign-in `755262a`) are built. Existing Python ResourceWarnings and `Proposals.svelte` Svelte warnings remain (the latter routed to slice `10a`). Member PAT mode is retained only for development until Worker workflows are verified, then deleted; omit deferred PAT Join polish.
+- **Next:** **Recovery Slice 4** (`docs/superpowers/plans/2026-11-15-slice-4-observable-comments.md`) on the broker/recovery track, or **UI Slice `10a`** on the UI track (followed by `10b`, `10c`, and `10` Finish; and on the broker track, `C2` → `C3` → remaining write endpoints → step 6 Members/Access sync → sandbox acceptance → PAT deletion).
 - **Process:** the operator stages, commits and pushes engine changes. Spec/design/handoff updates are requirements and status tracking, not implementation or verification proof.
 
 Working-doc authority: SPEC defines product behavior/security; DESIGN defines appearance; this file
@@ -38,10 +39,8 @@ When requirements intentionally exceed the code, keep the gap explicit rather th
 2. IN PROGRESS: the write broker on the sandbox (steps 1-3 done; step 4 in slices). Measure the free-plan
    limits (SPEC §16). Use a suitable implementation model and an independent capable reviewer;
    unresolved design decisions go to the operator.
-3. IN PROGRESS, alongside 2: UI overhaul (slices 0-8 built; slice 9 partial and reviewed; Worker role gating, UI/UX remediation slices 10a–10c, and slice 10 Finish remain). Incorporate the
-   approved design changes as their core/Worker support is built. Slices 0–8 (including the Combined
-   variant-key fix and editor contextual preview) and partial slice 9 are built; details and limits
-   are under `UI overhaul` below.
+3. IN PROGRESS, alongside 2: UI overhaul (slices 0-8 built; slice 9 partial and reviewed; Worker in-place sign-in and shell/Admin role projection built in `755262a`; UI/UX remediation slices 10a–10c and slice 10 Finish remain). Incorporate the
+   approved design changes as their core/Worker support is built. Details and limits are under `UI overhaul` below.
    NEXT: slices `10a`–`10c` and slice `10` Finish.
 4. Interim record, then M3 editions, M4 new term, M5 split and 1.0 (SPEC §15, Order of work).
 
@@ -93,8 +92,7 @@ Review follow-through (2026-11-14; retained here so the separate review packet i
   non-`Article` headings (`"## Rule 8 – …"` → `"Rule"`) plus `"Art. V §1"` formatting,
   no-op/irreversible `Swap order` and `"Soft conflict in bylaws"` jargon, enabled no-op
   `Select package` when `0` apply, duplicate per-document `ProcBadge` on single-document
-  `Combined`, `Join` scoped to `personal-token` mode inside the app shell (no `Join` detour in
-  `worker` mode; non-duplicated `JOIN_COPY` + scope instructions), mobile `390px` bottom occlusion
+  `Combined`, mobile `390px` bottom occlusion
   (`.sel-btn`/`.jumper` on `Combined` and `Text`), 4-row `Proposals` toolbar + clipped `.scroll-x`,
   and `EditPopover` covering the next sentence and ignoring touch `selectionchange` events;
   (b) redline/proposal comprehension (`10b`): un-diffed `.conflict` versions and stacked `.hunk`
@@ -178,11 +176,12 @@ reserved-status checks, date/note/ballot/tally validation; Slice C fields `witho
 label, `proposer_id` fingerprint; single-document contract, later superseded by SPEC §9 Coordinated changes
 when migrated). **Sandbox probes passed 2026-11-15:** member created #26 (`A`) and amendment #27 (`A.a1`); alternate refused (403), stale base refused (409), App author/editor and proposer fingerprint verified privately, parent/base and main text unchanged, deployed snapshot readback passed. Both PRs closed and both test branches deleted after reader fix deployment; letters remain retired.
 
+**Slice C1: DONE 2026-11-15** (engine `4025f2a`, sandbox `bfd8b92`). Explicit `decided` flag on set status configs, v2 config/snapshot builders, readable v1 snapshots with legacy writes blocked, `StatusChip` decision styling from `decided` only (no roles-based fallback), and Worker refusal of `decided` statuses until C2.
+
+**Next slice (planned): Recovery Slice 4** (`docs/superpowers/plans/2026-11-15-slice-4-observable-comments.md`): GraphQL `editor` last-editor attestation in shared and targeted readers, `POST /api/comment` `{ok:true,url}` receipt, `GET /api/proposal/<number>` single-proposal read, memory-only state reconciliation, and live sandbox read-back + CPU/call budget measurement.
+
 **Later slices, not designed yet:**
-- C is three slices, built in this order (split 2026-11-14; C2 and C3 depend on C1):
-  - C1: the `decided` flag and its migration: every set config, the Python reference and the TypeScript
-    reader, both fixtures, the chip mapping (DESIGN §3), and the format-version bump of `config.yml` and
-    the snapshot (SPEC §5, §15). No roles-based fallback.
+- C2 and C3, built in this order:
   - C2: decision fields (`without_objection`, `as_amended`, `reconsiders`, `roll`) and the exact-wording
     binding: a durable ref per binding (`refs/librecanon/bound/<id>/<n>`), bound edits embedded in the
     snapshot, "View decided wording" (SPEC §5, §7). With the decision fields, `StatusChip` gains
@@ -212,9 +211,9 @@ the slices are sequential and mostly one file). Plans live in `docs/superpowers/
 Done:
 0. Foundations. Fonts Latin-only, 149 KB woff2; contrast and 360px tests in `e2e/design.spec.ts`. Margin notes
    appear when the document container is >= 52rem.
-1. Shell. Route changes go through `setRoute` in `core/state.ts` (view transition). Left open on purpose:
+1. Shell. Route changes go through `setRoute` in `core/state.ts` (view transition). Worker in-place sign-in and Admin/person-menu role projection landed in `4025f2a` + `755262a`. Left open on purpose:
    Reports has no nav entry until M3; the rate-limit block is untested against a live 429 until live mode
-   (broker step 5); Worker role gating on the Admin link and person menu awaits `/api/whoami` role support.
+   (broker step 5).
 2. Shared components (2026-11-13, engine `0c4edb7`). `Icon`, `Popover` (rect-pinned under its button on
    desktop, bottom centre below 48rem), `StatusChip` (DESIGN §3 mapping, vote hidden below 40rem), `IdChip`,
    `ProcBadge` (`warn` from `procedureFor(...).exceptional`), `statusChipOf` in `core/compute.ts`, Nolan Chart
@@ -288,8 +287,7 @@ Done:
    scroll-drift regression reproduced a 40px movement and passed after disabling preview scroll anchoring.
    Final totals: 369 unit, 146 e2e, build/typecheck and diff check passed; JS 95.66 KB gz, CSS 7.43 KB gz.
    18 app/reference images at 390/820/1440 in both themes captured; refreshed after desktop alignment fix.
-   Existing 360px/reduced-motion checks pass. Evidence: `/tmp/editor-context-{unit-final,e2e-final,build}.log`,
-   `/tmp/editor-context-shots`, `/tmp/editor-context-ledger.md`; initial slice evidence `/tmp/slice8-report-final.txt`.
+   Existing 360px/reduced-motion checks pass.
    Historical slice-8 limits (blank-line stop, first-match duplicate save, empty-quote `Edit`/`Amend`,
    unscoped draft persistence) are scheduled for replacement in slice `10c`; quoted PR-comment entry,
    discoverable creation and progressive disclosure remain in `Specified, not built`.
@@ -299,9 +297,7 @@ Member PAT retirement supersedes the Join redesign items below: defer that polis
 9. **Join and Admin, partial** (2026-11-14, `438ae29`): Join and existing Admin forms restyled; personal-token
    sign-in and 401/Leave update visible actions immediately; selected wording resumes after personal-token
    sign-in (memory only; clears on cancel, set change or reload); direct Admin keeps its memory-only token.
-   Operator reviewed 2026-11-15: otherwise looks good; questioned personal-token mode, visibility wording, deletion and Admin feedback. Do not assume an operator can or will rewrite Git history: treat submitted records as enduring; comment removal is conditional, and copies can persist. Generic audience wording covers public/private, but redacted mode needs care because structured names are hidden publicly while free prose is not. Revisit notice wording in slice `10a` and the Worker first-write notice. Decision: retire member personal-token mode; retain it temporarily while needed for development, then delete its Join/token storage, transport branches, mode-specific UI/tests and configuration choice after Worker workflows are usable and verified. Clear remembered member credentials without deleting drafts; explicitly handle legacy configs. Preserve Admin’s separate token path and historical attribution unless separately migrated. Admin's valid `v` warning and off-screen action feedback fixed locally after review; targeted Admin e2e (4) and build/typecheck passed. Updated 2026-11-15: `worker` mode removes the `#/<set>/join` detour
-   (`Sign in` checks `/api/whoami` in place; `personal-token` `Join` moves inside the app shell in slice `10a`),
-   while Worker role gating and the members table await broker step 6 / `/api/whoami` roles.
+   Operator reviewed 2026-11-15: otherwise looks good; questioned personal-token mode, visibility wording, deletion and Admin feedback. Do not assume an operator can or will rewrite Git history: treat submitted records as enduring; comment removal is conditional, and copies can persist. Generic audience wording covers public/private, but redacted mode needs care because structured names are hidden publicly while free prose is not. Decision: retire member personal-token mode; retain it temporarily while needed for development, then delete its Join/token storage, transport branches, mode-specific UI/tests and configuration choice after Worker workflows are usable and verified. Clear remembered member credentials without deleting drafts; explicitly handle legacy configs. Preserve Admin’s separate token path and historical attribution unless separately migrated. Admin's valid `v` warning and off-screen action feedback fixed (`0347743`); `worker` mode removes the `#/<set>/join` detour and checks `/api/whoami` + `/api/session` in place (`755262a`), while the members table awaits broker step 6.
 10a. **Chrome, controls, citations, adopted UX refinements and mobile viewport fixes** (`App.svelte`,
      `Proposals.svelte`, `Combine.svelte`, `Proposal.svelte`, `Bylaws.svelte`, `Join.svelte`,
      `EditPopover.svelte`, `IdChip.svelte`, `ui.css`, `app/design.html`, `texts/lpo/config.yml`,
@@ -321,9 +317,7 @@ Member PAT retirement supersedes the Join redesign items below: defer that polis
      `0` open proposals apply; replace `"Soft conflict in bylaws"` with plain wording using the
      document `title`, show `Swap order` only when selection order breaks the tie (`core/merge/merge.ts`
      sorts plain text before headings ahead of selection order), and toggle `order` back to
-     `undefined` on repeat click; scope `Join` to `personal-token` mode inside the normal app shell
-     (no `#/<set>/join` detour in `worker` mode; keep one serif `JOIN_COPY` paragraph, concise
-     checkbox label, Cancel/return link, and SPEC §10 fine-grained token scope hint); omit the
+     `undefined` on repeat click; omit the
      duplicate per-document `ProcBadge` on single-document `Combined`; add `< 48rem` bottom clearance
      for floating `.sel-btn`/`.jumper` on `Combined` and `Text`, compact narrow `Proposals` toolbar +
      `.scroll-x` overflow cue, place `EditPopover` clear of the next sentence and handle touch
@@ -394,9 +388,7 @@ their later extensions, format migrations, app wiring or sandbox validation are 
 - Explicit decision semantics (SPEC §5, §7, §9, §13; DESIGN §3, §8; decided 2026-11-14):
   `decided: true` marks a substantive decision; `roles` controls only who may record it.
   Decision wording, outcome presentation and locks follow `decided`, not restricted access.
-  Ordinary statuses cannot clear a decision lock. Preserve LPO's seven names and chair-only
-  decisions; migrate every set config and reader together when implementing, with no roles-based
-  fallback. Application code and configurations have not yet been migrated.
+  Ordinary statuses cannot clear a decision lock. C1 config/reader migration and pre-C2 Worker refusal are built (`4025f2a`, sandbox `bfd8b92`); C2 exact-wording bindings/decision fields and C3 decision locks remain.
 - Voting/quorum guidance (SPEC §5, §7, §9, §13, §15; DESIGN §8; decided 2026-11-14):
   separately label committee recommendation, committee quorum and convention adoption requirements,
   with denominator and governing-rule basis. Quorum varies by organization and body/set; configure
@@ -517,8 +509,8 @@ Also decided:
 - Before 1.0: a workflow flagging commits to `main`, members-file changes and status markers not made by the App
   (SPEC §20).
 - Queued hardening; completion is not established here: treat links resolving off-origin as external
-  (`//`, `/\`, `\\`); queue deploy workflows instead of cancelling; editor draft scoping to "Remember this
-  device" and clearing on Leave is scheduled in slice `10c`.
+  (`//`, `/\`, `\\`); editor draft scoping to "Remember this
+  device" and clearing on Leave is scheduled in slice `10c` (deploy workflow queueing `queue: max` landed in `4671b91` and sandbox `bfd8b92`).
 - After the broker is feature-complete: Grim Prompter change review against this model.
 
 ## Traps

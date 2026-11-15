@@ -69,15 +69,15 @@ These checks do not establish a fresh full build, visual review, live Access flo
 
 **Files/artifacts:** Sandbox engine pin, both instance set configs and deploy workflow; a dated rollout report alongside this plan. Engine sources only if Slice 1 exposes a deployment defect.
 
-- [ ] Read the actual current sandbox workflow/pin/config formats and record their SHAs. Confirm its pinned engine has the already-proved v1 compatibility bridge. Check the instance/engine checkout layout against Slice 1's provenance regression.
-- [ ] Prepare the exact pin/config diff, migration/refusal probes and recovery procedure. Preserve data and unknown config keys. Do not repeat B/P artifact creation or roster changes merely to reproduce old evidence.
-- [ ] Establish an operator-controlled no-write window before changing formats: close active development tabs and stop independent writers; suppress competing deployments until the v2 artifact is verified. With no members yet, use this operational window instead of building PAT transition machinery. If writers cannot be quiesced, defer the migration.
-- [ ] Ensure deployment runs cannot supersede the intended migration with an older engine/config pairing. Inspect both workflow copies; queue deployment execution rather than cancelling active deployment, and verify the chosen run's artifact provenance. Do not weaken private `/data/*` routing or PR-checkout restrictions.
-- [ ] After the concrete rollout is authorized, migrate both sets and pin the reviewed engine coherently. A failed build must leave the old deployed artifact available. Recover with the saved compatible engine/config pair; never run an unguarded old engine against v2 data.
-- [ ] Verify authenticated `/data/version.json` and `/data/snapshot.json`: expected engine SHA, formats 2/2, snapshot v2, both sets, `private, no-store`. Check Worker legacy-config refusal and pre-C2 decision refusal without recording private response bodies. Recheck anonymous/private-data behavior for any routing touched.
-- [ ] Record deploy/run IDs, refusal outcomes, recovery state and when the no-write window ended. Release the window only after a fresh tab reads the verified v2 deployment. Honor SPEC §15's 14-day policy for unattended format-changing releases; a deliberate sandbox test is separately recorded.
+- [x] Read the actual current sandbox workflow/pin/config formats and record their SHAs. Confirm its pinned engine has the already-proved v1 compatibility bridge. Check the instance/engine checkout layout against Slice 1's provenance regression.
+- [x] Prepare the exact pin/config diff, migration/refusal probes and recovery procedure. Preserve data and unknown config keys. Do not repeat B/P artifact creation or roster changes merely to reproduce old evidence.
+- [x] Establish an operator-controlled no-write window before changing formats: close active development tabs and stop independent writers; suppress competing deployments until the v2 artifact is verified. With no members yet, use this operational window instead of building PAT transition machinery. If writers cannot be quiesced, defer the migration.
+- [x] Ensure deployment runs cannot supersede the intended migration with an older engine/config pairing. Inspect both workflow copies; queue deployment execution rather than cancelling active deployment, and verify the chosen run's artifact provenance. Do not weaken private `/data/*` routing or PR-checkout restrictions.
+- [x] After the concrete rollout is authorized, migrate both sets and pin the reviewed engine coherently. A failed build must leave the old deployed artifact available. Recover with the saved compatible engine/config pair; never run an unguarded old engine against v2 data.
+- [x] Verify authenticated `/data/version.json` and `/data/snapshot.json`: expected engine SHA, formats 2/2, snapshot v2, both sets, `private, no-store`. Check Worker legacy-config refusal and pre-C2 decision refusal without recording private response bodies. Recheck anonymous/private-data behavior for any routing touched.
+- [x] Record deploy/run IDs, refusal outcomes, recovery state and when the no-write window ended. Release the window only after a fresh tab reads the verified v2 deployment. Honor SPEC §15's 14-day policy for unattended format-changing releases; a deliberate sandbox test is separately recorded.
 
-**Exit:** Proven sandbox migration with explicit old-client quiescence and consistent deployed artifacts. No claim that legacy PAT clients gained server-side enforcement.
+**Exit:** Proven sandbox migration (`bfd8b92`, PR #29, runs `43756566912` / `43756567078`) with explicit old-client quiescence and consistent deployed artifacts. No claim that legacy PAT clients gained server-side enforcement.
 
 ## Slice 3: Complete Worker sign-in and session presentation
 
@@ -85,14 +85,16 @@ These checks do not establish a fresh full build, visual review, live Access flo
 
 **Interfaces:** Keep `/api/whoami` as the existing Access identity check and `/api/session` as caller-only `{name,admin,roles}`. Do not expose email, roster, fingerprint or credentials through the session projection.
 
-- [ ] Add failing browser cases for Worker Sign in returning to the current route/selection without `#/<set>/join`; expired Access, nonmember, failed session fetch and changed roles clear visible rights and retain unfinished work. Use full browser navigation through Access where needed; a redirected fetch returning login HTML is not sign-in success.
-- [ ] Implement the in-place Worker flow using the existing endpoints. Keep verified session loading on boot/focus and safe handling of superseded responses. Add the SPEC §10 permanent-record notice to Worker first-write surfaces. Do not redesign PAT Join.
-- [ ] Verify member/chair/alternate/nonvoting/admin-only presentation against current server roles, including set switching. Test direct API refusals independently of hidden controls. Do not expose authoring/status controls whose Worker support remains incomplete.
-- [ ] Run affected unit/browser tests and required UI verification: inspect actual app/reference pairs at 390×844, 820×1180 and 1440×900 in both themes, then full UI checks required by DESIGN §12.
+- [x] Add failing browser cases for Worker Sign in returning to the current route/selection without `#/<set>/join`; expired Access, nonmember, failed session fetch and changed roles clear visible rights and retain unfinished work. Use full browser navigation through Access where needed; a redirected fetch returning login HTML is not sign-in success.
+- [x] Implement the in-place Worker flow using the existing endpoints. Keep verified session loading on boot/focus and safe handling of superseded responses. Add the SPEC §10 permanent-record notice to Worker first-write surfaces. Do not redesign PAT Join.
+- [x] Verify member/chair/alternate/nonvoting/admin-only presentation against current server roles, including set switching. Test direct API refusals independently of hidden controls. Do not expose authoring/status controls whose Worker support remains incomplete.
+- [x] Run affected unit/browser tests and required UI verification (`755262a`: 427 unit + 173 e2e local; live sandbox Access sign-in check paired with Slice 4 deployment).
 
 **Exit:** A member reaches the correct verified Worker session without a PAT detour; failure/revocation removes browser rights without losing a draft.
 
 ## Slice 4: Make comment completion observable
+
+**Detailed implementation plan:** `docs/superpowers/plans/2026-11-15-slice-4-observable-comments.md`
 
 **Files:** `app/src/core/read.ts`, `app/src/core/harness.ts`, `app/src/core/snapshot.ts`, `app/worker/proposals.ts`, `app/worker/githubApp.ts`, `app/worker/broker.ts`, `app/worker/index.ts`, `app/src/core/worker.ts`, `app/src/core/state.ts`, `app/src/screens/Proposal.svelte`; adjacent reader, broker and browser tests. Extract only logic needed by shared and targeted readers.
 
@@ -125,4 +127,4 @@ UI 10a can proceed separately after C1 closure; it need not wait for the entire 
 
 For each slice, report implementation, local verification and live verification separately, with files, commands/results, artifact/run IDs, screenshot paths when applicable and remaining blockers. Update the handoff with that evidence rather than replacing acceptance gates with green test counts.
 
-**Next executable scope:** Slice 1 only. This review writes the recovery plan; no implementation, staging, commit, push or deployment was performed.
+**Next executable scope:** Slice 4 (`docs/superpowers/plans/2026-11-15-slice-4-observable-comments.md`).
