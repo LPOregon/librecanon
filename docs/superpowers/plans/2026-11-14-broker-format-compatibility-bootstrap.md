@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax. Independent plan review precedes product code.
 
-**Status:** Independently reviewed; ready for implementation authorization. Product implementation is not authorized yet.
+**Status:** Implementation authorized on 2026-11-15, completed locally and independently reviewed. Important disclosure finding fixed and scoped re-review cleared; minor M1 deferred. Changes remain unstaged; no deployment or live sandbox probes. Evidence: [bootstrap report](2026-11-15-broker-format-compatibility-bootstrap-report.md).
 
 **Goal:** Reject unsupported set-config formats before reading or writing records, and block stale browser writes when deployed format versions differ.
 
@@ -19,7 +19,7 @@
 - Before writes, deployed engine and format values must match this build; mismatch shows existing reload state and makes no write.
 - Fail closed on invalid/future config; errors name file and versions with upgrade guidance, never source contents or credentials.
 - No product/UI changes beyond stale-write validation; do not edit Terra's slice 9 files.
-- No staging, commits, pushes, external writes, deployments or cleanup under current preparation authorization.
+- Local implementation authorized; no staging, commits, pushes, external writes, deployments or cleanup. Sandbox rollout remains a separate operator action.
 
 ## Review Focus
 

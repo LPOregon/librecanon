@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { parsePrBody } from "../src/core/harness";
 import { resetTokenCache, type AppConfig } from "./githubApp";
-import { postComment, proposal, proposeNew, ProposeError, syncLabels, type ProposeArgs } from "./proposals";
+import { postComment, proposal, proposeNew, readSetConfig, ProposeError, syncLabels, type ProposeArgs } from "./proposals";
 
 const pemOf = (der: ArrayBuffer): string =>
   `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(der))).replace(/(.{64})/g, "$1\n")}\n-----END PRIVATE KEY-----\n`;
@@ -446,6 +446,11 @@ describe("proposeNew", () => {
     const unreadable = fakeGithub(withSet({ prs: { 7: { ref: "lpo/p/C-foo", body: "junk" } } }));
     expect(await refused(proposeNew(cfg, args({ parent: 7 }), unreadable.f))).toMatchObject({ status: 409, code: "parent-unreadable" });
   });
+  it("refuses a future config before creating a proposal", async () => {
+    const g = fakeGithub({ sets: { lpo: { text: SET_CONFIG.replace("v: 1", "v: 2") } } });
+    await expect(proposeNew(cfg, args(), g.f)).rejects.toThrow(/config.yml v2/);
+    expect(g.calls.filter(c => /^(POST|PUT|PATCH|DELETE) /.test(c) && c.includes("/repos/"))).toEqual([]);
+  });
   it("refuses an unknown document and a bad file or prefix in config", async () => {
     expect(await refused(proposeNew(cfg, args({ doc: "rules" }), fakeGithub(withSet()).f))).toMatchObject({ status: 400, code: "bad-doc" });
     const badFile = fakeGithub({ sets: { lpo: { text: SET_CONFIG.replace("file: bylaws.md", "file: sub/dir.md") } } });
@@ -477,5 +482,26 @@ describe("proposeNew", () => {
     await expect(proposeNew(cfg, { ...args(), parent: 0 }, g.f)).rejects.toThrow("proposal lookup: 400");
     expect(g.calls.filter((c) => (c.startsWith("POST") || c.startsWith("PUT")) && c.includes("/repos/"))).toEqual([]);
     expect(g.createdRefs).toEqual([]);
+  });
+});
+
+describe("config version boundaries", () => {
+  it.each(["direct", "lookup"])("hides malformed YAML in %s errors without writes", async (mode) => {
+    const g = fakeGithub({ sets: { lpo: { text: "v: [secret-marker\n" } } });
+    const error = await (mode === "direct" ? readSetConfig(cfg, "lpo", g.f) : proposal(cfg, 7, g.f)).catch((e: unknown) => e);
+    expect(String(error)).toContain("texts/lpo/config.yml");
+    expect(String(error)).not.toContain("secret-marker");
+    expect(g.calls.filter(c => /^(POST|PUT|PATCH|DELETE) /.test(c) && c.includes("/repos/"))).toEqual([]);
+  });
+  it.each(["v: 2\n", "v: secret-value\n"])("rejects %s in direct set reads before writes", async (version) => {
+    const text = version + 'cycle: "2027"\ndocuments: [{id: bylaws, file: bylaws.md}]\nstatuses: []\n';
+    const g = fakeGithub({ sets: { lpo: { text } } });
+    await expect(readSetConfig(cfg, "lpo", g.f)).rejects.toThrow(/config.yml.*(v2|invalid version)/);
+    expect(g.calls.filter(c => /^(PUT|PATCH|DELETE) /.test(c) || (c.startsWith("POST ") && !c.includes("/access_tokens")))).toEqual([]);
+  });
+  it.each(["v: 2\n", "v: secret-value\n", "- invalid\n"])("rejects %s in any set during proposal lookup", async (text) => {
+    const g = fakeGithub({ instance: { text: "sets: [lpo, second]\n" }, sets: { second: { text } } });
+    await expect(proposal(cfg, 7, g.f)).rejects.toThrow(/texts\/second\/config.yml/);
+    expect(g.calls.filter(c => /^(PUT|PATCH|DELETE) /.test(c) || (c.startsWith("POST ") && !c.includes("/access_tokens")))).toEqual([]);
   });
 });

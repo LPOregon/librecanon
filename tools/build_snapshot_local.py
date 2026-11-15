@@ -65,7 +65,14 @@ def default_status(config):
 
 def build_set(seed_path, set_dir, redact_authors=False):
     seed = yaml.safe_load(open(seed_path, encoding="utf-8"))
-    config = yaml.safe_load(open(os.path.join(set_dir, "config.yml"), encoding="utf-8"))
+    path = os.path.join(set_dir, "config.yml")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    try:
+        config = yaml.safe_load(text)
+    except yaml.YAMLError:
+        raise ValueError(f"{path}: unreadable") from None
+    ref.validate_set_config_version(config, path)
     docs = ref.load_set(set_dir)
     base = {d["id"]: d["text"] for d in docs}
     base_lines = {d["id"]: d["text"].splitlines() for d in docs}
@@ -155,7 +162,7 @@ def main():
         json.dump(snap, f, indent=1, ensure_ascii=False)
         f.write("\n")
     with open(os.path.join(os.path.dirname(a.out), "version.json"), "w", encoding="utf-8") as f:
-        json.dump({"engine": "0.0.0-local", "formats": {"snapshot": 1}}, f, indent=1)
+        json.dump({"engine": "0.0.0-local", "formats": {"snapshot": 1, "config": ref.CONFIG_FORMAT_V}}, f, indent=1)
         f.write("\n")
     print(f"snapshot written to {a.out}")
 

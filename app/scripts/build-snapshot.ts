@@ -4,7 +4,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readSnapshot } from "../src/core/read";
-import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
+import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
 
 const fail = (message: string): never => {
   console.error(`build-snapshot: ${message}`);
@@ -22,7 +22,7 @@ try {
   const snap = await readSnapshot({ owner: owner!, name: name!, token });
   await mkdir(out, { recursive: true });
   await writeFile(join(out, "snapshot.json"), `${JSON.stringify(snap, null, 1)}\n`);
-  await writeFile(join(out, "version.json"), `${JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }, null, 1)}\n`);
+  await writeFile(join(out, "version.json"), `${JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V } }, null, 1)}\n`);
   const proposals = snap.sets.reduce((n, s) => n + s.proposals.length, 0);
   const skipped = snap.sets.reduce((n, s) => n + s.skipped.length, 0);
   console.log(`build-snapshot: ${proposals} proposals in ${snap.sets.length} set(s), ${skipped} skipped, written to ${out}`);

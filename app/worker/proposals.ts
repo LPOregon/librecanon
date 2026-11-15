@@ -2,7 +2,7 @@
 // instance-relative paths ever reach repoFetch; the set comes from the repo's
 // own config, never from the request. Failures carry a status code only.
 import { load } from "js-yaml";
-import { parseInstanceYml, rec, setBranchPrefix, str } from "../src/core/read";
+import { parseInstanceYml, rec, setBranchPrefix, str, validateSetConfigVersion } from "../src/core/read";
 import { BLANK_SRC, bodyStart } from "../src/core/redline";
 import {
   buildProposalBody,
@@ -98,6 +98,7 @@ export async function readSetConfig(cfg: AppConfig, setId: string, fetchImpl: ty
   } catch {
     throw new Error(`texts/${setId}/config.yml: unreadable`);
   }
+  validateSetConfigVersion(config, setId);
   const docs: unknown = rec(config)["documents"];
   if (!Array.isArray(docs) || docs.length === 0) throw new Error(`texts/${setId}/config.yml: bad documents`);
   const documents = docs.map((d) => {
@@ -134,7 +135,11 @@ export async function proposal(cfg: AppConfig, number: number, fetchImpl: typeof
     sets.map(async (setId) => {
       const r = await repoFetch(cfg, `/contents/texts/${setId}/config.yml?ref=main`, { headers: RAW }, fetchImpl);
       if (!r.ok) throw new Error(`texts/${setId}/config.yml: ${r.status}`);
-      const config: unknown = load(await r.text());
+      const text = await r.text();
+      let config: unknown;
+      try { config = load(text); }
+      catch { throw new Error(`texts/${setId}/config.yml: unreadable`); }
+      validateSetConfigVersion(config, setId);
       return { setId, prefix: checkedPrefix(setId, config), config };
     }),
   );

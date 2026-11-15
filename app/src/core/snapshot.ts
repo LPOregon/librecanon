@@ -101,12 +101,13 @@ export type Snapshot = {
   sets: SetSnap[];
 };
 
-export type VersionInfo = { engine: string; formats: { snapshot: number } };
+export type VersionInfo = { engine: string; formats: { snapshot: number; config: number } };
 
 // Build-time constants: what this tab was built with. The local generator
 // writes engine "0.0.0-local"; releases bump both sides together.
 export const ENGINE_VERSION = "0.0.0-local";
 export const SNAPSHOT_FORMAT_V = 1;
+export const CONFIG_FORMAT_V = 1;
 
 /** A snapshot at or below our format version reads (older ones just work). */
 export function isSupported(snap: Snapshot): boolean {
@@ -120,7 +121,7 @@ export function isSupported(snap: Snapshot): boolean {
  * false means "reload" + block saving (§15).
  */
 export function checkVersion(deployed: VersionInfo): boolean {
-  return deployed.engine === ENGINE_VERSION && deployed.formats.snapshot <= SNAPSHOT_FORMAT_V;
+  return deployed.engine === ENGINE_VERSION && deployed.formats?.snapshot === SNAPSHOT_FORMAT_V && deployed.formats?.config === CONFIG_FORMAT_V;
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {

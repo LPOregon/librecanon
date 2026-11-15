@@ -3,7 +3,7 @@
 import { dump, load } from "js-yaml";
 import { apiFetch, updateBranch } from "../api";
 import { parsePrBody as parseHarnessBody, prBody as buildHarnessBody } from "../harness";
-import { checkVersion, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type StatusDef } from "../snapshot";
+import { checkVersion, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type StatusDef, type VersionInfo } from "../snapshot";
 import { rebaseProposal } from "../compute";
 import { discardOn401, getAccess } from "../access";
 import { buildProposalBody as prBodyFor, commitMessage, slugify } from "../proposalRecord";
@@ -73,7 +73,7 @@ export function defaultStatusId(statuses: StatusDef[], isAmendment: boolean): st
 export async function ensureFresh(fetchImpl: typeof fetch = fetch): Promise<void> {
   const res = await fetchImpl("./data/version.json", { cache: "no-store" });
   if (!res.ok) throw new Error("Couldn't check version: reload and try again.");
-  if (!checkVersion((await res.json()) as { engine: string; formats: { snapshot: number } })) {
+  if (!checkVersion((await res.json()) as VersionInfo)) {
     throw new Error("Tab is stale: reload before saving.");
   }
   void ENGINE_VERSION;

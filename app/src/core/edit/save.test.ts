@@ -27,7 +27,7 @@ beforeEach(() => {
 const writeFetch = (bodies: string[]): typeof fetch =>
   (async (url: unknown, init?: RequestInit) => {
     if (String(url).endsWith("version.json")) {
-      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }) } as unknown as Response;
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }) } as unknown as Response;
     }
     bodies.push(JSON.parse(init?.body as string).body as string);
     return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as unknown as Response;
@@ -117,7 +117,7 @@ describe("patchPr unknown keys (SPEC §15)", () => {
     const patched: string[] = [];
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
       if (String(url).endsWith("version.json")) {
-        return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }) } as unknown as Response;
+        return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }) } as unknown as Response;
       }
       if (!init?.body) {
         return { ok: true, status: 200, headers: new Headers(), json: async () => ({ body: live }) } as unknown as Response;
@@ -153,7 +153,7 @@ describe("editor 401 handling (Proposal screen parity)", () => {
   const versioned = (status: number): typeof fetch =>
     (async (url: unknown) => {
       if (String(url).endsWith("version.json")) {
-        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }), { status: 200 });
+        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }), { status: 200 });
       }
       return new Response("{}", { status });
     }) as typeof fetch;
@@ -163,5 +163,21 @@ describe("editor 401 handling (Proposal screen parity)", () => {
     saveAccess("lpo", { mode: "personal-token", name: "Jane", token: "t" }, false);
     await expect(patchPr({ set: "lpo", number: 1, title: "#1 Thing", fetchImpl: versioned(401) })).rejects.toThrow(/401/);
     expect(getAccess("lpo")).toBeNull();
+  });
+});
+
+describe("stale format writes", () => {
+  it.each([{ snapshot: 1, config: 2 }, { snapshot: 1 }])("preserves draft and refuses writes for %j", async (formats) => {
+    setInstanceRepo("o", "r");
+    saveAccess("lpo", { mode: "personal-token", name: "Jane", token: "t" }, false);
+    const calls: string[] = [];
+    const fetchImpl = (async (url: unknown, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+      return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats }), { status: 200 });
+    }) as typeof fetch;
+    const draft = { set: "lpo", number: 1, title: "Draft title", body: "Draft body", fetchImpl };
+    await expect(patchPr(draft)).rejects.toThrow(/reload/i);
+    expect(calls).toEqual(["GET ./data/version.json"]);
+    expect(draft).toMatchObject({ title: "Draft title", body: "Draft body" });
   });
 });

@@ -309,9 +309,29 @@ def rebase(old_base, new_base, proposal):
 RANK = {"clean": 0, "clean-ordered": 1, "conflict": 2}
 
 
+CONFIG_FORMAT_V = 1
+
+
+def validate_set_config_version(config, path):
+    if not isinstance(config, dict):
+        raise ValueError(f"{path}: invalid config mapping")
+    v = config.get("v", 1)
+    if type(v) is not int or v < 1:
+        raise ValueError(f"{path}: invalid version")
+    if v > CONFIG_FORMAT_V:
+        raise ValueError(f"{path} v{v} is newer than this engine reads (v{CONFIG_FORMAT_V}): upgrade the engine")
+
+
 def load_set(set_dir):
     """The set's documents, from config.yml: [{"id", "file", "text"}]."""
-    cfg = yaml.safe_load(open(os.path.join(set_dir, "config.yml"), encoding="utf-8"))
+    path = os.path.join(set_dir, "config.yml")
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    try:
+        cfg = yaml.safe_load(text)
+    except yaml.YAMLError:
+        raise ValueError(f"{path}: unreadable") from None
+    validate_set_config_version(cfg, path)
     return [{"id": d["id"], "file": d["file"],
              "text": open(os.path.join(set_dir, d["file"]), encoding="utf-8").read()}
             for d in cfg["documents"]]

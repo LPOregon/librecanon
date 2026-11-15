@@ -97,7 +97,7 @@ describe("commitViaPr response validation", () => {
     (async (url: unknown, init?: RequestInit) => {
       const u = String(url);
       if (u.endsWith("version.json")) {
-        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V } }), { status: 200 });
+        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }), { status: 200 });
       }
       if (u.includes("/git/refs/heads/main")) return new Response(JSON.stringify(mainPayload), { status: 200 });
       if (u.includes("/git/refs")) return new Response("{}", { status: 201 });

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { prBody } from "./harness";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
-import { parseInstanceYml, readSnapshot } from "./read";
+import { parseInstanceYml, readSnapshot, validateSetConfigVersion } from "./read";
 
 type Route = { status?: number; json?: unknown; text?: string; headers?: Record<string, string> };
 
@@ -510,5 +510,38 @@ describe("readSnapshot: easter eggs flag", () => {
 
   it("refuses a non-boolean easter_eggs", () => {
     expect(() => parseInstanceYml("v: 1\nsets: [lpo]\neaster_eggs: 2\n")).toThrow(/easter_eggs/);
+  });
+});
+
+describe("set config versions", () => {
+  it("accepts missing and explicit v1, rejects invalid and future versions without disclosing values", () => {
+    for (const c of [{}, { v: 1 }]) expect(() => validateSetConfigVersion(c, "lpo")).not.toThrow();
+    expect(() => validateSetConfigVersion({ v: 2 }, "lpo")).toThrow(/texts\/lpo\/config.yml v2.*v1.*upgrade/);
+    for (const v of [0, -1, 1.5, "secret-value", null, true, { secret: "secret-value" }]) {
+      try { validateSetConfigVersion({ v }, "lpo"); throw new Error("accepted invalid version"); }
+      catch (e) { expect(String(e)).toContain("texts/lpo/config.yml"); expect(String(e)).not.toContain("secret-value"); }
+    }
+    for (const c of [null, [], "secret-value", new Date("2026-11-14")]) expect(() => validateSetConfigVersion(c, "lpo")).toThrow(/config.yml/);
+  });
+  it("rejects malformed YAML without revealing its source or reading documents", async () => {
+    const { gh, snap } = read({ config: "v: [secret-marker\n" });
+    const error = await snap.catch((e: unknown) => e);
+    expect(String(error)).toContain("texts/lpo/config.yml");
+    expect(String(error)).not.toContain("secret-marker");
+    expect(gh.calls.some(c => c.url.includes(BYL))).toBe(false);
+  });
+  it("rejects a YAML timestamp instead of treating it as a mapping", async () => {
+    const { snap } = read({ config: "2026-11-14" });
+    await expect(snap).rejects.toThrow(/invalid config mapping/);
+  });
+  it("rejects a future config before reading its documents", async () => {
+    const { gh, snap } = read({ config: "v: 2\n" + CONFIG_YML });
+    await expect(snap).rejects.toThrow(/config.yml v2/);
+    expect(gh.calls.some(c => c.url.includes(BYL))).toBe(false);
+  });
+  it("fails the entire snapshot for a future second set", async () => {
+    const { gh, snap } = read({ instance: "sets: [lpo, second]\n", files: { main: { "texts/second/config.yml": "v: 2\n" + CONFIG_YML } } });
+    await expect(snap).rejects.toThrow(/texts\/second\/config.yml v2/);
+    expect(gh.calls.some(c => c.url.includes("texts/second/bylaws.md"))).toBe(false);
   });
 });

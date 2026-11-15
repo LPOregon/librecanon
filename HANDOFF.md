@@ -1,6 +1,6 @@
 # Handoff — LibreCanon
 
-State at 2026-11-14. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
+State at 2026-11-15. Broker steps 1-3 and step 4 Slice A are built, merged and proved on the sandbox; Slices B and P are merged
 (engine `fb61b33`, `0aaaef0`), not yet probed on the sandbox. UI overhaul slices 0-8 and a partial slice 9 are built
 (slice 8 engine `20d2b4e`, contextual preview follow-up `8393574`; slice 9 operator review pending). The separate Combined prerequisite fixes are implemented
 and independently reviewed: build passed, 35 covering e2e tests passed, and browser captures at
@@ -11,10 +11,11 @@ JS 96.28 KB gz, CSS 7.50 KB gz. Root workspace unit/typecheck and transferred fi
 Operator reviewed the initial slice 8 modal and accepted the contextual preview follow-up as functional.
 The follow-up also has automated/browser capture verification.
 Next UI work: operator review of partial slice 9; Worker role gating awaits verified membership/role support.
-Next broker plan: `docs/superpowers/plans/2026-11-14-broker-format-compatibility-bootstrap.md`, independently reviewed and ready; no broker implementation started.
+Broker format compatibility bootstrap implemented locally and independently reviewed; malformed-YAML disclosure finding fixed and scoped re-review cleared. Post-fix checks: 388 app tests, 3 config tests, 12 merge tests, typecheck, build and Worker dry run passed. Config/snapshot remain v1; no deployment or live probes. Evidence: `docs/superpowers/plans/2026-11-15-broker-format-compatibility-bootstrap-report.md`. Next broker action: operator integration, then authorized sandbox engine pin/deployment and B/P/bridge probes; revise C1's compatible upgrade path before migration implementation.
 The C1 migration draft remains unapproved: its legacy-snapshot refusal conflicts with SPEC §15 and needs an explicit compatible upgrade path.
-Final unstaged source/test diff reviewed against `a2bf5fe`, including a fresh independent review: no actionable findings. Earlier selection-cancellation, stale Worker identity and access-invalidation findings are resolved and covered by regressions. Changes remain unstaged and uncommitted.
+Slice 9 committed at `438ae29`; earlier selection-cancellation, stale Worker identity and access-invalidation findings are resolved and covered by regressions. Current bootstrap source/test changes against `438ae29` remain unstaged and uncommitted. Independent review cleared Important I1; minor M1 (read predicate regression coverage) deferred in the evidence report. Existing Python ResourceWarnings and Svelte warnings remain.
 The operator stages, commits and pushes; agents never do.
+Delegation preference (2026-11-15): use Terra for routine bounded implementation without another reminder; primary agent handles coordination, difficult decisions and independent review.
 Design/reconciliation updates are documentation only, not implementation or verification evidence.
 Historical checks reported at the earlier close: `tsc` 0, unit/e2e green on a fresh build, fixtures
 regenerated with no diff. These do not establish that the known defects or untested workflows are fixed.

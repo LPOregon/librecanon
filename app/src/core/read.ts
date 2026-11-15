@@ -7,7 +7,7 @@ import { rebaseProposal } from "./compute";
 import { assembleSnapshot, parsePrBody, type AccountInfo, type IssueCommentRead, type PullRead, type SetConfig } from "./harness";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
-import { SNAPSHOT_FORMAT_V, type EditTuple, type Proposal, type SetSnap, type Skipped, type Snapshot } from "./snapshot";
+import { CONFIG_FORMAT_V, SNAPSHOT_FORMAT_V, type EditTuple, type Proposal, type SetSnap, type Skipped, type Snapshot } from "./snapshot";
 
 /** Highest `librecanon.yml` format this engine reads (SPEC.md §15, Format versions). */
 export const INSTANCE_FORMAT_V = 1;
@@ -138,6 +138,16 @@ export function parseInstanceYml(text: string): Instance {
   return { sets, access, bots, easterEggs: ee, minorityReport: { minSigners: min, ...(str(mr["basis"]) ? { basis: str(mr["basis"])! } : {}) } };
 }
 
+/** Reject unsupported set formats before using any config fields. */
+export function validateSetConfigVersion(config: unknown, setId: string): void {
+  const path = `texts/${setId}/config.yml`;
+  if (config === null || typeof config !== "object" || Array.isArray(config) || Object.getPrototypeOf(config) !== Object.prototype) throw new Error(`${path}: invalid config mapping`);
+  const v = (config as Rec)["v"];
+  if (v === undefined) return;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new Error(`${path}: invalid version`);
+  if (v > CONFIG_FORMAT_V) throw new Error(`${path} v${v} is newer than this engine reads (v${CONFIG_FORMAT_V}): upgrade the engine`);
+}
+
 /** A set's branch prefix from its parsed config.yml (shared with the Worker's proposal lookup). */
 export function setBranchPrefix(setId: string, config: unknown): string {
   return `${str(rec(config)["branch_prefix"]) ?? `${setId}/`}p/`;
@@ -159,7 +169,12 @@ async function readInstance(gh: Client): Promise<Instance> {
 type Doc = { id: string; file: string; path: string; text: string; lines: string[] };
 
 async function readSetBase(gh: Client, setId: string, bots: string[]): Promise<{ config: SetConfig; docs: Doc[] }> {
-  const cfg = rec(load(await gh.text(`texts/${setId}/config.yml`, "main")));
+  const text = await gh.text(`texts/${setId}/config.yml`, "main");
+  let parsed: unknown;
+  try { parsed = load(text); }
+  catch { throw new Error(`texts/${setId}/config.yml: unreadable`); }
+  validateSetConfigVersion(parsed, setId);
+  const cfg = rec(parsed);
   const documents = cfg["documents"];
   if (!Array.isArray(documents) || documents.length === 0) throw new Error(`texts/${setId}/config.yml: \`documents\` must list at least one document`);
   if (!Array.isArray(cfg["statuses"])) throw new Error(`texts/${setId}/config.yml: \`statuses\` is missing`);
