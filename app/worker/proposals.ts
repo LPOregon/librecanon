@@ -21,7 +21,7 @@ const RAW = { accept: "application/vnd.github.raw+json", "cache-control": "no-ca
 const validNumber = (n: number): boolean => Number.isSafeInteger(n) && n >= 1;
 
 export type ProposalKind = "proposal" | "amendment";
-export type StatusDef = { id: string; applies_to: ProposalKind[]; roles?: string[]; default?: boolean };
+export type StatusDef = { id: string; applies_to: ProposalKind[]; roles?: string[]; default?: boolean; decided?: boolean };
 export type ProposalInfo = {
   set: string;
   kind: ProposalKind;
@@ -70,6 +70,7 @@ function statusesOf(config: unknown, setId: string): StatusDef[] {
       applies_to: applies as ProposalKind[],
       ...(roles === undefined ? {} : { roles: roles as string[] }),
       ...(r["default"] === true ? { default: true as const } : {}),
+      ...(typeof r["decided"] === "boolean" ? { decided: r["decided"] } : {}),
     };
   });
 }
@@ -99,6 +100,7 @@ export async function readSetConfig(cfg: AppConfig, setId: string, fetchImpl: ty
     throw new Error(`texts/${setId}/config.yml: unreadable`);
   }
   validateSetConfigVersion(config, setId);
+  if (rec(config)["v"] !== 2) throw new Error(`texts/${setId}/config.yml: migrate config to v2 before writing`);
   const docs: unknown = rec(config)["documents"];
   if (!Array.isArray(docs) || docs.length === 0) throw new Error(`texts/${setId}/config.yml: bad documents`);
   const documents = docs.map((d) => {
@@ -140,6 +142,7 @@ export async function proposal(cfg: AppConfig, number: number, fetchImpl: typeof
       try { config = load(text); }
       catch { throw new Error(`texts/${setId}/config.yml: unreadable`); }
       validateSetConfigVersion(config, setId);
+      if (rec(config)["v"] !== 2) throw new Error(`texts/${setId}/config.yml: migrate config to v2 before writing`);
       return { setId, prefix: checkedPrefix(setId, config), config };
     }),
   );
@@ -267,7 +270,12 @@ export async function proposeNew(
   a: ProposeArgs,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ number: number; id: string; labelSynced: boolean }> {
-  const sc = await readSetConfig(cfg, a.set, fetchImpl);
+  const instance = await repoFetch(cfg, "/contents/librecanon.yml?ref=main", { headers: RAW }, fetchImpl);
+  if (!instance.ok) throw new Error(`librecanon.yml: ${instance.status}`);
+  const { sets } = parseInstanceYml(await instance.text());
+  if (!sets.includes(a.set)) throw new ProposeError(404, "not-found");
+  const configs = await Promise.all(sets.map((set) => readSetConfig(cfg, set, fetchImpl)));
+  const sc = configs[sets.indexOf(a.set)]!;
 
   let parentId: string | undefined;
   let baseRef = "main";

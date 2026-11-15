@@ -117,7 +117,7 @@ function fakeGithub(over: {
     if (setMatch) {
       const setId = setMatch[1]!;
       const s = over.sets?.[setId];
-      return new Response(s?.text ?? "statuses: []\ndocuments: []\n", { status: s?.status ?? 200 });
+      return new Response(s?.text ?? "v: 2\nstatuses: []\ndocuments: []\n", { status: s?.status ?? 200 });
     }
     if (u.match(/\/pulls$/) && init?.method === "POST") {
       bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
@@ -164,7 +164,7 @@ describe("proposal", () => {
     }
   });
   it("throws on a bad branch_prefix before it reaches an API path", async () => {
-    const g = fakeGithub({ sets: { lpo: { text: "branch_prefix: ../evil/\nstatuses: []\ndocuments: []\n" } } });
+    const g = fakeGithub({ sets: { lpo: { text: "v: 2\nbranch_prefix: ../evil/\nstatuses: []\ndocuments: []\n" } } });
     await expect(proposal(cfg, 7, g.f)).rejects.toThrow("texts/lpo/config.yml: bad branch_prefix");
   });
   it("still resolves the set for a closed or merged in-set PR, but marks it closed", async () => {
@@ -188,7 +188,7 @@ describe("proposal", () => {
   it("returns null when two sets both match, so it fails closed", async () => {
     const g = fakeGithub({
       instance: { text: "v: 1\nsets: [lpo, special]\n" },
-      sets: { lpo: {}, special: { text: "branch_prefix: lpo/\nstatuses: []\ndocuments: []\n" } },
+      sets: { lpo: {}, special: { text: "v: 2\nbranch_prefix: lpo/\nstatuses: []\ndocuments: []\n" } },
     });
     expect(await proposal(cfg, 7, g.f)).toBeNull();
   });
@@ -214,7 +214,7 @@ describe("proposal", () => {
     const g = fakeGithub({
       sets: {
         lpo: {
-          text: "statuses:\n  - { id: discussing, label: Discussing, applies_to: [proposal] }\n  - { id: recommended, label: Recommended, applies_to: [proposal], roles: [chair] }\ndocuments: []\n",
+          text: "v: 2\nstatuses:\n  - { id: discussing, label: Discussing, applies_to: [proposal] }\n  - { id: recommended, label: Recommended, applies_to: [proposal], roles: [chair] }\ndocuments: []\n",
         },
       },
     });
@@ -235,14 +235,14 @@ describe("proposal", () => {
       "statuses:\n  - { id: discussing, applies_to: [proposal, bogus] }\ndocuments: []\n",
       "statuses:\n  - { id: discussing, applies_to: [proposal], roles: chair }\ndocuments: []\n",
     ]) {
-      const g = fakeGithub({ sets: { lpo: { text } } });
+      const g = fakeGithub({ sets: { lpo: { text: "v: 2\n" + text } } });
       await expect(proposal(cfg, 7, g.f), text).rejects.toThrow("texts/lpo/config.yml: bad statuses");
     }
   });
   it("ignores a malformed statuses list in another set", async () => {
     const g = fakeGithub({
       instance: { text: "v: 1\nsets: [lpo, other]\n" },
-      sets: { lpo: {}, other: { text: "statuses:\n  - { id: Bad!, applies_to: [proposal] }\ndocuments: []\n" } },
+      sets: { lpo: {}, other: { text: "v: 2\nstatuses:\n  - { id: Bad!, applies_to: [proposal] }\ndocuments: []\n" } },
     });
     expect(await proposal(cfg, 7, g.f)).toMatchObject({ set: "lpo", statuses: [] });
   });
@@ -311,7 +311,7 @@ describe("syncLabels", () => {
 
 describe("proposeNew", () => {
   const SET_CONFIG = [
-    "v: 1", "id: lpo", 'cycle: "2027"',
+    "v: 2", "id: lpo", 'cycle: "2027"',
     "documents:", "  - { id: bylaws, file: bylaws.md }",
     "statuses:",
     "  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }",
@@ -447,8 +447,13 @@ describe("proposeNew", () => {
     expect(await refused(proposeNew(cfg, args({ parent: 7 }), unreadable.f))).toMatchObject({ status: 409, code: "parent-unreadable" });
   });
   it("refuses a future config before creating a proposal", async () => {
-    const g = fakeGithub({ sets: { lpo: { text: SET_CONFIG.replace("v: 1", "v: 2") } } });
-    await expect(proposeNew(cfg, args(), g.f)).rejects.toThrow(/config.yml v2/);
+    const g = fakeGithub({ sets: { lpo: { text: SET_CONFIG.replace("v: 2", "v: 3") } } });
+    await expect(proposeNew(cfg, args(), g.f)).rejects.toThrow(/config.yml v3/);
+    expect(g.calls.filter(c => /^(POST|PUT|PATCH|DELETE) /.test(c) && c.includes("/repos/"))).toEqual([]);
+  });
+  it("refuses creation when any configured set remains legacy", async () => {
+    const g = fakeGithub(withSet({ instance: { text: "v: 1\nsets: [lpo, other]\n" }, sets: { lpo: { text: SET_CONFIG }, other: { text: "v: 1\n" } } }));
+    await expect(proposeNew(cfg, args(), g.f)).rejects.toThrow(/migrate config/);
     expect(g.calls.filter(c => /^(POST|PUT|PATCH|DELETE) /.test(c) && c.includes("/repos/"))).toEqual([]);
   });
   it("refuses an unknown document and a bad file or prefix in config", async () => {
@@ -486,6 +491,12 @@ describe("proposeNew", () => {
 });
 
 describe("config version boundaries", () => {
+  it("refuses direct reads and proposal writes against legacy set configuration", async () => {
+    const g = fakeGithub({ sets: { lpo: { text: "v: 1\nstatuses: []\ndocuments: []\n" } } });
+    await expect(readSetConfig(cfg, "lpo", g.f)).rejects.toThrow(/migrate config/);
+    await expect(proposal(cfg, 7, g.f)).rejects.toThrow(/migrate config/);
+    expect(g.calls.filter(c => /^(POST|PUT|PATCH|DELETE) /.test(c) && c.includes("/repos/"))).toEqual([]);
+  });
   it.each(["direct", "lookup"])("hides malformed YAML in %s errors without writes", async (mode) => {
     const g = fakeGithub({ sets: { lpo: { text: "v: [secret-marker\n" } } });
     const error = await (mode === "direct" ? readSetConfig(cfg, "lpo", g.f) : proposal(cfg, 7, g.f)).catch((e: unknown) => e);
@@ -493,13 +504,13 @@ describe("config version boundaries", () => {
     expect(String(error)).not.toContain("secret-marker");
     expect(g.calls.filter(c => /^(POST|PUT|PATCH|DELETE) /.test(c) && c.includes("/repos/"))).toEqual([]);
   });
-  it.each(["v: 2\n", "v: secret-value\n"])("rejects %s in direct set reads before writes", async (version) => {
+  it.each(["v: 3\n", "v: secret-value\n"])("rejects %s in direct set reads before writes", async (version) => {
     const text = version + 'cycle: "2027"\ndocuments: [{id: bylaws, file: bylaws.md}]\nstatuses: []\n';
     const g = fakeGithub({ sets: { lpo: { text } } });
     await expect(readSetConfig(cfg, "lpo", g.f)).rejects.toThrow(/config.yml.*(v2|invalid version)/);
     expect(g.calls.filter(c => /^(PUT|PATCH|DELETE) /.test(c) || (c.startsWith("POST ") && !c.includes("/access_tokens")))).toEqual([]);
   });
-  it.each(["v: 2\n", "v: secret-value\n", "- invalid\n"])("rejects %s in any set during proposal lookup", async (text) => {
+  it.each(["v: 3\n", "v: secret-value\n", "- invalid\n"])("rejects %s in any set during proposal lookup", async (text) => {
     const g = fakeGithub({ instance: { text: "sets: [lpo, second]\n" }, sets: { second: { text } } });
     await expect(proposal(cfg, 7, g.f)).rejects.toThrow(/texts\/second\/config.yml/);
     expect(g.calls.filter(c => /^(PUT|PATCH|DELETE) /.test(c) || (c.startsWith("POST ") && !c.includes("/access_tokens")))).toEqual([]);

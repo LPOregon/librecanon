@@ -171,6 +171,8 @@ async function status(request: Request, deps: Deps, now: Date): Promise<Response
   const def = p.statuses.find((s) => s.id === statusId);
   if (!def || !def.applies_to.includes(p.kind)) return reply(400, { error: "bad-status" });
   if (def.roles && !def.roles.includes(member.roles[set] ?? "")) return reply(403, { error: "reserved" });
+  // A substantive decision must bind exact wording; C2 has not implemented that contract yet.
+  if (def.decided) return reply(409, { error: "decision-not-supported" });
 
   try {
     await deps.github.comment(number as number, buildStatusComment(statusId as string, { date, by: member.name, note, tally, ballot }));
@@ -289,6 +291,16 @@ async function propose(request: Request, deps: Deps): Promise<Response> {
 
 export async function handle(request: Request, deps: Deps, now: Date = new Date()): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === "/api/session") {
+    if (request.method !== "GET") return reply(405, { error: "method-not-allowed" });
+    const who = await deps.verify(request);
+    if (who instanceof Response) return who;
+    let member: Member | undefined;
+    try { member = await deps.member(who.email); }
+    catch { return reply(503, { error: "members-unavailable" }); }
+    if (!member) return reply(403, { error: "not-on-list" });
+    return reply(200, { name: member.name, admin: member.admin === true, roles: member.roles });
+  }
   if (url.pathname === "/api/whoami") {
     if (request.method !== "GET") return reply(405, { error: "method-not-allowed" });
     const who = await deps.verify(request);

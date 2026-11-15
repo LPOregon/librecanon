@@ -5,12 +5,14 @@
   import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { ensureFresh } from "../core/edit/save";
+  import { session } from "../core/session";
+  import { postWorkerComment, WorkerWriteUncertain } from "../core/worker";
   import { fmtDate } from "../core/format";
   import { mergedLines, mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
-  import { displayName, type Person, type SetSnap, type StatusEntry } from "../core/snapshot";
+  import { displayName, loadSnapshot, type Person, type SetSnap, type StatusEntry } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
@@ -35,6 +37,7 @@
   let stNo = $state("");
   let stAbs = $state("");
   let busy = $state(false);
+  let commentAwaiting = $state(false);
   let error = $state<string | null>(null);
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
@@ -63,6 +66,7 @@
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
   const joined = $derived(($accessChanged, $snapshot?.access === "personal-token" && getAccess(set.id) !== null));
+  const workerJoined = $derived($snapshot?.access === "worker" && Object.hasOwn($session?.roles ?? {}, set.id));
   const statusId = $derived(stId ?? p?.status);
 
   /** Location line: same expressions as the Proposals row, for this one proposal. */
@@ -73,6 +77,7 @@
 
   type Action = { label: string; run: () => void; primary?: boolean; danger?: boolean };
   const actions = $derived.by((): Action[] => {
+    if (workerJoined && p) return [{ label: "Comment", primary: true, run: () => { commentField?.scrollIntoView({ block: "center" }); commentField?.focus({ preventScroll: true }); } }];
     if (!joined || !p) return [];
     const proposal = p;
     const list: Action[] = [
@@ -153,6 +158,36 @@
       });
     });
   };
+
+  async function submitWorkerComment(number: number) {
+    busy = true;
+    error = null;
+    try {
+      await ensureFresh();
+    } catch (e) {
+      error = e instanceof Error ? e.message : "Couldn't check the current version.";
+      busy = false;
+      return;
+    }
+    try {
+      await postWorkerComment(set.id, number, commentBody.trim());
+      commentAwaiting = true;
+    } catch (e) {
+      if (e instanceof TypeError || e instanceof WorkerWriteUncertain) {
+        commentAwaiting = true;
+        error = "The result is unknown. Refresh before trying again.";
+      } else error = e instanceof Error ? e.message : "Comment failed.";
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function refreshShared() {
+    busy = true;
+    try { snapshot.set(await loadSnapshot()); }
+    catch { error = "Couldn't refresh the shared record."; }
+    finally { busy = false; }
+  }
 </script>
 
 {#if !p}
@@ -274,7 +309,7 @@
               </article>
             {/each}
           {/if}
-          {#if !joined}
+          {#if !joined && !workerJoined}
             <p class="meta">
               <a href={`#/${set.id}/join`}>Join</a> the committee to comment.
             </p>
@@ -288,9 +323,9 @@
               <button
                 type="button"
                 class="btn"
-                disabled={busy || !commentBody.trim()}
+                disabled={busy || commentAwaiting || !commentBody.trim()}
                 onclick={() =>
-                  write("Comment posted.", ({ headers }) =>
+                  workerJoined ? submitWorkerComment(proposal.number) : write("Comment posted.", ({ headers }) =>
                     postComment({ number: proposal.number, body: commentBody.trim(), headers }),
                   ).then((ok) => {
                     if (ok) commentBody = "";
@@ -298,13 +333,18 @@
               >
                 Post comment
               </button>
+              {#if workerJoined}
+                <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
+                {#if commentAwaiting && !error}<p class="meta">Comment saved. Refresh to see the shared record.</p>{/if}
+                {#if commentAwaiting}<button class="btn" type="button" disabled={busy} onclick={refreshShared}>Refresh shared record</button>{/if}
+              {/if}
             </div>
           {/if}
         </section>
       </div>
       <aside aria-label="Actions and history">
         <div class="actions">
-          {#if joined}
+          {#if joined || workerJoined}
             {#each actions as a (a.label)}
               <button type="button" class="btn" class:is-primary={a.primary} class:is-danger={a.danger} disabled={busy} onclick={a.run}>
                 {a.label}
@@ -331,7 +371,7 @@
       </aside>
     </div>
     <div class="tray action-bar">
-      {#if joined}
+      {#if joined || workerJoined}
         {#if primary}
           <button type="button" class="btn is-primary" disabled={busy} onclick={primary.run}>{primary.label}</button>
         {/if}

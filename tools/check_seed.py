@@ -309,7 +309,7 @@ def rebase(old_base, new_base, proposal):
 RANK = {"clean": 0, "clean-ordered": 1, "conflict": 2}
 
 
-CONFIG_FORMAT_V = 1
+CONFIG_FORMAT_V = 2
 
 
 def validate_set_config_version(config, path):
@@ -320,6 +320,10 @@ def validate_set_config_version(config, path):
         raise ValueError(f"{path}: invalid version")
     if v > CONFIG_FORMAT_V:
         raise ValueError(f"{path} v{v} is newer than this engine reads (v{CONFIG_FORMAT_V}): upgrade the engine")
+    if v == 2:
+        for status in config.get("statuses", []):
+            if isinstance(status, dict) and "decided" in status and type(status["decided"]) is not bool:
+                raise ValueError(f"{path}: decided must be true or false")
 
 
 def load_set(set_dir):

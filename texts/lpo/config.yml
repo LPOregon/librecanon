@@ -1,5 +1,5 @@
 # Per-document-set configuration. One folder per organization under texts/.
-v: 1                       # format version (SPEC.md §15); absent means 1
+v: 2                       # format version (SPEC.md §15); absent means 1
 id: lpo
 name: Libertarian Party of Oregon
 short: LPO
@@ -29,12 +29,12 @@ documents:
 # Status vocabulary (SPEC.md §5). An id is used in PR labels as `status:<id>`.
 statuses:
   - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
-  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, roles: [chair] }
-  - { id: not-recommended, label: Not recommended, applies_to: [proposal], roles: [chair] }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], decided: true, roles: [chair] }
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
-  - { id: adopted, label: Adopted, applies_to: [amendment], enables_fold: true, roles: [chair] }
-  - { id: rejected, label: Rejected, applies_to: [amendment], roles: [chair] }
-  - { id: ratify, label: To ratify, applies_to: [proposal], in_package: true, roles: [chair] }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true, roles: [chair] }
+  - { id: ratify, label: To ratify, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
 
 # Sections of a proposal's body, in order (SPEC.md §5).
 template:

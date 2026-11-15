@@ -29,6 +29,7 @@ import hashlib
 import json
 import os
 import sys
+import subprocess
 
 import yaml
 
@@ -38,6 +39,15 @@ import check_seed as ref
 
 def sha1(text):
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
+
+
+def engine_version():
+    try:
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(__file__), text=True, stderr=subprocess.DEVNULL).strip()
+    except (OSError, subprocess.CalledProcessError):
+        if os.environ.get("CI"):
+            raise ValueError("Cannot determine engine revision for the build") from None
+        return "0.0.0-local"
 
 
 def body_of(proposal, template):
@@ -73,6 +83,8 @@ def build_set(seed_path, set_dir, redact_authors=False):
     except yaml.YAMLError:
         raise ValueError(f"{path}: unreadable") from None
     ref.validate_set_config_version(config, path)
+    if config.get("v", 1) != ref.CONFIG_FORMAT_V:
+        raise ValueError(f"{path}: migrate config to v{ref.CONFIG_FORMAT_V} before building")
     docs = ref.load_set(set_dir)
     base = {d["id"]: d["text"] for d in docs}
     base_lines = {d["id"]: d["text"].splitlines() for d in docs}
@@ -154,7 +166,7 @@ def main():
     for s in sets:
         for prop in s["proposals"]:
             prop["updatedAt"] = generated_at
-    snap = {"v": 1, "generatedAt": generated_at,
+    snap = {"v": 2, "generatedAt": generated_at,
             "repo": {"owner": "local", "name": "librecanon"},
             "access": "personal-token", "sets": sets}
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
@@ -162,7 +174,7 @@ def main():
         json.dump(snap, f, indent=1, ensure_ascii=False)
         f.write("\n")
     with open(os.path.join(os.path.dirname(a.out), "version.json"), "w", encoding="utf-8") as f:
-        json.dump({"engine": "0.0.0-local", "formats": {"snapshot": 1, "config": ref.CONFIG_FORMAT_V}}, f, indent=1)
+        json.dump({"engine": engine_version(), "formats": {"snapshot": 2, "config": ref.CONFIG_FORMAT_V}}, f, indent=1)
         f.write("\n")
     print(f"snapshot written to {a.out}")
 

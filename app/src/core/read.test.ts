@@ -28,6 +28,7 @@ const BASE_TEXT = [
 const withLine = (text: string, from: string, to: string): string => text.replace(from, to);
 
 const CONFIG_YML = `
+v: 2
 id: lpo
 name: LPO
 short: LPO
@@ -142,7 +143,7 @@ describe("readSnapshot: the happy path", () => {
       compares: { "main...sha1": cmp([BYL]) },
     });
     const s = await snap;
-    expect(s.v).toBe(1);
+    expect(s.v).toBe(2);
     expect(s.generatedAt).toBe("2026-11-11T12:00:00.000Z");
     expect(s.repo).toEqual({ owner: "o", name: "r" });
     expect(s.access).toBe("worker");
@@ -535,9 +536,15 @@ describe("readSnapshot: easter eggs flag", () => {
 });
 
 describe("set config versions", () => {
+  it("accepts v2 explicit decision meanings and rejects malformed values", () => {
+    for (const decided of [true, false, undefined])
+      expect(() => validateSetConfigVersion({ v: 2, statuses: [{ id: "s", ...(decided === undefined ? {} : { decided }) }] }, "lpo")).not.toThrow();
+    for (const decided of [null, "true", 1])
+      expect(() => validateSetConfigVersion({ v: 2, statuses: [{ id: "s", decided }] }, "lpo")).toThrow(/decided/);
+  });
   it("accepts missing and explicit v1, rejects invalid and future versions without disclosing values", () => {
     for (const c of [{}, { v: 1 }]) expect(() => validateSetConfigVersion(c, "lpo")).not.toThrow();
-    expect(() => validateSetConfigVersion({ v: 2 }, "lpo")).toThrow(/texts\/lpo\/config.yml v2.*v1.*upgrade/);
+    expect(() => validateSetConfigVersion({ v: 3 }, "lpo")).toThrow(/texts\/lpo\/config.yml v3.*v2.*upgrade/);
     for (const v of [0, -1, 1.5, "secret-value", null, true, { secret: "secret-value" }]) {
       try { validateSetConfigVersion({ v }, "lpo"); throw new Error("accepted invalid version"); }
       catch (e) { expect(String(e)).toContain("texts/lpo/config.yml"); expect(String(e)).not.toContain("secret-value"); }
@@ -556,13 +563,22 @@ describe("set config versions", () => {
     await expect(snap).rejects.toThrow(/invalid config mapping/);
   });
   it("rejects a future config before reading its documents", async () => {
-    const { gh, snap } = read({ config: "v: 2\n" + CONFIG_YML });
-    await expect(snap).rejects.toThrow(/config.yml v2/);
+    const { gh, snap } = read({ config: CONFIG_YML.replace("v: 2", "v: 3") });
+    await expect(snap).rejects.toThrow(/config.yml v3/);
+    expect(gh.calls.some(c => c.url.includes(BYL))).toBe(false);
+  });
+  it("refuses to build a new snapshot from a legacy config", async () => {
+    const { gh, snap } = read({ config: CONFIG_YML.replace("v: 2", "v: 1") });
+    await expect(snap).rejects.toThrow(/migrate config/);
     expect(gh.calls.some(c => c.url.includes(BYL))).toBe(false);
   });
   it("fails the entire snapshot for a future second set", async () => {
-    const { gh, snap } = read({ instance: "sets: [lpo, second]\n", files: { main: { "texts/second/config.yml": "v: 2\n" + CONFIG_YML } } });
-    await expect(snap).rejects.toThrow(/texts\/second\/config.yml v2/);
+    const { gh, snap } = read({ instance: "sets: [lpo, second]\n", files: { main: { "texts/second/config.yml": CONFIG_YML.replace("v: 2", "v: 3") } } });
+    await expect(snap).rejects.toThrow(/texts\/second\/config.yml v3/);
     expect(gh.calls.some(c => c.url.includes("texts/second/bylaws.md"))).toBe(false);
+  });
+  it("refuses a mixed v2 and legacy instance", async () => {
+    const { snap } = read({ instance: "sets: [lpo, second]\n", files: { main: { "texts/second/config.yml": CONFIG_YML.replace("v: 2", "v: 1") } } });
+    await expect(snap).rejects.toThrow(/texts\/second\/config.yml.*migrate/);
   });
 });

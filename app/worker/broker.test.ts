@@ -197,6 +197,13 @@ async function srun(req: Request, s = setup()) {
 }
 
 describe("POST /api/status: refusals", () => {
+  it("refuses to record a decision before exact-wording binding is supported", async () => {
+    const s = setup({ proposal: async () => info("lpo", { statuses: [{ id: "outcome", applies_to: ["proposal"], decided: true }] }) });
+    const r = await srun(spost({ ...sgood, status: "outcome" }), s);
+    expect(r).toMatchObject({ status: 409, json: { error: "decision-not-supported" } });
+    expect(r.posted).toHaveLength(0);
+    expect(r.synced).toHaveLength(0);
+  });
   it("refuses a missing Origin and a GET", async () => {
     const req = new Request(`${ORIGIN}/api/status`, { method: "POST", headers: { "content-type": "application/json", "x-test-email": "mem@x" }, body: JSON.stringify(sgood) });
     expect(await srun(req)).toMatchObject({ status: 403, json: { error: "bad-origin" } });
@@ -328,6 +335,24 @@ describe("GET /api/whoami", () => {
   it("returns the verified email", async () => {
     const r = await run(new Request(`${ORIGIN}/api/whoami`, { headers: { "x-test-email": "mem@x" } }));
     expect(r).toMatchObject({ status: 200, json: { email: "mem@x" } });
+  });
+});
+
+describe("GET /api/session", () => {
+  it("returns only the verified member's name and current roles without caching", async () => {
+    const response = await handle(new Request(`${ORIGIN}/api/session`, { headers: { "x-test-email": "chair@x" } }), setup().deps);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ name: "Chair Person", admin: false, roles: { lpo: "chair", other: "member" } });
+  });
+  it("refuses an unverified caller, nonmember, lookup failure and other methods", async () => {
+    const request = (email?: string, method = "GET") => new Request(`${ORIGIN}/api/session`, { method, headers: email ? { "x-test-email": email } : {} });
+    expect(await run(request())).toMatchObject({ status: 401, json: { error: "missing-token" } });
+    expect(await run(request("unknown@x"))).toMatchObject({ status: 403, json: { error: "not-on-list" } });
+    const s = setup();
+    s.deps.member = async () => { throw new Error("private details"); };
+    expect(await run(request("mem@x"), s)).toMatchObject({ status: 503, json: { error: "members-unavailable" } });
+    expect(await run(request("mem@x", "POST"))).toMatchObject({ status: 405, json: { error: "method-not-allowed" } });
   });
 });
 

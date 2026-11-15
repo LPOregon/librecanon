@@ -1,5 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import flow from "./fixtures/proposal-flow.json";
+import { snapshot } from "./state";
+import { ENGINE_VERSION, type Snapshot } from "./snapshot";
 import {
   apiFetch,
   buildIssueComment,
@@ -35,6 +37,7 @@ const config: SetConfig = {
 };
 
 beforeEach(() => {
+  snapshot.set({ v: 2 } as Snapshot);
   resetRateState();
   resetInstanceRepo();
 });
@@ -45,6 +48,7 @@ describe("harness replay", () => {
     const seen: Array<{ method: string; url: string; body: unknown }> = [];
     const inner = harnessFetch(flow as Fixture[]);
     const fetchImpl: typeof fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("version.json")) return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }));
       let body: unknown;
       if (typeof init?.body === "string") {
         try {

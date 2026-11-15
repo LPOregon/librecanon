@@ -11,6 +11,7 @@ export type StatusDef = {
   in_package?: boolean;
   carry_forward?: boolean;
   enables_fold?: boolean;
+  decided?: boolean;
   /** Roles that may record this status; absent means any member or chair (SPEC.md §5). */
   roles?: string[];
 };
@@ -103,15 +104,15 @@ export type Snapshot = {
 
 export type VersionInfo = { engine: string; formats: { snapshot: number; config: number } };
 
-// Build-time constants: what this tab was built with. The local generator
-// writes engine "0.0.0-local"; releases bump both sides together.
-export const ENGINE_VERSION = "0.0.0-local";
-export const SNAPSHOT_FORMAT_V = 1;
-export const CONFIG_FORMAT_V = 1;
+// Injected from the checkout revision by both Vite builds.
+declare const __ENGINE_VERSION__: string;
+export const ENGINE_VERSION = typeof __ENGINE_VERSION__ === "undefined" ? "0.0.0-local" : __ENGINE_VERSION__;
+export const SNAPSHOT_FORMAT_V = 2;
+export const CONFIG_FORMAT_V = 2;
 
 /** A snapshot at or below our format version reads (older ones just work). */
 export function isSupported(snap: Snapshot): boolean {
-  return snap.v <= SNAPSHOT_FORMAT_V;
+  return Number.isInteger(snap.v) && snap.v >= 1 && snap.v <= SNAPSHOT_FORMAT_V;
 }
 
 /**
@@ -125,7 +126,7 @@ export function checkVersion(deployed: VersionInfo): boolean {
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {
-  const res = await fetch("./data/snapshot.json");
+  const res = await fetch("./data/snapshot.json", { cache: "no-store" });
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);

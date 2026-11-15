@@ -146,6 +146,13 @@ export function validateSetConfigVersion(config: unknown, setId: string): void {
   if (v === undefined) return;
   if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new Error(`${path}: invalid version`);
   if (v > CONFIG_FORMAT_V) throw new Error(`${path} v${v} is newer than this engine reads (v${CONFIG_FORMAT_V}): upgrade the engine`);
+  const statuses = (config as Rec)["statuses"];
+  if (v === 2 && Array.isArray(statuses)) {
+    for (const status of statuses) {
+      const fields = rec(status);
+      if ("decided" in fields && typeof fields["decided"] !== "boolean") throw new Error(`${path}: decided must be true or false`);
+    }
+  }
 }
 
 /** A set's branch prefix from its parsed config.yml (shared with the Worker's proposal lookup). */
@@ -175,6 +182,7 @@ async function readSetBase(gh: Client, setId: string, bots: string[]): Promise<{
   catch { throw new Error(`texts/${setId}/config.yml: unreadable`); }
   validateSetConfigVersion(parsed, setId);
   const cfg = rec(parsed);
+  if (cfg["v"] !== CONFIG_FORMAT_V) throw new Error(`texts/${setId}/config.yml: migrate config to v${CONFIG_FORMAT_V} before building`);
   const documents = cfg["documents"];
   if (!Array.isArray(documents) || documents.length === 0) throw new Error(`texts/${setId}/config.yml: \`documents\` must list at least one document`);
   if (!Array.isArray(cfg["statuses"])) throw new Error(`texts/${setId}/config.yml: \`statuses\` is missing`);

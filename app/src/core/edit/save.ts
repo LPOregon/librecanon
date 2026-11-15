@@ -7,6 +7,7 @@ import { checkVersion, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type StatusDef, type V
 import { rebaseProposal } from "../compute";
 import { discardOn401, getAccess } from "../access";
 import { buildProposalBody as prBodyFor, commitMessage, slugify } from "../proposalRecord";
+import { snapshot } from "../state";
 export { prBodyFor, commitMessage, slugify };
 
 export const MAX_AMENDMENT_DEPTH = 2;
@@ -73,9 +74,14 @@ export function defaultStatusId(statuses: StatusDef[], isAmendment: boolean): st
 export async function ensureFresh(fetchImpl: typeof fetch = fetch): Promise<void> {
   const res = await fetchImpl("./data/version.json", { cache: "no-store" });
   if (!res.ok) throw new Error("Couldn't check version: reload and try again.");
-  if (!checkVersion((await res.json()) as VersionInfo)) {
+  const version = (await res.json()) as VersionInfo;
+  if (version.engine === ENGINE_VERSION && version.formats?.snapshot === 1 && version.formats?.config === 1) {
+    throw new Error("This data requires migration before saving.");
+  }
+  if (!checkVersion(version)) {
     throw new Error("Tab is stale: reload before saving.");
   }
+  if (snapshot.get()?.v === 1) throw new Error("Tab is stale: reload before saving.");
   void ENGINE_VERSION;
   void SNAPSHOT_FORMAT_V;
 }

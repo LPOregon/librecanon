@@ -3,7 +3,8 @@
 // stores it and never logs it.
 import { load } from "js-yaml";
 import { buildStatusComment, labelSyncOps } from "./statusRecord";
-import { rateLimit } from "./state";
+import { rateLimit, snapshot } from "./state";
+import { ensureFresh } from "./edit/save";
 
 export const GITHUB_ACCEPT = "application/vnd.github+json";
 
@@ -98,6 +99,10 @@ export async function apiFetch(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response> {
   const base = instanceBase(); // throws before any relative-URL call
+  if ((init.method ?? "GET").toUpperCase() !== "GET") {
+    if (!snapshot.get()) throw new Error("Load the current snapshot before saving.");
+    await ensureFresh(fetchImpl);
+  }
   // SPEC.md §7: below 10% of the shared budget, stop live reads (writes still go through).
   if ((init.method ?? "GET").toUpperCase() === "GET" && backoff.remaining / 5000 < 0.1) {
     throw new RateLimited(Math.max(Date.now(), backoff.resetAt));

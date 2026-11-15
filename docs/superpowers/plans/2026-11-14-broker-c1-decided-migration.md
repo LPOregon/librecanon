@@ -1,5 +1,7 @@
 # Broker C1: Explicit Decision Meaning Implementation Plan
 
+> **Historical draft:** Bootstrap and B/P sandbox probes are complete. Working SPEC §§5/15 now require readable, read-only v1 snapshots; the v1 refusal below is superseded. Use `2026-11-15-session-recovery.md` for current scope and rollout gates.
+
 > **UNAPPROVED DRAFT — DO NOT EXECUTE.** Independent review found Task 2's exact-v2 snapshot refusal conflicts with SPEC §15: newer apps accept older snapshots. The migration also needs explicit legacy upgrade semantics and a compatibility guard unavailable in existing engines. Next executable work is `2026-11-14-broker-format-compatibility-bootstrap.md`. The tasks below are retained for design history, not approved requirements; revise and review them after the bootstrap. No C1 migration or decision mapping is authorized by this draft.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Independent plan review precedes product code.

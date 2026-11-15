@@ -13,12 +13,15 @@
   import { init } from "./core/state";
   import { hashFor, joinSet } from "./core/route";
   import { accessChanged, forgetAccess, loadAccess } from "./core/access";
+  import { loadSession, session } from "./core/session";
+  import { checkVersion, ENGINE_VERSION, type VersionInfo } from "./core/snapshot";
 
   type Pending = { set: string; sourceHash: string; docId: string; quote: string };
   let pending = $state<Pending | null>(null);
   let returning = $state(false);
   let failed = $state(false);
   let online = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
+  let versionNotice = $state("");
 
   const snap = $derived($snapshot);
   const r = $derived($route);
@@ -44,7 +47,8 @@
       : "Text",
   );
   // Personal-token mode has no roles; Worker role gating awaits an identity response.
-  const storedName = $derived(($accessChanged, snap?.access === "personal-token" && set ? (loadAccess(set.id)?.name ?? null) : null));
+  const storedName = $derived(snap?.access === "worker" ? ($session?.name ?? null) : ($accessChanged, set ? (loadAccess(set.id)?.name ?? null) : null));
+  const canAdmin = $derived(snap?.access === "worker" ? ($session?.admin === true || (!!set && $session?.roles[set.id] === "chair")) : !!storedName);
   const initials = $derived(
     (storedName ?? "")
       .split(/\s+/)
@@ -73,14 +77,31 @@
     forgetAccess(set.id);
   }
 
+  async function focusCheck() {
+    if (snap?.access === "worker") void loadSession();
+    try {
+      const response = await fetch("./data/version.json", { cache: "no-store" });
+      if (response.ok) {
+        const version = await response.json() as VersionInfo;
+        if (!checkVersion(version)) versionNotice = version.engine === ENGINE_VERSION && version.formats?.snapshot === 1 && version.formats?.config === 1
+          ? "This data requires migration before saving."
+          : "A newer version of this site is available — reload.";
+      }
+    } catch {
+      // Saving checks again and reports a failed version check.
+    }
+  }
+
   onMount(() => {
-    void init().catch(() => {
+    void init().then(() => {
+      if (snapshot.get()?.access === "worker") void loadSession();
+    }).catch(() => {
       failed = true;
     });
   });
 </script>
 
-<svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} />
+<svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
 {#if js}
   <!-- Join deliberately renders with no shell navigation (DESIGN §8). Unchanged. -->
@@ -121,7 +142,7 @@
           <Icon name="text" />
           {textLabel}
         </a>
-        {#if storedName}
+        {#if canAdmin}
           <a href={`#/${set.id}/admin`} aria-current={tab === "admin" ? "page" : undefined}>
             <Icon name="admin" />
             Admin
@@ -138,7 +159,7 @@
         </button>
         <Popover id="person-menu">
           <span class="meta">{storedName}</span>
-          <button onclick={leave}>Leave</button>
+          {#if snap?.access === "personal-token"}<button onclick={leave}>Leave</button>{/if}
         </Popover>
       {:else}
         <a class="btn is-plain" href={joinHref}>Sign in</a>
@@ -146,6 +167,7 @@
     {/if}
   </header>
   <div id="content" tabindex="-1">
+    {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
     {#if failed}
       {@const limited = $rateLimit.blockedUntil > Date.now()}
       <main>

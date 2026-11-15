@@ -293,10 +293,12 @@ statuses:
   An ordinary status change cannot clear a decision lock or replace its outcome; use the authorized
   reconsideration path. Implementing this change migrates all set configurations and readers
   together; there is no fallback that infers decision meaning from `roles`. It raises the format
-  version of `config.yml` and of the snapshot (§15, Format versions; decided 2026-11-14), so an
-  engine and a configuration from either side of the change refuse each other with the "upgrade
-  the engine" message instead of silently reading every decision as undecided; as a release with
-  a data-format step it takes the 14-day wait of the unattended update (§15).
+  version of `config.yml` and of the snapshot (§15, Format versions; decided 2026-11-14). A newer
+  app accepts a v1 snapshot for reading but its decision meaning is unknown, never inferred from
+  roles or other flags, and it cannot authorize writes. New snapshot builds and writes require
+  migrated v2 configuration; an older engine refuses v2 with the "upgrade the engine" message.
+  Each existing status is classified explicitly when its configuration is migrated. This release
+  takes the 14-day wait for a data-format step of the unattended update (§15).
 - Setting a status posts a comment (by the instance's App, or the person's own account in `personal-token` mode, §10): a `<!-- status ... -->`
   marker, versioned like the PR block (§15), holding the `Recorded` fields (§7), then a
   readable line.
@@ -1826,6 +1828,11 @@ publication files: an edition's record and `edition.json` (§18). `data/version.
   release builds the site and its snapshot), so the admin has nothing to fix. The message is
   "A newer version of this site is available — reload." A newer app reading an older snapshot
   just accepts it.
+- **Legacy data and writes.** Accepting an older format for reading does not imply it is safe to
+  write when meaning cannot be upgraded automatically. Such data remains read-only until explicitly
+  migrated; explain that migration is required rather than asking the member to reload indefinitely.
+  For the decision-meaning migration, new snapshot builds require every configured set to be v2 and
+  fail with migration guidance for legacy or mixed configs; the prior deployment remains available.
 - **Stale tabs do not write.** The app fetches `version.json` (no cache) when the tab regains
   focus and before every write. If the deployed engine version or any `v` differs from what
   the tab was built with, it shows the reload banner and blocks saving until the user reloads.

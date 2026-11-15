@@ -9,6 +9,8 @@ import { joinWithToken } from "./access";
 import { rebaseThenUpdate, saveNew } from "./edit/save";
 import { assembleSnapshot, harnessFetch, prBody, refreshFromLive, type HarnessReads, type SetConfig } from "./harness";
 import { closeSelection } from "./select";
+import { snapshot } from "./state";
+import { ENGINE_VERSION, type Snapshot } from "./snapshot";
 
 const config: SetConfig = {
   id: "lpo",
@@ -31,7 +33,6 @@ const REBASED = "Alpha.\nBeta reconciled.\nGamma sibling.\n";
 
 const fixtures = [
   { method: "GET", path: "", status: 200, body: { permissions: { push: true } } },
-  { method: "GET", path: "./data/version.json", status: 200, body: { engine: "0.0.0-local", formats: { snapshot: 1, config: 1 } } },
   { method: "PUT", path: "/contents/texts/lpo/bylaws.md", status: 201, body: { content: { sha: "a1file" }, commit: { sha: "a1sha" } } },
   { method: "POST", path: "/git/refs", status: 201, body: { ref: "refs/heads/lpo/p/4.0-a1-reconciled", object: { sha: "a1sha" } } },
   { method: "POST", path: "/pulls", status: 201, body: { number: 44, state: "open" } },
@@ -39,7 +40,6 @@ const fixtures = [
   { method: "POST", path: "/issues/44/labels", status: 200, body: [{ name: "status:adopted" }] },
   { method: "DELETE", path: "/issues/44/labels/status%3Apending", status: 200, body: [] },
   { method: "PUT", path: "/pulls/44/merge", status: 200, body: { merged: true, sha: "foldsha" } },
-  { method: "GET", path: "./data/version.json", status: 200, body: { engine: "0.0.0-local", formats: { snapshot: 1, config: 1 } } },
   { method: "POST", path: "/git/blobs", status: 201, body: { sha: "blobsha" } },
   { method: "POST", path: "/git/trees", status: 201, body: { sha: "treesha" } },
   { method: "POST", path: "/git/commits", status: 201, body: { sha: "commitsha" } },
@@ -47,6 +47,7 @@ const fixtures = [
 ];
 
 beforeEach(() => {
+  snapshot.set({ v: 2 } as Snapshot);
   resetRateState();
   resetInstanceRepo();
 });
@@ -60,6 +61,7 @@ describe("acceptance 3-5", () => {
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
       const m = (init?.method ?? "GET").toUpperCase();
       const u = String(url);
+      if (u.endsWith("version.json")) return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }));
       seen.push(`${m} ${u.replace("https://api.github.com/repos/lpo-org/lpo-bylaws", "")}`);
       if (m === "POST" && u.endsWith("/git/blobs")) blobs.push(JSON.parse(init?.body as string));
       return inner(url as string, init);
@@ -114,7 +116,6 @@ describe("acceptance 3-5", () => {
     const base = "https://api.github.com/repos/lpo-org/lpo-bylaws";
     expect(seen.map((s) => s.replace(base, ""))).toEqual([
       "GET ",
-      "GET ./data/version.json",
       "POST /git/refs",
       "PUT /contents/texts/lpo/bylaws.md",
       "POST /pulls",
@@ -122,7 +123,6 @@ describe("acceptance 3-5", () => {
       "POST /issues/44/labels",
       "DELETE /issues/44/labels/status%3Apending",
       "PUT /pulls/44/merge",
-      "GET ./data/version.json",
       "POST /git/blobs",
       "POST /git/trees",
       "POST /git/commits",

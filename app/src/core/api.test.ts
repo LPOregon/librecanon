@@ -1,4 +1,6 @@
 import { describe, expect, it, beforeEach } from "vitest";
+import { snapshot } from "./state";
+import { ENGINE_VERSION, type Snapshot } from "./snapshot";
 import {
   apiFetch,
   backoff,
@@ -24,9 +26,41 @@ import {
 } from "./api";
 
 beforeEach(() => {
+  snapshot.set({ v: 2 } as Snapshot);
   resetRateState();
   resetInstanceRepo();
 });
+
+it("refuses direct mutations from a legacy snapshot", async () => {
+  setInstanceRepo("o", "r");
+  snapshot.set({ v: 1 } as Snapshot);
+  const paths: string[] = [];
+  const fetchImpl = (async (url) => { paths.push(String(url)); return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } })); }) as typeof fetch;
+  await expect(postComment({ number: 1, body: "test" }, fetchImpl)).rejects.toThrow(/reload|migration/i);
+  expect(paths).toEqual(["./data/version.json"]);
+});
+
+it("checks deployed formats before a direct mutation from a v2 snapshot", async () => {
+  setInstanceRepo("o", "r");
+  snapshot.set({ v: 2 } as Snapshot);
+  const paths: string[] = [];
+  const fetchImpl = (async (url) => { paths.push(String(url)); return new Response(JSON.stringify({ engine: "old", formats: { snapshot: 1, config: 1 } })); }) as typeof fetch;
+  await expect(postComment({ number: 1, body: "test" }, fetchImpl)).rejects.toThrow(/reload/i);
+  expect(paths).toEqual(["./data/version.json"]);
+});
+
+it("refuses raw mutations when the snapshot is absent or deployment is stale", async () => {
+  setInstanceRepo("o", "r");
+  snapshot.set(null);
+  const paths: string[] = [];
+  const fetchImpl = (async (url) => { paths.push(String(url)); return new Response(JSON.stringify({ engine: "old", formats: { snapshot: 1, config: 1 } })); }) as typeof fetch;
+  await expect(apiFetch("/issues/1/comments", { method: "POST" }, fetchImpl)).rejects.toThrow();
+  expect(paths).toEqual([]);
+  snapshot.set({ v: 2 } as Snapshot);
+  await expect(apiFetch("/issues/1/comments", { method: "POST" }, fetchImpl)).rejects.toThrow(/reload/i);
+  expect(paths).toEqual(["./data/version.json"]);
+});
+
 
 describe("issue comments", () => {
   it("writes marker + quote + body", () => {
@@ -82,6 +116,7 @@ describe("task 5: comment / status / fold", () => {
     setInstanceRepo("owner", "repo");
     const calls: Array<{ method: string; path: string; body: unknown }> = [];
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith("version.json")) return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }));
       const base = "https://api.github.com/repos/owner/repo";
       const path = String(url).replace(base, "");
       let body: unknown;
@@ -143,7 +178,7 @@ describe("rate budget", () => {
           headers: { "x-ratelimit-remaining": "400", "x-ratelimit-reset": "1234567890" },
         }),
       );
-      const fetchImpl = (async () => new Response("{}", { status: 200 })) as typeof fetch;
+      const fetchImpl = (async (url) => new Response(String(url).endsWith("version.json") ? JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }) : "{}", { status: 200 })) as typeof fetch;
       await expect(apiFetch("/pulls", {}, fetchImpl)).rejects.toBeInstanceOf(RateLimited);
       await expect(apiFetch("/pulls", { method: "POST" }, fetchImpl)).resolves.toBeInstanceOf(Response);
     } finally {
@@ -249,6 +284,7 @@ describe("updateBranch", () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
     const shas = { blob: "blob-sha", tree: "tree-sha", commit: "commit-sha" };
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
+      if (String(url).endsWith("version.json")) return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }));
       calls.push({ url: String(url), init: init ?? {} });
       const body = calls.length === 1 ? { sha: shas.blob }
         : calls.length === 2 ? { sha: shas.tree }

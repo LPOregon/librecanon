@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { forgetAccess, getAccess, saveAccess } from "../access";
 import { resetInstanceRepo, setInstanceRepo } from "../api";
 import { ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../snapshot";
+import { snapshot } from "../state";
+import type { Snapshot } from "../snapshot";
 
 import { rebaseProposal } from "../compute";
 import { parsePrBody, prBody } from "../harness";
@@ -17,17 +19,30 @@ import {
   slugify,
   thirdDegreeWarning,
   utf8ToB64,
+  ensureFresh,
 } from "./save";
 
 beforeEach(() => {
+  snapshot.set({ v: 2 } as Snapshot);
   resetInstanceRepo();
   forgetAccess("lpo");
+});
+
+it("requires reload when a legacy snapshot meets a current deployment", async () => {
+  snapshot.set({ v: 1 } as Snapshot);
+  const fetchImpl = (async () => new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }))) as typeof fetch;
+  await expect(ensureFresh(fetchImpl)).rejects.toThrow(/reload/i);
+});
+
+it("reports migration for a current engine serving legacy formats", async () => {
+  const fetchImpl = (async () => new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 1, config: 1 } }))) as typeof fetch;
+  await expect(ensureFresh(fetchImpl)).rejects.toThrow(/migrat/i);
 });
 
 const writeFetch = (bodies: string[]): typeof fetch =>
   (async (url: unknown, init?: RequestInit) => {
     if (String(url).endsWith("version.json")) {
-      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }) } as unknown as Response;
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 2 } }) } as unknown as Response;
     }
     bodies.push(JSON.parse(init?.body as string).body as string);
     return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as unknown as Response;
@@ -117,7 +132,7 @@ describe("patchPr unknown keys (SPEC §15)", () => {
     const patched: string[] = [];
     const fetchImpl = (async (url: unknown, init?: RequestInit) => {
       if (String(url).endsWith("version.json")) {
-        return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }) } as unknown as Response;
+        return { ok: true, status: 200, headers: new Headers(), json: async () => ({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 2 } }) } as unknown as Response;
       }
       if (!init?.body) {
         return { ok: true, status: 200, headers: new Headers(), json: async () => ({ body: live }) } as unknown as Response;
@@ -153,7 +168,7 @@ describe("editor 401 handling (Proposal screen parity)", () => {
   const versioned = (status: number): typeof fetch =>
     (async (url: unknown) => {
       if (String(url).endsWith("version.json")) {
-        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 1 } }), { status: 200 });
+        return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: 2 } }), { status: 200 });
       }
       return new Response("{}", { status });
     }) as typeof fetch;
