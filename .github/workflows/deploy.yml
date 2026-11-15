@@ -15,7 +15,7 @@ on:
 
 concurrency:
   group: deploy
-  cancel-in-progress: true
+  queue: max
 
 jobs:
   deploy:
