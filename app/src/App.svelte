@@ -13,9 +13,8 @@
   import { init } from "./core/state";
   import { hashFor, joinSet } from "./core/route";
   import { accessChanged, forgetAccess, loadAccess } from "./core/access";
-  import { loadSession, session } from "./core/session";
   import { checkVersion, ENGINE_VERSION, type VersionInfo } from "./core/snapshot";
-
+  import { ensureWorkerSession, loadSession, session } from "./core/session";
   type Pending = { set: string; sourceHash: string; docId: string; quote: string };
   let pending = $state<Pending | null>(null);
   let returning = $state(false);
@@ -61,10 +60,16 @@
 
   function startProposal(docId: string, quote: string) {
     if (!set) return;
+    if (snap?.access === "worker") { void ensureWorkerSession(); return; }
     pending = { set: set.id, sourceHash: window.location.hash, docId, quote };
     returning = false;
     window.location.hash = `#/${set.id}/join`;
   }
+
+  // Worker mode has no Join screen: a join hash returns to the set in place.
+  $effect(() => {
+    if (snap?.access === "worker" && js) window.location.hash = `#/${js}`;
+  });
 
   $effect(() => {
     const hash = window.location.hash;
@@ -95,6 +100,14 @@
   onMount(() => {
     void init().then(() => {
       if (snapshot.get()?.access === "worker") void loadSession();
+      // An Access sign-in trip may drop the fragment: restore where it left off.
+      try {
+        const ret = sessionStorage.getItem("librecanon/return");
+        if (ret && snapshot.get()?.access === "worker" && (!window.location.hash || window.location.hash === "#/")) {
+          sessionStorage.removeItem("librecanon/return");
+          window.location.hash = ret;
+        }
+      } catch { /* no return trip pending */ }
     }).catch(() => {
       failed = true;
     });
@@ -103,7 +116,7 @@
 
 <svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
-{#if js}
+{#if js && snap?.access !== "worker"}
   <!-- Join deliberately renders with no shell navigation (DESIGN §8). Unchanged. -->
   {#key js}
     <Join
@@ -161,6 +174,8 @@
           <span class="meta">{storedName}</span>
           {#if snap?.access === "personal-token"}<button onclick={leave}>Leave</button>{/if}
         </Popover>
+      {:else if snap?.access === "worker"}
+        <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
       {:else}
         <a class="btn is-plain" href={joinHref}>Sign in</a>
       {/if}

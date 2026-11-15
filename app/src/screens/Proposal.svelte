@@ -5,7 +5,7 @@
   import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { ensureFresh } from "../core/edit/save";
-  import { session } from "../core/session";
+  import { ensureWorkerSession, session } from "../core/session";
   import { postWorkerComment, WorkerWriteUncertain } from "../core/worker";
   import { fmtDate } from "../core/format";
   import { mergedLines, mergeEdits, splitlines } from "../core/merge/merge";
@@ -310,9 +310,17 @@
             {/each}
           {/if}
           {#if !joined && !workerJoined}
-            <p class="meta">
-              <a href={`#/${set.id}/join`}>Join</a> the committee to comment.
-            </p>
+            {#if $snapshot?.access === "worker"}
+              {#if $session?.name}
+                <p class="meta">You are not on this committee's list; ask the chair</p>
+              {:else}
+                <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
+              {/if}
+            {:else}
+              <p class="meta">
+                <a href={`#/${set.id}/join`}>Join</a> the committee to comment.
+              </p>
+            {/if}
           {:else}
             <div>
               <label class="field">
@@ -350,10 +358,13 @@
                 {a.label}
               </button>
             {/each}
+          {:else if $snapshot?.access === "worker"}
+            {#if !$session?.name}
+              <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
+            {/if}
           {:else}
             <a class="btn" href={`#/${set.id}/join`}>Join to take part</a>
           {/if}
-        </div>
         {#if withdrawn}<p class="meta">Withdrawn (closed without merge).</p>{/if}
         {#if proposal.statusHistory.length > 0}
           <span class="label">History</span>
@@ -386,6 +397,10 @@
               </button>
             {/each}
           </Popover>
+        {/if}
+      {:else if $snapshot?.access === "worker"}
+        {#if !$session?.name}
+          <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
         {/if}
       {:else}
         <a class="btn" href={`#/${set.id}/join`}>Join to take part</a>
