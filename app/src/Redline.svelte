@@ -26,6 +26,8 @@
     titles,
     linkFor = undefined,
     idPrefix = undefined,
+    visibleRanges = undefined,
+    focusBaseLine = undefined,
   }: {
     base: string[];
     segments: Segment[];
@@ -37,6 +39,8 @@
     titles: Record<string, string>;
     linkFor?: (id: string) => string;
     idPrefix?: string;
+    visibleRanges?: Array<[number, number]>;
+    focusBaseLine?: number;
   } = $props();
 
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
@@ -76,7 +80,14 @@
       pos = hunk.baseEnd;
     });
     if (pos < base.length) out.push({ kind: "base", start: pos, end: base.length });
-    return out;
+    if (!visibleRanges) return out;
+    return out.flatMap((piece): Piece[] => {
+      if (piece.kind === "hunk") return visibleRanges!.some(([a, b]) => piece.hunk.baseStart === piece.hunk.baseEnd ? a <= piece.hunk.baseStart && piece.hunk.baseStart <= b : a < piece.hunk.baseEnd && b > piece.hunk.baseStart) ? [piece] : [];
+      return visibleRanges!.flatMap(([a, b]) => {
+        const start = Math.max(a, piece.start), end = Math.min(b, piece.end);
+        return start < end ? [{ kind: "base" as const, start, end }] : [];
+      });
+    });
   });
 
   const hunkIds = (h: Hunk): string[] => [
@@ -95,14 +106,14 @@
   {/each}
 {/snippet}
 
-{#snippet baseLine(l: string, conflict = false)}
+{#snippet baseLine(l: string, conflict = false, focus = false)}
   {@const h = headingOf(l)}
   {#if h?.level === 2}
-    <h2>{@render marks(lineParts(h.text))}</h2>
+    <h2 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text))}</h2>
   {:else if h?.level === 3}
-    <h3>{@render marks(lineParts(h.text))}</h3>
+    <h3 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text))}</h3>
   {:else if l.trim() !== "" || conflict}
-    <p class:text={conflict}>{@render marks(lineParts(l))}</p>
+    <p class:text={conflict} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(l))}</p>
   {/if}
 {/snippet}
 
@@ -174,7 +185,7 @@
 {/snippet}
 
 {#snippet hunkBlock(h: Hunk, index: number)}
-  <div class="hunk" id={idPrefix ? `${idPrefix}-${index}` : undefined}>
+  <div class="hunk" id={idPrefix ? `${idPrefix}-${index}` : undefined} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
     {@render note(hunkIds(h), hunkBlanks(h))}
     {#each h.segments as s, j (s.kind + ":" + j)}
       {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
@@ -217,8 +228,8 @@
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index)}
       {:else}
-        {#each shown(piece.start, piece.end) as l, k (k)}
-          {@render baseLine(l)}
+        {#each base.slice(Math.max(piece.start, body), piece.end) as l, k (k)}
+          {#if !l.startsWith("# ")}{@render baseLine(l, false, Math.max(piece.start, body) + k === focusBaseLine)}{/if}
         {/each}
       {/if}
     {/each}

@@ -339,5 +339,5 @@ test("Combined selection passes exact captured rule text to editor", async ({ pa
     return selection.toString();
   });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Paragraph")).toHaveValue(quoted);
+  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(quoted);
 });

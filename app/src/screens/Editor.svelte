@@ -8,13 +8,14 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { discardOn401, getAccess } from "../core/access";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
   import type { Proposal, SetSnap } from "../core/snapshot";
+  import { editorPreviewContext, type PreviewScope } from "../core/edit/context";
   import { editedDocLines } from "../core/edit/split";
   import {
     buildFileText,
@@ -98,6 +99,39 @@
     return mergeEdits(splitlines(baseText), [["draft", editsOf(splitlines(baseText), built.lines)]]);
   });
 
+  const context = $derived(editorPreviewContext(splitlines(baseText), open.quote, built.range));
+  const ambiguous = $derived(open.quote.trim() !== "" && splitlines(baseText).filter((line) => line.includes(open.quote.trim().split("\n")[0]!)).length !== 1);
+  let scope: PreviewScope = $state(untrack(() => editorPreviewContext(splitlines(baseText), open.quote, editedDocLines(baseText, open.quote, para).range).initial));
+  const previewRanges = $derived.by(() => {
+    const ranges: Array<[number, number]> = [...context[scope], ...(preview?.segments ?? []).filter((s) => s.kind !== "base").map((s): [number, number] => [...s.base])];
+    const merged: Array<[number, number]> = [];
+    for (const [a, b] of ranges.sort((x, y) => x[0] - y[0])) {
+      const last = merged.at(-1);
+      if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+      else merged.push([a, b]);
+    }
+    return merged;
+  });
+  let previewPane: HTMLDivElement = $state()!;
+  let away = $state(false);
+  const checkFocus = () => {
+    const focus = previewPane?.querySelector<HTMLElement>("[data-editor-preview-focus]");
+    if (!focus) { away = false; return; }
+    const pane = previewPane.getBoundingClientRect(), rect = focus.getBoundingClientRect();
+    away = rect.bottom <= pane.top || rect.top >= pane.bottom;
+  };
+  const backToChange = () => {
+    const focus = previewPane?.querySelector<HTMLElement>("[data-editor-preview-focus]");
+    if (focus) previewPane.scrollTop += focus.getBoundingClientRect().top - previewPane.getBoundingClientRect().top;
+    checkFocus();
+  };
+  const changeScope = async (next: PreviewScope) => {
+    scope = next;
+    await tick();
+    backToChange();
+  };
+  $effect(() => { preview; void tick().then(checkFocus); });
+  onMount(() => { if (!open.commentOnly) backToChange(); });
   const missingRequired = $derived(
     set.config.template.filter((t) => t.required && !sections.find((s) => s.heading === t.heading)?.text.trim()),
   );
@@ -235,8 +269,22 @@
   {#if open.quote}<blockquote class="editor-quote">{open.quote}</blockquote>{/if}
   {#if !open.commentOnly}
     <div class="editor-grid">
-      <label class="field">Paragraph<textarea class="is-rule" bind:this={paragraph} value={para} oninput={(e) => (para = e.currentTarget.value)} rows={8}></textarea></label>
-      <div class="editor-preview"><span class="label">Preview</span>{#if preview}<Redline base={splitlines(baseText)} segments={preview.segments} mode="redline" blanks={{}} picks={{}} onPick={() => {}} titles={{}} />{:else}<p>No changes yet.</p>{/if}</div>
+      <label class="field">Your wording<textarea class="is-rule" bind:this={paragraph} value={para} oninput={(e) => (para = e.currentTarget.value)} rows={4}></textarea></label>
+      <div class="editor-preview">
+        <span class="label">Preview of change</span>
+        {#if ambiguous}<p class="editor-preview-notice">The selection could not be located uniquely. Review the full document.</p>{/if}
+        <div class="editor-scope">
+          {#if context.initial === "section"}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>Show affected section</button>{/if}
+          {#if context.initial === "section" && JSON.stringify(context.article) !== JSON.stringify(context.document)}<button class="btn is-plain" type="button" aria-pressed={scope === "article"} onclick={() => changeScope("article")}>Show full article</button>{/if}
+          {#if context.initial === "section"}<button class="btn is-plain" type="button" aria-pressed={scope === "document"} onclick={() => changeScope("document")}>Show full document</button>{/if}
+          {#if away}<button class="btn is-plain" type="button" onclick={backToChange}>Back to change</button>{/if}
+        </div>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex: keyboard users need access to the scrollable region -->
+        <div class="editor-preview-pane" role="region" aria-label="Preview of change" tabindex="0" bind:this={previewPane} onscroll={checkFocus}>
+          {#if !preview}<p class="editor-preview-notice">No changes yet.</p>{/if}
+          <Redline base={splitlines(baseText)} segments={preview?.segments ?? [{ kind: "base", base: [0, splitlines(baseText).length] }]} mode="redline" blanks={{}} picks={{}} onPick={() => {}} titles={{}} visibleRanges={previewRanges} focusBaseLine={context.focusLine} />
+        </div>
+      </div>
     </div>
     <div class="editor-actions">
       <button class="btn" type="button" onclick={() => (para = `${para.replace(/\s+$/, "")}\n\n### Sec. . \n\nNew text.`)}>Add a new section after this one</button>

@@ -56,7 +56,7 @@ test("highlight to edit: Propose a change opens the editor on the selected line"
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("dialog", { name: "Propose a change" })).toBeVisible();
-  const para = editor(page).getByLabel("Paragraph");
+  const para = editor(page).getByLabel("Your wording");
   await expect(para).toHaveValue(/^One-fifth of the members of the Executive Committee/);
   await para.fill("One-fifth of the members of the Executive Committee shall constitute a quorum. Two members may call a meeting.");
   await expect(editor(page).locator("ins").first()).toContainText("Two members may call a meeting.");
@@ -78,7 +78,7 @@ test("a selection across lines keeps its line breaks", async ({ page }) => {
     b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
   });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(editor(page).getByLabel("Paragraph")).toHaveValue(/day of the meeting\.\nOne-fifth of the members/);
+  await expect(editor(page).getByLabel("Your wording")).toHaveValue(/day of the meeting\.\nOne-fifth of the members/);
 });
 
 test("highlight to edit: Comment opens the editor in comment-only mode", async ({ page }) => {
@@ -100,7 +100,7 @@ test("the editor opens on the document shown, with its saved draft", async ({ pa
   await page.reload();
   await page.getByText("Nominations for Party officers shall be from the floor.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(editor(page).getByLabel("Paragraph")).toHaveValue("A saved draft of Rule 8.");
+  await expect(editor(page).getByLabel("Your wording")).toHaveValue("A saved draft of Rule 8.");
 });
 
 test("document switch: a segmented control for two documents", async ({ page }) => {
@@ -227,7 +227,7 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
   }
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Paragraph")).toHaveValue("One-fifth");
+  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue("One-fifth");
 });
 
 test("selection in document margin notes does not offer editing", async ({ page }) => {

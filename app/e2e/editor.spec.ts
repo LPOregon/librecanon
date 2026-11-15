@@ -11,7 +11,7 @@ test("amend and save", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await expect(dialog).toBeVisible();
   const editor = dialog.locator("section[aria-label='Proposal editor']");
-  const para = editor.getByLabel("Paragraph");
+  const para = editor.getByLabel("Your wording");
   await para.fill(`${await para.inputValue()}\nAdditional sentence for e2e.`);
   await expect(dialog.getByText("Additional sentence for e2e.")).toBeVisible();
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
@@ -65,11 +65,11 @@ test("failed amendment preserves draft and displays error", async ({ page }) => 
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
-  await dialog.getByLabel("Paragraph").fill("Draft wording that must survive failure.");
+  await dialog.getByLabel("Your wording").fill("Draft wording that must survive failure.");
   await dialog.getByLabel("Title").fill("Draft title");
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
-  await expect(dialog.getByLabel("Paragraph")).toHaveValue("Draft wording that must survive failure.");
+  await expect(dialog.getByLabel("Your wording")).toHaveValue("Draft wording that must survive failure.");
   await expect(dialog.getByLabel("Title")).toHaveValue("Draft title");
 });
 
@@ -83,10 +83,10 @@ test("edit conflict reloads upstream text and retains draft", async ({ page }) =
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  await dialog.getByLabel("Paragraph").fill("My retained draft.");
+  await dialog.getByLabel("Your wording").fill("My retained draft.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("409");
-  await expect(dialog.getByLabel("Paragraph")).toHaveValue("My retained draft.");
+  await expect(dialog.getByLabel("Your wording")).toHaveValue("My retained draft.");
   await expect(dialog.getByRole("region", { name: "Upstream change" })).toContainText("Fresh upstream wording.");
 });
 
@@ -97,10 +97,10 @@ test("401 during edit discards access and preserves draft", async ({ page }) => 
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  await dialog.getByLabel("Paragraph").fill("My retained draft.");
+  await dialog.getByLabel("Your wording").fill("My retained draft.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("alert")).toContainText("401");
-  await expect(dialog.getByLabel("Paragraph")).toHaveValue("My retained draft.");
+  await expect(dialog.getByLabel("Your wording")).toHaveValue("My retained draft.");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await page.goto("/#/lpo/join");
   await expect(page.getByLabel("Personal access token")).toBeVisible();
@@ -145,7 +145,7 @@ test("edit writes changed text to the proposal branch", async ({ page }) => {
   const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo"));
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  await dialog.getByLabel("Paragraph").fill("Edited branch wording.");
+  await dialog.getByLabel("Your wording").fill("Edited branch wording.");
   const request = page.waitForRequest(req => req.method() === "PUT" && req.url().includes("/contents/"));
   await dialog.getByRole("button", { name: "Save edit" }).click();
   const put = await request;
@@ -181,7 +181,10 @@ test("new proposal writes the selected document from main", async ({ page }) => 
   for (const section of snap.config.template) await expect(dialog.getByLabel(section.heading)).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toBeVisible();
   await expect(dialog.getByLabel("Id", { exact: true })).toBeVisible();
-  await dialog.getByLabel("Paragraph").fill("New proposed quorum wording.");
+  await dialog.getByLabel("Your wording").fill("New proposed quorum wording.");
+  await dialog.getByRole("button", { name: "Show full article" }).click();
+  await dialog.getByRole("button", { name: "Show full document" }).click();
+  await dialog.getByRole("button", { name: "Show affected section" }).click();
   await dialog.getByLabel("Title").fill("Quorum wording");
   await dialog.getByLabel("Id", { exact: true }).fill("test-id");
   const prRequest = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/pulls"));
@@ -210,7 +213,7 @@ test("long upstream text fits the 360px reduced-motion editor with reachable foo
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).filter({ visible: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  await dialog.getByLabel("Paragraph").fill("Draft wording ".repeat(160));
+  await dialog.getByLabel("Your wording").fill("Draft wording ".repeat(160));
   await dialog.getByRole("button", { name: "Save edit" }).click();
   await expect(dialog.getByRole("region", { name: "Upstream change" })).toContainText(upstream);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -238,4 +241,99 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
   await page.screenshot({ path: "/tmp/slice8-shots/long-quote-360-reduced.png" });
+});
+
+ test("preview shows context and expands without changing wording", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const wording = dialog.getByLabel("Your wording");
+  const value = await wording.inputValue();
+  const preview = dialog.getByRole("region", { name: "Preview of change" });
+  await expect(preview.getByText("No changes yet.")).toBeVisible();
+  await expect(preview.locator("h2").first()).toBeVisible();
+  await expect(preview.locator("h3").first()).toBeVisible();
+  await dialog.getByRole("button", { name: "Show full document" }).click();
+  await expect(wording).toHaveValue(value);
+  await wording.fill(value + " Additional wording.");
+  await expect(preview.getByText("Additional wording.")).toBeVisible();
+});
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+  test(`wording grows within viewport at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/#/lpo/text");
+    await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+    await page.getByRole("button", { name: "Propose a change" }).click();
+    const dialog = page.getByRole("dialog", { name: "Propose a change" });
+    const wording = dialog.getByLabel("Your wording");
+    const initial = await wording.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width }));
+    await wording.fill(Array.from({ length: 40 }, (_, i) => `Draft line ${i}`).join("\n"));
+    const long = await wording.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width, scroll: el.scrollHeight, client: el.clientHeight }));
+    expect(long.height).toBeGreaterThan(initial.height);
+    expect(long.height).toBeLessThanOrEqual(viewport.height * 0.46);
+    expect(long.scroll).toBeGreaterThan(long.client);
+    expect(Math.abs(long.width - initial.width)).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
+  });
+}
+
+test("preview navigation preserves reading position while wording changes", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const pane = dialog.getByRole("region", { name: "Preview of change" });
+  const marker = pane.locator("[data-editor-preview-focus]").first();
+  await expect(marker).toBeVisible();
+  await expect.poll(() => marker.evaluate(el => { const p = el.closest("[role=region]")!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
+  await dialog.getByRole("button", { name: "Show full document" }).click();
+  await pane.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  const back = dialog.getByRole("button", { name: "Back to change" });
+  await expect(back).toBeVisible();
+  const before = await pane.evaluate(el => el.scrollTop);
+  const wording = dialog.getByLabel("Your wording");
+  await wording.fill((await wording.inputValue()) + " Added sentence.");
+  expect(Math.abs(await pane.evaluate(el => el.scrollTop) - before)).toBeLessThan(2);
+  await back.click();
+  await expect(back).toBeHidden();
+  const visible = await marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; });
+  expect(visible).toBe(true);
+  await dialog.getByRole("button", { name: "Show full article" }).click();
+  await dialog.getByRole("button", { name: "Show affected section" }).click();
+  await expect(wording).toHaveValue(/Added sentence/);
+});
+
+for (const quote of ["the", "Unmatched selected wording"]) {
+  test(`uncertain selection ${quote} shows actual change in full document`, async ({ page }) => {
+    await page.goto("/#/lpo/text");
+    await page.locator(".doc .line").first().evaluate((el, text) => {
+      el.textContent = text;
+      const range = document.createRange(); range.selectNodeContents(el);
+      const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    }, quote);
+    await page.getByRole("button", { name: "Propose a change" }).click();
+    const dialog = page.getByRole("dialog", { name: "Propose a change" });
+    await expect(dialog.getByText("The selection could not be located uniquely. Review the full document.")).toBeVisible();
+    await dialog.getByLabel("Your wording").fill("Actual changed wording.");
+    await expect(dialog.getByRole("region", { name: "Preview of change" }).locator("ins").first()).toContainText("Actual");
+  });
+}
+
+test("empty-quote amendment locates an appended change", async ({ page }) => {
+  await mockApi(page);
+  await join(page);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  const wording = dialog.getByLabel("Your wording");
+  await expect(wording).toHaveValue("");
+  await wording.fill("An appended change.");
+  const pane = dialog.getByRole("region", { name: "Preview of change" });
+  const marker = pane.locator("[data-editor-preview-focus]").first();
+  await expect(marker).toContainText("An appended change.");
+  await expect.poll(() => marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
 });

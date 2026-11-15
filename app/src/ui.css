@@ -1411,8 +1411,11 @@ dialog.sheet > .body {
 .editor-context { color: var(--ink-2); }
 .editor-quote { max-width: var(--measure); margin-inline: 0; padding: var(--s-4); background: var(--surface); font: var(--t-read) var(--serif); white-space: pre-wrap; overflow-wrap: anywhere; }
 .editor-grid { display: grid; gap: var(--s-4); }
-.editor-grid > * { min-width: 0; }
-.editor-grid .is-rule { max-width: var(--measure); font: var(--t-read) var(--serif); }
+.editor-grid > * { min-width: 0; align-self: start; }
+.editor-grid .is-rule { max-width: var(--measure); font: 400 var(--t-read) / 1.65 var(--serif); field-sizing: content; min-height: calc(4 * 1.65em + 2 * var(--s-2)); max-height: 45dvh; overflow-y: auto; }
+.editor-scope { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.editor-preview-pane { max-height: 45dvh; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+.editor-preview-notice { color: var(--ink-2); }
 .editor-preview .doc { max-width: var(--measure); }
 .editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .editor-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
