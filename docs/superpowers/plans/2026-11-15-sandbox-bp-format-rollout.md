@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Use superpowers:executing-plans for this bounded rollout after review. Steps use checkbox syntax. Record evidence without credentials or member records.
 
-**Status:** Engine `b7e6149` deployed through PR #25. Live authenticated data reads and B/P chair/member/alternate probes passed; chair and the exact original roster restored. Four comments removed, original labels restored, PRs #26/#27 closed. Amendment branch deleted; parent branch temporarily restored after cleanup exposed a reader 404. Local immutable-parent-SHA fix passes 403 tests and independent review; commit/push/deploy it before deleting the retained parent branch. Recovery snapshot run `43747052541` succeeded and cleaned snapshot readback passed. Detailed evidence below.
+**Status:** Reader fix `5e1b89e` deployed through sandbox PR #28; both test branches deleted. Post-deletion rebuild and authenticated snapshot verification passed; see final evidence below.
 
 **Goal:** Deploy reviewed engine `b7e6149bb4d557d8d453c8ff8755dab7cb71b986` containing `78bcca5` and the private-data guard to the sandbox and verify real B/P member workflows and format bridge.
 
@@ -87,4 +87,9 @@ Cleanup removed comments `6895648564`, `6895650789`, `6895681706`, `6895684113`;
 
 Reader fix: `app/src/core/read.ts` now compares against the already resolved parent's immutable head SHA, retaining base ref for main/unresolved-parent paths and preserving real error propagation. Regression reproduces missing branch with closed parent/amendment and an advanced parent requiring rebase. Observed expected 404 before fix; 39 targeted reader tests and 403 total app tests passed after fix, along with typecheck, production build and API snapshot bundler. Independent review found no blockers or minors. Existing Svelte warnings remain. No engine commit/push/deployment of this fix yet.
 
-Next: operator commits/pushes the reader fix with current reconciled docs; update/review sandbox ENGINE_SHA to that commit, deploy, delete only the retained parent branch after verifying its recorded SHA and closed PR state, explicitly refresh snapshot, require successful build and confirm no residual probe status history. Do not delete that branch while sandbox still runs `b7e6149`. Reader report/review and private restoration/probe journals remain under `/private/tmp/librecanon-sandbox-rollout-b7e6149/`.
+Follow-up completed; see final evidence below. Reader report/review and private restoration/probe journals remain under `/private/tmp/librecanon-sandbox-rollout-b7e6149/`.
+
+
+## Reader fix deployment and final cleanup (2026-11-15)
+
+Sandbox PR #28 changed only `ENGINE_SHA` to `5e1b89ea2bab3a32e1cd041905288ef8b8e0820d`; merge `2b071692e7ae52e948aa3a8174269433bb93acd9` deployed successfully in run `43748561920`. Verified PRs #26/#27 closed and retained parent branch at `feaf880c81ca0668a64111d28ed88e6c1ce11179`, then deleted that branch. Explicit snapshot rebuild and deployment `43748665944` succeeded after deletion. Authenticated version and snapshot reads returned 200 with `private, no-store`, formats 1/1, snapshot v1 and two sets. Readback confirmed both test PRs closed, parent and proposer relationships intact, no probe status history and no exposed proposer fingerprint. Prior live coverage limitations remain.

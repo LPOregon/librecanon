@@ -1,6 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { patch } from "./helpers";
 
+test("Admin shows validation beside each action and accepts versioned config", async ({ page }) => {
+  await patch(page, snapshot => { snapshot.sets.find((set: { id: string }) => set.id === "lpo").config.v = 1; });
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByText("Unknown config key (warning): v", { exact: true })).toHaveCount(0);
+  for (const name of ["Check + commit via PR", "Check + seed via PRs"]) {
+    const section = page.locator("section").filter({ has: page.getByRole("button", { name }) });
+    await section.getByRole("button", { name }).click();
+    await expect(section.getByRole("alert")).toContainText("admin personal token");
+  }
+});
+
 for (const mode of ["personal-token", "worker"]) {
   test(`direct Admin access in ${mode} keeps its separate token`, async ({ page }) => {
     await patch(page, snapshot => { snapshot.access = mode; });

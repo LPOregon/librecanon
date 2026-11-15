@@ -1299,6 +1299,8 @@ members:
 
 ### Joining
 
+**Transition decision (2026-11-15):** Worker is the sole target member access model. Retain `personal-token` temporarily while needed for development; delete member PAT support after the corresponding Worker member workflows are usable and verified. References to member `personal-token` behavior below describe transitional implementation, not a permanent product option. Removal includes member token storage, Join, transport branches and the access-mode configuration choice; clear remembered member credentials without deleting drafts and explicitly handle legacy configurations. Admin’s separate memory-only token operations and historical personal-account attribution are outside this retirement decision.
+
 - **Worker mode** (updated 2026-11-15). There is no separate Join screen: a signed-in person
   listed in the members file acts within their role, and **Sign in** / write entry checks
   `/api/whoami` through Cloudflare Access and returns in place. Write surfaces display the
@@ -1944,14 +1946,11 @@ licenses its own data.
 
 ### Larger bodies (e.g. the LNC or the national Bylaws Committee)
 
-- **Identity:** `access` has two modes, chosen per instance in `librecanon.yml`:
+- **Identity:** Worker is the target member access model. During development, `access` still accepts two modes in `librecanon.yml`:
   - `worker` (default): the instance's Worker holds the GitHub credential and each member signs
     in through Cloudflare Access (§10). A large body gets real identity and roles without anyone
     needing a GitHub account.
-  - `personal-token`: every member uses their own GitHub account and fine-grained token; PR
-    authors and comments are real GitHub identities. For bodies whose members all have accounts
-    and prefer GitHub's own record.
-  The app talks to an `AccessProvider` interface so screens do not change with the mode.
+  - `personal-token` (temporary development support, scheduled for deletion): writers use their own GitHub account and fine-grained token; PR authors and comments are GitHub identities.
   Current implementation and integration evidence for each mode are tracked in HANDOFF.md; the
   existence of a mode or an endpoint is not proof that its complete member workflow is verified.
 - **Scale:** paginate every list API call; snapshot stores edits, not full texts (§7);

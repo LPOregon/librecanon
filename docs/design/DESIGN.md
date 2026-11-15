@@ -557,7 +557,9 @@ not a separate wizard. Open existing optional content and controls for blanks us
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
 
-**Join `#/<set>/join` (`personal-token` mode only)** — rendered inside the normal app shell so
+**Join transition (2026-11-15):** Member PAT support remains only while needed for development and will be deleted after Worker member workflows are usable and verified (SPEC §10). Defer the Join redesign below; maintain only what development needs. Worker sign-in and its inline record notice remain the product target. Admin's separate memory-only token path is outside this decision.
+
+**Join `#/<set>/join` (`personal-token` mode only; deferred)** — rendered inside the normal app shell so
 set context and navigation stay visible, as one calm 28rem column: the display title, the
 permanent-record notice once as serif text (with a concise checkbox acknowledgement rather than
 repeating the full paragraph verbatim), the name and fine-grained GitHub token fields (with

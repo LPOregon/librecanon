@@ -19,7 +19,7 @@
   import { b64ToUtf8, defaultStatusId, ensureFresh, prBodyFor, slugify, utf8ToB64 } from "../core/edit/save";
   import type { SetSnap } from "../core/snapshot";
 
-  const KNOWN_CONFIG_KEYS = ["id", "name", "short", "source", "branch_prefix", "cycle", "convention", "documents", "statuses", "template"];
+  const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "branch_prefix", "cycle", "convention", "documents", "statuses", "template"];
 
   type SeedEdit = { doc?: string; find: string; replace: string };
   type SeedProposal = { id: string; title: string; parent?: string; edits: SeedEdit[]; justification?: string };
@@ -30,12 +30,14 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
+  let action = $state<"Import" | "Seed">("Import");
   let importText = $state("");
   let importDoc = $state(untrack(() => set.config.documents[0]?.id ?? ""));
   let seedYaml = $state("");
   let seedReport = $state<string[] | null>(null);
 
-  const run = async (label: string, fn: () => Promise<string>) => {
+  const run = async (label: "Import" | "Seed", fn: () => Promise<string>) => {
+    action = label;
     error = null;
     notice = null;
     if (!token.trim()) {
@@ -180,8 +182,6 @@
 
 <main class="admin">
   <h1>Admin — {config.name}</h1>
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#if notice}<p>{notice}</p>{/if}
   <section>
     <h2>Admin token</h2>
     <label class="field">
@@ -211,6 +211,8 @@
         const f = e.currentTarget.files?.[0];
         if (!f) return;
         if (f.name.toLowerCase().endsWith(".pdf") || f.type === "application/pdf") {
+          action = "Import";
+          notice = null;
           error = "PDF import is v2: paste text or upload .md/.txt.";
           return;
         }
@@ -221,6 +223,8 @@
     <div>
       <button class="btn" disabled={busy} onclick={() => void importDocText()}>Check + commit via PR</button>
     </div>
+    {#if action === "Import" && error}<p role="alert">{error}</p>{/if}
+    {#if action === "Import" && notice}<p role="status">{notice}</p>{/if}
   </section>
   <section>
     <h2>Seed</h2>
@@ -231,6 +235,8 @@
     <div>
       <button class="btn" disabled={busy} onclick={() => void seed()}>Check + seed via PRs</button>
     </div>
+    {#if action === "Seed" && error}<p role="alert">{error}</p>{/if}
+    {#if action === "Seed" && notice}<p role="status">{notice}</p>{/if}
     {#if seedReport}
       <ul>
         {#each seedReport as r, i (i)}
