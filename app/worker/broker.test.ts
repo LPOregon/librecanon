@@ -44,7 +44,8 @@ function setup(over: Partial<Deps["github"]> = {}) {
     member: async (email) => (MEMBERS[email] ? { id: ID, ...MEMBERS[email] } : undefined),
     github: {
       proposal: async (n) => { asked.push(n); return n === 7 ? info("lpo") : n === 8 ? info("other", { labels: [] }) : null; },
-      comment: async (number, text) => { posted.push({ number, text }); },
+      comment: async (number, text) => { posted.push({ number, text }); return { url: "https://github.com/o/r/pull/7#issuecomment-99" }; },
+      readProposal: async () => null,
       syncLabels: async (number, add, remove) => { synced.push({ number, add, remove }); },
       propose: async () => ({ number: 7, id: "A", labelSynced: true }),
       ...over,
@@ -168,7 +169,7 @@ describe("members file failures", () => {
 describe("POST /api/comment: allowed", () => {
   it.each(["alt@x", "non@x", "mem@x", "chair@x"])("%s may comment, and the comment carries the assigned name", async (email) => {
     const r = await run(post({ ...good, quote: "old text" }, { "x-test-email": email }));
-    expect(r).toMatchObject({ status: 201, json: { ok: true } });
+    expect(r).toMatchObject({ status: 201, json: { ok: true, url: "https://github.com/o/r/pull/7#issuecomment-99" } });
     expect(r.posted).toEqual([{ number: 7, text: `<!-- by: ${MEMBERS[email]!.name} -->\n> old text\n\nI agree.\n` }]);
   });
   it("lets a member of two sets comment in the second", async () => {
@@ -471,5 +472,49 @@ describe("POST /api/propose", () => {
     const r = await prun(ppost(pgood), s);
     expect(r).toMatchObject({ status: 502, json: { error: "github-failed" } });
     expect(JSON.stringify(r.json)).not.toContain("ghp_");
+  });
+});
+
+describe("GET /api/proposal/<number>", () => {
+  const get = (path: string, h: Record<string, string> = {}): Request =>
+    new Request(`${ORIGIN}${path}`, { headers: { "x-test-email": "mem@x", ...h } });
+  const read = (set: string) =>
+    setup({ readProposal: async () => ({ set, documents: {}, proposal: { id: "7" } }) as never });
+  it("refuses POST with 405", async () => {
+    const r = await run(new Request(`${ORIGIN}/api/proposal/7`, { method: "POST", headers: { "x-test-email": "mem@x" } }), read("lpo"));
+    expect(r).toMatchObject({ status: 405, json: { error: "method-not-allowed" } });
+  });
+  it.each(["/api/proposal/0", "/api/proposal/abc", "/api/proposal/-1"])("refuses %s with 400", async (path) => {
+    const r = await run(get(path), read("lpo"));
+    expect(r).toMatchObject({ status: 400, json: { error: "bad-request" } });
+  });
+  it("refuses unauthenticated callers with 401", async () => {
+    const r = await run(new Request(`${ORIGIN}/api/proposal/7`), read("lpo"));
+    expect(r).toMatchObject({ status: 401, json: { error: "missing-token" } });
+  });
+  it("refuses signed-in callers not in members.yml with 403", async () => {
+    const r = await run(get("/api/proposal/7", { "x-test-email": "stranger@x" }), read("lpo"));
+    expect(r).toMatchObject({ status: 403, json: { error: "not-on-list" } });
+  });
+  it("fails closed with 503 when the members file cannot be read", async () => {
+    const s = read("lpo");
+    s.deps.member = async () => { throw new Error("members down"); };
+    const r = await run(get("/api/proposal/7"), s);
+    expect(r).toMatchObject({ status: 503, json: { error: "members-unavailable" } });
+  });
+  it.each(["mem@x", "alt@x"])("lets %s read a proposal from any set", async (email) => {
+    const r = await run(get("/api/proposal/7", { "x-test-email": email }), read("other"));
+    expect(r.status).toBe(200);
+    expect(r.json).toMatchObject({ set: "other", documents: {}, proposal: { id: "7" } });
+  });
+  it("returns 404 when the number is not a proposal", async () => {
+    const r = await run(get("/api/proposal/7"), setup());
+    expect(r).toMatchObject({ status: 404, json: { error: "not-found" } });
+  });
+  it("returns 502 without upstream detail when the read fails", async () => {
+    const s = setup({ readProposal: async () => { throw new Error("secret upstream text"); } });
+    const r = await run(get("/api/proposal/7"), s);
+    expect(r).toMatchObject({ status: 502, json: { error: "github-failed" } });
+    expect(JSON.stringify(r.json)).not.toContain("secret");
   });
 });

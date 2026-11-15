@@ -5,6 +5,7 @@
 import { buildIssueComment, isSafeName } from "../src/core/marker";
 import { buildStatusComment, labelSyncOps } from "../src/core/statusRecord";
 import type { Member } from "../src/core/members";
+import type { ProposalProjection } from "../src/core/read";
 import { ProposeError, type ProposeArgs, type ProposalInfo } from "./proposals";
 
 export type { Member };
@@ -15,12 +16,13 @@ export type Deps = {
   /** The members file entry for a verified email. */
   member(email: string): Promise<Member | undefined>;
   github: {
-    /** The proposal a pull request belongs to, or null when it is not a proposal of this instance. */
-    proposal(number: number): Promise<ProposalInfo | null>;
-    comment(number: number, text: string): Promise<void>;
-    propose(args: ProposeArgs): Promise<{ number: number; id: string; labelSynced: boolean }>;
-    syncLabels(number: number, add: string[], remove: string[]): Promise<void>;
-  };
+     /** The proposal a pull request belongs to, or null when it is not a proposal of this instance. */
+     proposal(number: number): Promise<ProposalInfo | null>;
+     comment(number: number, text: string): Promise<{ url: string } | void>;
+     readProposal?(number: number): Promise<ProposalProjection | null>;
+     propose(args: ProposeArgs): Promise<{ number: number; id: string; labelSynced: boolean }>;
+     syncLabels(number: number, add: string[], remove: string[]): Promise<void>;
+   };
 };
 
 /** Roles that may do each operation (SPEC.md §10, Members and roles). An unknown role may do nothing. */
@@ -93,13 +95,38 @@ async function comment(request: Request, deps: Deps): Promise<Response> {
   if (!MAY["comment"]!.includes(member.roles[set] ?? "")) return reply(403, { error: "forbidden" });
 
   // The role is for the set in the request, so the proposal must belong to that set.
+  let posted: { url: string } | void;
   try {
     if ((await deps.github.proposal(number as number))?.set !== set) return reply(404, { error: "not-found" });
-    await deps.github.comment(number as number, buildIssueComment(member.name, quote, body));
+    posted = await deps.github.comment(number as number, buildIssueComment(member.name, quote, body));
   } catch {
     return reply(502, { error: "github-failed" });
   }
-  return reply(201, { ok: true });
+  return reply(201, posted && typeof posted.url === "string" ? { ok: true, url: posted.url } : { ok: true });
+}
+
+/** GET /api/proposal/<number>: any listed member may read a proposal from any set. */
+async function getProposal(request: Request, numberStr: string, deps: Deps): Promise<Response> {
+  if (!/^[1-9]\d*$/.test(numberStr)) return reply(400, { error: "bad-request" });
+  const number = Number(numberStr);
+  if (!Number.isSafeInteger(number)) return reply(400, { error: "bad-request" });
+  const who = await deps.verify(request);
+  if (who instanceof Response) return who;
+  let member: Member | undefined;
+  try {
+    member = await deps.member(who.email);
+  } catch {
+    return reply(503, { error: "members-unavailable" }); // the file is missing or invalid: fail closed
+  }
+  if (!member) return reply(403, { error: "not-on-list" });
+  let found: ProposalProjection | null;
+  try {
+    found = (await deps.github.readProposal?.(number)) ?? null;
+  } catch {
+    return reply(502, { error: "github-failed" });
+  }
+  if (!found) return reply(404, { error: "not-found" });
+  return reply(200, { set: found.set, documents: found.documents, proposal: found.proposal });
 }
 
 /** A one-line field with no marker syntax: the marker cannot be closed or extended through it. */
@@ -321,6 +348,11 @@ export async function handle(request: Request, deps: Deps, now: Date = new Date(
     if (request.method !== "POST") return reply(405, { error: "method-not-allowed" });
     if (request.headers.get("origin") !== url.origin) return reply(403, { error: "bad-origin" });
     return propose(request, deps);
+  }
+  const proposalMatch = url.pathname.match(/^\/api\/proposal\/([^/]+)$/);
+  if (proposalMatch) {
+    if (request.method !== "GET") return reply(405, { error: "method-not-allowed" });
+    return getProposal(request, proposalMatch[1]!, deps);
   }
   return reply(404, { error: "not-found" });
 }

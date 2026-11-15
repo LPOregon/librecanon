@@ -100,6 +100,8 @@ export type PullRead = {
   headRef: string;
   headSha: string;
   author: { login: string; id: number };
+  nodeId?: string;
+  lastEditedBy?: string | null;
   updatedAt: string;
   merged: boolean;
   url: string;
@@ -107,7 +109,7 @@ export type PullRead = {
 
 export type IssueCommentRead = {
   issueNumber: number;
-  comments: Array<{ body: string; login: string; id: number; createdAt: string; url: string; authorAssociation?: string }>;
+  comments: Array<{ body: string; login: string; id: number; createdAt: string; url: string; authorAssociation?: string; nodeId?: string; lastEditedBy?: string | null }>;
 };
 
 /** What GET /users/{login} says about an account (SPEC.md §10, Lookup). */
@@ -167,19 +169,27 @@ function personOfFor(reads: HarnessReads, bots: string[]): PersonOf {
   };
 }
 
-function toComment(c: IssueCommentRead["comments"][number], personOf: PersonOf): ProposalComment {
+export function editedByOther(authorLogin: string, lastEditedBy: string | null | undefined, bots: string[]): string | null {
+  if (!bots.includes(authorLogin)) return null;
+  if (!lastEditedBy || bots.includes(lastEditedBy)) return null;
+  return lastEditedBy;
+}
+
+function toComment(c: IssueCommentRead["comments"][number], personOf: PersonOf, bots: string[]): ProposalComment {
   const byMark = c.body.match(/<!-- by: (.*?) -->/);
   const quote = c.body.match(/^> (.+)$/m)?.[1];
   const body = c.body
     .replace(/<!-- by: .*? -->\n?/, "")
     .replace(/^> .+$/gm, "")
     .trim();
-  return { by: personOf(c.login, c.id, byMark?.[1]?.trim()), createdAt: c.createdAt, quote, body, url: c.url };
+  const other = editedByOther(c.login, c.lastEditedBy, bots);
+  const by: Person = other ? { name: `edited on GitHub by @${other}`, verified: false } : personOf(c.login, c.id, byMark?.[1]?.trim());
+  return { by, createdAt: c.createdAt, quote, body, url: c.url };
 }
 
 export function toStatusEntry(
   text: string,
-  author?: { login: string; id: number; authorAssociation?: string },
+  author?: { login: string; id: number; authorAssociation?: string; lastEditedBy?: string | null },
   bots: string[] = [],
   personOf?: PersonOf,
   writers?: string[],
@@ -197,6 +207,7 @@ export function toStatusEntry(
   // A GitHub-App actor of type `Bot` that is not listed is not honored here either (it has no Write
   // association): the §5 rule is "listed bot or Write account", and type Bot only affects display (§10).
   if (author) {
+    if (editedByOther(author.login, author.lastEditedBy, bots)) return null;
     const listed = bots.includes(author.login);
     const writer = writers ? writers.includes(author.login) : author.authorAssociation === "OWNER" || author.authorAssociation === "MEMBER";
     if (!listed && !writer) return null;
@@ -233,10 +244,18 @@ export function assembleSnapshot(setId: string, config: SetConfig, reads: Harnes
     const labelStatus = pull.labels
       .map((l) => (l.startsWith("status:") ? l.slice("status:".length) : null))
       .find((s): s is string => !!s && config.statuses.some((d) => d.id === s));
-    const comments = (commentsByIssue.get(pull.number) ?? []).map((c) => toComment(c, personOf));
+    const comments = (commentsByIssue.get(pull.number) ?? []).map((c) => toComment(c, personOf, config.bots ?? []));
     const issueComments = commentsByIssue.get(pull.number) ?? [];
     const statusHistory = issueComments
-      .map((c) => toStatusEntry(c.body, { login: c.login, id: c.id, authorAssociation: c.authorAssociation }, config.bots ?? [], reads.accounts ? personOf : undefined, reads.writers))
+      .map((c) =>
+        toStatusEntry(
+          c.body,
+          { login: c.login, id: c.id, authorAssociation: c.authorAssociation, lastEditedBy: c.lastEditedBy },
+          config.bots ?? [],
+          reads.accounts ? personOf : undefined,
+          reads.writers,
+        ),
+      )
       .filter((e): e is StatusEntry => e !== null);
     // Display-spoof guard: an unknown marker status id never becomes the
     // displayed status (it stays visible in statusHistory as recorded).
@@ -244,14 +263,19 @@ export function assembleSnapshot(setId: string, config: SetConfig, reads: Harnes
     const status = knownHistory.length > 0 ? knownHistory[knownHistory.length - 1]!.status : (labelStatus ?? defaultStatus(config.statuses, kind));
     const parentId = id.includes(".a") ? id.replace(/\.a\d+$/, "") : undefined;
     const minority = meta["minority_report"] as { for: string; signers: string[] } | undefined;
+    const bots = config.bots ?? [];
+    const prEditedBy = editedByOther(pull.author.login, pull.lastEditedBy, bots);
+    const proposer = !prEditedBy ? str(meta["proposer"]) : undefined;
     return {
       id,
       title,
       number: pull.number,
       url: pull.url,
       state: pull.state,
-      author: personOf(pull.author.login, pull.author.id, undefined),
-      ...(str(meta["proposer"]) ? { proposer: str(meta["proposer"])! } : {}),
+      author: prEditedBy
+        ? { name: `edited on GitHub by @${prEditedBy}`, verified: false }
+        : personOf(pull.author.login, pull.author.id, bots.includes(pull.author.login) ? proposer : undefined),
+      ...(proposer ? { proposer } : {}),
       cycle: str(meta["cycle"]) ?? config.cycle,
       labels: pull.labels,
       status,

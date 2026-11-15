@@ -112,7 +112,7 @@ export async function apiFetch(
   if (typeof init.body === "string" && !headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
-  const res = await fetchImpl(`${base}${path}`, { ...init, headers });
+  const res = await fetchImpl(path === "/graphql" ? "https://api.github.com/graphql" : `${base}${path}`, { ...init, headers });
   trackLimits(res);
   if (res.status === 403 || res.status === 429) {
     throttle.attempts += 1;

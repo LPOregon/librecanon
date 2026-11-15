@@ -1,18 +1,18 @@
 <script lang="ts">
   import Markdown from "../Markdown.svelte";
-  import { snapshot } from "../core/state";
+  import { applyProposalReadback, getCommentForm, hasUndisplayedConfirmedComment, isCommentAwaitingShared, recordConfirmedComment, refreshSharedSnapshot, snapshot, type CommentFormState } from "../core/state";
   import { accessChanged, discardOn401, getAccess } from "../core/access";
   import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { ensureFresh } from "../core/edit/save";
   import { ensureWorkerSession, session } from "../core/session";
-  import { postWorkerComment, WorkerWriteUncertain } from "../core/worker";
+  import { fetchWorkerProposal, postWorkerComment, WorkerWriteUncertain } from "../core/worker";
   import { fmtDate } from "../core/format";
   import { mergedLines, mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
-  import { displayName, loadSnapshot, type Person, type SetSnap, type StatusEntry } from "../core/snapshot";
+  import { displayName, type Person, type SetSnap, type StatusEntry } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
@@ -27,7 +27,20 @@
   const p = $derived(set.proposals.find((q) => q.id === id));
   let picks = $state<Record<string, string>>({});
   let edit = $state<{ docId: string; mode: "amend" | "edit" } | null>(null);
+  // Worker comment draft and receipt outcome for the viewed proposal. The
+  // store lives in core/state.ts (memory-only, keyed by proposal number) so
+  // it survives this screen's remount on every proposal navigation and never
+  // leaks one proposal's state onto another. This effect only restores on
+  // navigation; typing writes the store from oninput, never from rendering.
   let commentBody = $state("");
+  let commentMode: CommentFormState["mode"] = $state("idle");
+  $effect(() => {
+    const n = p?.number;
+    if (n === undefined) return;
+    const form = getCommentForm(set.id, n);
+    commentBody = form.body;
+    commentMode = form.mode;
+  });
   let commentField: HTMLTextAreaElement | undefined = $state();
   let stId = $state<string | null>(null);
   let stNote = $state("");
@@ -37,7 +50,6 @@
   let stNo = $state("");
   let stAbs = $state("");
   let busy = $state(false);
-  let commentAwaiting = $state(false);
   let error = $state<string | null>(null);
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
@@ -161,7 +173,6 @@
 
   async function submitWorkerComment(number: number) {
     busy = true;
-    error = null;
     try {
       await ensureFresh();
     } catch (e) {
@@ -169,24 +180,65 @@
       busy = false;
       return;
     }
+    let url: string;
+    const form = getCommentForm(set.id, number);
     try {
-      await postWorkerComment(set.id, number, commentBody.trim());
-      commentAwaiting = true;
+      url = await postWorkerComment(set.id, number, commentBody.trim());
     } catch (e) {
       if (e instanceof TypeError || e instanceof WorkerWriteUncertain) {
-        commentAwaiting = true;
-        error = "The result is unknown. Refresh before trying again.";
+        form.mode = "uncertain";
+        commentMode = "uncertain";
       } else error = e instanceof Error ? e.message : "Comment failed.";
+      busy = false;
+      return;
+    }
+    recordConfirmedComment(set.id, number, url);
+    try {
+      const proj = await fetchWorkerProposal(number);
+      form.mode = applyProposalReadback(proj) && proj.proposal.comments.some((c) => c.url === url) ? "awaiting" : "unrefreshed";
+    } catch {
+      form.mode = "unrefreshed";
     } finally {
       busy = false;
     }
+    commentMode = form.mode;
+    if (form.mode === "awaiting") {
+      form.body = "";
+      commentBody = "";
+    }
   }
 
-  async function refreshShared() {
+  async function refreshComments(number: number) {
+    const form = getCommentForm(set.id, number);
     busy = true;
-    try { snapshot.set(await loadSnapshot()); }
-    catch { error = "Couldn't refresh the shared record."; }
-    finally { busy = false; }
+    try {
+      try {
+        applyProposalReadback(await fetchWorkerProposal(number));
+      } catch {
+        // Fall through to the shared snapshot below.
+      }
+      await refreshSharedSnapshot();
+    } catch {
+      error = "Couldn't refresh the shared record.";
+      busy = false;
+      return;
+    }
+    busy = false;
+    if (form.mode === "uncertain") {
+      // A missing receipt cannot be resolved by matching comment text.
+    } else if (!isCommentAwaitingShared(set.id, number)) {
+      form.body = "";
+      commentBody = "";
+      form.mode = "idle";
+    } else {
+      const current = snapshot.get()?.sets.find((s) => s.id === set.id)?.proposals.find((q) => q.number === number);
+      if (current && !hasUndisplayedConfirmedComment(set.id, current)) {
+        form.body = "";
+        commentBody = "";
+        form.mode = "awaiting";
+      }
+    }
+    commentMode = form.mode;
   }
 </script>
 
@@ -325,26 +377,47 @@
             <div>
               <label class="field">
                 Add a comment
-                <textarea id="comment-field" bind:this={commentField} bind:value={commentBody} rows={3}></textarea>
+                <textarea
+                  id="comment-field"
+                  bind:this={commentField}
+                  bind:value={commentBody}
+                  oninput={(e) => {
+                    getCommentForm(set.id, proposal.number).body = e.currentTarget.value;
+                  }}
+                  rows={3}
+                ></textarea>
                 <span class="help">Comments are part of the permanent record.</span>
               </label>
               <button
                 type="button"
                 class="btn"
-                disabled={busy || commentAwaiting || !commentBody.trim()}
+                disabled={busy || commentMode !== "idle" || !commentBody.trim()}
                 onclick={() =>
                   workerJoined ? submitWorkerComment(proposal.number) : write("Comment posted.", ({ headers }) =>
                     postComment({ number: proposal.number, body: commentBody.trim(), headers }),
                   ).then((ok) => {
-                    if (ok) commentBody = "";
+                    if (ok) {
+                      commentBody = "";
+                      getCommentForm(set.id, proposal.number).body = "";
+                    }
                   })}
               >
                 Post comment
               </button>
               {#if workerJoined}
                 <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
-                {#if commentAwaiting && !error}<p class="meta">Comment saved. Refresh to see the shared record.</p>{/if}
-                {#if commentAwaiting}<button class="btn" type="button" disabled={busy} onclick={refreshShared}>Refresh shared record</button>{/if}
+                {#if commentMode === "awaiting"}
+                  <p class="meta">Saved; awaiting shared update</p>
+                  <button class="btn" type="button" disabled={busy} onclick={() => void refreshComments(proposal.number)}>Refresh shared record</button>
+                {/if}
+                {#if commentMode === "unrefreshed"}
+                  <p class="notice" role="alert">Saved, but the display could not be refreshed</p>
+                  <button class="btn" type="button" disabled={busy} onclick={() => void refreshComments(proposal.number)}>Refresh</button>
+                {/if}
+                {#if commentMode === "uncertain"}
+                  <p class="notice" role="alert">The result could not be confirmed. Refresh and check the record; contact an admin before trying again.</p>
+                  <button class="btn" type="button" disabled={busy} onclick={() => void refreshComments(proposal.number)}>Refresh</button>
+                {/if}
               {/if}
             </div>
           {/if}
@@ -365,6 +438,7 @@
           {:else}
             <a class="btn" href={`#/${set.id}/join`}>Join to take part</a>
           {/if}
+        </div>
         {#if withdrawn}<p class="meta">Withdrawn (closed without merge).</p>{/if}
         {#if proposal.statusHistory.length > 0}
           <span class="label">History</span>

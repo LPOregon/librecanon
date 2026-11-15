@@ -244,16 +244,23 @@ export async function editOnBranch(args: {
 /** Keys the editor builder manages; everything else in the marker is preserved across patches (SPEC.md §15). */
 const KNOWN_BODY_KEYS: Record<string, true> = { v: true, id: true, set: true, cycle: true, proposer: true, parent: true, alternatives: true, blanks: true };
 
-/** Fetch the live PR body and carry unknown marker keys into the patched body. Never throws: on any failure the new body goes out as built. */
+/** Fetch the live PR body and carry unknown marker keys into the patched body. Never throws except when another account edited an App-authored PR on GitHub (that refusal propagates). */
 export async function withPreservedKeys(set: string, number: number, body: string, fetchImpl: typeof fetch = fetch): Promise<string> {
-  let existing: unknown = null;
-  try {
-    const res = await apiFetch(`/pulls/${number}`, { headers: auth(set) }, fetchImpl);
-    if (!res.ok) return body;
-    const payload: unknown = await res.json();
-    existing = payload && typeof payload === "object" && "body" in payload ? payload.body : null;
-  } catch {
-    return body;
+  const res = await apiFetch(`/pulls/${number}`, { headers: auth(set) }, fetchImpl);
+  if (!res.ok) throw new Error("Could not verify the proposal before editing.");
+  const payload = await res.json() as Record<string, unknown>;
+  const existing = payload["body"];
+  const user = payload["user"] as { login?: unknown } | undefined;
+  const bots = snapshot.get()?.sets?.find((s) => s.id === set)?.config?.bots ?? [];
+  if (typeof user?.login === "string" && bots.includes(user.login)) {
+    const nodeId = payload["node_id"];
+    if (typeof nodeId !== "string" || !nodeId) throw new Error("Could not verify the proposal before editing.");
+    const result = await apiFetch("/graphql", { method: "POST", headers: auth(set), body: JSON.stringify({ query: "query($ids:[ID!]!){nodes(ids:$ids){id ...on PullRequest{editor{login}}}}", variables: { ids: [nodeId] } }) }, fetchImpl);
+    if (!result.ok) throw new Error("Could not verify the proposal before editing.");
+    const data = await result.json() as { errors?: unknown[]; data?: { nodes?: Array<{ id?: string; editor?: { login?: string } | null } | null> } };
+    const node = data.data?.nodes?.[0];
+    if (data.errors?.length || !node || node.id !== nodeId || !("editor" in node) || (node.editor !== null && typeof node.editor?.login !== "string")) throw new Error("Could not verify the proposal before editing.");
+    if (node.editor && !bots.includes(node.editor.login!)) throw new Error("An owner edited this proposal on GitHub; an admin must sort it out.");
   }
   if (typeof existing !== "string" || !existing) return body;
   let oldMeta: Record<string, unknown>;

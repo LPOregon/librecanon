@@ -41,12 +41,17 @@ class ReadError extends Error {
   }
 }
 
-function client(o: ReadOptions) {
+export { ReadError };
+
+function client(o: ReadOptions, maxRequests = Infinity) {
+  let requests = 0;
+  const count = () => { if (++requests > maxRequests) throw new Error("GitHub request limit exceeded"); };
   const fetchImpl = o.fetchImpl ?? fetch;
   const repo = `/repos/${encodeURIComponent(o.owner)}/${encodeURIComponent(o.name)}`;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const get = async (path: string, accept = "application/vnd.github+json"): Promise<Response> => {
     for (let attempt = 0; ; attempt++) {
+      count();
       const res = await fetchImpl(`${API}${path}`, {
         headers: { accept, "x-github-api-version": "2022-11-28", ...(o.token ? { authorization: `Bearer ${o.token}` } : {}) },
       });
@@ -60,9 +65,26 @@ function client(o: ReadOptions) {
     }
   };
   const encodePath = (p: string): string => p.split("/").map(encodeURIComponent).join("/");
+  const postJson = async (path: string, payload: unknown): Promise<unknown> => {
+    for (let attempt = 0; ; attempt++) {
+      count();
+      const res = await fetchImpl(`${API}${path}`, {
+        method: "POST",
+        headers: { accept: "application/vnd.github+json", "content-type": "application/json", "x-github-api-version": "2022-11-28", ...(o.token ? { authorization: `Bearer ${o.token}` } : {}) },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) return res.json();
+      if (RETRY_STATUSES.has(res.status) && attempt < MAX_RETRIES) {
+        await sleep(1000 * 2 ** attempt);
+        continue;
+      }
+      throw new ReadError(res.status, `GitHub answered ${res.status} for POST ${path.split("?")[0]}`);
+    }
+  };
   return {
     repo,
     encodePath,
+    graphql: async (query: string, variables: Record<string, unknown>): Promise<unknown> => postJson("/graphql", { query, variables }),
     json: async (path: string): Promise<unknown> => (await get(path)).json(),
     /** A file's raw text at a ref (no 1 MB base64 limit). */
     text: async (file: string, ref: string): Promise<string> =>
@@ -73,6 +95,20 @@ function client(o: ReadOptions) {
       let next: string | null = path;
       for (let page = 0; next !== null; page++) {
         if (page >= MAX_PAGES) throw new Error(`more than ${MAX_PAGES} pages for ${path.split("?")[0]}`);
+        const res: Response = await get(next);
+        const body: unknown = await res.json();
+        if (!Array.isArray(body)) throw new Error(`expected a list from GET ${path.split("?")[0]}`);
+        out.push(...body);
+        next = nextLink(res.headers.get("link"));
+      }
+      return out;
+    },
+    /** Like `all`, but bounded: a runaway list fails loudly with a 413 instead of burning subrequests. */
+    allBounded: async (path: string, maxPages: number): Promise<unknown[]> => {
+      const out: unknown[] = [];
+      let next: string | null = path;
+      for (let page = 0; next !== null; page++) {
+        if (page >= maxPages) throw new ReadError(413, `more than ${maxPages} pages for ${path.split("?")[0]}`);
         const res: Response = await get(next);
         const body: unknown = await res.json();
         if (!Array.isArray(body)) throw new Error(`expected a list from GET ${path.split("?")[0]}`);
@@ -199,7 +235,7 @@ async function readSetBase(gh: Client, setId: string, bots: string[]): Promise<{
 
 type Pr = {
   number: number; title: string; body: string | null; state: "open" | "closed"; merged: boolean;
-  labels: string[]; baseRef: string; headRef: string; headSha: string; forked: boolean;
+  labels: string[]; baseRef: string; headRef: string; headSha: string; forked: boolean; nodeId?: string;
   author: { login: string; id: number }; updatedAt: string; url: string;
 };
 
@@ -225,10 +261,37 @@ function parsePr(v: unknown, repoFull: string): Pr | null {
     headRef,
     headSha,
     forked: headRepo?.toLowerCase() !== repoFull.toLowerCase(),
+    ...(str(r["node_id"]) ? { nodeId: str(r["node_id"])! } : {}),
     author: { login: str(user["login"]) ?? "ghost", id: num(user["id"]) ?? GHOST_ID },
     updatedAt: str(r["updated_at"]) ?? "",
     url: str(r["html_url"]) ?? "",
   };
+}
+
+const EDITOR_QUERY = "query($ids:[ID!]!){nodes(ids:$ids){id ...on PullRequest{editor{login}} ...on IssueComment{editor{login}}}}";
+
+export async function lookupEditors(gh: Client, nodeIds: string[]): Promise<Record<string, string | null>> {
+  const out: Record<string, string | null> = {};
+  for (let i = 0; i < nodeIds.length; i += 100) {
+    const batch = nodeIds.slice(i, i + 100);
+    const res = rec(await gh.graphql(EDITOR_QUERY, { ids: batch }));
+    if (Array.isArray(res["errors"]) && res["errors"].length > 0) {
+      throw new Error("GitHub GraphQL editor lookup failed");
+    }
+    const nodes = rec(res["data"])["nodes"];
+    if (!Array.isArray(nodes)) throw new Error("GitHub GraphQL editor lookup returned no nodes");
+    for (const n of nodes) {
+      const r = rec(n);
+      const id = str(r["id"]);
+      if (!id) continue;
+      if (r["editor"] === null) out[id] = null;
+      else {
+        const login = str(rec(r["editor"])["login"]);
+        if (login) out[id] = login;
+      }
+    }
+  }
+  return out;
 }
 
 function parseComments(list: unknown[]): IssueCommentRead[] {
@@ -246,6 +309,7 @@ function parseComments(list: unknown[]): IssueCommentRead[] {
       id: num(user["id"]) ?? GHOST_ID,
       createdAt: str(r["created_at"]) ?? "",
       url: str(r["html_url"]) ?? "",
+      ...(str(r["node_id"]) ? { nodeId: str(r["node_id"])! } : {}),
       ...(str(r["author_association"]) ? { authorAssociation: str(r["author_association"])! } : {}),
     });
     byIssue.set(issue, arr);
@@ -298,6 +362,81 @@ const linesToText = (lines: string[], like: string): string => lines.join("\n") 
 
 type Effective = Map<string, string[] | null>; // document id -> its text as this proposal leaves it (null: conflict); absent = same as main
 
+type Found = { edits: Record<string, EditTuple[]>; depth: number; behind?: { ontoPr?: number; result: "rebased" | "conflict" | "empty" } };
+
+/**
+ * The compare/rebase/diff loop shared by `readSnapshot` and `readProposal`: parents first
+ * (SPEC.md §5), so a child rebases onto its parent's effective text. `proposals` may be
+ * unsorted; depth is counted within the chain.
+ */
+async function computeChainEdits(gh: Client, docs: Doc[], proposals: Pr[]): Promise<Map<number, Found>> {
+  const byHead = new Map(proposals.map((p) => [p.headRef, p]));
+  const parentOf = (p: Pr): Pr | undefined => (p.baseRef === "main" ? undefined : byHead.get(p.baseRef));
+  const depthOf = (p: Pr): number => {
+    let d = 0;
+    for (let cur: Pr | undefined = parentOf(p), seen = new Set<number>([p.number]); cur && !seen.has(cur.number); cur = parentOf(cur)) {
+      seen.add(cur.number);
+      d++;
+    }
+    return d;
+  };
+  const effective = new Map<number, Effective>();
+  const found = new Map<number, Found>();
+  for (const pr of [...proposals].sort((a, b) => depthOf(a) - depthOf(b) || a.number - b.number)) {
+    const parent = parentOf(pr);
+    const parentEff = parent ? effective.get(parent.number) : undefined;
+    const cmp = rec(await gh.json(`${gh.repo}/compare/${gh.encodePath(parent?.headSha ?? pr.baseRef)}...${encodeURIComponent(pr.headSha)}`));
+    const changed = new Set((Array.isArray(cmp["files"]) ? cmp["files"] : []).map((f) => str(rec(f)["filename"])));
+    const behind = (num(cmp["behind_by"]) ?? 0) > 0;
+    const mergeBase = str(rec(cmp["merge_base_commit"])["sha"]);
+    if (behind && !mergeBase) throw new Error(`compare for #${pr.number} reports behind without a merge base`);
+    const eff: Effective = new Map();
+    const results: Array<"rebased" | "conflict" | "empty"> = [];
+    for (const doc of docs) {
+      const parentLines = parentEff ? (parentEff.has(doc.id) ? parentEff.get(doc.id)! : doc.lines) : doc.lines;
+      if (!changed.has(doc.path)) {
+        if (parentEff?.has(doc.id)) eff.set(doc.id, parentEff.get(doc.id)!);
+        continue;
+      }
+      const headText = await gh.text(doc.path, pr.headSha);
+      if (!behind) {
+        eff.set(doc.id, splitlines(headText));
+        continue;
+      }
+      if (parentLines === null) {
+        eff.set(doc.id, null);
+        results.push("conflict");
+        continue;
+      }
+      const oldText = await gh.text(doc.path, mergeBase!);
+      const newBase = parent ? (parentLines === doc.lines ? doc.text : linesToText(parentLines, doc.text)) : doc.text;
+      const rebased = rebaseProposal(oldText, newBase, headText);
+      results.push(rebased.result);
+      eff.set(doc.id, rebased.result === "conflict" ? null : rebased.result === "empty" ? splitlines(newBase) : splitlines(rebased.text!));
+    }
+    effective.set(pr.number, eff);
+    const edits: Record<string, EditTuple[]> = {};
+    let conflict = results.includes("conflict");
+    for (const doc of docs) {
+      if (!eff.has(doc.id)) continue;
+      const lines = eff.get(doc.id)!;
+      if (lines === null) {
+        conflict = true;
+        continue;
+      }
+      const e = editsOf(doc.lines, lines);
+      if (e.length > 0) edits[doc.id] = e;
+    }
+    const result = conflict ? "conflict" : results.includes("rebased") ? "rebased" : results.length > 0 ? "empty" : undefined;
+    found.set(pr.number, {
+      edits: conflict ? {} : edits,
+      depth: depthOf(pr),
+      ...(result ? { behind: { ...(parent ? { ontoPr: parent.number } : {}), result } } : {}),
+    });
+  }
+  return found;
+}
+
 export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
   const gh = client(o);
   const repoFull = `${o.owner}/${o.name}`;
@@ -313,7 +452,6 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
   const sets: SetSnap[] = [];
   const accountLogins = new Set<string>();
   const markerAuthors = new Set<string>();
-  type Found = { edits: Record<string, EditTuple[]>; depth: number; behind?: { ontoPr?: number; result: "rebased" | "conflict" | "empty" } };
   const perSet: Array<{ id: string; config: SetConfig; docs: Doc[]; proposals: Pr[]; skipped: Skipped[]; found: Map<number, Found> }> = [];
 
   for (const setId of instance.sets) {
@@ -339,72 +477,7 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
   }
 
   for (const s of perSet) {
-    const byHead = new Map(s.proposals.map((p) => [p.headRef, p]));
-    const parentOf = (p: Pr): Pr | undefined => (p.baseRef === "main" ? undefined : byHead.get(p.baseRef));
-    const depthOf = (p: Pr): number => {
-      let d = 0;
-      for (let cur: Pr | undefined = parentOf(p), seen = new Set<number>([p.number]); cur && !seen.has(cur.number); cur = parentOf(cur)) {
-        seen.add(cur.number);
-        d++;
-      }
-      return d;
-    };
-    const effective = new Map<number, Effective>();
-    // Parents first (SPEC.md §5): a child rebases onto its parent's effective text.
-    for (const pr of [...s.proposals].sort((a, b) => depthOf(a) - depthOf(b) || a.number - b.number)) {
-      const parent = parentOf(pr);
-      const parentEff = parent ? effective.get(parent.number) : undefined;
-      const cmp = rec(await gh.json(`${gh.repo}/compare/${gh.encodePath(parent?.headSha ?? pr.baseRef)}...${encodeURIComponent(pr.headSha)}`));
-      const changed = new Set((Array.isArray(cmp["files"]) ? cmp["files"] : []).map((f) => str(rec(f)["filename"])));
-      const behind = (num(cmp["behind_by"]) ?? 0) > 0;
-      const mergeBase = str(rec(cmp["merge_base_commit"])["sha"]);
-      if (behind && !mergeBase) throw new Error(`compare for #${pr.number} reports behind without a merge base`);
-
-      const eff: Effective = new Map();
-      const results: Array<"rebased" | "conflict" | "empty"> = [];
-      for (const doc of s.docs) {
-        const parentLines = parentEff ? (parentEff.has(doc.id) ? parentEff.get(doc.id)! : doc.lines) : doc.lines;
-        if (!changed.has(doc.path)) {
-          if (parentEff?.has(doc.id)) eff.set(doc.id, parentEff.get(doc.id)!);
-          continue;
-        }
-        const headText = await gh.text(doc.path, pr.headSha);
-        if (!behind) {
-          eff.set(doc.id, splitlines(headText));
-          continue;
-        }
-        if (parentLines === null) {
-          eff.set(doc.id, null);
-          results.push("conflict");
-          continue;
-        }
-        const oldText = await gh.text(doc.path, mergeBase!);
-        const newBase = parent ? (parentLines === doc.lines ? doc.text : linesToText(parentLines, doc.text)) : doc.text;
-        const rebased = rebaseProposal(oldText, newBase, headText);
-        results.push(rebased.result);
-        eff.set(doc.id, rebased.result === "conflict" ? null : rebased.result === "empty" ? splitlines(newBase) : splitlines(rebased.text!));
-      }
-      effective.set(pr.number, eff);
-
-      const edits: Record<string, EditTuple[]> = {};
-      let conflict = results.includes("conflict");
-      for (const doc of s.docs) {
-        if (!eff.has(doc.id)) continue;
-        const lines = eff.get(doc.id)!;
-        if (lines === null) {
-          conflict = true;
-          continue;
-        }
-        const e = editsOf(doc.lines, lines);
-        if (e.length > 0) edits[doc.id] = e;
-      }
-      const result = conflict ? "conflict" : results.includes("rebased") ? "rebased" : results.length > 0 ? "empty" : undefined;
-      s.found.set(pr.number, {
-        edits: conflict ? {} : edits,
-        depth: depthOf(pr),
-        ...(result ? { behind: { ...(parent ? { ontoPr: parent.number } : {}), result } } : {}),
-      });
-    }
+    s.found = await computeChainEdits(gh, s.docs, s.proposals);
     for (const pr of s.proposals) {
       accountLogins.add(pr.author.login);
       for (const c of comments.find((x) => x.issueNumber === pr.number)?.comments ?? []) {
@@ -416,6 +489,21 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
 
   const accounts = await lookupAccounts(gh, accountLogins);
   const writers = await lookupWriters(gh, markerAuthors);
+  // Last-editor attestation for App-authored records only (SPEC.md §7 step 4, §10).
+  const botNodeIds = new Set<string>();
+  for (const s of perSet) {
+    for (const pr of s.proposals) {
+      if (pr.nodeId && instance.bots.includes(pr.author.login)) botNodeIds.add(pr.nodeId);
+    }
+  }
+  for (const ic of comments) {
+    for (const cm of ic.comments) {
+      if (cm.nodeId && instance.bots.includes(cm.login)) botNodeIds.add(cm.nodeId);
+    }
+  }
+  const editors = await lookupEditors(gh, [...botNodeIds]);
+  const editedOf = (login: string, nodeId?: string): string | null | undefined =>
+    instance.bots.includes(login) ? (nodeId ? (nodeId in editors ? editors[nodeId]! : "unknown") : "unknown") : undefined;
 
   for (const s of perSet) {
     const ordered = [...s.proposals].sort((a, b) => a.number - b.number);
@@ -423,9 +511,16 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
       pulls: ordered.map((p): PullRead => ({
         number: p.number, title: p.title, body: p.body, state: p.state, labels: p.labels,
         baseRef: p.baseRef, headRef: p.headRef, headSha: p.headSha, author: p.author,
+        ...(editedOf(p.author.login, p.nodeId) !== undefined ? { lastEditedBy: editedOf(p.author.login, p.nodeId)! } : {}),
         updatedAt: p.updatedAt, merged: p.merged, url: p.url,
       })),
-      comments,
+      comments: comments.map((ic) => ({
+        issueNumber: ic.issueNumber,
+        comments: ic.comments.map((cm) => ({
+          ...cm,
+          ...(editedOf(cm.login, cm.nodeId) !== undefined ? { lastEditedBy: editedOf(cm.login, cm.nodeId)! } : {}),
+        })),
+      })),
       accounts,
       writers,
     };
@@ -464,5 +559,116 @@ export async function readSnapshot(o: ReadOptions): Promise<Snapshot> {
     minorityReport: instance.minorityReport,
     ...(instance.easterEggs === false ? { easterEggs: false as const } : {}),
     sets,
+  };
+}
+
+/** A single proposal read for the Worker's comment receipt (SPEC.md §10): its set, base texts and assembled proposal. */
+export type ProposalProjection = { set: string; documents: Record<string, string>; proposal: Proposal };
+
+/**
+ * Read one proposal by number without the repo-wide list endpoints: the PR, its set's base
+ * documents, its ancestor chain (up to 3), its own comments (bounded), and the account,
+ * permission and editor lookups its assembly needs.
+ */
+export async function readProposal(o: ReadOptions & { number: number; maxCommentPages?: number }): Promise<ProposalProjection | null> {
+  // Reserve six subrequests for Access keys, installation token and membership.
+  const gh = client(o, 44);
+  const repoFull = `${o.owner}/${o.name}`;
+  let raw: unknown;
+  try {
+    raw = await gh.json(`${gh.repo}/pulls/${o.number}`);
+  } catch (e) {
+    if (e instanceof ReadError && e.status === 404) return null;
+    throw e;
+  }
+  const target = parsePr(raw, repoFull);
+  if (!target || target.forked) return null;
+  if (target.body === null) return null;
+  try {
+    parsePrBody(target.body);
+  } catch {
+    return null;
+  }
+  const instance = await readInstance(gh);
+  const hits: Array<{ id: string; config: unknown }> = [];
+  for (const setId of instance.sets) {
+    let parsed: unknown;
+    try {
+      parsed = load(await gh.text(`texts/${setId}/config.yml`, "main"));
+    } catch {
+      continue;
+    }
+    try {
+      validateSetConfigVersion(parsed, setId);
+    } catch {
+      continue;
+    }
+    if (target.headRef.startsWith(setBranchPrefix(setId, parsed))) hits.push({ id: setId, config: parsed });
+  }
+  if (hits.length !== 1) return null;
+  const { id: setId } = hits[0]!;
+  const { config, docs } = await readSetBase(gh, setId, instance.bots);
+  if (target.baseRef !== "main" && !target.baseRef.startsWith(setBranchPrefix(setId, config))) return null;
+  const chain: Pr[] = [target];
+  for (let cur = target; cur.baseRef !== "main" && chain.length < 4;) {
+    const list = await gh.json(`${gh.repo}/pulls?state=all&head=${encodeURIComponent(`${o.owner}:${cur.baseRef}`)}&per_page=10`);
+    const parent = (Array.isArray(list) ? list : [])
+      .map((p) => parsePr(p, repoFull))
+      .find((p): p is Pr => p !== null && !p.forked && p.headRef === cur.baseRef);
+    if (!parent || chain.some((p) => p.number === parent.number) || !parent.body) throw new Error("Cannot resolve proposal ancestor");
+    try { parsePrBody(parent.body); } catch { throw new Error("Cannot resolve proposal ancestor"); }
+    if (parent.baseRef !== "main" && !parent.baseRef.startsWith(setBranchPrefix(setId, config))) throw new Error("Cannot resolve proposal ancestor");
+    chain.unshift(parent);
+    cur = parent;
+  }
+  if (chain[0]!.baseRef !== "main") throw new Error("Cannot resolve proposal ancestor within limit");
+  const found = await computeChainEdits(gh, docs, chain);
+  const mine = parseComments(await gh.allBounded(`${gh.repo}/issues/${o.number}/comments?per_page=100`, o.maxCommentPages ?? 5))
+    .find((x) => x.issueNumber === o.number)?.comments ?? [];
+  const accountLogins = new Set<string>([target.author.login]);
+  const markerAuthors = new Set<string>();
+  for (const c of mine) {
+    accountLogins.add(c.login);
+    if (hasStatusMarker(c.body) && !instance.bots.includes(c.login)) markerAuthors.add(c.login);
+  }
+  const accounts = await lookupAccounts(gh, accountLogins);
+  const writers = await lookupWriters(gh, markerAuthors);
+  const botNodeIds: string[] = [];
+  if (target.nodeId && instance.bots.includes(target.author.login)) botNodeIds.push(target.nodeId);
+  for (const c of mine) if (c.nodeId && instance.bots.includes(c.login)) botNodeIds.push(c.nodeId);
+  const editors = await lookupEditors(gh, botNodeIds);
+  const editedOf = (login: string, nodeId?: string): string | null | undefined =>
+    instance.bots.includes(login) ? (nodeId ? (nodeId in editors ? editors[nodeId]! : "unknown") : "unknown") : undefined;
+  const toPull = (p: Pr): PullRead => ({
+    number: p.number, title: p.title, body: p.body, state: p.state, labels: p.labels,
+    baseRef: p.baseRef, headRef: p.headRef, headSha: p.headSha, author: p.author,
+    ...(editedOf(p.author.login, p.nodeId) !== undefined ? { lastEditedBy: editedOf(p.author.login, p.nodeId)! } : {}),
+    updatedAt: p.updatedAt, merged: p.merged, url: p.url,
+  });
+  const assembled = assembleSnapshot(setId, config, {
+    pulls: chain.map(toPull),
+    comments: [{
+      issueNumber: o.number,
+      comments: mine.map((c) => ({ ...c, ...(editedOf(c.login, c.nodeId) !== undefined ? { lastEditedBy: editedOf(c.login, c.nodeId)! } : {}) })),
+    }],
+    accounts,
+    writers,
+  });
+  const idOf = new Map(assembled.map((p) => [p.number, p.id]));
+  const tp = assembled.find((p) => p.number === o.number)!;
+  const f = found.get(target.number)!;
+  const parent = chain.length > 1 ? chain[chain.length - 2] : undefined;
+  const { parentId: _fromId, ...rest } = tp;
+  void _fromId;
+  return {
+    set: setId,
+    documents: Object.fromEntries(await Promise.all(docs.map(async (d) => [d.id, await gitBlobSha(d.text)]))),
+    proposal: {
+      ...rest,
+      ...(parent ? { parentId: idOf.get(parent.number)! } : {}),
+      depth: f.depth,
+      edits: f.edits,
+      ...(f.behind ? { behind: { onto: f.behind.ontoPr === undefined ? "main" : idOf.get(f.behind.ontoPr)!, result: f.behind.result } } : {}),
+    },
   };
 }

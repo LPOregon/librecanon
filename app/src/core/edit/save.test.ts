@@ -196,3 +196,31 @@ describe("stale format writes", () => {
     expect(draft).toMatchObject({ title: "Draft title", body: "Draft body" });
   });
 });
+
+describe("patchPr App-authored tamper guard (SPEC §10)", () => {
+  it("patchPr refuses to rewrite an App-authored PR body when another account edited it on GitHub", async () => {
+    setInstanceRepo("o", "r");
+    saveAccess("lpo", { mode: "personal-token", name: "Jane", token: "t" }, false);
+    snapshot.set({
+      v: 2,
+      generatedAt: "2026-11-15T00:00:00Z",
+      repo: { owner: "o", name: "r" },
+      access: "personal-token",
+      sets: [{ id: "lpo", config: { id: "lpo", name: "LPO", short: "LPO", cycle: "2027", bots: ["the-bot"], statuses: [], template: [], documents: [] }, documents: [], proposals: [], skipped: [], editions: [] }],
+    } as Snapshot);
+    const f: typeof fetch = (async (url: unknown, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith("version.json")) return new Response(JSON.stringify({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } }));
+      if (u.endsWith("/pulls/7") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ node_id: "PR_7", user: { login: "the-bot" }, body: prBodyFor({ id: "7", set: "lpo", cycle: "2027" }, [{ heading: "Justification", text: "Old" }]) }));
+      }
+      if (u === "https://api.github.com/graphql") {
+        return new Response(JSON.stringify({ data: { nodes: [{ id: "PR_7", editor: { login: "mallory" } }] } }));
+      }
+      throw new Error(`unexpected ${u}`);
+    }) as typeof fetch;
+    await expect(
+      patchPr({ set: "lpo", number: 7, body: prBodyFor({ id: "7", set: "lpo", cycle: "2027" }, [{ heading: "Justification", text: "New" }]), fetchImpl: f }),
+    ).rejects.toThrow(/edited.*on GitHub.*admin/i);
+  });
+});

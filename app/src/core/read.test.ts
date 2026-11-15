@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { prBody } from "./harness";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
-import { parseInstanceYml, readSnapshot, validateSetConfigVersion } from "./read";
+import { ReadError, parseInstanceYml, readProposal, readSnapshot, validateSetConfigVersion } from "./read";
 
 type Route = { status?: number; json?: unknown; text?: string; headers?: Record<string, string> };
 
@@ -52,6 +52,7 @@ const INSTANCE_YML = "v: 1\nsets: [lpo]\nvisibility: private\nbots: [the-bot]\nm
 const pr = (n: number, id: string, headRef: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({
   number: n,
   title: `#${id} Title ${id}`,
+  node_id: `PR_${n}`,
   body: prBody({ id, set: "lpo", cycle: "2027" }, [{ heading: "Justification", text: "Because." }]),
   state: "open",
   merged_at: null,
@@ -71,13 +72,17 @@ type World = {
   files?: Record<string, Record<string, string>>; // ref -> path -> text
   pulls?: Array<Record<string, unknown>>;
   pullPages?: Array<Array<Record<string, unknown>>>;
+  pullOne?: Record<number, Route>; // PR number -> GET /pulls/{number} answer
+  headSearch?: Record<string, Array<Record<string, unknown>>>; // `owner:branch` -> /pulls?state=all&head=… answer
   compares?: Record<string, Route>;
   comments?: Array<Record<string, unknown>>;
+  issueCommentPages?: Record<number, Array<Array<Record<string, unknown>>>>; // issue -> pages of GET /issues/{n}/comments
   users?: Record<string, Record<string, unknown>>;
   /** login -> what GET /collaborators/{login}/permission answers (a status, or a permission string). */
   permissions?: Record<string, number | string>;
   instance?: string | null;
   config?: string;
+  editors?: Record<string, string | null | number>;
 };
 
 function fakeGithub(w: World): { fetchImpl: typeof fetch; calls: Array<{ url: string; auth: string | null }> } {
@@ -99,7 +104,15 @@ function fakeGithub(w: World): { fetchImpl: typeof fetch; calls: Array<{ url: st
       if (text === undefined || (m[1] === "librecanon.yml" && w.instance === null)) return reply({ status: 404, json: { message: "Not Found" } });
       return reply({ text });
     }
+    if ((m = p.match(/^\/repos\/o\/r\/pulls\/(\d+)$/))) {
+      const n = Number(m[1]!);
+      if (w.pullOne?.[n]) return reply(w.pullOne[n]!);
+      const found = [...(w.pulls ?? []), ...(w.pullPages ?? []).flat()].find((x) => (x as Record<string, unknown>)["number"] === n);
+      return reply(found ? { json: found } : { status: 404, json: { message: "Not Found" } });
+    }
     if (p === "/repos/o/r/pulls") {
+      const head = u.searchParams.get("head");
+      if (head !== null) return reply({ json: w.headSearch?.[head] ?? [] });
       const page = Number(u.searchParams.get("page") ?? "1");
       if (w.pullPages) {
         const next: Record<string, string> = page < w.pullPages.length ? { link: `<https://api.github.com/repos/o/r/pulls?state=all&per_page=100&page=${page + 1}>; rel="next"` } : {};
@@ -110,6 +123,16 @@ function fakeGithub(w: World): { fetchImpl: typeof fetch; calls: Array<{ url: st
     if ((m = p.match(/^\/repos\/o\/r\/compare\/(.+)$/))) {
       const key = decodeURIComponent(m[1]!);
       return reply(w.compares?.[key] ?? { status: 404, json: { message: `no compare ${key}` } });
+    }
+    if ((m = p.match(/^\/repos\/o\/r\/issues\/(\d+)\/comments$/))) {
+      const n = Number(m[1]!);
+      const pages = w.issueCommentPages?.[n];
+      if (pages) {
+        const page = Number(u.searchParams.get("page") ?? "1");
+        const headers: Record<string, string> = page < pages.length ? { link: `<https://api.github.com/repos/o/r/issues/${n}/comments?per_page=100&page=${page + 1}>; rel="next"` } : {};
+        return reply({ json: pages[page - 1] ?? [], headers });
+      }
+      return reply({ json: (w.comments ?? []).filter((c) => String((c as Record<string, unknown>)["issue_url"]).endsWith(`/${n}`)) });
     }
     if (p === "/repos/o/r/issues/comments") {
       return reply({ json: u.searchParams.get("page") === "2" ? [] : (w.comments ?? []) });
@@ -122,6 +145,23 @@ function fakeGithub(w: World): { fetchImpl: typeof fetch; calls: Array<{ url: st
     if ((m = p.match(/^\/users\/(.+)$/))) {
       const user = w.users?.[m[1]!];
       return reply(user ? { json: user } : { status: 404, json: { message: "Not Found" } });
+    }
+    if (p === "/graphql" && (init?.method ?? "GET").toUpperCase() === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { variables?: { ids?: string[] } };
+      const ids = body.variables?.ids ?? [];
+      const status = typeof w.editors?.["__status"] === "number" ? (w.editors["__status"] as number) : 200;
+      if (status !== 200) return reply({ status, json: { message: "graphql failed" } });
+      return reply({
+        json: {
+          data: {
+            nodes: ids.map((id) => {
+              const ed = w.editors?.[id];
+              if (ed === "__missing") return null;
+              return { id, editor: typeof ed === "string" ? { login: ed } : null };
+            }),
+          },
+        },
+      });
     }
     return reply({ status: 404, json: { message: `unexpected ${p}` } });
   }) as typeof fetch;
@@ -332,7 +372,7 @@ describe("readSnapshot: people and comments", () => {
     "some-app[bot]": { login: "some-app[bot]", id: 4, type: "Bot", name: null },
   };
   const c = (id: number, login: string, uid: number, body: string, assoc = "NONE"): Record<string, unknown> => ({
-    id, body, created_at: "2026-11-02T00:00:00Z", html_url: `https://github.com/o/r/pull/1#issuecomment-${id}`,
+    id, node_id: `IC_${id}`, body, created_at: "2026-11-02T00:00:00Z", html_url: `https://github.com/o/r/pull/1#issuecomment-${id}`,
     issue_url: "https://api.github.com/repos/o/r/issues/1", user: { login, id: uid, type: users[login as keyof typeof users]?.type ?? "User" }, author_association: assoc,
   });
   const world = (comments: Array<Record<string, unknown>>): World => ({
@@ -361,6 +401,34 @@ describe("readSnapshot: people and comments", () => {
     const { snap } = read(world([c(10, "mallory", 3, "<!-- by: The Chair -->\nHi")]));
     const by = (await snap).sets[0]!.proposals[0]!.comments[0]!.by;
     expect(by).toEqual({ name: "Mallory", login: "mallory", id: 3, verified: true });
+  });
+  it("queries GraphQL editor in batches of 100 for App-authored records and unattests records edited by another account", async () => {
+    const botPr = pr(1, "1", "lpo/p/1-x", {
+      node_id: "PR_1",
+      user: { login: "the-bot", id: 2, type: "Bot" },
+      body: prBody({ id: "1", set: "lpo", cycle: "2027", proposer: "Jane Doe" }, [{ heading: "Justification", text: "Because." }]),
+    });
+    const w: World = {
+      pulls: [botPr],
+      files: { sha1: { [BYL]: BASE_TEXT } },
+      compares: { "main...sha1": cmp([]) },
+      comments: [
+        c(10, "the-bot", 2, "<!-- by: Jane Doe -->\nTampered comment"),
+        c(11, "the-bot", 2, stamp("recommended")),
+        c(12, "the-bot", 2, "<!-- by: Jane Doe -->\nClean comment"),
+      ],
+      users,
+      editors: { PR_1: "mallory", IC_10: "mallory", IC_11: "mallory", IC_12: null },
+    };
+    const { gh, snap } = read(w);
+    const p = (await snap).sets[0]!.proposals[0]!;
+    expect(gh.calls.filter((k) => k.url === "/graphql")).toHaveLength(1);
+    expect(p.proposer).toBeUndefined();
+    expect(p.author).toEqual({ name: "edited on GitHub by @mallory", verified: false });
+    expect(p.comments[0]!.by).toEqual({ name: "edited on GitHub by @mallory", verified: false });
+    expect(p.comments[2]!.by).toEqual({ name: "Jane Doe", verified: true });
+    expect(p.statusHistory).toEqual([]);
+    expect(p.status).toBe("discussing");
   });
 
   it("honors a status marker only from a listed bot or an account with write or admin permission", async () => {
@@ -580,5 +648,105 @@ describe("set config versions", () => {
   it("refuses a mixed v2 and legacy instance", async () => {
     const { snap } = read({ instance: "sets: [lpo, second]\n", files: { main: { "texts/second/config.yml": CONFIG_YML.replace("v: 2", "v: 1") } } });
     await expect(snap).rejects.toThrow(/texts\/second\/config.yml.*migrate/);
+  });
+});
+
+describe("readProposal: targeted single-proposal read", () => {
+  const one = (w: World, n: number, opts?: { maxCommentPages?: number }) => {
+    const gh = fakeGithub(w);
+    return { gh, out: readProposal({ owner: "o", name: "r", token: "tok", fetchImpl: gh.fetchImpl, now: () => new Date("2026-11-11T12:00:00Z"), number: n, ...opts }) };
+  };
+  const users = {
+    alice: { login: "alice", id: 1, type: "User", name: "Alice Anders" },
+    mallory: { login: "mallory", id: 3, type: "User", name: "Mallory" },
+  };
+  const comment = (id: number, issue: number, body: string, login = "alice"): Record<string, unknown> => ({
+    id, node_id: `IC_${id}`, body, created_at: "2026-11-02T00:00:00Z", html_url: `https://github.com/o/r/pull/${issue}#issuecomment-${id}`,
+    issue_url: `https://api.github.com/repos/o/r/issues/${issue}`, user: { login, id: login === "alice" ? 1 : 3 }, author_association: "NONE",
+  });
+  const stamp = (status: string): string => `<!-- status\nv: 1\nstatus: ${status}\nby: Mallory\n-->\nCommittee status: ${status}`;
+
+  it("reads a single proposal without repo-wide list endpoints", async () => {
+    const head1 = withLine(BASE_TEXT, "The seat is Beta.", "The seat is Gamma.");
+    const { gh, out } = one({
+      pulls: [pr(1, "1", "lpo/p/1-seat")],
+      files: { sha1: { [BYL]: head1 } },
+      compares: { "main...sha1": cmp([BYL]) },
+      comments: [comment(10, 1, "Nice work."), comment(11, 1, stamp("recommended"), "mallory")],
+      users,
+      permissions: { mallory: "write" },
+    }, 1);
+    const r = (await out)!;
+    expect(r.set).toBe("lpo");
+    expect(r.documents).toEqual({ bylaws: createHash("sha1").update(`blob ${Buffer.byteLength(BASE_TEXT)}\0${BASE_TEXT}`).digest("hex") });
+    expect(r.proposal.number).toBe(1);
+    expect(r.proposal.depth).toBe(0);
+    expect(r.proposal.status).toBe("recommended");
+    expect(r.proposal.edits).toEqual({ bylaws: editsOf(splitlines(BASE_TEXT), splitlines(head1)) });
+    const urls = gh.calls.map((c) => c.url);
+    expect(urls).toContain("/repos/o/r/pulls/1");
+    expect(urls.some((u) => u.startsWith("/repos/o/r/issues/1/comments"))).toBe(true);
+    expect(urls.some((u) => u.startsWith("/repos/o/r/pulls?state=all"))).toBe(false);
+    expect(urls.some((u) => u.startsWith("/repos/o/r/issues/comments"))).toBe(false);
+    expect(urls.some((u) => u.startsWith("/repos/o/r/collaborators/mallory/permission"))).toBe(true);
+    expect(urls.some((u) => u.startsWith("/users/alice"))).toBe(true);
+  });
+
+  it("resolves an amendment's parent and rebases its edits against main", async () => {
+    const parentHead = withLine(BASE_TEXT, "Beta", "Gamma");
+    const childHead = withLine(parentHead, "Alpha", "Delta");
+    const parent = pr(1, "4.0", "lpo/p/4.0-x");
+    const child = pr(2, "weird-id", "lpo/p/4.0.a1-y", { base: { ref: "lpo/p/4.0-x", repo: { full_name: "o/r" } } });
+    const { gh, out } = one({
+      pulls: [child, parent],
+      headSearch: { "o:lpo/p/4.0-x": [parent] },
+      files: { sha1: { [BYL]: parentHead }, sha2: { [BYL]: childHead } },
+      compares: { "main...sha1": cmp([BYL]), "sha1...sha2": cmp([BYL]) },
+    }, 2);
+    const r = (await out)!;
+    expect(r.proposal.parentId).toBe("4.0");
+    expect(r.proposal.depth).toBe(1);
+    expect(r.proposal.edits["bylaws"]).toEqual(editsOf(splitlines(BASE_TEXT), splitlines(childHead)));
+    expect(gh.calls.some((c) => c.url === "/repos/o/r/pulls?state=all&head=o%3Alpo%2Fp%2F4.0-x&per_page=10")).toBe(true);
+  });
+
+  it("refuses an amendment when its ancestor cannot be resolved", async () => {
+    const child = pr(2, "2", "lpo/p/2-y", { base: { ref: "lpo/p/1-x", repo: { full_name: "o/r" } } });
+    await expect(one({ pulls: [child] }, 2).out).rejects.toThrow(/ancestor/i);
+  });
+
+  it("returns null for a missing, forked, off-branch or unreadable PR", async () => {
+    const fork = pr(3, "3", "lpo/p/3-x", { head: { ref: "lpo/p/3-x", sha: "sha3", repo: { full_name: "mallory/r" } } });
+    const offBranch = pr(4, "x", "reports/lpo/2027");
+    const noBlock = pr(5, "5", "lpo/p/5-x", { body: "just words" });
+    const w: World = { pulls: [fork, offBranch, noBlock] };
+    expect(await one(w, 99).out).toBeNull();
+    expect(await one(w, 3).out).toBeNull();
+    expect(await one(w, 4).out).toBeNull();
+    expect(await one(w, 5).out).toBeNull();
+  });
+
+  it("bounds total GitHub requests for a targeted read", async () => {
+    const comments = Array.from({ length: 50 }, (_, i) => comment(i + 1, 1, "hello", `user${i}`));
+    const { gh, out } = one({ pulls: [pr(1, "1", "lpo/p/1-x")], compares: { "main...sha1": cmp([]) }, comments }, 1);
+    await expect(out).rejects.toThrow(/request limit/i);
+    expect(gh.calls.length).toBeLessThanOrEqual(44);
+  });
+
+  it("fails with 413 when comments exceed maxCommentPages", async () => {
+    const head1 = withLine(BASE_TEXT, "The seat is Beta.", "The seat is Gamma.");
+    const pages = (n: number): Array<Array<Record<string, unknown>>> =>
+      Array.from({ length: n }, (_, i) => [comment(100 + i, 1, `Page ${i + 1}`)]);
+    const base: World = {
+      pulls: [pr(1, "1", "lpo/p/1-seat")],
+      files: { sha1: { [BYL]: head1 } },
+      compares: { "main...sha1": cmp([BYL]) },
+      issueCommentPages: { 1: pages(6) },
+    };
+    const err = await one(base, 1).out.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ReadError);
+    expect((err as ReadError).status).toBe(413);
+    await expect(one(base, 1, { maxCommentPages: 1 }).out).rejects.toMatchObject({ status: 413, name: "ReadError" });
+    await expect(one({ ...base, issueCommentPages: { 1: pages(2) } }, 1, { maxCommentPages: 5 }).out).resolves.not.toBeNull();
   });
 });

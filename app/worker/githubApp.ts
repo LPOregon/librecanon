@@ -56,6 +56,23 @@ export async function repoFetch(c: AppConfig, path: string, init: RequestInit = 
   return fetchImpl(`${API}/repos/${c.repo}${path}`, { ...init, headers });
 }
 
+/** A GitHub API call (REST or GraphQL) authenticated with the App's installation token. */
+export async function appFetch(
+  c: AppConfig,
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  const url = String(input);
+  if (!url.startsWith(`${API}/`)) throw new Error("appFetch: URL must target api.github.com");
+  const headers = {
+    ...HEADERS,
+    ...(init.headers as Record<string, string> | undefined),
+    authorization: `Bearer ${await installationToken(c, fetchImpl)}`,
+  };
+  return fetchImpl(url, { ...init, headers });
+}
+
 /** members.yml from main, always fresh (SPEC.md §10: a role is read at the request, never cached). */
 export async function readMembersFile(c: AppConfig, fetchImpl: typeof fetch = fetch): Promise<string> {
   const res = await repoFetch(c, "/contents/members.yml?ref=main", { headers: { accept: "application/vnd.github.raw+json", "cache-control": "no-cache" } }, fetchImpl);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { parsePrBody } from "../src/core/harness";
 import { resetTokenCache, type AppConfig } from "./githubApp";
-import { postComment, proposal, proposeNew, readSetConfig, ProposeError, syncLabels, type ProposeArgs } from "./proposals";
+import { checkPrAttested, postComment, proposal, proposeNew, readSetConfig, readWorkerProposal, ProposeError, syncLabels, type ProposeArgs } from "./proposals";
 
 const pemOf = (der: ArrayBuffer): string =>
   `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(der))).replace(/(.{64})/g, "$1\n")}\n-----END PRIVATE KEY-----\n`;
@@ -25,6 +25,9 @@ function fakeGithub(over: {
   hiddenRefs?: string[];
   hiddenOnce?: string[];
   commentStatus?: number;
+  commentBody?: string;
+  graphqlStatus?: number;
+  graphqlBody?: unknown;
   labelDeleteStatus?: number;
   labelAddStatus?: number;
   putStatus?: number;
@@ -138,9 +141,20 @@ function fakeGithub(over: {
       bodies.push(decodeURIComponent(delMatch[2]!));
       return new Response("{}", { status: over.labelDeleteStatus ?? 200 });
     }
+    if (u === "https://api.github.com/graphql" && init?.method === "POST") {
+      bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
+      return new Response(JSON.stringify(over.graphqlBody ?? { data: { node: { editor: null } } }), { status: over.graphqlStatus ?? 200 });
+    }
+    if (u.match(/\/issues\/\d+\/comments\?/) && (init?.method ?? "GET") === "GET") {
+      return new Response("[]", { status: 200 });
+    }
+    if (u.match(/\/compare\//) && (init?.method ?? "GET") === "GET") {
+      return new Response(JSON.stringify({ status: "identical", ahead_by: 0, behind_by: 0, files: [] }), { status: 200 });
+    }
     if (u.match(/\/issues\/\d+\/comments$/) && init?.method === "POST") {
       bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
-      return new Response("{}", { status: over.commentStatus ?? 201 });
+      if (over.commentBody !== undefined) return new Response(over.commentBody, { status: over.commentStatus ?? 201 });
+      return new Response(JSON.stringify({ html_url: "https://github.com/LPOregon/librecanon-sandbox/pull/7#issuecomment-1" }), { status: over.commentStatus ?? 201 });
     }
     throw new Error(`unexpected request: ${u}`);
   }) as typeof fetch;
@@ -270,14 +284,67 @@ describe("proposal", () => {
 });
 
 describe("postComment", () => {
-  it("POSTs the body to the issue comments endpoint", async () => {
+  it("POSTs the body to the issue comments endpoint and returns the receipt URL", async () => {
     const g = fakeGithub();
-    await postComment(cfg, 7, "I agree.", g.f);
+    await expect(postComment(cfg, 7, "I agree.", g.f)).resolves.toEqual({
+      url: "https://github.com/LPOregon/librecanon-sandbox/pull/7#issuecomment-1",
+    });
     expect(g.calls.at(-1)).toBe(`POST https://api.github.com/repos/${cfg.repo}/issues/7/comments`);
     expect(g.bodies.at(-1)).toEqual({ body: "I agree." });
   });
   it("throws a status-only error on refusal", async () => {
     await expect(postComment(cfg, 7, "hi", fakeGithub({ commentStatus: 403 }).f)).rejects.toThrow("post comment: 403");
+  });
+  it("throws when the 201 response is missing html_url", async () => {
+    await expect(postComment(cfg, 7, "hi", fakeGithub({ commentBody: "{}" }).f)).rejects.toThrow("post comment: missing html_url");
+  });
+  it("throws when the 201 response is invalid JSON", async () => {
+    await expect(postComment(cfg, 7, "hi", fakeGithub({ commentBody: "not json" }).f)).rejects.toThrow("post comment: unreadable receipt");
+  });
+});
+
+describe("checkPrAttested", () => {
+  it("passes without a GitHub call when the author is not a bot", async () => {
+    const g = fakeGithub();
+    await checkPrAttested(cfg, "N1", "alice", ["app-bot"], g.f);
+    expect(g.calls.some((c) => c.includes("graphql"))).toBe(false);
+  });
+  it("passes without a GitHub call when there is no author", async () => {
+    const g = fakeGithub();
+    await checkPrAttested(cfg, "N1", undefined, ["app-bot"], g.f);
+    expect(g.calls.some((c) => c.includes("graphql"))).toBe(false);
+  });
+  it("passes when nobody edited the bot PR on GitHub", async () => {
+    await checkPrAttested(cfg, "N1", "app-bot", ["app-bot"], fakeGithub().f);
+  });
+  it("passes when the last editor is another bot", async () => {
+    const g = fakeGithub({ graphqlBody: { data: { node: { editor: { login: "other-bot" } } } } });
+    await checkPrAttested(cfg, "N1", "app-bot", ["app-bot", "other-bot"], g.f);
+  });
+  it("throws 409 edited-on-github when another account edited the bot PR", async () => {
+    const g = fakeGithub({ graphqlBody: { data: { node: { editor: { login: "mallory" } } } } });
+    const err = await checkPrAttested(cfg, "N1", "app-bot", ["app-bot"], g.f).catch((e) => e);
+    expect(err).toBeInstanceOf(ProposeError);
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("edited-on-github");
+  });
+  it("throws 409 edited-on-github when the bot PR has no node id", async () => {
+    const err = await checkPrAttested(cfg, undefined, "app-bot", ["app-bot"], fakeGithub().f).catch((e) => e);
+    expect(err).toBeInstanceOf(ProposeError);
+    expect(err.status).toBe(409);
+    expect(err.code).toBe("edited-on-github");
+  });
+});
+
+describe("readWorkerProposal", () => {
+  it("reads a single proposal with the App installation token", async () => {
+    const g = fakeGithub({ sets: { lpo: { text: "v: 2\nstatuses: []\ndocuments:\n  - id: bylaws\n    file: bylaws.md\n" } } });
+    const p = await readWorkerProposal(cfg, 7, g.f);
+    expect(p?.set).toBe("lpo");
+    expect(p?.proposal.id).toBe("7");
+  });
+  it("returns null for a non-proposal PR", async () => {
+    await expect(readWorkerProposal(cfg, 7, fakeGithub({ prs: { 7: { body: "just a comment" } } }).f)).resolves.toBeNull();
   });
 });
 

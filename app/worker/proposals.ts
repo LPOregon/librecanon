@@ -2,7 +2,7 @@
 // instance-relative paths ever reach repoFetch; the set comes from the repo's
 // own config, never from the request. Failures carry a status code only.
 import { load } from "js-yaml";
-import { parseInstanceYml, rec, setBranchPrefix, str, validateSetConfigVersion } from "../src/core/read";
+import { parseInstanceYml, readProposal, rec, setBranchPrefix, str, validateSetConfigVersion, type ProposalProjection } from "../src/core/read";
 import { BLANK_SRC, bodyStart } from "../src/core/redline";
 import {
   buildProposalBody,
@@ -14,7 +14,8 @@ import {
   utf8ToB64,
   type PrSection,
 } from "../src/core/proposalRecord";
-import { repoFetch, type AppConfig } from "./githubApp";
+import { editedByOther } from "../src/core/harness";
+import { appFetch, repoFetch, type AppConfig } from "./githubApp";
 
 const RAW = { accept: "application/vnd.github.raw+json", "cache-control": "no-cache" };
 
@@ -169,7 +170,12 @@ export async function proposal(cfg: AppConfig, number: number, fetchImpl: typeof
 }
 
 /** Post a comment on an issue or pull request. */
-export async function postComment(cfg: AppConfig, number: number, text: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+export async function postComment(
+  cfg: AppConfig,
+  number: number,
+  text: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ url: string }> {
   if (!validNumber(number)) throw new Error("post comment: 400");
   const res = await repoFetch(
     cfg,
@@ -178,6 +184,63 @@ export async function postComment(cfg: AppConfig, number: number, text: string, 
     fetchImpl,
   );
   if (!res.ok) throw new Error(`post comment: ${res.status}`);
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    throw new Error("post comment: unreadable receipt");
+  }
+  const url = str(rec(body)["html_url"]);
+  if (!url) throw new Error("post comment: missing html_url");
+  return { url };
+}
+
+export async function checkPrAttested(
+  cfg: AppConfig,
+  nodeId: string | undefined,
+  authorLogin: string | undefined,
+  bots: string[],
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (!authorLogin || !bots.includes(authorLogin)) return;
+  if (!nodeId) throw new ProposeError(409, "edited-on-github");
+  const res = await appFetch(
+    cfg,
+    "https://api.github.com/graphql",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        query: "query($id:ID!){node(id:$id){...on PullRequest{editor{login}}}}",
+        variables: { id: nodeId },
+      }),
+    },
+    fetchImpl,
+  );
+  if (!res.ok) throw new Error(`graphql: ${res.status}`);
+  const payload = rec(await res.json());
+  if (Array.isArray(payload["errors"]) && payload["errors"].length > 0) throw new Error("graphql: errors");
+  const node = rec(rec(payload["data"])["node"]);
+  const editorLogin = str(rec(node["editor"])["login"]);
+  if (editedByOther(authorLogin, editorLogin, bots)) {
+    throw new ProposeError(409, "edited-on-github");
+  }
+}
+
+export async function readWorkerProposal(
+  cfg: AppConfig,
+  number: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ProposalProjection | null> {
+  if (!validNumber(number)) throw new ProposeError(400, "bad-request");
+  const [owner, name] = cfg.repo.split("/");
+  if (!owner || !name) throw new Error("GitHub App is not configured");
+  return readProposal({
+    owner,
+    name,
+    number,
+    fetchImpl: ((u: RequestInfo | URL, init?: RequestInit) => appFetch(cfg, u, init, fetchImpl)) as typeof fetch,
+  });
 }
 
 /** Mirror a status onto the `status:<id>` label: add the new one, delete the stale ones. */
