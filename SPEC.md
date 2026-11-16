@@ -44,7 +44,7 @@ the labels.
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: seven `STRICT` tables holding settings, sets, adopted documents, member fingerprints and roles, proposals, immutable numbered revisions, comments, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: ten `STRICT` tables holding settings, sets, adopted documents, member fingerprints and roles, proposals, immutable numbered revisions, comments, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
@@ -92,7 +92,7 @@ tools/verify_import.py          (to build) word-sequence check of an import agai
 app/                            the Vite + Svelte 5 app; `src/core/` is framework-free (CLAUDE.md)
 app/e2e/                        Playwright end-to-end tests
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (seven STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (ten STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -214,7 +214,7 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
   - `title`, `sections_json` (array of `{ heading, text }`), `blanks_json` (map of blank name →
     `{ label, candidates }`), `alternatives_json` (symmetric array of proposal ids), optional
     `condition_text` (one line, displayed, never evaluated), optional `origin_text` (carried-over
-    origin, §17), optional `report_number`, and optional `minority_report` (`{ for, signers }`, §17);
+    origin, §17), optional `report_number`, and optional `minority_report_json` (`{ for, signers }`, §17);
   - `changes_json`: array of `{ docId, baseSha, text }` across **one or more documents** in the set,
     where `baseSha` is the SHA-256 hex of the base document text (or parent revision text for an
     amendment) against which that revision was written.
@@ -273,13 +273,15 @@ statuses:
   roles or other flags, and it cannot authorize writes. New snapshot builds and writes require
   migrated v2 configuration; an older engine refuses v2 with the "upgrade the engine" message.
   Each existing status is classified explicitly when its configuration is migrated. This release
-  takes the 14-day wait for a data-format step of the unattended update (§15).
+  takes the 14-day waiting period for a data-format step before an operator deploys it (§15).
 - Recording a status or procedural event appends a row to the D1 `status_events` table (`event_kind`:
-  `'status'`, `'consider'`, `'return_to_drafting'`, `'withdraw'`, `'restore'`, or `'fold'`), holding
-  the `recorder_fingerprint` (server-side), attested `recorder_name`, `recorded_date`, `status_id`,
-  optional `note`, `ballot`, `tally_json` (`{ yes, no, abstain }`), `roll_json` (array of
-  `{ member, vote }` where `vote` is `yes | no | abstain | absent`), `without_objection`,
-  `as_amended`, `reconsiders_event_id` (or date), and `bound_rev`.
+  `'status'`, `'consider'`, `'return_to_drafting'`, `'withdraw'`, `'restore'`, `'fold'`, or
+  `'cycle-closed'`), holding the `recorder_fingerprint` (server-side), attested `recorder_name`,
+  `recorded_date`, `status_id`, optional `note`, `ballot`, `tally_json` (`{ yes, no, abstain }`),
+  `roll_json` (array of `{ member, vote }` where `vote` is `yes | no | abstain | absent`),
+  `without_objection`, `as_amended`, `reconsiders_event_id` (foreign key to the reconsidered
+  `status_events.id`, serialized in `Snapshot` as `Recorded.reconsiders`: the stringified target
+  event id or `recorded_date` label), and `bound_rev`.
   The `status_events` rows in order produce `statusHistory` and `considerationHistory`. The latest
   valid transition sets `proposals.status_id` and `proposals.lock_state` (`'draft'`, `'considering'`,
   or `'decided'`), subject to the decision and reconsideration rules above and below. A later
@@ -295,7 +297,7 @@ statuses:
   reports print it: "Recommended 9–3–1 · 3 Mar 2026" (yes–no–abstain; the national reports print three numbers without naming them, so this order is the
   app's own and the formatting key of every report states it), "Recommended without objection",
   "Recommended as amended 11–2–0". `without_objection` records unanimous consent and excludes `tally`
-  and `roll` (a marker with both is treated as `without_objection` unset). `as_amended` is set by the
+  and `roll` (a status event with both is treated as `without_objection` unset). `as_amended` is set by the
   app when the proposal has folded amendments at the time of the decision; the recorder can clear it.
 - **Voting and quorum guidance** (decided 2026-11-14). Committee recommendation requirements,
   committee quorum and convention adoption requirements are separate, explicitly labelled rules.
@@ -371,8 +373,8 @@ statuses:
   business; the chair records what happened. Restoration never bypasses a remaining consideration or
   decision lock.
 - **A withdrawn proposal can be restored** by its author or the chair while its cycle is open: the
-  Worker clears `withdrawn = 0`, appends a `'restore'` event, and returns it with the status and
-  lock state it had. Its history shows both events.
+  Worker sets `proposals.state = 'open'`, appends a `'restore'` event, and returns it with the
+  status and lock state it had. Its history shows both events.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in D1 `members` / `member_roles` (§10) when the instance has one, else they are
   typed. When a roll is present the tally is computed from it (`absent` counts toward none of the
@@ -412,8 +414,8 @@ statuses:
   parent proposal atomically cascades withdrawal to its open un-adopted child amendments in the same
   D1 transaction (stated clearly in the confirmation sheet: *"and its amendments go with it"*), and
   `closeSelection` excludes any proposal with a withdrawn ancestor as defense-in-depth. Proposals
-  closed at cycle close (`cycle-closed`, shown in the past cycle's view, not the Withdrawn filter)
-  and folded amendments are not withdrawn. Withdrawn overrides the status label for display and
+  closed at cycle close (`proposals.state = 'cycle-closed'`, shown in the past cycle's view, not the
+  Withdrawn filter) and folded amendments (`proposals.state = 'folded'`) are not withdrawn. Withdrawn overrides the status label for display and
   selection: the proposal appears only under the Withdrawn filter (not All, not its prior status),
   cannot be selected in Combine (drops out of a shared-link selection with a "#x was withdrawn"
   notice), and never shows conflicts with other proposals. Its page stays reachable by direct link
@@ -600,7 +602,7 @@ the document's `title`, with **Swap order** offered only when selection order br
 
 ## 7. Data flow
 
-### Snapshot (`GET /api/snapshot`)
+### Snapshot (`GET /api/snapshot`), editions (`GET /api/editions/<set>/<slug>`) & version (`GET /api/version`)
 
 `GET /api/snapshot` builds the `Snapshot` JSON from D1: sentence edits and rebase status are
 derived from each document's adopted text vs each proposal's `changes_json` with the shared
@@ -609,13 +611,20 @@ the snapshot's `revision`, so readers never see a stale build and never wait on 
 
 - On `private` (or unset/unknown, which fails closed to `private`): requires a valid Access JWT
   plus a current D1 membership lookup, and answers `Cache-Control: private, no-store`.
-- On `public` or `redacted`: open to anonymous viewers. `redacted` strips structured identity
-  server-side — proposal authors, commenters, status recorders, minority signers and roll-call
-  voters — before serialization. Both are cached in Cloudflare's edge `caches.default` keyed by
-  `(visibility, data_version)`, so public readers consume **zero D1 row reads** between writes.
-- A static `data/snapshot.json` is retained only for offline, demo and published-archive
-  builds, never for live data (§10).
-
+- On `public` or `redacted`: open to anonymous viewers (Cloudflare Access must not gate
+  `GET /api/snapshot`, `GET /api/editions/*` or `GET /api/version`; §10, §15). `redacted` strips
+  structured identity server-side — proposal authors, commenters, status recorders, minority signers
+  and roll-call voters — before serialization. Both are cached in Cloudflare's edge `caches.default`
+  keyed by `(visibility, data_version)`, so public readers consume **zero D1 row reads** between
+  writes.
+- `GET /api/editions/<set>/<slug>` serves a frozen published edition (`editions.snapshot_json`, §18)
+  under the exact same visibility, `redacted` stripping and `(visibility, data_version)` edge-cache
+  rules as `GET /api/snapshot`.
+- `GET /api/version` returns the running engine version and format versions (`v` for snapshot, set
+  config, backup archive and edition records; §15, Format versions) with `Cache-Control: no-store`
+  so open tabs can detect engine or schema updates before writing.
+- Static `data/snapshot.json` and `data/version.json` files are retained only for offline, demo and
+  published-archive builds, never for live data (§10).
 Shape (per set):
 
 ```ts
@@ -701,7 +710,7 @@ type Recorded = {
   date?: string; by?: string; note?: string;
   tally?: { yes: number; no: number; abstain: number }; ballot?: string;
   roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
-  withoutObjection?: boolean; asAmended?: boolean; reconsiders?: string;   // §5
+  withoutObjection?: boolean; asAmended?: boolean; reconsiders?: string;   // stringified target status_events.id (or recorded_date label) from reconsiders_event_id (§5)
   boundRev?: number;               // immutable proposal_revisions.rev bound by this decision/consideration (§5)
   wording?: {
     boundRev: number;
@@ -724,43 +733,46 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds seven `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds ten `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
-   `easter_eggs` (`1 | 0`), `min_minority_signers` (`INTEGER`), `data_version` (`INTEGER`, bumped on
-   every write to key `/api/snapshot` edge caching and `Snapshot.revision`), `updated_at`.
+   `easter_eggs` (`1 | 0`), `min_minority_signers` (`INTEGER`), `organization_json` (name, short
+   name, public URL; §15), `branding_json` (optional title, accent colour, logo; §15),
+   `minority_report_json` (`{ allowed, minSigners, basis }`; §5, §15), `data_version` (`INTEGER`,
+   bumped on every write to key `/api/snapshot` and `/api/editions/*` edge caching and
+   `Snapshot.revision`), `updated_at`.
 2. **`sets`**: `id TEXT PRIMARY KEY`, `sort_order`, `config_json` (validated v2 `SetConfig`), `updated_at`.
 3. **`documents`**: `PRIMARY KEY (set_id, id)`, `sort_order`, `title`, `kind`, `source`, `adopted`,
    `amendment_rules_json`, `default_rule_json`, `text` (adopted canonical Markdown, one sentence per
    line), `sha` (SHA-256 hex of `text`, used for edit and rebase base checks).
-4. **`members` & `member_roles`**:
-   - `members`: `fingerprint TEXT PRIMARY KEY` (64-char hex HMAC-SHA-256 of lower-cased email under
-     `env.FINGERPRINT_KEY`; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
-     §10), `admin` (`0 | 1`), `created_at`.
-   - `member_roles`: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'commenter'`;
-     `'commenter'` covers `alternate` / `nonvoting`, §10).
-5. **`proposals` & `proposal_revisions`**:
-   - `proposals`: `PRIMARY KEY (set_id, id)`, `number INTEGER NOT NULL UNIQUE`, `cycle`, `parent_id`,
-     `proposer_fingerprint`, `proposer_name`, `status_id`, `withdrawn` (`0 | 1`), `lock_state`
-     (`'draft' | 'considering' | 'decided'`), `current_rev`, `created_at`, `updated_at`.
-   - `proposal_revisions`: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
-     `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'rebase' | 'fold' | 'seed'`),
-     `title`, `sections_json`, `blanks_json`, `alternatives_json`, `condition_text`, `origin_text`,
-     `changes_json` (array of `{ docId, baseSha, text }` across one or more documents), `created_at`.
-6. **`comments` & `status_events`**:
-   - `comments`: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
-     `author_fingerprint`, `author_name`, `quote` (nullable, verbatim with newlines), `body`
-     (verbatim), `created_at`.
-   - `status_events`: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
-     `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'withdraw' | 'restore' | 'fold'`),
-     `bound_rev` (populated whenever `decided = true` or `event_kind = 'consider'`),
-     `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
-     `roll_json`, `without_objection`, `as_amended`, `reconsiders_event_id`, `created_at`.
-7. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
-   (`'draft' | 'final' | 'supplement'`), `published_by_name`, `published_at`, `snapshot_json`
-   (frozen set state + Report/Notice/optional Composite metadata and omission reason, §18).
-
+4. **`members`**: `fingerprint TEXT PRIMARY KEY` (64-char hex HMAC-SHA-256 of lower-cased email under
+   `env.FINGERPRINT_KEY`; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
+   §10), `admin` (`0 | 1`), `created_at`.
+5. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
+6. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER NOT NULL UNIQUE`, `cycle`, `parent_id`,
+   `proposer_fingerprint`, `proposer_name`, `status_id`, `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`
+   (projected as `state: "closed"` for `'cycle-closed'` and `state: "closed", folded: true` for
+   `'folded'` in `Snapshot`), `lock_state` (`'draft' | 'considering' | 'decided'`), `current_rev`,
+   `created_at`, `updated_at`.
+7. **`proposal_revisions`**: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
+   `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'rebase' | 'fold' | 'seed'`),
+   `title`, `sections_json`, `blanks_json`, `alternatives_json`, `condition_text`, `origin_text`,
+   `report_number`, `minority_report_json` (`{ for, signers }`), `changes_json` (array of
+   `{ docId, baseSha, text }` across one or more documents), `created_at`.
+8. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
+   `author_fingerprint`, `author_name`, `quote` (nullable, verbatim with newlines), `body`
+   (verbatim), `created_at`.
+9. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
+   `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed'`),
+   `bound_rev` (populated whenever `decided = true` or `event_kind = 'consider'`),
+   `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
+   `roll_json`, `without_objection`, `as_amended`, `reconsiders_event_id` (foreign key to the
+   reconsidered `status_events.id`, serialized as string `Recorded.reconsiders` in `Snapshot`),
+   `created_at`.
+10. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
+    (`'draft' | 'final' | 'supplement'`), `published_by_name`, `published_at`, `snapshot_json`
+    (frozen set state + Report/Notice/optional Composite metadata and omission reason, §18).
 ### Immediate read-after-write consistency & portable backups
 
 Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,rebase,fold,withdraw}`,
@@ -1060,19 +1072,20 @@ There is no second mode and no member path around the Worker.
 
 - **Where it runs.** The site is a single Cloudflare Worker serving static assets and `/api/*`
   against its D1 database (§7, §15); every other path is a static file and runs no code.
-- **Private data is never a static file.** Live snapshots and API responses are served by the
-  Worker: on a `private` instance only after the same sign-in check as writes (below) plus a
+- **Private data is never a static file.** Live snapshots, editions and API responses are served by
+  the Worker: on a `private` instance only after the same sign-in check as writes (below) plus a
   current D1 membership lookup, with `Cache-Control: private, no-store`. On `public` and
-  `redacted` instances the snapshot is open and edge-cached (§7), since there is nothing to
-  protect. A static `data/snapshot.json` exists only for offline, demo and published-archive
-  builds — never for live private data.
+  `redacted` instances `GET /api/snapshot`, `GET /api/editions/*` and `GET /api/version` are open
+  (not gated by Cloudflare Access, §15) and snapshot/edition reads are edge-cached (§7), since there
+  is nothing to protect. Static `data/snapshot.json` and `data/version.json` files exist only for
+  offline, demo and published-archive builds — never for live private data.
 - **Sign-in.** A member signs in through Cloudflare Access with a code emailed to them; no
-  password and no other account. The Worker validates the Access token on every API request
+  password and no other account. The Worker validates the Access token on every protected API request
   (signature against the team's published keys, a fixed algorithm, the application's audience
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: seven tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: ten tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -1222,13 +1235,12 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
 - **Revision rows are the record, not proof of intent.** An editor-name field says whom the
   Worker authenticated, not what a human meant; privileged Cloudflare operators can rewrite D1
   (§20).
-- **Authorship** (decided 2026-11-12). Edit is the author's, and restore the author's or
-  the chair's (§5), so the Worker must know who the author is. A display name cannot say: the chair
-  may rename a member, and names are not unique. Each proposal stores its author's fingerprint
-  (server-side, never rendered), and the Worker treats
-  as the author only a caller whose fingerprint equals it. A member whose email changes gets a new
-  fingerprint and loses authorship; the chair may withdraw and restore any proposal of their set on
-  the author's behalf.
+- **Authorship** (decided 2026-11-12). Edit is the author's, and withdraw and restore are the
+  author's or the chair's (§5), so the Worker must know who the author is. A display name cannot
+  say: the chair may rename a member, and names are not unique. Each proposal stores its author's
+  fingerprint (server-side, never rendered), and the Worker treats as the author only a caller whose
+  fingerprint equals it. A member whose email changes gets a new fingerprint and loses authorship;
+  the chair may withdraw and restore any proposal of their set on the author's behalf.
 
 ### General
 
@@ -1252,20 +1264,22 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
 - **New term** (Admin, after the convention; §19), in order, each step confirmed:
   1. import the officially published text as the new adopted text, or confirm that nothing changed;
   2. optionally mark outcomes with ordinary statuses;
-  3. carry forward the unfinished proposals, or close them (`cycle-closed`);
-  4. withdraw the closed proposals (their revision history and editions stay in D1);
-  5. build the **cycle archive** (below) with the 1-click Admin export, and store the file
+  3. carry forward the unfinished proposals, or close them (`proposals.state = 'cycle-closed'`,
+     recording a `'cycle-closed'` event); closed proposals are **not** marked `withdrawn`, so they
+     stay out of the `Withdrawn` filter and remain visible in the past cycle's view while all
+     revisions and editions stay intact in D1 (§5);
+  4. build the **cycle archive** (below) with the 1-click Admin export, and store the file
      outside Cloudflare;
-  6. clear the set's roles in the D1 members tables, which also removes sign-in for anyone with no
+  5. clear the set's roles in the D1 members tables, which also removes sign-in for anyone with no
      other role;
-  7. confirm the engine is current (the Admin page reports the running release, §15);
-  8. set the new cycle and convention date, and re-confirm the organization's rules that may
+  6. confirm the engine is current (the Admin page reports the running release, §15);
+  7. set the new cycle and convention date, and re-confirm the organization's rules that may
      have changed, each shown with its current value and basis: the minority-report minimum
      (§5), committee recommendation/quorum guidance (`committee_rules`) and convention adoption
      thresholds (`amendment_rules` / `default_rule`, §15);
-  9. assign the new chair, who adds the members; seed if there is an outside document (§12).
+  8. assign the new chair, who adds the members; seed if there is an outside document (§12).
 
-  An admin can do step 6 alone at any time to stop writing, for example at adjournment.
+  An admin can do step 5 alone at any time to stop writing, for example at adjournment.
 - **Cycle archive:** one portable archive per cycle — the Admin export `.json`
   (`librecanon-backup-v1`) plus the rendered edition files — containing every edition, each
   proposal's final text, metadata, history and discussion (as Markdown), the roster as it stood,
@@ -1409,8 +1423,9 @@ blank `[[X]]` with candidate "10".
   `none`, unknown key, bad signature, altered payload, wrong issuer, wrong audience, expired, no
   email, missing configuration); role checks per operation and per set (an `alternate` may only
   comment; a `member` cannot record a reserved status; a status that does not apply to the proposal's kind, or
-on a proposal that is withdrawn or closed, is refused; edit is refused to a caller whose fingerprint is not
-the proposal's author id (a chair may withdraw and restore any of their set);
+on a proposal that is withdrawn or closed, is refused; edit is refused to any caller whose
+fingerprint is not the proposal's author fingerprint, and withdraw and restore are refused to any
+caller who is neither the proposal's author fingerprint nor the set's chair;
 a chair cannot change another set, assign
   a chair or grant admin); the email fingerprint (same email in any letter case matches, another
   key does not); a write naming a document outside the set is refused; a request without a
@@ -1486,8 +1501,7 @@ a chair cannot change another set, assign
 
 Logins for viewers on a `public` instance; real-time co-editing; automatic renumbering of sections; floor-procedure
 ordering (secondary before primary, perfecting before substituting) for the convention
-itself; fork-based proposals; narrated (voice-over) videos — clips are captioned only.
-
+itself; narrated (voice-over) videos — clips are captioned only.
 ## 15. Other organizations: engine and instances
 
 ### Split
@@ -1534,18 +1548,21 @@ writes chooses the engine version.
   that reaches the Worker: `workers.dev`, any custom domain, and preview URLs (which
   `wrangler.toml` turns off). The Worker also checks the sign-in itself before serving the
   snapshot or any API response (§7, §10), so a hostname Access misses exposes the app's code but
-  not the committee's records. The operator deploys a verified engine release build;
-  `wrangler deploy` is the last step.
-- There is no cron worker, no dispatch, and no GitHub Actions: reads are live D1 queries with
-  edge-cached public snapshots (§7), publishing renders in-app (§18), and backups are 1-click
-  Admin downloads (§11).
+  not the committee's records. The operator deploys a verified engine release build (`wrangler deploy`
+  from the terminal, or automated via `.github/workflows/deploy.yml` on `push` to `main` using a
+  scoped `CLOUDFLARE_API_TOKEN`; §20).
+- There is no cron worker, no dispatch trigger, and no PR-event or comment-event GitHub Actions
+  workflow: reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
+  in-app (§18), and backups are 1-click Admin downloads (§11). The only GitHub Actions workflow is
+  `.github/workflows/deploy.yml` (`push` to `main` and `workflow_dispatch` to run checks and deploy
+  the Worker).
 
 Provisioning (all in the Cloudflare dashboard, none in git): a Cloudflare account used for
 nothing else (§20); the D1 database (`wrangler d1 create` plus `app/worker/schema.sql`); the
 site Worker's secrets (§10: `FINGERPRINT_KEY`, Access JWT settings); one Cloudflare Access
 application and committee policy per instance, which the Worker keeps in step with the D1 members
-tables; and a deploy credential for `wrangler deploy`.
-
+tables; and a deploy credential (`CLOUDFLARE_API_TOKEN` for `wrangler deploy` / `deploy.yml` on
+`push` to `main`).
 There is no template repository: `SETUP.md` plus a release build give an organization everything
 (Instance setup, below).
 
@@ -1590,13 +1607,14 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 
 Setup asks it once (`SETUP.md`) and writes the answer to `instance_settings`. On a
 `private` instance the Access application covers the whole site. On a `public`
-or `redacted` one it covers only `/api/*`, so anyone reads and a member is asked
-to sign in when they first act.
+or `redacted` one, Access must **not** gate `GET /api/snapshot`, `GET /api/editions/*`, or
+`GET /api/version` (either bypass those three read paths in Access or scope Access to
+`/api/whoami`, `/api/session`, `/api/admin/*`, and write routes), while the Worker still enforces
+visibility independently, so anyone reads and a member is asked to sign in only when they act.
 
 Direction matters, and setup says so verbatim: *"Start private — you can
-open up later. The reverse is not true: once proposals are public, mirrors,
-forks and search caches keep them public."*
-
+open up later. The reverse is not true: once proposals are public, mirrors
+and search caches keep them public."*
 - A dev instance holds seed and fixture data only, never a real
   committee's proposals.
 - Changing `public` → `private` later is allowed like any config change, but
@@ -1633,6 +1651,7 @@ one-time jobs of setup: the account, the Access application and the secrets.
 - **Import without local tools:** Admin › Import accepts pasted text or a `.md`/`.txt` file for one document of the set,
   runs the same heading and sentence rules in the browser, and shows a word-count check
   against the pasted source before committing. PDF import in the browser (pdf.js) is v2;
+  `tools/bylaws2md.py` remains for CLI `pdftotext` imports (§4).
 - **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and writes the
   proposals to D1 for an admin — one atomic transaction per seed, with `parent:` amendments
   supported — after the same exactly-once check.
@@ -1659,15 +1678,16 @@ backup archive format, and the edition records (§18). The app reports the engin
   migrated; explain that migration is required rather than asking the member to reload indefinitely.
   For the decision-meaning migration, writes require every set's config to be v2 and fail with
   migration guidance for legacy or mixed configs; the deployed data remains available.
-- **Stale tabs do not write.** The app fetches version info (no cache) when the tab regains
-  focus and before every write. If the deployed engine version or any `v` differs from what
-  the tab was built with, it shows the reload banner and blocks saving until the user reloads.
-  Every write also carries its `expectedRev`, so a tab that missed a newer revision gets a `409`
-  that preserves its draft (§7, §9).
+- **Stale tabs do not write.** The app fetches `GET /api/version` (`Cache-Control: no-store`, with
+  `data/version.json` as the static demo fallback; §7) when the tab regains focus and before every
+  write. If the deployed engine version or any `v` differs from what the tab was built with, it
+  shows the reload banner and blocks saving until the user reloads. Every write also carries its
+  `expectedRev`, so a tab that missed a newer revision gets a `409` that preserves its draft (§7,
+  §9).
 - **Revisions are append-only.** A writer never rewrites a past revision; a new revision or event
   row supersedes, never edits. A stale `expectedRev` refuses with `409` ("Reload to edit this proposal"),
   never by silently dropping the other tab's fields.
-- **Data ahead of the engine.** If the version info is unchanged and a config's `v` is still higher
+- **Data ahead of the engine.** If `GET /api/version` is unchanged and a config's `v` is still higher
   than the app knows, the data was written for a newer engine than the one deployed.
   The message names the config, both versions and the fix: deploy the newer engine.
 - **One unreadable proposal must not break the site.** A proposal whose latest revision fails
@@ -1675,9 +1695,8 @@ backup archive format, and the edition records (§18). The app reports the engin
   Combine until fixed. The rest of the site works.
 - **Config validation is a save-time check.** A set config failing
   validation (including a `v` too new for the deployed engine) refuses the Admin save with the
-  reason. The previous config stays in force, and the message names the file,
+  reason. The previous config stays in force, and the message names the setting or table,
   both versions and the fix.
-
 ### Several sets in one instance
 
 An instance may hold several sets (`lpo-bylaws`, `lpo-platform`), for example a bylaws
@@ -1750,12 +1769,10 @@ national fixture. A dev database holds fixture data only, never a real committee
 - **Seeding and scenarios.** Admin › Seed with the seed YAML (§12); `tools/check_seed.py`
   validates the fixtures the dev database loads.
 - **Reset** (to build). Wipe the dev D1 and re-seed from fixtures.
-
-**State (2026-11-15).** The dev instance serves the real `GET /api/snapshot` and `/api/*`
-writes from its D1: 24 proposals across the two sets, including amendments that are behind
-their parent in all three ways. Writes there go through the real Access sign-in and role checks;
-the sign-in, write and snapshot path is exercised end to end, not mocked.
-
+- **End-to-end verification target** (to build). The dev instance will serve `GET /api/snapshot`
+  and `/api/*` writes from its D1 across all 24 seeded proposals in the two sets (including
+  amendments behind their parent in all three ways), exercising the real Access sign-in, role checks,
+  write and snapshot path end to end without mocks (§13).
 
 ### Licensing
 
@@ -1993,11 +2010,14 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   time (status, date, recorder, tally, roll call, ballot). Rendering reads these frozen copies,
   never live proposals, so later edits cannot change a published edition. Refuses while any
   package proposal is behind (§5, committed text only).
-- **Frozen output:** the Report, Notice and any included Composite render in-app from the frozen
-  edition, with a print stylesheet for browser print-to-PDF and Markdown / plain-text downloads
-  built from the same frozen text. Editions are included in the portable Admin export archives
-  (§11), so the record does not depend on one Cloudflare account surviving. An edition never
-  changes even if proposals are later edited or rebased.
+- **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
+  from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
+  `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
+  any included Composite render in-app from that frozen edition, with a print stylesheet for browser
+  print-to-PDF and Markdown / plain-text downloads built from the same frozen text. Editions are
+  included in the portable Admin export archives (§11), so the record does not depend on one
+  Cloudflare account surviving. An edition never changes even if proposals are later edited or
+  rebased.
   The frozen decision inputs include each decision's `bound_rev` and blank data (§5),
   even when a later approved amendment means the report's current wording differs from the wording
   of an earlier vote. Publication and cycle archives retain the material those decisions reference.
@@ -2221,12 +2241,14 @@ the documented bounds; it cannot retract downloaded records or previously public
   (`proposal_revisions` and `status_events` are never updated in place) and why portable
   archives (§11) matter: an independently retained export is the record the system cannot
   subsequently alter.
-- **Deploy credentials reach the Worker itself.** Whoever can deploy the site Worker can run any
-  code as it, and that code can read every Worker secret: the fingerprint key and the
-  Access-policies token. Scope deploy credentials to the instance's own Workers with an expiry
-  (≤ 1 year), install from the lockfile (`npm ci`), and keep Cloudflare write access with the
-  operators; committee people never get it. The admin's configuration change cannot alter secrets,
-  and no API operation selects executable code.
+- **Deploy credentials reach the Worker itself.** Whoever can deploy the site Worker (via
+  `wrangler deploy` or `.github/workflows/deploy.yml` on `push` to `main` using
+  `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
+  fingerprint key and the Access-policies token. Scope `CLOUDFLARE_API_TOKEN` to the instance's own
+  Workers with an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep Cloudflare and
+  GitHub write access restricted to the operators (or place `CLOUDFLARE_API_TOKEN` in a `main`-only
+  GitHub Deployment Environment on a public repo); committee people never get it. The admin's
+  configuration change cannot alter secrets, and no API operation selects executable code.
 - A chair can add or remove members of their own set and record decisions; the members history and
   the status history show each act.
 - Editions freeze their inputs at publish time (§18); normal app operations never rewrite one.
@@ -2295,7 +2317,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   the instance, and floor changes are not traced in the tool.
 - **The Worker holds a Cloudflare token for Access policies**, so that a chair can add and remove
   members. It reaches every Access policy in its Cloudflare account. Accepted because the account
-  in use holds nothing but this project (the site and its sandbox); keep the account for
+  in use holds nothing but this project (the site and its dev instance); keep the account for
   LibreCanon alone.
 - **The Cloudflare account is personal, single-owner.** The first deployment runs on the
   operator's own Cloudflare account, which breaks the succession rule of §11 for the hosting
@@ -2304,10 +2326,13 @@ the documented bounds; it cannot retract downloaded records or previously public
   site Worker and its secrets (the fingerprint key, the Access-policies token), the D1 database,
   the Access application and policy, and the deploy credential. The fingerprint key must move unchanged, or the members' emails are
   re-entered (§10).
-- **Deploy access controls the Worker** (Tampering, above). Accepted
-  because deploy access stays with the operators, who can already rewrite D1; committee people
-  never get it. Deploy credentials cover only the instance's own Workers and expire within a
-  year. Revisit if anyone who is not an operator gains it.
+- **Deploy access controls the Worker** (Tampering, above). When automated `push`-to-`main`
+  deployment via `.github/workflows/deploy.yml` (`CLOUDFLARE_API_TOKEN`) is used, GitHub write
+  access on that repository also reaches the Worker. Accepted because GitHub write access stays
+  restricted to the operators on a private repo (or `CLOUDFLARE_API_TOKEN` is held in a `main`-only
+  Deployment Environment on a public repo), who can already rewrite D1; committee people never get
+  it. Deploy credentials cover only the instance's own Workers and expire within a year. Revisit if
+  anyone who is not an operator gains write access.
 - **The Cloudflare account carries a phishing-resistant second factor** (passkey or hardware
   key): it controls everything, so this is the cheapest real protection here.
 - **The emailed code is the only sign-in factor** (Spoofing, above): accepted, since members are

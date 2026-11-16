@@ -39,7 +39,7 @@ Because this change touches documentation authorities, storage plumbing, and UI 
 
 ## 3. Data Model (Cloudflare D1 SQLite)
 
-One D1 database (`env.DB`) per deployed LibreCanon instance holds seven tables (`STRICT`, `FOREIGN KEY` enforcement enabled):
+One D1 database (`env.DB`) per deployed LibreCanon instance holds ten tables (`STRICT`, `FOREIGN KEY` enforcement enabled):
 
 ### 3.1 `instance_settings` (singleton row `id = 1`)
 | Column | Type | Purpose |
@@ -47,7 +47,9 @@ One D1 database (`env.DB`) per deployed LibreCanon instance holds seven tables (
 | `id` | `INTEGER PRIMARY KEY CHECK (id = 1)` | Singleton guard |
 | `visibility` | `TEXT NOT NULL DEFAULT 'private'` | `'private'`, `'public'`, or `'redacted'` |
 | `easter_eggs` | `INTEGER NOT NULL DEFAULT 1` | `1` or `0` |
-| `min_minority_signers` | `INTEGER NOT NULL DEFAULT 1` | Instance default for minority reports |
+| `organization_json` | `TEXT` | Optional `{ name, short, url }` |
+| `branding_json` | `TEXT` | Optional `{ title, accent, logo }` |
+| `minority_report_json` | `TEXT NOT NULL DEFAULT '{"allowed":true,"minSigners":1,"basis":"RONR"}'` | Instance minority-report rule (`allowed`, `minSigners`, `basis`) |
 | `data_version` | `INTEGER NOT NULL DEFAULT 1` | Incremented on every write; keys `/api/snapshot` cache & `ETag` |
 | `updated_at` | `TEXT NOT NULL` | ISO-8601 UTC timestamp |
 
@@ -57,23 +59,23 @@ One D1 database (`env.DB`) per deployed LibreCanon instance holds seven tables (
 
 ### 3.3 `members` & `member_roles`
 - **`members`:** `fingerprint TEXT PRIMARY KEY` (64-char hex HMAC-SHA-256 of normalized email under `env.FINGERPRINT_KEY` — **raw email is never stored in D1**), `name TEXT NOT NULL` (validated by hardened `isSafeName` rejecting `<`, `>`, control chars, and `\u2028`/`\u2029`), `admin INTEGER NOT NULL DEFAULT 0`, `created_at TEXT NOT NULL`.
-- **`member_roles`:** `(fingerprint TEXT, set_id TEXT, PRIMARY KEY (fingerprint, set_id))`, `role TEXT NOT NULL CHECK (role IN ('chair', 'member', 'commenter'))`.
+- **`member_roles`:** `(fingerprint TEXT, set_id TEXT, PRIMARY KEY (fingerprint, set_id))`, `role TEXT NOT NULL CHECK (role IN ('chair', 'member', 'alternate', 'nonvoting'))` (matching `app/src/core/members.ts` and `session.ts`).
 
 ### 3.4 `proposals` & `proposal_revisions`
 - **`proposals`:**
   - `(set_id TEXT, id TEXT, PRIMARY KEY (set_id, id))` — `id` is permanent per `(set_id, cycle)` (`A`..`Z`, `AA`.. allocated atomically inside SQL for new proposals; `1a` / `<parent>.a<N>` for amendments; free-form preserved IDs such as `5-alt` on seed import).
   - `number INTEGER NOT NULL UNIQUE` — monotonic integer per instance for stable compact API routes.
   - `cycle TEXT NOT NULL`, `parent_id TEXT` (`FOREIGN KEY (set_id, parent_id)`), `proposer_fingerprint TEXT`, `proposer_name TEXT NOT NULL` (`'Seed import'` or attested member name).
-  - `status_id TEXT NOT NULL`, `withdrawn INTEGER NOT NULL DEFAULT 0`, `lock_state TEXT NOT NULL DEFAULT 'draft' CHECK (lock_state IN ('draft', 'considering', 'decided'))`, `current_rev INTEGER NOT NULL`, `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL`.
+  - `status_id TEXT NOT NULL`, `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`, `lock_state TEXT NOT NULL DEFAULT 'draft' CHECK (lock_state IN ('draft', 'considering', 'decided'))`, `current_rev INTEGER NOT NULL`, `created_at TEXT NOT NULL`, `updated_at TEXT NOT NULL`.
 - **`proposal_revisions`:**
   - `(set_id TEXT, proposal_id TEXT, rev INTEGER, PRIMARY KEY (set_id, proposal_id, rev))` — append-only immutable revision log (`rev = 1, 2, ...`).
-  - `editor_fingerprint TEXT`, `editor_name TEXT NOT NULL`, `reason TEXT NOT NULL` (`'create'`, `'edit'`, `'rebase'`, `'fold'`, `'seed'`), `title TEXT NOT NULL`, `sections_json TEXT NOT NULL`, `blanks_json TEXT NOT NULL`, `alternatives_json TEXT NOT NULL`, `condition_text TEXT`, `origin_text TEXT`.
+  - `editor_fingerprint TEXT`, `editor_name TEXT NOT NULL`, `reason TEXT NOT NULL` (`'create'`, `'edit'`, `'rebase'`, `'fold'`, `'seed'`), `title TEXT NOT NULL`, `sections_json TEXT NOT NULL`, `blanks_json TEXT NOT NULL`, `alternatives_json TEXT NOT NULL`, `report_number TEXT`, `minority_report_json TEXT`, `condition_text TEXT`, `origin_text TEXT`.
   - `changes_json TEXT NOT NULL` — array of `{ docId, baseSha, text }` across **one or more documents** (natively supporting coordinated multi-document proposals).
   - `created_at TEXT NOT NULL`.
 
 ### 3.5 `comments`, `status_events`, & `editions`
 - **`comments`:** `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id TEXT NOT NULL`, `proposal_id TEXT NOT NULL`, `author_fingerprint TEXT`, `author_name TEXT NOT NULL`, `quote TEXT` (nullable; stored verbatim with newlines intact), `body TEXT NOT NULL` (stored verbatim), `created_at TEXT NOT NULL`.
-- **`status_events`:** `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id TEXT NOT NULL`, `proposal_id TEXT NOT NULL`, `status_id TEXT NOT NULL`, `event_kind TEXT NOT NULL DEFAULT 'status'` (`'status'`, `'consider'`, `'return_to_drafting'`, `'withdraw'`, `'restore'`, `'fold'`), `bound_rev INTEGER` (populated whenever `decided = true` or `event_kind = 'consider'`, permanently binding the exact `proposal_revisions.rev` across all affected documents and blanks), `recorder_fingerprint TEXT`, `recorder_name TEXT NOT NULL`, `recorded_date TEXT`, `note TEXT`, `ballot TEXT`, `tally_json TEXT`, `roll_json TEXT`, `without_objection INTEGER NOT NULL DEFAULT 0`, `as_amended INTEGER NOT NULL DEFAULT 0`, `reconsiders_event_id INTEGER`, `created_at TEXT NOT NULL`.
+- **`status_events`:** `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id TEXT NOT NULL`, `proposal_id TEXT NOT NULL`, `status_id TEXT NOT NULL`, `event_kind TEXT NOT NULL DEFAULT 'status'` (`'status'`, `'consider'`, `'return_to_drafting'`, `'withdraw'`, `'restore'`, `'fold'`, `'cycle-closed'`), `bound_rev INTEGER` (populated whenever `decided = true` or `event_kind = 'consider'`, permanently binding the exact `proposal_revisions.rev` across all affected documents and blanks), `recorder_fingerprint TEXT`, `recorder_name TEXT NOT NULL`, `recorded_date TEXT`, `note TEXT`, `ballot TEXT`, `tally_json TEXT`, `roll_json TEXT`, `without_objection INTEGER NOT NULL DEFAULT 0`, `as_amended INTEGER NOT NULL DEFAULT 0`, `reconsiders_event_id INTEGER`, `created_at TEXT NOT NULL`.
 - **`editions`:** `(set_id TEXT, slug TEXT, PRIMARY KEY (set_id, slug))`, `title TEXT NOT NULL`, `designation TEXT NOT NULL CHECK (designation IN ('draft', 'final', 'supplement'))`, `published_by_name TEXT NOT NULL`, `published_at TEXT NOT NULL`, `snapshot_json TEXT NOT NULL` (frozen `SetSnap` + Report/Notice/optional Composite metadata and omission reason).
 
 ---
@@ -91,10 +93,10 @@ One Cloudflare Worker serves static frontend assets (`env.ASSETS`) and `/api/*` 
 - **Reads:**
   - `GET /api/snapshot`: Builds the `Snapshot` JSON from D1 (deriving sentence edits and rebase status from `documents.text` vs. `proposal_revisions.changes_json` using the shared pure `core/merge` functions).
     - On `private` (or unset/unknown) visibility: requires valid Access JWT + current `members` lookup; returns `Cache-Control: private, no-store`.
-    - On `public` or `redacted` visibility: open to anonymous viewers; `redacted` strips structured identity fields (`proposer`, `comments[].by`, `statusHistory[].by`, `roll` voter names) before serialization; cached in Cloudflare's edge `caches.default` keyed by `(visibility, data_version)` so public readers consume **zero D1 row reads** between edits.
-  - `GET /api/editions/<set>/<slug>`: Serves frozen published editions under the same visibility rules.
-  - `GET /api/whoami` & `GET /api/session`: Unchanged caller identity & role projection for in-place sign-in.
-  - Static offline/demo fallback: When deployed as a pure static preview (no `/api/snapshot` or static demo flag), the client falls back to `data/snapshot.json` built by `tools/check_seed.py` / local builder.
+    - On `public` or `redacted` visibility: open to anonymous viewers (Cloudflare Access policy bypasses `/api/snapshot`, `/api/editions/*`, and `/api/version` or scopes Access only to `/api/whoami`, `/api/session`, `/api/admin/*`, and write routes so anonymous viewers are never redirected to login); `redacted` strips structured identity fields (`proposer`, `comments[].by`, `statusHistory[].by`, `minorityReport.signers`, `roll` voter names) before serialization; cached in Cloudflare's edge `caches.default` keyed by `(visibility, data_version)` so public readers consume **zero D1 row reads** between edits.
+  - `GET /api/editions/<set>/<slug>`: Serves frozen published editions under the same visibility and edge-cache rules.
+  - `GET /api/version`: Returns `{ engine, formats }` with `Cache-Control: no-store` for stale-tab reload/migration detection (`data/version.json` fallback on static demo builds).
+  - `GET /api/whoami` & `GET /api/session`: Unchanged caller identity & role projection for in-place sign-in (`push`-to-`main` GitHub Actions `wrangler deploy` using `CLOUDFLARE_API_TOKEN` remains supported for deploying the Worker).
 - **Member / Chair Writes (POST/PUT/DELETE JSON with exact same-origin `Origin` check):**
   - `POST /api/propose`: Creates single- or multi-document proposal or amendment in one `db.batch(...)` transaction; verifies each `baseSha` matches current base (`409` on mismatch); allocates next working letter (`A`, `B`, ...) or `<parent>.a<N>` atomically in SQL.
   - `POST /api/proposal/<number>/edit`: Appends `rev + 1` if `expectedRev === current_rev` (`409` on stale tab) and `lock_state === 'draft'` (`409` if `considering` or `decided`). Only author fingerprint (or chair where specified) may edit.
