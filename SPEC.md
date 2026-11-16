@@ -737,7 +737,7 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds ten `ST
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
-   `easter_eggs` (`1 | 0`), `min_minority_signers` (`INTEGER`), `organization_json` (name, short
+   `easter_eggs` (`1 | 0`), `organization_json` (name, short
    name, public URL; §15), `branding_json` (optional title, accent colour, logo; §15),
    `minority_report_json` (`{ allowed, minSigners, basis }`; §5, §15), `data_version` (`INTEGER`,
    bumped on every write to key `/api/snapshot` and `/api/editions/*` edge caching and

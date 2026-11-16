@@ -559,8 +559,8 @@ Every configured section remains available; working ids stay automatic, with no 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, with sections
 separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
 §10); there is no separate Join or token-entry screen. Sections cover:
-- **Members & sign-in list check:** rows with name, role chip (`chair`, `member`, `commenter`, plus
-  instance `admin`), and plain action buttons, synchronized with the Cloudflare Access sign-in list;
+- **Members & sign-in list check:** rows with name, role chip (`chair`, `member`, `alternate`,
+  `nonvoting`, plus instance `admin`), and plain action buttons, synchronized with the Cloudflare Access sign-in list;
   at < 40rem the table becomes stacked rows.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
   `texts/*.md` documents (`SPEC.md` §4, §15).
