@@ -55,4 +55,4 @@ These checks do not certify quorum, voting eligibility, floor admissibility or c
 
 ## After publication
 
-The included documents, illustrative choices and any Composite omission reason stay fixed in that edition. Use a later Draft, or a Supplement after Final, for later changes; do not replace files in an existing edition.
+The included documents, illustrative choices and any Composite omission reason stay fixed in that edition. Use a later Draft, or a Supplement after Final, for later changes; do not overwrite or replace an existing published edition.

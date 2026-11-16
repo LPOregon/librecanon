@@ -2,7 +2,7 @@
 
 The authority for LibreCanon's appearance. SPEC defines content, behavior and security; this
 file defines how those requirements are drawn. SPEC wins on content or behavior; this file
-wins on appearance. HANDOFF.md records what is built and verified, not additional requirements.
+wins on appearance. GitHub Issues track active work, not additional requirements.
 
 **Read this whole file before touching any `.svelte` or `.css` file.** Then open
 `app/design.html` (`npm --prefix app run dev`, then `/design.html`): it is the working
@@ -50,10 +50,9 @@ These stay, whatever else relaxes:
 - Core (`app/src/core/`) never imports Svelte or CSS. UI slices normally touch screens and
   components only. A core change requires an explicitly reviewed exception naming its scope in
   the approved slice plan; that exception does not authorize unrelated core work.
-- Never render raw HTML from PR bodies or comments; Markdown goes through `Markdown.svelte` only.
+- Never render raw HTML from proposal bodies or comments; Markdown goes through `Markdown.svelte` only.
 - No third-party scripts, fonts, CDNs or other UI assets at runtime: fonts are self-hosted and
-  the CSP in `app/index.html` does not change. This does not prohibit the GitHub API requests
-  explicitly permitted by SPEC §10 in `personal-token` mode.
+  the CSP in `app/index.html` (`connect-src 'self'`) does not change.
 - Colour is never the only signal. Insertions are underlined, deletions struck through,
   conflicts carry a word and an icon, status is always text.
 - Text contrast at least 4.5:1 (3:1 for text 24 px and larger and for control outlines), in both themes.
@@ -139,7 +138,7 @@ at ≥ 40rem): the label, then the outcome in tabular numerals inside the same c
 with en dashes: “Recommended 9–3–1”, “Recommended · without objection”, “Recommended as
 amended 11–2–0”. The date goes in the meta line or timeline, not the chip. Below 40rem the
 chip shows the label alone. The “without objection” and “as amended” forms are not built:
-they need the `without_objection` and `as_amended` fields from broker Slice C (HANDOFF.md).
+they need the `without_objection` and `as_amended` fields from SPEC.md §5.
 Do not stub them in a UI slice.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
@@ -490,7 +489,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   decision is shown at the top of the aside as a block: the chip with its vote, then
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
-  and blank data, not the current branch. Older unbound records say “Exact wording not recorded”.
+  and blank data, not the current revision. Older unbound records say “Exact wording not recorded”.
   Separately labelled help shows “Committee recommendation” and “Committee quorum”, with each
   body's configured requirement, denominator and basis; convention adoption guidance is distinct.
   Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.
@@ -557,19 +556,21 @@ not a separate wizard. Open existing optional content and controls for blanks us
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
 
-**Join transition (2026-11-15):** Member PAT support remains only while needed for development and will be deleted after Worker member workflows are usable and verified (SPEC §10). Defer the Join redesign below; maintain only what development needs. Worker sign-in and its inline record notice remain the product target. Admin's separate memory-only token path is outside this decision.
-
-**Join `#/<set>/join` (`personal-token` mode only; deferred)** — rendered inside the normal app shell so
-set context and navigation stay visible, as one calm 28rem column: the display title, the
-permanent-record notice once as serif text (with a concise checkbox acknowledgement rather than
-repeating the full paragraph verbatim), the name and fine-grained GitHub token fields (with
-one-line scope instructions from SPEC §10), and Join / Cancel. In `worker` mode there is no
-Join screen: “Sign in” checks `/api/whoami` in place and write forms show the permanent-record
-notice inline (SPEC §10).
-
-**Admin `#/<set>/admin`** — forms and a members table. Sections separated by `--s-7` with
-`--t-title` headings; the members list is rows (name, role chip, actions as plain buttons);
-destructive actions are `.is-danger` and confirm. At < 40rem the table becomes stacked rows.
+**Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, with sections
+separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
+§10); there is no separate Join or token-entry screen. Sections cover:
+- **Members & sign-in list check:** rows with name, role chip (`chair`, `member`, `commenter`, plus
+  instance `admin`), and plain action buttons, synchronized with the Cloudflare Access sign-in list;
+  at < 40rem the table becomes stacked rows.
+- **Adopted document & config import:** upload or update the set's `config.yml` and canonical
+  `texts/*.md` documents (`SPEC.md` §4, §15).
+- **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §17) with inline validation
+  errors before anything is written.
+- **New term:** archive the finished cycle's final edition and adopt the convention's passed
+  proposals as the new canonical documents for the next cycle (`SPEC.md` §13).
+- **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
+  backup and validated atomic restore (`SPEC.md` §10, §15).
+Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 
 **Not found** — the David Nolan tribute, as his chart (decided 2026-11-12). An `.empty` block:
 the lead “You’re
@@ -643,27 +644,27 @@ A reviewer rejects any of these on sight:
 
 ## 12. How to work (for the builder)
 
-Work one slice at a time, in this order, and stop after each for review. `HANDOFF.md` has the
-brief for each slice.
+Work one slice at a time, in this order, and stop after each for review. GitHub Issues track active
+slices and remaining work.
 
 0. Foundations: fonts, `tokens.css`/`ui.css` wired in `main.ts`, fallback metrics tuned.
 1. Shell: app bar, phone nav, skeletons, failure states, set picker, Not found, view transitions.
 2. Shared components: `Icon.svelte`, chips (`StatusChip`, `IdChip`, `ProcBadge`,
    `BehindBadge`), segmented control, checkbox, toast, dialog/sheet and popover helpers.
 3. Proposals. 4. `Redline.svelte`. 5. Combined. 6. Proposal. 7. Text.
-8. Editor and the highlight popover. 9. Join and Admin.
-10a–10c. UI/UX remediation slices (`HANDOFF.md`).
+8. Editor and the highlight popover. 9. Admin and sign-in.
+10a–10c. UI/UX remediation slices (tracked in GitHub Issues).
 10. Print, remove the old token aliases, final pass over every screen against section 11.
 
 For every slice:
 
-1. Read this file, the slice brief, and the screen's part of SPEC §8. For a new or unapproved
+1. Read this file, the slice issue/brief, and the screen's part of SPEC §8. For a new or unapproved
    slice, propose a short plan and wait for approval. An explicit instruction to execute an
    already-approved plan is that approval; do not ask for it again. Honor its prerequisite gates.
 2. Change markup and styles, plus only the core exceptions explicitly reviewed in that slice's
    approved plan. Keep existing behavior except for explicitly approved changes; dropping an
    existing control without such a decision is a bug. Do not build future core/Worker features
-   merely because this guide describes their eventual appearance; HANDOFF lists pending work.
+   merely because this guide describes their eventual appearance; GitHub Issues list pending work.
 3. Keep e2e tests passing. Prefer role and label selectors; where a test relied on old
    structure, update the test to find the same thing by role, and list each such change.
 4. **Look at your work.** After building, run the built app and take Playwright screenshots
