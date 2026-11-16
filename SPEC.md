@@ -1822,8 +1822,10 @@ the setup and operator checks below. This changes adoption timing, not the appli
 5. **M4, a new term** (§19). Import the official text as the new adopted text; outcomes; carry
    forward; archive. Acceptance 11, 14 and 16.
 6. **M5, 1.0.** `SETUP.md` with the scripted setup, docs and
-   videos (acceptance 17), and LPO's own instance holding its data; the engine
-   repo holds only the software and test fixtures. Before inviting a second
+   videos (acceptance 17), and seeding LPO's private Cloudflare D1 instance (+ exported `.json`
+   backup); replace `texts/lpo/`, `seed/lpo-2027.yml` and `fixtures/lpo-2027/` with public
+   fixtures, **purge LPO's unpublished committee data and rewrite the engine repo's Git history**,
+   and only then make `LPOregon/librecanon` public. Before inviting a second
    organization: cut release 1.0.0 and check the setup steps by creating a second test instance.
 
 A threat-model pass (§20) and a UI redesign (§8) come before M3.
