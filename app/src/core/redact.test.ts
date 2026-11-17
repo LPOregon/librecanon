@@ -28,7 +28,7 @@ const snapshot = (): SnapshotD1 => ({
 const edition = (): EditionDoc => ({
   v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
   package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }],
-  proposals: [{ id: "A", title: "Move the seat", number: 1, author: "S-frozen-author", cycle: "2027", status: "recommended", revision: 2, body: [{ heading: "Justification", text: "Because." }], edits: {},
+  proposals: [{ id: "A", title: "Move the seat", number: 1, author: "S-frozen-author", cycle: "2027", status: "recommended", revision: 2, blanks: { fee: { label: "Fee", candidates: ["$5"] } }, body: [{ heading: "Justification", text: "Because." }], edits: {},
     statusHistory: [{ status: "recommended", by: "S-frozen-status-by", tally: { yes: 1, no: 0, abstain: 0 }, roll: [{ member: "S-frozen-roll", vote: "yes" }] }],
     considerationHistory: [{ action: "begin", boundRev: 1, by: "S-frozen-consider-by", date: "2026-11-11" }],
     minorityReport: { for: "Why", signers: ["S-frozen-signer"] } }],

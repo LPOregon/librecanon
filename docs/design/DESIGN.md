@@ -566,8 +566,9 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
   `texts/*.md` documents (`SPEC.md` §4, §15).
 - **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §17) with inline validation
   errors before anything is written.
-- **New term:** archive the finished cycle's final edition and adopt the convention's passed
-  proposals as the new canonical documents for the next cycle (`SPEC.md` §13).
+- **New term:** build the finished cycle's portable archive, import the organization's officially
+  published amended text (or confirm unchanged) as the new canonical documents, carry forward or
+  close proposals, and reset roles for the next cycle (`SPEC.md` §11, §19).
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §10, §15).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.

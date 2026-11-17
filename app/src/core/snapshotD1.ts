@@ -83,7 +83,7 @@ export type SnapProposal = {
 export type SnapEdition = { slug: string; name: string; designation: "draft" | "final" | "supplement"; date: string; publishedBy: string };
 
 /** What a frozen edition keeps of a proposal (SPEC §18): the package's text and its status record at publish time. */
-export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "body" | "edits">;
+export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits">;
 
 /** A published edition as `GET /api/editions/<set>/<slug>` serves it: the `editions` columns plus the frozen `snapshot_json` (SPEC §18). */
 export type EditionDoc = {

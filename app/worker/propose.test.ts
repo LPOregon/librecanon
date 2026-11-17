@@ -278,7 +278,7 @@ describe("POST /api/proposal/<n>/edit", () => {
 
   it("lets only one of two parallel edits of the same revision through", async () => {
     await made();
-    const results = await Promise.all([edit(1), edit(1, { title: "Other" }, CHAIR)]);
+    const results = await Promise.all([edit(1), edit(1, { title: "Other" })]);
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
     expect(await count("proposal_revisions")).toBe(2);
   });
@@ -297,11 +297,13 @@ describe("POST /api/proposal/<n>/edit", () => {
     expect(await count("proposal_revisions")).toBe(1);
   });
 
-  it("lets the author or the chair edit, and refuses another member or an alternate", async () => {
+  it("lets only the author edit, and refuses the chair, another member or an alternate", async () => {
     await made();
     expect((await edit(1, {}, LEE)).status).toBe(403);
     expect((await edit(1, {}, ALT)).status).toBe(403);
-    expect((await edit(1, {}, CHAIR)).status).toBe(201);
+    expect((await edit(1, {}, CHAIR)).status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+    expect((await edit(1, {}, PAT)).status).toBe(201);
     expect(await count("proposal_revisions")).toBe(2);
   });
 
@@ -345,10 +347,13 @@ describe("POST /api/proposal/<n>/edit", () => {
     expect(await count("proposal_revisions")).toBe(1);
   });
 
-  it("refuses a chair who is demoted just after the check, when they were editing someone else's proposal", async () => {
+  it("refuses with 403, writing nothing, an author demoted to alternate just after the check", async () => {
     await made();
-    const demote = async () => void (await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?").bind(await fingerprint(CHAIR, KEY)).run());
-    const res = await edit(1, {}, CHAIR, deps({ db: afterRead(EDIT_ROW_READ, demote) }));
+    const res = await edit(1, {}, PAT, deps({
+      db: afterRead(EDIT_ROW_READ, async () => {
+        await t.db.prepare("UPDATE member_roles SET role = 'alternate' WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+      }),
+    }));
     expect(res.status).toBe(403);
     expect(await count("proposal_revisions")).toBe(1);
   });

@@ -215,7 +215,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
   return refuse(409, "conflict");
 }
 
-/** POST /api/proposal/<number>/edit {set, expectedRev, ...draft}: the author, or the chair, appends a revision to an unlocked draft. */
+/** POST /api/proposal/<number>/edit {set, expectedRev, ...draft}: the author appends a revision to an unlocked draft. */
 export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> {
   const { db, member, body, now } = ctx;
   const set = body["set"];
@@ -231,7 +231,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
-    if (row.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
+    if (row.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
     if (row.state !== "open") return refuse(409, "closed");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
@@ -250,8 +250,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   if (first instanceof Response) return first;
   const { row, bases } = first;
   const rev = row.current_rev + 1;
-  // The author's own role must still allow writing; anyone else needs to still be the chair.
-  const roles = row.proposer_fingerprint === member.fingerprint ? MAY.propose : (["chair"] as const);
+  const roles = MAY.propose;
   const done = await commit(db, [
     roleGuard(db, member.fingerprint, set, roles),
     guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),

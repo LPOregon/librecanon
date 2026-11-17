@@ -86,6 +86,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
     ...(p.condition !== undefined && { condition: p.condition }),
     revision: p.revision,
+    blanks: blanks(p.blanks ?? {}),
     body: body(p.body),
     edits: edits(p.edits),
   };

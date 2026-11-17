@@ -87,9 +87,9 @@ tools/test_merge.py             self-check of the reference merge on cases the s
 tools/build_snapshot_local.py   builds static data/snapshot.json from seeds (offline/demo/tests)
 tools/test_config.py            self-check of set configuration validation
 tools/test_redact.py            self-check of authorship redaction (§15, Visibility)
-tools/make_member.py            computes a member's HMAC-SHA-256 email fingerprint for initial setup
 tools/verify_import.py          (to build) word-sequence check of an import against its PDF text
 app/                            the Vite + Svelte 5 app; `src/core/` is framework-free (CLAUDE.md)
+app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
 app/worker/schema.sql           the Cloudflare D1 SQLite schema (eleven STRICT tables, §7, §10)
@@ -321,10 +321,11 @@ statuses:
   `proposal_revisions` row (`rev`) and each affected document's `baseSha` across all affected
   documents. For a proposal the base is the adopted document's `sha`; for an amendment it is the
   parent's revision against which that amendment was decided.
-  The bound revision row also freezes the blank definitions (labels and candidate lists) and any
-  values that formed part of the decision. A reader's exploratory blank choices are never copied
-  into a decision implicitly; the recorder confirms what the committee decided. An unresolved blank
-  remains visibly unresolved, not silently filled with a default.
+  The bound revision row also freezes the blank definitions (labels and candidate lists) as part
+  of that revision: under RONR §12, filling a blank before adoption amends the text as a new
+  revision first, while an unfilled `[[blank]]` remains visibly unresolved (and carries its
+  candidate list into the convention Notice), never silently filled from a reader's exploratory
+  picks or a default.
   Because `proposal_revisions` is an append-only table in D1 (and included in full in every portable
   Admin backup archive, §7, §11), the decision's exact wording remains readable after later edits,
   folds, rebases, withdrawals and term changes.
@@ -386,8 +387,8 @@ statuses:
   each member's own act; the app still runs no ballot. In-app ballots, one vote per signed-in
   member, are a later version (§17).
 - **Minority reports.** The minimum number of dissenting members needed to file a minority
-  report is the organization's rule, set in D1 `instance_settings` (`min_minority_signers`, plus
-  `allowed` and `basis`, §15). Where the bylaws are silent, the parliamentary authority governs:
+  report is the organization's rule, set in D1 `instance_settings.minority_report_json` (`minSigners`,
+  plus `allowed` and `basis`, §15). Where the bylaws are silent, the parliamentary authority governs:
   RONR sets no minimum, so the default is 1, with `basis: RONR`. (Under RONR, presenting a minority
   report is by the assembly's leave; that is the convention's business and the app does not model
   it.) The rule is asked at instance setup and confirmed when each committee starts, in case the
@@ -403,7 +404,7 @@ statuses:
   the app then offers no way to file or sign one, and a proposal carrying `minority_report` is shown
   as an ordinary proposal with the note "Minority reports are not permitted (basis)". `allowed`
   defaults to `true`.
-  With a roster (D1 `members` / `member_roles`, §10), each signer must be on it; when the `for`
+  With a roster (D1 `members` / `member_roles`, §10), filing or adding/removing signers (`POST /api/proposal/<number>/minority-report`, allowed even after the proposal's text is locked) checks that each signer is a `member` or `chair` of the set; when the `for`
   proposal has a roll call, a signer not recorded as voting against it is flagged, not refused.
 - **Provenance of status events.** Status and consideration records exist only in `status_events`,
   written exclusively by the Worker after verifying the caller's Cloudflare Access JWT and role for
@@ -443,7 +444,7 @@ statuses:
   evaluate it.
 - **Report order** (decided 2026-11-12). The order in which the package is presented and considered is
   the committee's to set, by hand: `report_order: ["4", "7", "2"]` in the set's configuration, changed by
-  the chair from the Proposals screen ("Set report order", drag or move up/down). Package proposals not
+  the chair from the Proposals screen ("Set report order", drag or move up/down, `POST /api/report-order`, which also updates optional per-proposal `report_number`). Package proposals not
   listed follow the listed ones in document order (by the first place each changes), which is also the
   order when the list is absent. Nothing is ordered automatically by size or kind. Member ranking to
   inform the order is v1.1 (§17).
@@ -487,7 +488,7 @@ the only conflicts are the ones our merge reports.
 - **Update all** (a package, or everything behind) is the chair's: it updates unlocked behind items in parent-first
   order. Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
   releases a lock.
-- **Saving to an unlocked proposal that is behind** appends the rebase revision first (§9).
+- **Saving to an unlocked proposal that is behind** writes the edited text directly on the current base SHA in one atomic edit revision (§9).
 - **Carry-forward** (§17, §19) is this rebase onto the new cycle's adopted `documents`.
 
 ## 6. Merge and redline
@@ -652,6 +653,9 @@ type Snapshot = {
   generatedAt: string;
   visibility: "private" | "public" | "redacted";
   minorityReport: { allowed: boolean; minSigners: number; basis?: string };   // instance settings; allowed true and 1 when unset (§5)
+  easterEggs: boolean;
+  organization?: { name?: string; short?: string; url?: string };
+  branding?: { title?: string; accent?: string; logo?: string };
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
@@ -660,7 +664,6 @@ type Snapshot = {
       id: string; title: string; number: number;
       state: "open" | "withdrawn" | "closed"; folded?: boolean;
       author: string;                  // attested roster name (§10)
-      proposer?: string;               // submitted-as name, when it differs from the author
       cycle: string;
       status: string;                  // proposals.status_id: the write endpoints keep it equal to the §5 derivation (one pure function in core/; restore and seed re-check it)
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
@@ -693,7 +696,7 @@ type Snapshot = {
       updatedAt: string;
     }>;
     editions: Array<{ slug: string; name: string; designation: "draft" | "final" | "supplement";
-                      date: string; publishedBy: string; notes?: string }>;   // §18; publishedBy is the member's assigned name (§10)
+                      date: string; publishedBy: string }>;   // §18; publishedBy is the member's assigned name (§10)
   }>;
 };
 ```
@@ -741,7 +744,7 @@ type Recorded = {
   wording?: {
     boundRev: number;
     baseShas: Record<string, string>;   // docId → baseSha at boundRev across all affected documents (§5)
-    blanks: Record<string, { label: string; candidates: string[]; chosen?: string }>;
+    blanks: Record<string, { label: string; candidates: string[] }>;
     // Resolved from `proposal_revisions` at `boundRev` (§5; built with the decision UI, issue #10).
     // Bound edits are in the coordinates of the BOUND base (an earlier adopted text or a parent
     // revision), which the reader may no longer hold, so each carries its `baseSha`, and the set's
@@ -775,7 +778,9 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven 
 2. **`sets`**: `id TEXT PRIMARY KEY`, `sort_order`, `config_json` (validated v2 `SetConfig`), `updated_at`.
 3. **`documents`**: `PRIMARY KEY (set_id, id)`, `sort_order`, `title`, `kind`, `source`, `adopted`,
    `amendment_rules_json`, `default_rule_json`, `text` (adopted canonical Markdown, one sentence per
-   line), `sha` (SHA-256 hex of `text`, used for edit and rebase base checks).
+   line), `sha` (SHA-256 hex of `text`, used for edit and rebase base checks). `sets.config_json` is
+   authoritative for document rules/titles read by `assembleSnapshot`; `import-set` keeps `documents`
+   columns derived from the set config and Markdown front matter.
 4. **`base_texts`**: `PRIMARY KEY (set_id, doc_id, sha)`, `text`. Every adopted text a revision was ever
    based on, by hash: a rebase needs the document text at the revision's `baseSha` (§6), and `documents`
    keeps only the current text. Importing or replacing a document adds its text here; rows are never
@@ -816,8 +821,8 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven 
 
 ### Immediate read-after-write consistency & portable backups
 
-Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,rebase,fold,withdraw}`,
-`/api/comment`, `/api/status`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
+Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,rebase,fold,withdraw,minority-report}`,
+`/api/comment`, `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
 atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_version`, and returns
 the updated state immediately. There is no background snapshot Action, no rebuild delay, no receipt
 or read-back overlay reconciliation, and no GitHub API rate-limit budget to track.
@@ -934,15 +939,18 @@ context text, not another warning panel; existing navigation and workflows stay.
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
    Highlight-to-edit starts new proposals here. Shareable section links remain wanted, but are
    deferred beyond UI slice 7 to a small route-backed slice (decided 2026-11-14; DESIGN §8).
-5. **Sign-in** (in place, no separate Join screen) — **Sign in** checks `/api/whoami` /
-   `/api/session` through Cloudflare Access and returns in place; write surfaces carry the §10
-   permanent-record notice inline.
+5. **Sign-in** (in place, no separate Join screen) — **Sign in** checks `/api/whoami` and
+   `/api/session` (backed by D1 `members` / `member_roles`); when not yet authenticated through
+   Cloudflare Access (including on `public` or `redacted` instances where `/` is open), it navigates
+   top-level to Access-gated `GET /api/login` (`303` back to `/`, restoring the route hash) rather
+   than reloading ungated `/`. Write surfaces carry the §10 permanent-record notice inline.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest.
 7. **Admin** `#/<set>/admin` — the committee's list (add, remove, change roles: the chair for
-   their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: import a
-   document (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
+   their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
+   settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
+   rule), import a document (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
    term (`POST /api/admin/new-term`), and 1-click portable `.json` backup export
    (`GET /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
@@ -1061,8 +1069,8 @@ is reported as such, not as a reason to discard a saved revision.
   and each edited document's base SHA. A stale (`409`) save preserves the draft and shows the
   newer revision beside it for review. Title, sections, blanks and body update in the same revision row.
 - **Behind?** On an unlocked proposal (§5), the editor starts from the rebased text, and Save
-  appends that rebase as a new revision (`reason: 'rebase'`) before the member's edit; committing
-  the edit onto the old base would commit a reversion of the newer base. If the rebase conflicts,
+  writes the edited text on the new base SHA as a single atomic revision (`reason: 'edit'`); committing
+  an edit onto the old base SHA is refused (`409 stale-base`) so it never commits a reversion of the newer base. If the rebase conflicts,
   the editor opens with the conflict shown and the member resolves it before saving. Amending an
   unlocked proposal that is behind updates it first. Amending locked wording instead starts from
   its pinned `bound_rev` revision:
@@ -1091,8 +1099,8 @@ The decision form shows committee recommendation and quorum guidance from the se
 separately from convention adoption guidance (§5). The recorder confirms the applicable rule;
 the entered outcome is never computed from tally fields. This does not add attendance or quorum
 tracking, and does not make the app's record a certification that the meeting was quorate.
-For a substantive decision, the recorder confirms the exact revision, comparison base and blank
-wording (§5). The write path verifies those references and stores that binding (`bound_rev`),
+For a substantive decision, the recorder confirms the exact revision, comparison base and any blank
+definitions in that revision (§5). The write path verifies those references and stores that binding (`bound_rev`),
 rather than silently substituting the newest revision or the recorder's current exploratory
 selection; no record is written when the references do not verify. Unavailable wording cannot be
 recorded as an exact-wording decision. Later reads resolve the recorded `bound_rev`, not
@@ -1390,7 +1398,7 @@ blank `[[X]]` with candidate "10".
   organization's, and `allowed: false` hides filing and signing.
 - Exact-wording decisions (§5): a multi-document decision resolves to its recorded `bound_rev`;
   an amendment uses its recorded parent `bound_rev`; subsequent edits, folds and rebases do not
-  change the earlier decision's text. Blank definitions and confirmed choices round-trip without
+  change the earlier decision's text. Blank definitions in the bound revision round-trip without
   taking another reader's exploratory choices. A missing reference is refused when recording;
   an existing unbound record is labelled as such, never attached to the current revision. Referenced
   wording remains readable after later edits, folds, rebases and a new term: every binding is an
@@ -1650,7 +1658,7 @@ One question at setup, in plain language: **"Who can read the proposals?"**
   members tables (§10) get in, and every snapshot and API response requires that membership
   with `private, no-store`.
 - `redacted` — the site is open, but its snapshot is authorship-stripped. The Worker strips
-  every structured name server-side — proposal authors, proposers,
+  every structured name server-side — proposal authors,
   commenters, status recorders, minority-report signers, roll-call voters — to "Committee
   member" and drops claims that go empty (a roll call is only names, so it is dropped and the recorded
   tally stays). It does this at serve time, rebuilding every object from an allowlist of known fields so a
@@ -1661,10 +1669,12 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 
 Setup asks it once (`SETUP.md`) and writes the answer to `instance_settings`. On a
 `private` instance the Access application covers the whole site. On a `public`
-or `redacted` one, Access must **not** gate `GET /api/snapshot`, `GET /api/editions/*`, or
-`GET /api/version` (either bypass those three read paths in Access or scope Access to
-`/api/whoami`, `/api/session`, `/api/admin/*`, and write routes), while the Worker still enforces
-visibility independently, so anyone reads and a member is asked to sign in only when they act.
+or `redacted` one, static assets (`/`, `/assets/*`) and the open read routes (`GET /api/snapshot`,
+`GET /api/editions/*`, `GET /api/version`) must **not** be gated by Cloudflare Access: scope the
+Access application to protected `/api/*` paths (`/api/login`, `/api/whoami`, `/api/session`,
+`/api/members`, `/api/admin/*`, and all `POST` write routes) or bypass `/` + `/assets/*` + the three
+open read routes, while the Worker still enforces visibility independently, so anonymous viewers load
+the app and a member signs in via `/api/login` only when they act.
 
 Direction matters, and setup says so verbatim: *"Start private — you can
 open up later. The reverse is not true: once proposals are public, mirrors
@@ -2070,7 +2080,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   (`EditionDoc` in `core/snapshotD1.ts`): `package` the proposal ids in report order; `composite`
   `{ included: true, choices? }` or `{ included: false, reason }`; `documents` each `{ id, sha }` (the
   text is `base_texts` by that hash); `proposals` each package proposal's number, title, author, status
-  record, body sections, `revision`, `minorityReport`, `condition`, `origin` and `edits` at publish time.
+  record, blanks, body sections, `revision`, `minorityReport`, `condition`, `origin` and `edits` at publish time.
   The response adds the row's `set`, `slug`, `name`, `designation`, `date` and `publishedBy`. The Worker
   picks known fields only, so nothing else in a stored record is ever served.
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
