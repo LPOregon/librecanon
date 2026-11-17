@@ -1,0 +1,115 @@
+// POST /api/proposal/<number>/rebase (SPEC.md §5, Keeping proposals current): "Update" writes our three-way rebase of an unlocked
+// proposal as a new revision (reason 'rebase') on the base as it is now. An amendment is updated only once its parent is
+// current, and is then written on the parent's current text. Like every write it is one transaction whose guards re-assert what
+// the check relied on; a write that lost a race looks again and rebases onto what is there now, or is refused with its reason.
+import { rebaseProposal } from "../src/core/compute";
+import type { D1 } from "./d1";
+import { sha256Hex } from "./hash";
+import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
+import { refuse } from "./read";
+import { MAY, bump, commit, created, guard, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+
+const ATTEMPTS = 5;
+
+type Row = {
+  id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number;
+  title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; minority_report_json: string | null; changes_json: string;
+};
+
+/** The text a document had when `sha` was its hash: an earlier adopted text, or a revision of one of the ancestors. Undefined when it is neither. */
+export async function textAt(db: D1, set: string, doc: string, sha: string, bases: Bases): Promise<string | undefined> {
+  const adopted = await db.prepare("SELECT text FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?").bind(set, doc, sha).first<{ text: string }>();
+  if (adopted) return adopted.text;
+  // One ancestor at a time, newest revision first, and only this document's text: a long stack of large revisions is not read whole.
+  for (const a of bases.chain) {
+    const texts = (await db.prepare("SELECT json_extract(j.value, '$.text') AS text FROM proposal_revisions r, json_each(r.changes_json) j WHERE r.set_id = ? AND r.proposal_id = ? AND json_extract(j.value, '$.docId') = ? ORDER BY r.rev DESC").bind(set, a.id, doc).all<{ text: string }>()).results;
+    for (const { text } of texts) if ((await sha256Hex(text)) === sha) return text;
+  }
+  return undefined;
+}
+
+/**
+ * Each of `own` written on the base as it is now: a change already on it is kept, one that is not is rebased onto it (SPEC §5).
+ * `moved` counts the documents that were behind, `rebased` those among them that still change something. A refusal otherwise.
+ */
+export async function restage(db: D1, set: string, own: Change[], bases: Bases, conflict: string): Promise<Response | { changes: Change[]; moved: number; rebased: number }> {
+  const changes: Change[] = [];
+  let moved = 0;
+  let rebased = 0;
+  for (const c of own) {
+    if (bases.expected.get(c.docId) === c.baseSha) {
+      changes.push(c);
+      continue;
+    }
+    const old = await textAt(db, set, c.docId, c.baseSha, bases);
+    if (old === undefined) return refuse(409, "base-unavailable"); // never guess the text it was written on
+    const result = rebaseProposal(old, bases.text.get(c.docId)!, c.text);
+    if (result.result === "conflict") return refuse(409, conflict);
+    moved++;
+    if (result.result === "rebased") rebased++;
+    changes.push({ docId: c.docId, baseSha: bases.expected.get(c.docId)!, text: result.text! });
+  }
+  return { changes, moved, rebased };
+}
+
+export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  const set = body["set"];
+  const expectedRev = body["expectedRev"];
+  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1) return refuse(400, "bad-request");
+  if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
+
+  const check = async (): Promise<Response | { row: Row; bases: Bases; changes: Change[] }> => {
+    const row = await db
+      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .bind(set, Number(numberText))
+      .first<Row>();
+    if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
+    if (row.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
+    if (row.state !== "open") return refuse(409, "closed");
+    if (row.lock_state !== "draft") return refuse(409, "locked");
+    if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+    const bases = await chainBases(db, set, row.parent_id, true);
+    if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
+    if (bases.behind) return refuse(409, "parent-behind"); // a stack is updated parent first
+    const own = JSON.parse(row.changes_json) as Change[];
+    if (own.some((c) => !bases.adopted.has(c.docId))) return refuse(400, "unknown-document");
+    const staged = await restage(db, set, own, bases, "rebase-conflict");
+    if (staged instanceof Response) return staged;
+    if (!staged.moved) return refuse(409, "not-behind");
+    if (!staged.rebased) return refuse(409, "already-in-base"); // every edit is in the adopted text already: a revision would change nothing
+    return { row, bases, changes: staged.changes };
+  };
+
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const checked = await check();
+    if (checked instanceof Response) return checked;
+    const { row, bases, changes } = checked;
+    const next = row.current_rev + 1;
+    // The author's own role must still allow writing; anyone else needs to still be the chair.
+    const roles = row.proposer_fingerprint === member.fingerprint ? MAY.propose : (["chair"] as const);
+    const draft: Draft = {
+      title: row.title,
+      sections: JSON.parse(row.sections_json),
+      blanks: JSON.parse(row.blanks_json),
+      alternatives: JSON.parse(row.alternatives_json),
+      ...(row.condition_text !== null && { condition: row.condition_text }),
+      changes,
+    };
+    const done = await commit(db, [
+      roleGuard(db, member.fingerprint, set, roles),
+      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),
+      ...baseGuards(db, set, changes, bases),
+      revisionRow(db, set, row.id, next, "rebase", ctx, draft, { origin: row.origin_text, report: row.report_number, minority: row.minority_report_json }),
+      db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next, now, set, row.id),
+      bump(db, now),
+      readVersion(db),
+    ]);
+    if (done.conflict) {
+      if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
+      continue; // what it relied on moved: the check now refuses with the reason, or rebases onto the newer text
+    }
+    return created({ id: row.id, number: Number(numberText), revision: next, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] });
+  }
+  return refuse(409, "conflict");
+}

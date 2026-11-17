@@ -4,7 +4,7 @@
 // or make the withdrawal fail. A recorded decision (adopted or rejected) stays as it is. Withdraw and restore change the
 // proposal's state, never its status or lock.
 import { refuse } from "./read";
-import { MAY, bump, commit, created, guard, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { MAY, bump, commit, created, guard, mayDo, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; status_id: string; current_rev: number };
 
@@ -20,7 +20,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const set = body["set"];
   const expectedRev = body["expectedRev"];
   const action = body["action"];
-  const note = body["note"] === undefined ? undefined : typeof body["note"] === "string" && body["note"].trim() !== "" && body["note"].length <= 500 && !/[\r\n\u0000]/.test(body["note"]) ? body["note"] : null;
+  const note = body["note"] === undefined ? undefined : (oneLine(body["note"], 500) ?? null);
   if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1 || (action !== "withdraw" && action !== "restore") || note === null) return refuse(400, "bad-request");
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
   const date = now.slice(0, 10);

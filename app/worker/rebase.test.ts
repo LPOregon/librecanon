@@ -1,0 +1,232 @@
+// POST /api/proposal/<n>/rebase (SPEC §5, Keeping proposals current): Update appends a 'rebase' revision written on the current base.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fingerprint } from "../src/core/members";
+import { sha256Hex as sha } from "./hash";
+import { addMember, addSet, setDocument } from "./seedD1";
+import { KEY, json, writeKit } from "./testkit";
+import { openTestDb, type TestDb } from "./testdb";
+import type { WriteDeps } from "./write";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+const { call, afterRead, deps } = writeKit(() => t.db);
+
+const PAT = "pat@example.org";
+const LEE = "lee@example.org";
+const CHAIR = "chair@example.org";
+const ALT = "alt@example.org";
+const BASE = "# Bylaws\n\nOne.\nTwo.\nThree.\n";
+const RULES = "# Rules\n\nAlpha.\nBeta.\n";
+const STATUSES = [
+  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+  { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
+];
+
+const seed = async () => {
+  await addSet(t.db, "lpo", { cycle: "2027", statuses: STATUSES });
+  await setDocument(t.db, "lpo", "bylaws", BASE);
+  await setDocument(t.db, "lpo", "rules", RULES);
+  for (const [email, name, role] of [[PAT, "Pat Member", "member"], [LEE, "Lee Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: role } });
+  }
+};
+const change = async (doc: string, text: string, base: string) => ({ doc, baseSha: await sha(base), text });
+const propose = async (changes: Array<{ doc: string; baseSha: string; text: string }>, over: Record<string, unknown> = {}, as = PAT) =>
+  call("/api/propose", { set: "lpo", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes, ...over }, as);
+const rebase = (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) => call(`/api/proposal/${n}/rebase`, { set: "lpo", expectedRev: 1, ...over }, as, d);
+const edit = async (n: number, changes: Array<{ doc: string; baseSha: string; text: string }>, expectedRev = 1) =>
+  call(`/api/proposal/${n}/edit`, { set: "lpo", expectedRev, title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes });
+const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
+const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
+const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
+const rev = (id: string, r: number) => one<Record<string, string>>("SELECT * FROM proposal_revisions WHERE set_id = 'lpo' AND proposal_id = ? AND rev = ?", id, r);
+const changesOf = async (id: string, r: number) => JSON.parse((await rev(id, r))["changes_json"]!) as Array<{ docId: string; baseSha: string; text: string }>;
+const setState = (id: string, col: string, v: string) => t.db.prepare(`UPDATE proposals SET ${col} = ? WHERE set_id = 'lpo' AND id = ?`).bind(v, id).run();
+
+const UNO = BASE.replace("One.", "Uno.");
+/** A proposal by Pat that changes One. to Uno., and then the adopted text moves on: Three. becomes Drei. */
+const behindProposal = async () => {
+  await seed();
+  expect((await propose([await change("bylaws", UNO, BASE)])).status).toBe(201);
+  return setDocument(t.db, "lpo", "bylaws", BASE.replace("Three.", "Drei."));
+};
+const NEW_BASE = BASE.replace("Three.", "Drei.");
+
+describe("POST /api/proposal/<n>/rebase", () => {
+  it("appends a rebase revision written on the current adopted text, keeping the author's change and the earlier revision", async () => {
+    const newSha = await behindProposal();
+    await t.db.prepare("UPDATE proposal_revisions SET origin_text = 'From 2024', report_number = '7'").run();
+    const before = await rev("A", 1);
+    const res = await rebase(1);
+    expect(res.status).toBe(201);
+    expect(await json(res)).toEqual({ ok: true, id: "A", number: 1, revision: 2, dataVersion: 3 });
+    expect(await changesOf("A", 2)).toEqual([{ docId: "bylaws", baseSha: newSha, text: UNO.replace("Three.", "Drei.") }]);
+    expect(await rev("A", 2)).toMatchObject({ reason: "rebase", editor_name: "Pat Member", title: "Move it", origin_text: "From 2024", report_number: "7", created_at: "2026-11-17T09:00:00Z" });
+    expect(await rev("A", 1)).toEqual(before);
+    expect((await one<{ r: number }>("SELECT current_rev AS r FROM proposals")).r).toBe(2);
+  });
+
+  it("leaves a document that is not behind exactly as it was and rebases only the one that is", async () => {
+    await seed();
+    const rulesNew = RULES.replace("Alpha.", "Uno.");
+    await propose([await change("bylaws", UNO, BASE), await change("rules", rulesNew, RULES)]);
+    const newSha = await setDocument(t.db, "lpo", "bylaws", NEW_BASE);
+    expect((await rebase(1)).status).toBe(201);
+    expect(await changesOf("A", 2)).toEqual([
+      { docId: "bylaws", baseSha: newSha, text: UNO.replace("Three.", "Drei.") },
+      { docId: "rules", baseSha: await sha(RULES), text: rulesNew },
+    ]);
+  });
+
+  it("refuses with 409 not-behind when the proposal is already on the current text", async () => {
+    await seed();
+    await propose([await change("bylaws", UNO, BASE)]);
+    expect(await json(await rebase(1))).toEqual({ error: "not-behind" });
+    expect(await count("proposal_revisions")).toBe(1);
+    expect(await version()).toBe(2);
+  });
+
+  it("refuses with 409 already-in-base when every edit is already in the adopted text: nothing is left to update", async () => {
+    await seed();
+    await propose([await change("bylaws", UNO, BASE)]);
+    await setDocument(t.db, "lpo", "bylaws", UNO);
+    expect(await json(await rebase(1))).toEqual({ error: "already-in-base" });
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses with 409 rebase-conflict, writing nothing, when the adopted change overlaps the proposal's", async () => {
+    await seed();
+    await propose([await change("bylaws", UNO, BASE)]);
+    await setDocument(t.db, "lpo", "bylaws", BASE.replace("One.", "Eins."));
+    expect(await json(await rebase(1))).toEqual({ error: "rebase-conflict" });
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses rather than guess when the text it was written on cannot be found", async () => {
+    await seed();
+    await propose([await change("bylaws", UNO, BASE)]);
+    await t.db.prepare("DELETE FROM base_texts WHERE set_id = 'lpo' AND doc_id = 'bylaws' AND sha = ?").bind(await sha(BASE)).run();
+    await setDocument(t.db, "lpo", "bylaws", NEW_BASE);
+    await t.db.prepare("DELETE FROM base_texts WHERE sha = ?").bind(await sha(BASE)).run();
+    expect(await json(await rebase(1))).toEqual({ error: "base-unavailable" });
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses a stale revision, a locked or decided draft, and a proposal that is not open, without writing", async () => {
+    await behindProposal();
+    expect(await json(await rebase(1, { expectedRev: 2 }))).toEqual({ error: "stale-revision" });
+    for (const lock of ["considering", "decided"]) {
+      await setState("A", "lock_state", lock);
+      expect(await json(await rebase(1))).toEqual({ error: "locked" });
+    }
+    await setState("A", "lock_state", "draft");
+    await setState("A", "state", "withdrawn");
+    expect(await json(await rebase(1))).toEqual({ error: "closed" });
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("is the author's or the chair's, and nobody else's", async () => {
+    await behindProposal();
+    for (const who of [LEE, ALT, "stranger@example.org"]) expect((await rebase(1, {}, who)).status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+    expect((await rebase(1, {}, CHAIR)).status).toBe(201);
+    expect((await one<{ n: string }>("SELECT editor_name AS n FROM proposal_revisions WHERE rev = 2")).n).toBe("Chris Chair");
+  });
+
+  it("answers 404 for a proposal that is missing or in another set", async () => {
+    await behindProposal();
+    expect((await rebase(9)).status).toBe(404);
+    await addSet(t.db, "other");
+    await addMember(t.db, { fingerprint: await fingerprint("elsewhere@example.org", KEY), name: "E", roles: { other: "chair" } });
+    expect((await rebase(1, {}, "elsewhere@example.org")).status).toBe(403);
+    expect((await rebase(1, { set: "other" }, "elsewhere@example.org")).status).toBe(404);
+  });
+
+  it.each([["no expectedRev", { expectedRev: undefined }], ["a zero revision", { expectedRev: 0 }], ["a bad set", { set: "LPO" }], ["an unknown field", { text: "x" }]])("refuses %s with 400", async (_l, over) => {
+    await behindProposal();
+    expect((await rebase(1, over as Record<string, unknown>)).status).toBe(400);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+});
+
+describe("rebase of an amendment", () => {
+  const PARENT = UNO;
+  const CHILD = PARENT.replace("Two.", "Zwei.");
+  /** A by Pat (One. to Uno.), and A.a1 by Lee on A's text (Two. to Zwei.). */
+  const stack = async () => {
+    await seed();
+    await propose([await change("bylaws", PARENT, BASE)]);
+    expect((await propose([await change("bylaws", CHILD, PARENT)], { parent: 1 }, LEE)).status).toBe(201);
+  };
+  const PARENT2 = BASE.replace("One.", "Eins.");
+
+  it("is written on the parent's current text, and records that text's hash as its baseSha", async () => {
+    await stack();
+    expect((await edit(1, [await change("bylaws", PARENT2, BASE)])).status).toBe(201);
+    const res = await rebase(2, {}, LEE);
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ id: "A.a1", revision: 2 });
+    expect(await changesOf("A.a1", 2)).toEqual([{ docId: "bylaws", baseSha: await sha(PARENT2), text: PARENT2.replace("Two.", "Zwei.") }]);
+    expect((await rev("A.a1", 2))["reason"]).toBe("rebase");
+  });
+
+  it("is refused while its parent is behind, and goes through once the parent has been updated", async () => {
+    await stack();
+    const parentChild = await edit(1, [await change("bylaws", PARENT2, BASE)]);
+    expect(parentChild.status).toBe(201);
+    await setDocument(t.db, "lpo", "bylaws", NEW_BASE); // the parent (and so the child) is now behind the adopted text too
+    expect(await json(await rebase(2, {}, LEE))).toEqual({ error: "parent-behind" });
+    expect(await count("proposal_revisions")).toBe(3);
+    expect((await rebase(1, { expectedRev: 2 })).status).toBe(201);
+    expect((await rebase(2, {}, LEE)).status).toBe(201);
+    const parentText = (await changesOf("A", 3))[0]!.text;
+    expect(await changesOf("A.a1", 2)).toEqual([{ docId: "bylaws", baseSha: await sha(parentText), text: parentText.replace("Two.", "Zwei.") }]);
+  });
+
+  it("is refused with 409 parent-closed under a withdrawn parent", async () => {
+    await stack();
+    await edit(1, [await change("bylaws", PARENT2, BASE)]);
+    await setState("A", "state", "withdrawn");
+    expect(await json(await rebase(2, {}, LEE))).toEqual({ error: "parent-closed" });
+  });
+});
+
+describe("rebase races", () => {
+  /** The text lookup is the last read before the commit (a wrapped statement cannot go into a batch). */
+  const LAST_READ = "FROM base_texts";
+
+  it("refuses a recorder who was removed between the check and the commit with 403", async () => {
+    await behindProposal();
+    const racing = afterRead(LAST_READ, async () => void (await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run()));
+    expect((await rebase(1, {}, PAT, deps({ db: racing }))).status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses when the proposal was locked between the check and the commit", async () => {
+    await behindProposal();
+    const racing = afterRead(LAST_READ, async () => void (await setState("A", "lock_state", "considering")));
+    expect(await json(await rebase(1, {}, PAT, deps({ db: racing })))).toEqual({ error: "locked" });
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses when the author edited between the check and the commit", async () => {
+    await behindProposal();
+    const racing = afterRead(LAST_READ, async () => void (await edit(1, [await change("bylaws", UNO.replace("Three.", "Drei."), NEW_BASE)])));
+    expect(await json(await rebase(1, {}, PAT, deps({ db: racing })))).toEqual({ error: "stale-revision" });
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
+  it("looks again, and rebases onto the newest text, when the adopted text moved between the check and the commit", async () => {
+    await behindProposal();
+    let newest = "";
+    const racing = afterRead(LAST_READ, async () => void (newest = await setDocument(t.db, "lpo", "bylaws", NEW_BASE.replace("Two.", "Zwei."))));
+    const res = await rebase(1, {}, PAT, deps({ db: racing }));
+    expect(res.status).toBe(201);
+    expect(await changesOf("A", 2)).toEqual([{ docId: "bylaws", baseSha: newest, text: UNO.replace("Three.", "Drei.").replace("Two.", "Zwei.") }]);
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+});

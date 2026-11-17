@@ -41,7 +41,11 @@ export async function commit(db: D1, statements: D1Statement[]): Promise<{ confl
 
 /** Text a member sends: stored verbatim, so only its size, emptiness and NUL are checked. */
 export const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\u0000") ? v : undefined);
-
+/** Every character the merge's `splitlines` treats as a line break, other than the newline itself. Text holding one would hash and merge as different texts. */
+export const LINE_BREAKS = /[\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
+/** One non-empty line: no line break of any kind or NUL, at most `max` characters. */
+export const oneLine = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\n") && !v.includes("\u0000") && !LINE_BREAKS.test(v) ? v : undefined);
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Fails the batch unless the caller still holds one of `roles` in `set`: membership and role are re-asserted inside the transaction. */
 export const roleGuard = (db: D1, fingerprint: string, set: string, roles: readonly string[]): D1Statement =>

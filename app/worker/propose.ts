@@ -8,7 +8,7 @@ import { splitlines } from "../src/core/merge/merge";
 import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "./hash";
 import { refuse } from "./read";
-import { MAY, bump, commit, created, guard, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { LINE_BREAKS, MAY, bump, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const MAX_TITLE = 120;
 const MAX_SECTIONS = 10;
@@ -26,13 +26,10 @@ const BLANK_NAME = /^[A-Za-z][A-Za-z0-9]{0,15}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
 const MAX_CHAIN = 10; // ancestors an amendment may have: generated ids grow with depth, and a parent chain is read in one query
-/** Every character the merge's `splitlines` treats as a line break, other than the newline itself. Text holding one would hash and merge as different texts. */
-const LINE_BREAKS = /[\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
 
-type Change = { docId: string; baseSha: string; text: string };
-type Draft = { title: string; sections: Array<{ heading: string; text: string }>; blanks: Record<string, { label: string; candidates: string[] }>; alternatives: string[]; condition?: string; changes: Change[] };
+export type Change = { docId: string; baseSha: string; text: string };
+export type Draft = { title: string; sections: Array<{ heading: string; text: string }>; blanks: Record<string, { label: string; candidates: string[] }>; alternatives: string[]; condition?: string; changes: Change[] };
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const noNul = (v: string) => !v.includes("\u0000");
 /** One non-empty line. */
 const line = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) ? v : undefined);
@@ -88,12 +85,21 @@ function parseDraft(b: Record<string, unknown>): Draft | undefined {
   return { title, sections, blanks, alternatives, ...(condition !== undefined && { condition }), changes };
 }
 
-type Bases = { expected: Map<string, string>; adopted: Set<string>; chain: Array<{ id: string; rev: number; state: string }>; fromAdopted: Map<string, string> };
+export type Bases = {
+  expected: Map<string, string>;
+  adopted: Set<string>;
+  chain: Array<{ id: string; rev: number; state: string }>;
+  fromAdopted: Map<string, string>;
+  /** Some ancestor was written on a base that has since moved: it is behind itself (SPEC §5). */
+  behind: boolean;
+  /** Each document's text as an amendment now has to be written on it; read only when asked for (`withText`). */
+  text: Map<string, string>;
+};
 
 /** The hash each document's new text must have been written on: the nearest ancestor's own text, else the adopted text. */
-async function chainBases(db: D1, set: string, parentId: string | null): Promise<Bases> {
+export async function chainBases(db: D1, set: string, parentId: string | null, withText = false): Promise<Bases> {
   const [docsResult, chainResult] = (await db.batch([
-    db.prepare("SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
+    db.prepare(`SELECT id, sha${withText ? ", text" : ""} FROM documents WHERE set_id = ?`).bind(set),
     // The whole ancestor chain, nearest first, in one query.
     db
       .prepare(
@@ -102,15 +108,24 @@ async function chainBases(db: D1, set: string, parentId: string | null): Promise
       )
       .bind(set, parentId),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
-  const docs = (docsResult?.results ?? []).map((d) => ({ id: String(d["id"]), sha: String(d["sha"]) }));
+  const docs = (docsResult?.results ?? []).map((d) => ({ id: String(d["id"]), sha: String(d["sha"]), text: String(d["text"] ?? "") }));
   const fromAdopted = new Map(docs.map((d) => [d.id, d.sha]));
   const rows = chainResult?.results ?? [];
   const chain: Bases["chain"] = rows.map((r) => ({ id: String(r["id"]), rev: Number(r["current_rev"]), state: String(r["state"]) }));
   const expected = new Map(fromAdopted);
-  const covered = new Map<string, string>();
-  for (const r of [...rows].reverse()) for (const c of JSON.parse(String(r["changes_json"])) as Change[]) covered.set(c.docId, await sha256Hex(c.text)); // nearest ancestor last: it wins
-  for (const [doc, sha] of covered) expected.set(doc, sha);
-  return { expected, adopted: new Set(docs.map((d) => d.id)), chain, fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))) };
+  const covered = new Set<string>();
+  const text = new Map(withText ? docs.map((d) => [d.id, d.text]) : []);
+  let behind = false;
+  // Root first, so the nearest ancestor's text wins, and each ancestor is compared with the text it should have been written on.
+  for (const r of [...rows].reverse()) {
+    for (const c of JSON.parse(String(r["changes_json"])) as Change[]) {
+      if (expected.get(c.docId) !== c.baseSha) behind = true;
+      expected.set(c.docId, await sha256Hex(c.text));
+      covered.add(c.docId);
+      if (withText) text.set(c.docId, c.text);
+    }
+  }
+  return { expected, adopted: new Set(docs.map((d) => d.id)), chain, fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))), behind, text };
 }
 
 /** The refusal for a draft that is not written on the current base, or null. */
@@ -122,7 +137,7 @@ function baseRefusal(changes: Change[], bases: Bases): Response | null {
 }
 
 /** Guards for what the base check relied on: each ancestor still at the revision seen, each adopted document still at its hash. */
-function baseGuards(db: D1, set: string, changes: Change[], bases: Bases): D1Statement[] {
+export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases): D1Statement[] {
   return [
     ...bases.chain.map((a) => guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, a.id, a.rev)),
     ...changes.flatMap((c) => (bases.fromAdopted.has(c.docId) ? [guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, c.docId, bases.fromAdopted.get(c.docId))] : [])),
@@ -136,12 +151,16 @@ async function alternativesRefusal(db: D1, set: string, ids: string[], self?: st
   return found.length === ids.length ? null : refuse(400, "unknown-alternative");
 }
 
-const revisionRow = (db: D1, set: string, id: string, rev: number, reason: string, ctx: Ctx, d: Draft, carried: { origin: string | null; report: string | null; minority: string | null }): D1Statement =>
+export const revisionRow = (db: D1, set: string, id: string, rev: number, reason: string, ctx: Ctx, d: Draft, carried: { origin: string | null; report: string | null; minority: string | null }): D1Statement =>
   db
     .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, minority_report_json, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(set, id, rev, ctx.member.fingerprint, ctx.member.name, reason, d.title, JSON.stringify(d.sections), JSON.stringify(d.blanks), JSON.stringify(d.alternatives), d.condition ?? null, carried.origin, carried.report, carried.minority, JSON.stringify(d.changes), ctx.now);
 
 const bad = () => refuse(400, "bad-request");
+
+/** Whether the draft lacks a heading the set's template marks `required` (SPEC §5). Headings match exactly; any other heading is kept as written. */
+const missingSection = (template: unknown, sections: Draft["sections"]): boolean =>
+  Array.isArray(template) && template.some((t) => isObj(t) && t["required"] === true && typeof t["heading"] === "string" && !sections.some((s) => s.heading === t["heading"]));
 
 /** POST /api/propose {set, parent?, title, sections, blanks?, alternatives?, condition?, changes}: a member or the chair opens a proposal or an amendment. */
 export async function propose(ctx: Ctx): Promise<Response> {
@@ -167,7 +186,8 @@ export async function propose(ctx: Ctx): Promise<Response> {
     let status: string;
     let cycle: string;
     try {
-      const config = JSON.parse(setRow.config_json) as { statuses: StatusConfig[]; cycle?: unknown };
+      const config = JSON.parse(setRow.config_json) as { statuses: StatusConfig[]; cycle?: unknown; template?: unknown };
+      if (!parent && missingSection(config.template, draft.sections)) return refuse(400, "missing-section"); // the template is for proposals, not their amendments
       status = deriveState([], config.statuses, parent ? "amendment" : "proposal").status;
       cycle = String(config.cycle ?? "");
     } catch {
@@ -215,6 +235,12 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     if (row.state !== "open") return refuse(409, "closed");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+    const setRow = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
+    try {
+      if (row.parent_id === null && missingSection((JSON.parse(setRow?.config_json ?? "") as { template?: unknown }).template, draft.sections)) return refuse(400, "missing-section");
+    } catch {
+      return refuse(500, "bad-config");
+    }
     const bases = await chainBases(db, set, row.parent_id);
     const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives, row.id));
     return refusal ?? { row, bases };

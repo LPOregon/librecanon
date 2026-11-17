@@ -18,9 +18,9 @@ const assets = vi.fn<(request: Request) => Promise<Response>>();
 const certs = vi.fn<() => Promise<Response>>();
 
 const env = (over: Record<string, unknown> = {}) => ({ DB: t.db, TEAM_DOMAIN: issuer, POLICY_AUD: audience, FINGERPRINT_KEY: key, ASSETS: { fetch: assets }, ...over });
-const sign = async (claims: Record<string, unknown> = {}, privateKey = signing) => {
+const sign = async (claims: Record<string, unknown> = {}, privateKey = signing, kid = "test") => {
   const exp = Math.floor(Date.now() / 1000) + 600;
-  const body = `${b64(JSON.stringify({ alg: "RS256", kid: "test" }))}.${b64(JSON.stringify({ iss: issuer, aud: [audience], exp, email: "member@example.org", sub: "member", ...claims }))}`;
+  const body = `${b64(JSON.stringify({ alg: "RS256", kid }))}.${b64(JSON.stringify({ iss: issuer, aud: [audience], exp, email: "member@example.org", sub: "member", ...claims }))}`;
   return `${body}.${b64(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(body))))}`;
 };
 const request = (path: string, token?: string, init: RequestInit = {}) => new Request(`https://example.org${path}`, { ...init, headers: { ...(token ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) } });
@@ -222,5 +222,67 @@ describe("everything else", () => {
     const res = await worker.fetch(request("/index.html"), env());
     expect(res.status).toBe(200);
     expect(assets).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("refreshing the Access signing keys", () => {
+  // The key cache is per isolate and per team domain, so each test names a domain no other test has used.
+  const keyPair = () => crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const slow = (body: () => Response) => async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20)); // long enough for every concurrent request to reach the fetch
+    return body();
+  };
+  const asMember = async (domain: string, privateKey = signing, kid = "test") => worker.fetch(request("/api/version", await sign({ iss: domain }, privateKey, kid)), env({ TEAM_DOMAIN: domain }));
+
+  it("fetches the keys once for requests that arrive together on a cold isolate", async () => {
+    await join();
+    certs.mockImplementation(slow(() => Response.json({ keys: [jwk] })));
+    const results = await Promise.all(Array.from({ length: 6 }, () => asMember("https://cold.cloudflareaccess.com")));
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(certs).toHaveBeenCalledTimes(1);
+  });
+
+  it("fetches the keys once for requests that all carry a key id it has not seen (a rotation)", async () => {
+    await join();
+    const domain = "https://rotation.cloudflareaccess.com";
+    expect((await asMember(domain)).status).toBe(200); // warms the cache with the old key
+    const rotated = await keyPair();
+    const rotatedJwk = { ...(await crypto.subtle.exportKey("jwk", rotated.publicKey)), kid: "rot" } as JsonWebKey;
+    certs.mockClear().mockImplementation(slow(() => Response.json({ keys: [jwk, rotatedJwk] })));
+    const results = await Promise.all(Array.from({ length: 6 }, () => asMember(domain, rotated.privateKey, "rot")));
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(certs).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a waiting request fetch for itself when the fetch it joined never finishes (its own request was cancelled)", async () => {
+    await join();
+    const domain = "https://stuck.cloudflareaccess.com";
+    const real = globalThis.setTimeout;
+    // The wait is five seconds in production; here it is thirty milliseconds.
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => real(fn, ms === 5_000 ? 30 : ms, ...rest)) as typeof setTimeout);
+    try {
+      certs.mockImplementationOnce(() => new Promise<Response>(() => undefined)); // the first request's fetch: never answered
+      void asMember(domain); // owns the fetch, and is never answered either
+      await vi.waitFor(() => expect(certs).toHaveBeenCalledTimes(1));
+      expect((await asMember(domain)).status).toBe(200);
+      expect(certs).toHaveBeenCalledTimes(2);
+    } finally {
+      timer.mockRestore();
+    }
+  });
+
+  it("does not remember a failed fetch: every waiting request is refused with 503, and the next one tries again", async () => {
+    await join();
+    const domain = "https://flaky.cloudflareaccess.com";
+    certs.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      throw new Error("network");
+    });
+    const failed = await Promise.all(Array.from({ length: 4 }, () => asMember(domain)));
+    expect(failed.map((r) => r.status)).toEqual([503, 503, 503, 503]);
+    expect(certs).toHaveBeenCalledTimes(1);
+    certs.mockClear().mockImplementation(async () => Response.json({ keys: [jwk] }));
+    expect((await asMember(domain)).status).toBe(200);
+    expect(certs).toHaveBeenCalledTimes(1);
   });
 });

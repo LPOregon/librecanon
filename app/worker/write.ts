@@ -8,6 +8,9 @@ import { refuse } from "./read";
 import { MAY, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
 import { propose, edit } from "./propose";
 import { withdraw } from "./lifecycle";
+import { fold } from "./fold";
+import { rebase } from "./rebase";
+import { status } from "./status";
 
 export type { WriteDeps };
 
@@ -73,6 +76,9 @@ const ROUTES: Route[] = [
   { path: /^\/api\/propose$/, keys: [...DRAFT, "parent"], maxBytes: 1_300_000, run: propose },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: rebase },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
+  { path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "asAmended", "expectedRev", "reconsidersEventId"], maxBytes: 50_000, run: status },
 ];
 
 /** The response for a write route, or null for any other path. */

@@ -222,8 +222,9 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
 `config.yml` (stored in `sets.config_json`) lists the set's explanation headings in
 `template: [{ heading, role?, required? }]`; `role` is `rationale`, `proviso` or `notes`, so the
 report export can find the proviso (the effective date) whatever the instance calls it. The editor
-offers the headings in order and warns about a missing required one; a heading outside the template
-is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
+offers the headings in order and warns about a missing required one, and the Worker refuses a new or
+edited proposal that lacks one (`400 missing-section`; headings match exactly; amendments are exempt);
+a heading outside the template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
 the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 
 ### Status and committee decisions
@@ -369,7 +370,8 @@ statuses:
 - **After a decision** (`lock_state = 'decided'`), the text remains locked against ordinary author
   Edit, Rebase and Withdraw (`409`). There is no generic Return to drafting: a change requires the
   appropriate committee-authorized amendment or reconsideration process, retaining the earlier
-  decision. An authorized `reconsiders` record returns the item to its kind's default status and
+  decision. An authorized `reconsiders` record (the chair's, with a note recording the committee's
+  authorization) returns the item to its kind's default status and
   releases its earlier lock (`lock_state = 'draft'`); formally putting it before the committee again
   freezes a new `bound_rev`. Who may move or authorize these procedural acts is the committee's
   business; the chair records what happened. Restoration never bypasses a remaining consideration or
@@ -378,8 +380,8 @@ statuses:
   Worker sets `proposals.state = 'open'`, appends a `'restore'` event, and returns it with the
   status and lock state it had. Its history shows both events.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
-  set's roster in D1 `members` / `member_roles` (§10) when the instance has one, else they are
-  typed. When a roll is present the tally is computed from it (`absent` counts toward none of the
+  set's roster in D1 `members` / `member_roles` (§10), its `member` and `chair` rows; the Worker
+  refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
   three) and a stored `tally` that disagrees is ignored. The roll is what the recorder entered, not
   each member's own act; the app still runs no ballot. In-app ballots, one vote per signed-in
   member, are a later version (§17).
@@ -410,7 +412,12 @@ statuses:
   "Fold into #parent" (`POST /api/proposal/<number>/fold`), which merges its changes into the parent
   proposal as a new `proposal_revisions` row (`reason: 'fold'`) on the parent — **never into adopted
   `documents`** — while preserving prior `bound_rev` revisions on the parent. Folded amendments
-  show in the parent's history ("includes #4.0.a1, adopted 2026-11-08").
+  show in the parent's history ("includes #4.0.a1, adopted 2026-11-08"). Only the chair folds (the
+  committee's act, never the proposer's). The Worker refuses a parent whose wording is decided
+  (`409 parent-decided`; reconsider it first) and an amendment that still has open amendments of
+  its own (`409 open-amendments`; fold or withdraw those first). An amendment written on an earlier
+  revision of the parent is rebased onto the parent's current text as it is folded (a decided
+  amendment is locked, so Update could not do it); `409 fold-conflict` if the two overlap.
 - **Withdrawing a proposal and cascade to open children.** An author or chair may withdraw an
   unlocked draft (`lock_state = 'draft'`, `POST /api/proposal/<number>/withdraw`). Withdrawing a
   parent proposal atomically cascades withdrawal to its open child amendments, at any depth, that have no recorded decision (an adopted or rejected amendment stays as recorded), in the same
@@ -467,7 +474,7 @@ These rebased views are hypothetical. Formal-consideration and decision views in
 recorded `bound_rev` wording (§5); a newer base never silently replaces it. A locked item may show
 what would change, but Update cannot write that change without the committee-authorized path.
 
-**Update** (`POST /api/proposal/<number>/rebase`, by members when `lock_state === 'draft'`) commits
+**Update** (`POST /api/proposal/<number>/rebase`, by the author or the chair when `lock_state === 'draft'`) commits
 our own three-way rebase (`rebase()` in `core/merge`) as a new `proposal_revisions` entry
 (`reason: 'rebase'`) with each document's current `baseSha` in one atomic D1 transaction, checked
 against `expectedRev` (`409` on mismatch). Git's own conflict rule for adjacent lines never applies;
@@ -477,7 +484,7 @@ the only conflicts are the ones our merge reports.
   is updated only after its parent is current (Update on a child whose parent is behind is refused;
   Update all handles the stack). The child's rebase revision records the SHA of its parent's current
   revision.
-- **Update all** (a package, or everything behind) updates unlocked behind items in parent-first
+- **Update all** (a package, or everything behind) is the chair's: it updates unlocked behind items in parent-first
   order. Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
   releases a lock.
 - **Saving to an unlocked proposal that is behind** appends the rebase revision first (§9).

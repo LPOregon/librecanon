@@ -1,0 +1,389 @@
+// POST /api/status (SPEC §5 Status and committee decisions, Formal consideration; §9 Status): one transaction, role and state re-checked inside it.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fingerprint } from "../src/core/members";
+import { addMember, addProposal, addSet, setDocument, type SeedProposal } from "./seedD1";
+import { KEY, json, writeKit } from "./testkit";
+import { openTestDb, type TestDb } from "./testdb";
+import type { WriteDeps } from "./write";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+const { call, afterRead, deps } = writeKit(() => t.db);
+
+const PAT = "pat@example.org";
+const LEE = "lee@example.org";
+const CHAIR = "chair@example.org";
+const ALT = "alt@example.org";
+const BASE = "# Bylaws\n\nOne.\nTwo.\n";
+const STATUSES = [
+  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+  { id: "on-hold", label: "On hold", applies_to: ["proposal"] },
+  { id: "noted", label: "Noted", applies_to: ["proposal"], decided: true },
+  { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, roles: ["chair"] },
+  { id: "tabled", label: "Tabled", applies_to: ["proposal"], roles: ["chair"] },
+  { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
+  { id: "adopted", label: "Adopted", applies_to: ["amendment"], decided: true, enables_fold: true, roles: ["chair"] },
+];
+
+const seed = async () => {
+  await addSet(t.db, "lpo", { cycle: "2027", statuses: STATUSES });
+  await setDocument(t.db, "lpo", "bylaws", BASE);
+  for (const [email, name, role] of [[PAT, "Pat Member", "member"], [LEE, "Lee Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: role } });
+  }
+  await prop("A", 1);
+};
+const prop = (id: string, number: number, over: Partial<SeedProposal> = {}) =>
+  addProposal(t.db, { id, number, changes: { bylaws: BASE.replace("One.", "Uno.") }, status: over.parent ? "pending" : "discussing", ...over });
+const status = (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) => call(`/api/status`, { set: "lpo", number: n, event: "status", status: "on-hold", ...over }, as, d);
+const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
+const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
+const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
+const state = (id = "A") => one<{ status_id: string; lock_state: string }>("SELECT status_id, lock_state FROM proposals WHERE set_id = 'lpo' AND id = ?", id);
+const lastEvent = () => one<Record<string, unknown>>("SELECT * FROM status_events ORDER BY id DESC LIMIT 1");
+const removeMember = (email: string) => async () => void (await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(email, KEY)).run());
+/** The proposal's own events, read the way the endpoint reads them (a standalone read, never part of a batch). */
+const EVENTS_READ = (sql: string) => sql.startsWith("SELECT id, event_kind, status_id");
+
+describe("POST /api/status: ordinary statuses", () => {
+  it("records a status a member may record: the event, the derived status, the attested recorder and the date", async () => {
+    await seed();
+    const res = await status(1, { note: "Waiting on counsel", ballot: "Email 4" });
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ ok: true, id: "A", number: 1, status: "on-hold", lock: "draft", dataVersion: 2 });
+    expect(await state()).toEqual({ status_id: "on-hold", lock_state: "draft" });
+    expect(await lastEvent()).toMatchObject({ event_kind: "status", status_id: "on-hold", bound_rev: null, recorder_name: "Pat Member", recorded_date: "2026-11-17", note: "Waiting on counsel", ballot: "Email 4", without_objection: 0, as_amended: 0, created_at: "2026-11-17T09:00:00Z" });
+    expect((await one<{ f: string }>("SELECT recorder_fingerprint AS f FROM status_events")).f).toBe(await fingerprint(PAT, KEY));
+  });
+
+  it("reserves a status for the chair when the set's configuration says so, and refuses an alternate or another set's chair", async () => {
+    await seed();
+    expect((await status(1, { status: "tabled" })).status).toBe(403);
+    expect((await status(1, { status: "on-hold" }, ALT)).status).toBe(403);
+    await addSet(t.db, "other");
+    await addMember(t.db, { fingerprint: await fingerprint("elsewhere@example.org", KEY), name: "E", roles: { other: "chair" } });
+    expect((await status(1, {}, "elsewhere@example.org")).status).toBe(403);
+    expect(await count("status_events")).toBe(0);
+    expect(await version()).toBe(1);
+    expect((await status(1, { status: "tabled" }, CHAIR)).status).toBe(201);
+    expect(await state()).toEqual({ status_id: "tabled", lock_state: "draft" });
+  });
+
+  it("refuses a status the set does not have, or one for the other kind of item, with 400", async () => {
+    await seed();
+    await prop("A.a1", 2, { parent: "A" });
+    expect(await json(await status(1, { status: "nope" }))).toEqual({ error: "unknown-status" });
+    expect(await json(await status(1, { status: "pending" }))).toEqual({ error: "unknown-status" });
+    expect(await json(await status(2, { status: "on-hold" }))).toEqual({ error: "unknown-status" });
+    expect((await status(2, { status: "pending" })).status).toBe(201);
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it("answers 404 for a proposal that is missing or in another set, and 409 closed for one that is not open", async () => {
+    await seed();
+    expect((await status(9)).status).toBe(404);
+    await t.db.prepare("UPDATE proposals SET state = 'withdrawn'").run();
+    expect(await json(await status(1))).toEqual({ error: "closed" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it.each([
+    ["an unknown field", { proposer: "X" }], ["no status", { status: undefined }], ["a bad set", { set: "LPO" }], ["a non-integer number", { number: "1" }], ["an unknown event", { event: "close" }],
+    ["a multi-line note", { note: "a\nb" }], ["an empty note", { note: " " }], ["a too-long ballot", { ballot: "x".repeat(201) }], ["a NUL in the note", { note: "a\u0000b" }],
+    ["a tally beside withoutObjection", { withoutObjection: true, tally: { yes: 1, no: 0, abstain: 0 } }], ["a roll beside withoutObjection", { withoutObjection: true, roll: [{ member: "Pat Member", vote: "yes" }] }], ["a negative tally", { tally: { yes: -1, no: 0, abstain: 0 } }], ["a fractional tally", { tally: { yes: 1.5, no: 0, abstain: 0 } }],
+    ["an extra tally key", { tally: { yes: 1, no: 0, abstain: 0, maybe: 1 } }], ["a bad vote", { roll: [{ member: "Pat Member", vote: "maybe" }] }], ["the same member twice", { roll: [{ member: "Pat Member", vote: "yes" }, { member: "Pat Member", vote: "no" }] }],
+    ["asAmended on an ordinary status", { asAmended: false }], ["an expectedRev on an ordinary status", { expectedRev: 1 }],
+    ["a date long ago", { date: "1999-12-31" }], ["a tally nobody could have cast", { tally: { yes: 10_001, no: 0, abstain: 0 } }],
+    ...["\u2028", "\u0085", "\u000b"].flatMap((ch): Array<[string, Record<string, unknown>]> => [[`U+${ch.charCodeAt(0).toString(16).padStart(4, "0")} in the note`, { note: `a${ch}b` }], [`U+${ch.charCodeAt(0).toString(16).padStart(4, "0")} in the ballot`, { ballot: `a${ch}b` }]]),
+    ["a real-looking but impossible date", { date: "2026-02-30" }], ["a date more than a day ahead", { date: "2026-11-19" }], ["a date that is not ISO", { date: "11/17/2026" }],
+  ])("refuses %s with 400, writing nothing", async (_label, over) => {
+    await seed();
+    expect((await status(1, over as Record<string, unknown>)).status).toBe(400);
+    expect(await count("status_events")).toBe(0);
+    expect(await version()).toBe(1);
+  });
+
+  it("takes the decision date from the recorder, up to a day ahead for time zones", async () => {
+    await seed();
+    await status(1, { date: "2026-11-10" });
+    expect(await lastEvent()).toMatchObject({ recorded_date: "2026-11-10" });
+    expect((await status(1, { date: "2026-11-18" })).status).toBe(201);
+  });
+});
+
+describe("POST /api/status: a decision", () => {
+  const decide = (over: Record<string, unknown> = {}, as = CHAIR) => status(1, { status: "recommended", expectedRev: 1, ...over }, as);
+
+  it("binds the exact revision, locks the item as decided, and keeps the outcome the recorder entered", async () => {
+    await seed();
+    const res = await decide({ tally: { yes: 9, no: 3, abstain: 1 }, note: "As written" });
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ status: "recommended", lock: "decided" });
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+    expect(await lastEvent()).toMatchObject({ event_kind: "status", bound_rev: 1, tally_json: JSON.stringify({ yes: 9, no: 3, abstain: 1 }), roll_json: null, without_objection: 0 });
+  });
+
+  it("needs the revision the recorder confirms, and refuses a stale one with 409 stale-revision", async () => {
+    await seed();
+    expect((await decide({ expectedRev: undefined })).status).toBe(400);
+    await prop("A", 1, { rev: 2 });
+    expect(await json(await decide())).toEqual({ error: "stale-revision" });
+    expect(await count("status_events")).toBe(0);
+    expect((await decide({ expectedRev: 2 })).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ bound_rev: 2 });
+  });
+
+  it("lets a member record a decision the configuration does not reserve", async () => {
+    await seed();
+    expect((await status(1, { status: "noted", expectedRev: 1 })).status).toBe(201);
+    expect(await state()).toEqual({ status_id: "noted", lock_state: "decided" });
+  });
+
+  it("computes the tally from a roll call (absent counts toward none) and ignores a tally that disagrees", async () => {
+    await seed();
+    for (const [email, name] of [["sam@example.org", "Sam Sitter"], ["ola@example.org", "Ola Out"]] as const) await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: "member" } });
+    const roll = [{ member: "Pat Member", vote: "yes" }, { member: "Lee Member", vote: "yes" }, { member: "Chris Chair", vote: "no" }, { member: "Sam Sitter", vote: "abstain" }, { member: "Ola Out", vote: "absent" }];
+    expect((await decide({ roll, tally: { yes: 5, no: 0, abstain: 0 } })).status).toBe(201);
+    const e = await lastEvent();
+    expect(JSON.parse(String(e["tally_json"]))).toEqual({ yes: 2, no: 1, abstain: 1 });
+    expect(JSON.parse(String(e["roll_json"]))).toEqual(roll);
+  });
+
+  it("refuses a roll that names someone off the set's roster (members and the chair): an alternate, or a stranger", async () => {
+    await seed();
+    for (const name of ["Alex Alternate", "Nobody Known"]) expect(await json(await decide({ roll: [{ member: "Pat Member", vote: "yes" }, { member: name, vote: "no" }] }))).toEqual({ error: "unknown-member" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("refuses a decision or a consideration whose base SHAs cannot be verified, writing nothing", async () => {
+    await seed();
+    await prop("A", 1, { rev: 2, baseShas: { bylaws: "a".repeat(64) } }); // written on a text this instance has no record of
+    expect(await json(await decide({ expectedRev: 2 }))).toEqual({ error: "base-unavailable" });
+    expect(await json(await call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 2 }, CHAIR))).toEqual({ error: "base-unavailable" });
+    expect((await status(1, { status: "on-hold" })).status).toBe(201); // an ordinary status binds no wording
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it("records unanimous consent, with no tally or roll", async () => {
+    await seed();
+    expect((await decide({ withoutObjection: true })).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ without_objection: 1, tally_json: null, roll_json: null });
+  });
+
+  it("marks a decision as amended when amendments were folded into the proposal, unless the recorder clears it", async () => {
+    await seed();
+    await prop("A.a1", 2, { parent: "A", state: "folded" });
+    expect((await decide()).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ as_amended: 1 });
+    await t.reset();
+    await seed();
+    await prop("A.a1", 2, { parent: "A", state: "folded" });
+    await decide({ asAmended: false });
+    expect(await lastEvent()).toMatchObject({ as_amended: 0 });
+  });
+
+  it("does not mark a decision as amended for an amendment that was withdrawn rather than folded", async () => {
+    await seed();
+    await prop("A.a1", 2, { parent: "A", state: "withdrawn" });
+    await decide();
+    expect(await lastEvent()).toMatchObject({ as_amended: 0 });
+  });
+
+  it("refuses, with 409 decided, any later status, decision or consideration: only a reconsideration releases it", async () => {
+    await seed();
+    await decide();
+    for (const over of [{ status: "on-hold" }, { status: "noted", expectedRev: 1 }]) expect(await json(await status(1, over, CHAIR))).toEqual({ error: "decided" });
+    expect(await json(await call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 1 }, CHAIR))).toEqual({ error: "decided" });
+    expect(await count("status_events")).toBe(1);
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+});
+
+describe("POST /api/status: formal consideration", () => {
+  const consider = (over: Record<string, unknown> = {}, as = CHAIR) => call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 1, ...over }, as);
+  const release = (over: Record<string, unknown> = {}, as = CHAIR) => call("/api/status", { set: "lpo", number: 1, event: "return_to_drafting", note: "Committee agreed by unanimous consent", ...over }, as);
+
+  it("lets only the chair mark a revision under consideration, binding that revision and keeping the status", async () => {
+    await seed();
+    expect((await consider({}, PAT)).status).toBe(403);
+    expect((await consider({}, ALT)).status).toBe(403);
+    expect(await count("status_events")).toBe(0);
+    const res = await consider();
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ status: "discussing", lock: "considering" });
+    expect(await state()).toEqual({ status_id: "discussing", lock_state: "considering" });
+    expect(await lastEvent()).toMatchObject({ event_kind: "consider", status_id: "discussing", bound_rev: 1, recorder_name: "Chris Chair" });
+  });
+
+  it("needs the confirmed revision, refuses a stale one, and refuses to begin twice", async () => {
+    await seed();
+    expect((await consider({ expectedRev: undefined })).status).toBe(400);
+    await prop("A", 1, { rev: 2 });
+    expect(await json(await consider())).toEqual({ error: "stale-revision" });
+    expect((await consider({ expectedRev: 2 })).status).toBe(201);
+    expect(await json(await consider({ expectedRev: 2 }))).toEqual({ error: "locked" });
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it("still takes an ordinary status and a decision while the wording is under consideration", async () => {
+    await seed();
+    await consider();
+    expect((await status(1, { status: "on-hold" })).status).toBe(201);
+    expect(await state()).toEqual({ status_id: "on-hold", lock_state: "considering" });
+    expect((await status(1, { status: "recommended", expectedRev: 1 }, CHAIR)).status).toBe(201);
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+
+  it("releases the pending wording on the chair's say-so, naming the bound revision and the authorization", async () => {
+    await seed();
+    await consider();
+    expect((await release({}, PAT)).status).toBe(403);
+    const res = await release();
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ lock: "draft" });
+    expect(await state()).toEqual({ status_id: "discussing", lock_state: "draft" });
+    expect(await lastEvent()).toMatchObject({ event_kind: "return_to_drafting", bound_rev: 1, note: "Committee agreed by unanimous consent" });
+  });
+
+  it("names the pending revision on release even after the proposal gained a later one (a fold)", async () => {
+    await seed();
+    await consider();
+    await prop("A", 1, { rev: 2 });
+    await release();
+    expect(await lastEvent()).toMatchObject({ bound_rev: 1 });
+  });
+
+  it("refuses a release with no authorization, when nothing is pending, and after a decision", async () => {
+    await seed();
+    expect((await release({ note: undefined })).status).toBe(400);
+    expect(await json(await release())).toEqual({ error: "not-considering" });
+    await consider();
+    expect((await release({ note: " " })).status).toBe(400);
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    expect(await json(await release())).toEqual({ error: "decided" });
+    expect(await count("status_events")).toBe(2);
+  });
+
+  it("takes no tally, roll, ballot or status on a consideration event", async () => {
+    await seed();
+    for (const over of [{ tally: { yes: 1, no: 0, abstain: 0 } }, { ballot: "x" }, { status: "on-hold" }, { reconsidersEventId: 1 }]) expect((await consider(over)).status).toBe(400);
+    expect(await count("status_events")).toBe(0);
+  });
+});
+
+describe("POST /api/status: reconsideration", () => {
+  const decide = (n = 1, as = CHAIR) => status(n, { status: n === 1 ? "recommended" : "noted", expectedRev: 1 }, as);
+  const reconsider = (id: unknown, over: Record<string, unknown> = {}, as = CHAIR, n = 1) =>
+    call("/api/status", { set: "lpo", number: n, event: "status", reconsidersEventId: id, note: "Motion to reconsider carried", ...over }, as);
+  const eventId = async (n: number) => (await one<{ id: number }>("SELECT e.id FROM status_events e JOIN proposals p ON p.set_id = e.set_id AND p.id = e.proposal_id WHERE p.number = ? ORDER BY e.id DESC LIMIT 1", n)).id;
+
+  it("returns the item to its kind's default and releases the lock, keeping the decision in the history", async () => {
+    await seed();
+    await decide();
+    const id = await eventId(1);
+    const res = await reconsider(id);
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ status: "discussing", lock: "draft" });
+    expect(await state()).toEqual({ status_id: "discussing", lock_state: "draft" });
+    expect(await lastEvent()).toMatchObject({ event_kind: "status", status_id: "recommended", reconsiders_event_id: id, bound_rev: null, note: "Motion to reconsider carried" });
+    expect(await count("status_events")).toBe(2);
+    expect((await status(1, { status: "on-hold" })).status).toBe(201); // editable and recordable again
+  });
+
+  it("is the chair's to record", async () => {
+    await seed();
+    await decide();
+    expect((await reconsider(await eventId(1), {}, PAT)).status).toBe(403);
+    expect((await reconsider(await eventId(1), {}, ALT)).status).toBe(403);
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+
+  it("refuses an event of another proposal, or one that does not exist, the same way, writing nothing", async () => {
+    await seed();
+    await prop("B", 2);
+    await decide();
+    await decide(2);
+    const other = await eventId(2);
+    expect(await json(await reconsider(other))).toEqual({ error: "unknown-event" });
+    expect(await json(await reconsider(9999))).toEqual({ error: "unknown-event" });
+    expect(await count("status_events")).toBe(2);
+    expect(await state("A")).toEqual({ status_id: "recommended", lock_state: "decided" });
+    expect(await state("B")).toEqual({ status_id: "noted", lock_state: "decided" });
+  });
+
+  it("refuses an event that is not the decision that stands, and an item with no decision", async () => {
+    await seed();
+    await status(1, { status: "on-hold" });
+    const ordinary = await eventId(1);
+    expect(await json(await reconsider(ordinary))).toEqual({ error: "not-standing" });
+    await decide();
+    const decision = await eventId(1);
+    await reconsider(decision);
+    expect(await json(await reconsider(decision))).toEqual({ error: "not-standing" }); // already reconsidered
+    expect(await count("status_events")).toBe(3);
+  });
+
+  it("needs the committee's authorization as its note", async () => {
+    await seed();
+    await decide();
+    const id = await eventId(1);
+    for (const note of [undefined, " "]) expect((await reconsider(id, { note })).status).toBe(400);
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it("takes no status of its own, and no tally, roll or consent record", async () => {
+    await seed();
+    await decide();
+    const id = await eventId(1);
+    for (const over of [{ status: "on-hold" }, { tally: { yes: 1, no: 0, abstain: 0 } }, { withoutObjection: true }, { expectedRev: 1 }, { reconsidersEventId: "1" }, { reconsidersEventId: 0 }]) expect((await reconsider(id, over)).status).toBe(400);
+    expect(await count("status_events")).toBe(1);
+  });
+});
+
+describe("POST /api/status: races", () => {
+  it("refuses with the reason when a decision landed between the check and the commit", async () => {
+    await seed();
+    const racing = afterRead(EVENTS_READ, async () => void (await status(1, { status: "recommended", expectedRev: 1 }, CHAIR)));
+    const res = await status(1, { status: "on-hold" }, PAT, deps({ db: racing }));
+    expect(res.status).toBe(409);
+    expect(await json(res)).toEqual({ error: "decided" });
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it("refuses a decision whose revision moved between the check and the commit", async () => {
+    await seed();
+    const racing = afterRead(EVENTS_READ, async () => void (await prop("A", 1, { rev: 2 })));
+    const res = await status(1, { status: "recommended", expectedRev: 1 }, CHAIR, deps({ db: racing }));
+    expect(await json(res)).toEqual({ error: "stale-revision" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("refuses a recorder who was removed between the check and the commit with 403, writing nothing", async () => {
+    await seed();
+    const racing = afterRead(EVENTS_READ, removeMember(PAT));
+    const res = await status(1, { status: "on-hold" }, PAT, deps({ db: racing }));
+    expect(res.status).toBe(403);
+    expect(await count("status_events")).toBe(0);
+    expect(await version()).toBe(1);
+  });
+
+  it("refuses a status recorded on a proposal withdrawn between the check and the commit", async () => {
+    await seed();
+    const racing = afterRead(EVENTS_READ, async () => void (await t.db.prepare("UPDATE proposals SET state = 'withdrawn'").run()));
+    const res = await status(1, { status: "on-hold" }, PAT, deps({ db: racing }));
+    expect(await json(res)).toEqual({ error: "closed" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("gives every one of several simultaneous consider requests its own outcome: one wins, the rest are refused", async () => {
+    await seed();
+    const results = await Promise.all([1, 2, 3, 4].map(() => call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 1 }, CHAIR)));
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
+    expect(await count("status_events")).toBe(1);
+  });
+});

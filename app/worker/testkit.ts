@@ -1,0 +1,44 @@
+// Test-only: the request helpers and the race wrapper the write-endpoint tests share (see propose.test.ts for the original).
+import { fingerprint } from "../src/core/members";
+import type { D1, D1Statement } from "./d1";
+import { handleWrite, type WriteDeps } from "./write";
+
+export const KEY = "test-fingerprint-key";
+export const ORIGIN = "https://example.org";
+export const NOW = "2026-11-17T09:00:00Z";
+
+export function writeKit(getDb: () => D1) {
+  const deps = (over: Partial<WriteDeps> = {}): WriteDeps => ({
+    db: getDb(),
+    verify: async (r) => ({ email: r.headers.get("x-email") ?? "pat@example.org" }),
+    fingerprint: (email) => fingerprint(email, KEY),
+    now: () => NOW,
+    ...over,
+  });
+  const call = (path: string, body: Record<string, unknown>, as = "pat@example.org", d: WriteDeps = deps()) =>
+    handleWrite(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: JSON.stringify(body) }), d) as Promise<Response>;
+  /** A D1 that, right after the first standalone read matching `match`, runs `action` once: a write landing between a check and its commit. A wrapped statement cannot go into batch(). */
+  const afterRead = (match: string | ((sql: string) => boolean), action: () => Promise<unknown>): D1 => {
+    const db = getDb();
+    const matches = (sql: string) => (typeof match === "string" ? sql.includes(match) : match(sql));
+    let fired = false;
+    const wrap = (st: D1Statement): D1Statement => ({
+      bind: (...v) => wrap(st.bind(...v)),
+      first: async () => {
+        const r = await st.first();
+        if (!fired) ((fired = true), await action());
+        return r as never;
+      },
+      all: async () => {
+        const r = await st.all();
+        if (!fired) ((fired = true), await action());
+        return r as never;
+      },
+      run: () => st.run(),
+    });
+    return { prepare: (sql) => (matches(sql) ? wrap(db.prepare(sql)) : db.prepare(sql)), batch: (s) => db.batch(s) };
+  };
+  return { deps, call, afterRead };
+}
+
+export const json = async (res: Response) => JSON.parse(await res.text()) as Record<string, unknown>;

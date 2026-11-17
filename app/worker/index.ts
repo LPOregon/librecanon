@@ -32,13 +32,39 @@ type Env = {
 const KEYS_TTL_MS = 60 * 60 * 1000; // Access rotates keys every six weeks and keeps old ones a week
 let cached: { at: number; from: string; keys: AccessKey[] } | null = null;
 
-async function signingKeys(teamDomain: string, refresh: boolean): Promise<AccessKey[]> {
-  if (!refresh && cached && cached.from === teamDomain && Date.now() - cached.at < KEYS_TTL_MS) return cached.keys;
+// The fetch in flight, so requests that miss together (a cold isolate, a rotation) share one. A failure is not kept: the entry goes with the fetch.
+let loading: { from: string; keys: Promise<AccessKey[]> } | null = null;
+// The fetch belongs to the request that started it, and the platform may cancel that request and leave it unanswered: a waiter gives up after this long.
+const KEYS_WAIT_MS = 5_000;
+
+async function fetchKeys(teamDomain: string): Promise<AccessKey[]> {
   const res = await fetch(`${teamDomain}/cdn-cgi/access/certs`);
   if (!res.ok) throw new Error(`signing keys: ${res.status}`);
   const body = (await res.json()) as { keys?: AccessKey[] };
   cached = { at: Date.now(), from: teamDomain, keys: Array.isArray(body.keys) ? body.keys : [] };
   return cached.keys;
+}
+
+async function signingKeys(teamDomain: string, refresh: boolean): Promise<AccessKey[]> {
+  if (!refresh && cached && cached.from === teamDomain && Date.now() - cached.at < KEYS_TTL_MS) return cached.keys;
+  const joined = loading?.from === teamDomain ? loading : null;
+  if (joined) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const giveUp = new Promise<AccessKey[]>((resolve) => {
+      timer = setTimeout(() => {
+        if (loading === joined) loading = null; // never answered: the next request starts afresh
+        resolve(fetchKeys(teamDomain));
+      }, KEYS_WAIT_MS);
+    });
+    try {
+      return await Promise.race([joined.keys, giveUp]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const mine = { from: teamDomain, keys: fetchKeys(teamDomain).finally(() => void (loading === mine && (loading = null))) };
+  loading = mine;
+  return mine.keys;
 }
 
 /** The verified member, or a refusal. Fails closed on every path, including missing configuration. */

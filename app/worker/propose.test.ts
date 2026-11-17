@@ -373,6 +373,59 @@ describe("POST /api/proposal/<n>/edit", () => {
   });
 });
 
+describe("the set template's required sections", () => {
+  const TEMPLATE = [{ heading: "Justification", role: "rationale", required: true }, { heading: "Problems" }, { heading: "Effective date", required: true }];
+  const sections = (...headings: string[]) => headings.map((heading) => ({ heading, text: "Text." }));
+  const withTemplate = async () => {
+    await seed();
+    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json(?))").bind(JSON.stringify(TEMPLATE)).run();
+  };
+
+  it("refuses a new proposal that lacks a required heading, and writes nothing", async () => {
+    await withTemplate();
+    expect(await json(await propose({ sections: sections("Justification") }))).toEqual({ error: "missing-section" });
+    expect(await json(await propose({ sections: sections("Problems", "Effective date") }))).toEqual({ error: "missing-section" });
+    expect(await count("proposals")).toBe(0);
+  });
+
+  it("accepts every required heading, in any order, with optional ones left out and unlisted ones kept as written", async () => {
+    await withTemplate();
+    const res = await propose({ sections: sections("Effective date", "Why this matters", "Justification") });
+    expect(res.status).toBe(201);
+    expect(JSON.parse((await one<{ s: string }>("SELECT sections_json AS s FROM proposal_revisions")).s).map((x: { heading: string }) => x.heading)).toEqual(["Effective date", "Why this matters", "Justification"]);
+  });
+
+  it("matches a heading exactly: another capitalisation is a different heading", async () => {
+    await withTemplate();
+    expect(await json(await propose({ sections: sections("justification", "Effective date") }))).toEqual({ error: "missing-section" });
+  });
+
+  it("asks nothing of an amendment, new or edited: the template is for proposals", async () => {
+    await withTemplate();
+    await propose({ sections: sections("Justification", "Effective date") });
+    const parentText = BASE.replace("One.", "Uno.");
+    const changes = [await change("bylaws", parentText.replace("Two.", "Zwei."), parentText)];
+    expect((await propose({ parent: 1, changes, sections: sections("Because") }, LEE)).status).toBe(201);
+    expect((await edit(2, { sections: sections("Still because"), changes }, LEE)).status).toBe(201);
+  });
+
+  it("is enforced on an edit too: an edit cannot drop a required heading", async () => {
+    await withTemplate();
+    await propose({ sections: sections("Justification", "Effective date") });
+    expect(await json(await edit(1, { sections: sections("Justification") }))).toEqual({ error: "missing-section" });
+    expect(await count("proposal_revisions")).toBe(1);
+    expect((await edit(1, { sections: sections("Effective date", "Justification", "Problems") })).status).toBe(201);
+  });
+
+  it("asks nothing of a set whose template lists none, and tolerates a set with no template at all", async () => {
+    await seed();
+    expect((await propose({ sections: sections("Anything") })).status).toBe(201);
+    await t.db.prepare("UPDATE sets SET config_json = json_remove(config_json, '$.template')").run();
+    expect((await propose({ sections: sections("Anything") })).status).toBe(201);
+    expect((await edit(1, { sections: sections("Else") }, PAT)).status).toBe(201);
+  });
+});
+
 describe("POST /api/proposal/<n>/withdraw", () => {
   const stack = async () => {
     await seed();
@@ -387,6 +440,12 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     await seed();
     await propose();
   };
+
+  it.each(["\u2028", "\u2029", "\u0085", "\u000b", "\u000c", "\r", "\n"])("refuses a note with the line break %j", async (ch) => {
+    await made();
+    expect((await withdraw(1, { note: `a${ch}b` })).status).toBe(400);
+    expect(await count("status_events")).toBe(0);
+  });
 
   it("withdraws an open draft: state changes, status and lock stay, the event names who", async () => {
     await made();
