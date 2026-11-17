@@ -1,0 +1,89 @@
+// Test-only helpers that put rows in a real local D1 the way the write endpoints will (SPEC §7).
+// Issue #3 builds the real YAML seed import; this is not it.
+import type { D1 } from "./d1";
+import { sha256Hex } from "./hash";
+
+const NOW = "2026-11-16T00:00:00Z";
+
+export async function addSet(db: D1, id = "lpo", config: Record<string, unknown> = {}, sortOrder = 0): Promise<void> {
+  const full = { v: 2, id, name: id.toUpperCase(), short: id, cycle: "2027", statuses: [], template: [], documents: [], ...config };
+  await db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, ?, ?, ?)").bind(id, sortOrder, JSON.stringify(full), NOW).run();
+}
+
+/** Add (or replace) a document's adopted text; the previous text stays in base_texts by hash. */
+export async function setDocument(db: D1, set: string, id: string, text: string): Promise<string> {
+  const sha = await sha256Hex(text);
+  await db.batch([
+    db.prepare("INSERT INTO documents (set_id, id, sort_order, title, amendment_rules_json, text, sha) VALUES (?, ?, 0, ?, '[]', ?, ?) ON CONFLICT (set_id, id) DO UPDATE SET text = excluded.text, sha = excluded.sha").bind(set, id, id, text, sha),
+    db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, id, sha, text),
+  ]);
+  return sha;
+}
+
+export type SeedProposal = {
+  set?: string;
+  id: string;
+  number: number;
+  /** docId → the proposal's full text of that document. */
+  changes: Record<string, string>;
+  /** docId → baseSha; defaults to the document's current sha (or the parent's effective text for an amendment). */
+  baseShas?: Record<string, string>;
+  parent?: string;
+  rev?: number;
+  title?: string;
+  sections?: Array<{ heading: string; text: string }>;
+  blanks?: Record<string, unknown>;
+  alternatives?: string[];
+  condition?: string;
+  origin?: string;
+  reportNumber?: string;
+  minorityReport?: { for: string; signers: string[] };
+  status?: string;
+  state?: string;
+  lock?: string;
+  author?: string;
+  editor?: string;
+};
+
+/** Insert a proposal's revision `rev` (default 1) and make it current, in one batch. */
+export async function addProposal(db: D1, p: SeedProposal): Promise<void> {
+  const set = p.set ?? "lpo";
+  const rev = p.rev ?? 1;
+  const changes = [];
+  for (const [docId, text] of Object.entries(p.changes)) {
+    let baseSha = p.baseShas?.[docId];
+    if (!baseSha) {
+      const parentText = p.parent ? await db.prepare("SELECT r.changes_json AS c FROM proposals x JOIN proposal_revisions r ON r.set_id = x.set_id AND r.proposal_id = x.id AND r.rev = x.current_rev WHERE x.set_id = ? AND x.id = ?").bind(set, p.parent).first<{ c: string }>() : null;
+      const inherited = (JSON.parse(parentText?.c ?? "[]") as Array<{ docId: string; text: string }>).find((c) => c.docId === docId)?.text;
+      baseSha = inherited !== undefined ? await sha256Hex(inherited) : (await db.prepare("SELECT sha FROM documents WHERE set_id = ? AND id = ?").bind(set, docId).first<{ sha: string }>())?.sha ?? "";
+    }
+    changes.push({ docId, baseSha, text });
+  }
+  const revision = db
+    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, minority_report_json, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(set, p.id, rev, p.editor ?? p.author ?? "Seed import", rev === 1 ? "seed" : "edit", p.title ?? `Proposal ${p.id}`, JSON.stringify(p.sections ?? []), JSON.stringify(p.blanks ?? {}), JSON.stringify(p.alternatives ?? []), p.condition ?? null, p.origin ?? null, p.reportNumber ?? null, p.minorityReport ? JSON.stringify(p.minorityReport) : null, JSON.stringify(changes), `2026-11-16T00:00:${String(rev).padStart(2, "0")}Z`);
+  await db.batch(
+    rev === 1
+      ? [
+          db.prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, ?, '2027', ?, ?, ?, ?, ?, 1, ?, ?)").bind(set, p.id, p.number, p.parent ?? null, p.author ?? "Seed import", p.status ?? "proposed", p.state ?? "open", p.lock ?? "draft", NOW, NOW),
+          revision,
+        ]
+      : [revision, db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, `2026-11-16T00:00:${String(rev).padStart(2, "0")}Z`, set, p.id)],
+  );
+}
+
+export const addComment = (db: D1, c: { set?: string; proposal: string; by?: string; body: string; quote?: string | null; at?: string }) =>
+  db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, quote, body, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(c.set ?? "lpo", c.proposal, c.by ?? "Pat Member", c.quote ?? null, c.body, c.at ?? NOW).run();
+
+export const addStatusEvent = (db: D1, e: { set?: string; proposal: string; status: string; kind?: string; by?: string; date?: string; note?: string; tally?: unknown; roll?: unknown; boundRev?: number | null }) =>
+  db
+    .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, note, tally_json, roll_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(e.set ?? "lpo", e.proposal, e.status, e.kind ?? "status", e.boundRev ?? null, e.by ?? "Chair Person", e.date ?? "2026-11-16", e.note ?? null, e.tally ? JSON.stringify(e.tally) : null, e.roll ? JSON.stringify(e.roll) : null, NOW)
+    .run();
+
+/** Insert a published edition: the columns, and the frozen record as the Worker's publish endpoint will write it (SPEC §18). */
+export const addEdition = (db: D1, e: { set?: string; slug?: string; designation?: string; by?: string; frozen?: unknown; raw?: string }) =>
+  db
+    .prepare("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(e.set ?? "lpo", e.slug ?? "draft-1", "Draft 1", e.designation ?? "draft", e.by ?? "Chair Person", "2026-11-15", e.raw ?? JSON.stringify(e.frozen ?? { v: 1, package: [], composite: { included: false, reason: "None" }, documents: [], proposals: [] }))
+    .run();

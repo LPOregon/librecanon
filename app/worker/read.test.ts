@@ -1,0 +1,566 @@
+// GET /api/snapshot and GET /api/version on a private instance (SPEC §7, §10): every refusal fails closed.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fingerprint } from "../src/core/members";
+import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshotD1";
+import type { D1, D1Statement } from "./d1";
+import { gate, handleRead, type ReadDeps } from "./read";
+import { addComment, addEdition, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
+import { openTestDb, type TestDb } from "./testdb";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+
+const KEY = "test-fingerprint-key";
+const ME = "member@example.org";
+const now = "2026-11-17T00:00:00Z";
+const refused = () => new Response(JSON.stringify({ error: "missing-token" }), { status: 401 });
+
+const deps = (over: Partial<ReadDeps> = {}): ReadDeps => ({
+  db: t.db,
+  verify: async (request) => {
+    const email = request.headers.get("x-email");
+    return email ? { email } : refused();
+  },
+  fingerprint: (email) => fingerprint(email, KEY),
+  now: () => now,
+  ...over,
+});
+const get = (path: string, email?: string, init: RequestInit = {}) => new Request(`https://example.org${path}`, { ...init, headers: { ...(email ? { "x-email": email } : {}), ...((init.headers as Record<string, string> | undefined) ?? {}) } });
+const join = async (email = ME) => t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat Member', ?)").bind(await fingerprint(email, KEY), now).run();
+const setVisibility = (v: string) => t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(v).run();
+
+/** A D1 that works until the named query, which throws with text that must never reach a client. */
+const failing = (on: "visibility" | "members" | "batch"): D1 => ({
+  prepare: (sql) => {
+    if (on === "visibility" && sql.includes("visibility FROM instance_settings")) throw new Error("secret-sql visibility");
+    if (on === "members" && sql.includes("FROM members")) throw new Error("secret-sql members");
+    return t.db.prepare(sql);
+  },
+  batch: (s) => (on === "batch" ? Promise.reject(new Error("secret-sql batch")) : t.db.batch(s)),
+});
+
+const statusOf = async (result: ReturnType<typeof gate>) => {
+  const r = await result;
+  return r instanceof Response ? r.status : null;
+};
+const body = async (res: Response) => JSON.parse(await res.text()) as Record<string, unknown>;
+const expectPrivate = (res: Response) => {
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
+  expect(res.headers.get("content-type")).toContain("application/json");
+};
+
+describe("routing", () => {
+  it("ignores paths it does not serve", async () => {
+    expect(await handleRead(get("/api/comment", ME), deps())).toBeNull();
+    expect(await handleRead(get("/api/snapshot/extra", ME), deps())).toBeNull();
+  });
+  it("answers anything but GET with 405 and the allowed method", async () => {
+    for (const path of ["/api/snapshot", "/api/version"]) {
+      const res = await handleRead(get(path, ME, { method: "POST" }), deps());
+      expect(res?.status).toBe(405);
+      expect(res?.headers.get("allow")).toBe("GET, HEAD");
+      expectPrivate(res!);
+    }
+  });
+});
+
+describe("a private instance", () => {
+  it("refuses a request that is not signed in, and passes the refusal on privately", async () => {
+    await join();
+    const res = (await handleRead(get("/api/snapshot"), deps()))!;
+    expect(res.status).toBe(401);
+    expectPrivate(res);
+  });
+
+  it("refuses someone signed in who is not on the member list (403)", async () => {
+    await join("someone-else@example.org");
+    const res = (await handleRead(get("/api/snapshot", ME), deps()))!;
+    expect(res.status).toBe(403);
+    expect(await body(res)).toEqual({ error: "not-on-list" });
+    expectPrivate(res);
+  });
+
+  it("refuses a member the moment they are removed", async () => {
+    await join();
+    expect((await handleRead(get("/api/snapshot", ME), deps()))?.status).toBe(200);
+    await t.db.prepare("DELETE FROM members").run();
+    expect((await handleRead(get("/api/snapshot", ME), deps()))?.status).toBe(403);
+  });
+
+  it("serves a member the snapshot, never cached", async () => {
+    await addSet(t.db);
+    await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
+    await join();
+    const res = (await handleRead(get("/api/snapshot", ME), deps()))!;
+    expect(res.status).toBe(200);
+    expectPrivate(res);
+    const snap = JSON.parse(await res.text()) as { v: number; revision: number; generatedAt: string; visibility: string; sets: Array<{ proposals: Array<{ id: string }> }> };
+    expect(snap).toMatchObject({ v: SNAPSHOT_FORMAT_V, revision: 1, generatedAt: now, visibility: "private" });
+    expect(snap.sets[0]?.proposals.map((p) => p.id)).toEqual(["A"]);
+  });
+
+  it("serves the version, with the format versions, never cached", async () => {
+    await join();
+    const res = (await handleRead(get("/api/version", ME), deps()))!;
+    expect(res.status).toBe(200);
+    expectPrivate(res);
+    expect(await body(res)).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 1, edition: 1 } });
+  });
+
+  it("refuses the version to someone who may not read the snapshot", async () => {
+    expect((await handleRead(get("/api/version", ME), deps()))?.status).toBe(403);
+    expect((await handleRead(get("/api/version"), deps()))?.status).toBe(401);
+  });
+
+  it("never puts an email or fingerprint in a refusal", async () => {
+    const res = (await handleRead(get("/api/snapshot", ME), deps()))!;
+    const text = await res.text();
+    expect(text).not.toContain(ME);
+    expect(text).not.toContain(await fingerprint(ME, KEY));
+  });
+});
+
+describe("failing closed", () => {
+  it("refuses with 500 when the fingerprint key is not configured", async () => {
+    await join();
+    const res = (await handleRead(get("/api/snapshot", ME), deps({ fingerprint: () => Promise.reject(new Error("no key")) })))!;
+    expect(res.status).toBe(500);
+    expect(await body(res)).toEqual({ error: "not-configured" });
+    expectPrivate(res);
+  });
+  it("refuses with 503 when the settings row is missing, and treats the instance as private", async () => {
+    await join();
+    await t.db.prepare("DELETE FROM instance_settings").run();
+    for (const email of [ME, undefined]) {
+      const res = (await handleRead(get("/api/snapshot", email), deps()))!;
+      expect(res.status).toBe(503);
+      expectPrivate(res);
+    }
+  });
+  it.each(["visibility", "members", "batch"] as const)("answers 503 without any SQL text when D1 fails reading %s", async (on) => {
+    await join();
+    const res = (await handleRead(get("/api/snapshot", ME), deps({ db: failing(on) })))!;
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain("secret-sql");
+    expectPrivate(res);
+  });
+  it("answers 503 before any sign-in work when the database is down", async () => {
+    let verified = false;
+    const res = (await handleRead(get("/api/snapshot", ME), deps({ db: failing("visibility"), verify: async () => ((verified = true), { email: ME }) })))!;
+    expect(res.status).toBe(503);
+    expect(verified).toBe(false);
+  });
+});
+
+/** A stand-in for the edge cache that records what happens to it; the Cache API itself is the platform's, the SQL is real. */
+const fakeCache = () => {
+  const store = new Map<string, { body: string; headers: Headers }>();
+  const log = { matches: 0, puts: 0 };
+  return {
+    store, log,
+    cache: {
+      match: async (key: string) => (log.matches++, store.has(key) ? new Response(store.get(key)!.body) : undefined),
+      put: async (key: string, res: Response) => (log.puts++, void store.set(key, { body: await res.text(), headers: new Headers(res.headers) })),
+    },
+  };
+};
+/** Counts how the database is used: batches (snapshot builds) and the one-row settings reads. */
+const counting = () => {
+  const n = { batches: 0, settings: 0 };
+  const db: D1 = { prepare: (sql) => (sql.includes("visibility FROM instance_settings") && n.settings++, t.db.prepare(sql)), batch: (s) => (n.batches++, t.db.batch(s)) };
+  return { db, n };
+};
+
+const SENT = ["S-proposer", "S-commenter", "S-recorder", "S-voter", "S-signer", "S-publisher", "S-editor", "S-member-name", "S-frozen-name"];
+const seedNames = async () => {
+  await addSet(t.db);
+  await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+  await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" }, author: "S-proposer", editor: "S-editor", minorityReport: { for: "Prose stays", signers: ["S-signer"] } });
+  await addComment(t.db, { proposal: "A", by: "S-commenter", body: "Prose stays in comments." });
+  await addStatusEvent(t.db, { proposal: "A", status: "recommended", by: "S-recorder", tally: { yes: 2, no: 0, abstain: 0 }, roll: [{ member: "S-voter", vote: "yes" }] });
+  await addEdition(t.db, { by: "S-publisher", frozen: { v: 1, notes: "Prose stays", package: ["A"], composite: { included: false, reason: "Prose stays" }, documents: [{ id: "bylaws", sha: "x" }], proposals: [{ id: "A", title: "T", number: 1, author: "S-frozen-name", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, statusHistory: [{ status: "recommended", by: "S-frozen-name", roll: [{ member: "S-frozen-name", vote: "yes" }] }], considerationHistory: [] }] } });
+  await t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'S-member-name', ?)").bind("c".repeat(64), now).run();
+};
+
+describe("an open instance", () => {
+  const anonymous = (path = "/api/snapshot", init: RequestInit = {}) => get(path, undefined, init);
+
+  it.each(["public", "redacted"])("serves a %s instance's snapshot to anyone, without any sign-in work", async (v) => {
+    await setVisibility(v);
+    let verified = false;
+    const res = (await handleRead(anonymous(), deps({ verify: async () => ((verified = true), { email: ME }) })))!;
+    expect(res.status).toBe(200);
+    expect(verified).toBe(false);
+    expect(JSON.parse(await res.text())).toMatchObject({ visibility: v, revision: 1 });
+  });
+
+  it("tells browsers to revalidate and gives them an ETag; only the stored copy is long-lived", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    const res = (await handleRead(anonymous(), deps({ cache: c.cache })))!;
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    expect(res.headers.get("etag")).toMatch(/^W\/".+"$/);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const [stored] = [...c.store.values()];
+    expect(stored?.headers.get("cache-control")).toMatch(/^public, s-maxage=\d+$/);
+  });
+
+  it("builds the snapshot once per data_version, then serves repeats from the cache for one settings read", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    const { db, n } = counting();
+    const first = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
+    expect(n).toEqual({ batches: 1, settings: 1 });
+    const second = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
+    expect(n).toEqual({ batches: 1, settings: 2 });
+    expect(second).toBe(first);
+    expect(c.log.puts).toBe(1);
+  });
+
+  it("answers 304, without building or touching the cache, when the browser's copy is current", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    const etag = (await handleRead(anonymous(), deps({ cache: c.cache })))!.headers.get("etag")!;
+    const before = { ...c.log };
+    const { db, n } = counting();
+    const res = (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": etag } }), deps({ db, cache: c.cache })))!;
+    expect(res.status).toBe(304);
+    expect(await res.text()).toBe("");
+    expect(res.headers.get("etag")).toBe(etag);
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    expect(n.batches).toBe(0);
+    expect(c.log).toEqual(before);
+    expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": `W/"stale", ${etag}` } }), deps({ cache: c.cache })))?.status).toBe(304);
+    expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": 'W/"stale"' } }), deps({ cache: c.cache })))?.status).toBe(200);
+  });
+
+  it("serves the new data, under a new ETag, as soon as data_version rises", async () => {
+    await setVisibility("public");
+    await addSet(t.db);
+    const c = fakeCache();
+    const a = (await handleRead(anonymous(), deps({ cache: c.cache })))!;
+    await setDocument(t.db, "lpo", "bylaws", "# New\n");
+    await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
+    const b = (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": a.headers.get("etag")! } }), deps({ cache: c.cache })))!;
+    expect(b.status).toBe(200);
+    expect(b.headers.get("etag")).not.toBe(a.headers.get("etag"));
+    expect(JSON.parse(await b.text())).toMatchObject({ revision: 2, sets: [{ documents: [{ id: "bylaws" }] }] });
+  });
+
+  it("does not reuse a copy built by another engine or format version", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    const { db, n } = counting();
+    await handleRead(anonymous(), deps({ db, cache: c.cache, engine: "engine-a" }));
+    await handleRead(anonymous(), deps({ db, cache: c.cache, engine: "engine-b" }));
+    expect(n.batches).toBe(2);
+    expect(new Set(c.store.keys()).size).toBe(2);
+  });
+
+  it("keys the cache on its own values, never on the request: query, cookies and credentials change nothing", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    const { db, n } = counting();
+    const plain = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
+    const noisy = await (await handleRead(anonymous("/api/snapshot?x=1&y=2", { headers: { cookie: "a=b", authorization: "Bearer x", "x-email": ME, "cf-access-jwt-assertion": "whatever" } }), deps({ db, cache: c.cache })))!.text();
+    expect(noisy).toBe(plain);
+    expect(n.batches).toBe(1);
+    expect([...c.store.keys()].every((k) => !k.includes("x=1") && !k.includes(ME))).toBe(true);
+  });
+
+  it("still serves when the cache fails to read or to write", async () => {
+    await setVisibility("public");
+    const broken = { match: () => Promise.reject(new Error("cache down")), put: () => Promise.reject(new Error("cache down")) };
+    const res = (await handleRead(anonymous(), deps({ cache: broken })))!;
+    expect(res.status).toBe(200);
+    expect(JSON.parse(await res.text())).toMatchObject({ visibility: "public" });
+  });
+
+  it("serves from D1 alone when there is no cache at all", async () => {
+    await setVisibility("public");
+    expect((await handleRead(anonymous(), deps()))?.status).toBe(200);
+  });
+
+  it("serves the same body with or without a sign-in", async () => {
+    await setVisibility("public");
+    await join();
+    const without = await (await handleRead(anonymous(), deps()))!.text();
+    const withJwt = await (await handleRead(get("/api/snapshot", ME), deps()))!.text();
+    expect(withJwt).toBe(without);
+  });
+
+  it("refuses with 503, writing nothing to the cache, when the settings row is missing", async () => {
+    await t.db.prepare("DELETE FROM instance_settings").run();
+    const c = fakeCache();
+    expect((await handleRead(anonymous(), deps({ cache: c.cache })))?.status).toBe(503);
+    expect(c.log).toEqual({ matches: 0, puts: 0 });
+  });
+
+  it("is private the moment an instance is switched back, even with a public copy still in the cache", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    expect((await handleRead(anonymous(), deps({ cache: c.cache })))?.status).toBe(200);
+    await setVisibility("private"); // deliberately without raising data_version
+    const before = { ...c.log };
+    const res = (await handleRead(anonymous(), deps({ cache: c.cache })))!;
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(c.log).toEqual(before);
+  });
+
+  it("never reads or fills the cache for a private instance", async () => {
+    await join();
+    const c = fakeCache();
+    const res = (await handleRead(get("/api/snapshot", ME), deps({ cache: c.cache })))!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("etag")).toBeNull();
+    expect(c.log).toEqual({ matches: 0, puts: 0 });
+  });
+
+  it("never stores or revalidates anything while the engine version is the unset placeholder", async () => {
+    // A deployed Worker without the version defined would otherwise keep serving an old body across a deploy.
+    await setVisibility("public");
+    const c = fakeCache();
+    const res = (await handleRead(anonymous(), deps({ cache: c.cache, engine: "0.0.0-local" })))!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("etag")).toBeNull();
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    expect(c.log).toEqual({ matches: 0, puts: 0 });
+    expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": "*" } }), deps({ cache: c.cache, engine: "0.0.0-local" })))?.status).toBe(200);
+  });
+
+  it("keeps the entries of two hostnames apart, since one zone's cache is shared", async () => {
+    await setVisibility("public");
+    const c = fakeCache();
+    const { db, n } = counting();
+    for (const host of ["https://dev.example.org", "https://example.org"]) await handleRead(new Request(`${host}/api/snapshot`), deps({ db, cache: c.cache }));
+    expect(n.batches).toBe(2);
+    expect(c.store.size).toBe(2);
+  });
+
+  it("answers HEAD like GET, without the body", async () => {
+    await setVisibility("public");
+    const head = (await handleRead(anonymous("/api/snapshot", { method: "HEAD" }), deps()))!;
+    const getRes = (await handleRead(anonymous(), deps()))!;
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    expect(head.headers.get("cache-control")).toBe(getRes.headers.get("cache-control"));
+    await setVisibility("private");
+    expect((await handleRead(get("/api/snapshot", undefined, { method: "HEAD" }), deps()))?.status).toBe(401);
+  });
+
+  it("serves the version to anyone on an open instance, uncached", async () => {
+    await setVisibility("public");
+    const res = (await handleRead(anonymous("/api/version"), deps()))!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
+describe("a redacted instance", () => {
+  it("shows an anonymous reader no name from any column, and keeps the prose", async () => {
+    await seedNames();
+    await setVisibility("redacted");
+    const text = await (await handleRead(get("/api/snapshot"), deps()))!.text();
+    for (const name of SENT) expect(text, name).not.toContain(name);
+    expect(text).toContain("Committee member");
+    expect(text).toContain("Prose stays in comments.");
+    expect(JSON.parse(text).sets[0].proposals[0].statusHistory[0]).toMatchObject({ tally: { yes: 2, no: 0, abstain: 0 } });
+  });
+
+  it("stores only the redacted copy in the cache", async () => {
+    await seedNames();
+    await setVisibility("redacted");
+    const c = fakeCache();
+    await handleRead(get("/api/snapshot"), deps({ cache: c.cache }));
+    expect(c.store.size).toBe(1);
+    for (const { body } of c.store.values()) for (const name of SENT) expect(body, name).not.toContain(name);
+  });
+
+  it("never serves a public copy after the instance becomes redacted at the same data_version", async () => {
+    await seedNames();
+    await setVisibility("public");
+    const c = fakeCache();
+    expect(await (await handleRead(get("/api/snapshot"), deps({ cache: c.cache })))!.text()).toContain("S-proposer");
+    await setVisibility("redacted");
+    const text = await (await handleRead(get("/api/snapshot"), deps({ cache: c.cache })))!.text();
+    expect(text).not.toContain("S-proposer");
+  });
+
+  it("shows a signed-in member the same redacted body: redaction is a property of the instance, not the reader", async () => {
+    await seedNames();
+    await setVisibility("redacted");
+    await join();
+    const text = await (await handleRead(get("/api/snapshot", ME), deps()))!.text();
+    expect(text).not.toContain("S-proposer");
+  });
+
+  /** A D1 whose settings read (the sign-in gate's) is followed at once by a write that changes the visibility. */
+  const flippedAfterGate = (to: string): D1 => {
+    const wrap = (st: D1Statement, flip: boolean): D1Statement => ({
+      bind: (...v) => wrap(st.bind(...v), flip),
+      first: async () => {
+        const r = await st.first();
+        if (flip) await t.db.prepare("UPDATE instance_settings SET visibility = ?, data_version = data_version + 1").bind(to).run();
+        return r as never;
+      },
+      all: () => st.all(),
+      run: () => st.run(),
+    });
+    // Only the gate's own query is wrapped: batch() needs the platform's real statements.
+    return { prepare: (sql) => (sql.includes("visibility FROM instance_settings") ? wrap(t.db.prepare(sql), true) : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+  };
+
+  it("redacts by what it actually builds when a write makes the instance redacted just after the gate read it", async () => {
+    await seedNames();
+    await setVisibility("public");
+    const c = fakeCache();
+    const res = (await handleRead(get("/api/snapshot"), deps({ db: flippedAfterGate("redacted"), cache: c.cache })))!;
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    for (const name of SENT) expect(text, name).not.toContain(name);
+    for (const [key, { body }] of c.store) {
+      expect(key).toContain("redacted");
+      for (const name of SENT) expect(body, name).not.toContain(name);
+    }
+  });
+
+  it("refuses, and stores nothing, when a write makes the instance private just after the gate read it", async () => {
+    await seedNames();
+    await setVisibility("public");
+    const c = fakeCache();
+    const res = (await handleRead(get("/api/snapshot"), deps({ db: flippedAfterGate("private"), cache: c.cache })))!;
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain("S-proposer");
+    expect(c.log.puts).toBe(0);
+  });
+
+  it("does the same for an edition", async () => {
+    await seedNames();
+    await setVisibility("public");
+    const a = (await handleRead(get("/api/editions/lpo/draft-1"), deps({ db: flippedAfterGate("redacted") })))!;
+    const text = await a.text();
+    expect(a.status).toBe(200);
+    for (const name of SENT) expect(text, name).not.toContain(name);
+    await setVisibility("public");
+    const b = (await handleRead(get("/api/editions/lpo/draft-1"), deps({ db: flippedAfterGate("private") })))!;
+    expect(b.status).toBe(503);
+    expect(await b.text()).not.toContain("S-publisher");
+  });
+
+  it("answers 503, not a partly redacted body, when redaction cannot run", async () => {
+    await seedNames();
+    await setVisibility("redacted");
+    await t.db.prepare("UPDATE proposal_revisions SET alternatives_json = 'null'").run();
+    const res = (await handleRead(get("/api/snapshot"), deps()))!;
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain("S-proposer");
+  });
+});
+
+describe("GET /api/editions/<set>/<slug>", () => {
+  const edition = (set = "lpo", slug = "draft-1", email?: string, init: RequestInit = {}) => get(`/api/editions/${set}/${slug}`, email, init);
+
+  it("serves the frozen edition to a member of a private instance, never cached, and refuses everyone else", async () => {
+    await seedNames();
+    const refusedAnon = (await handleRead(edition(), deps()))!;
+    expect(refusedAnon.status).toBe(401);
+    expect((await handleRead(edition("lpo", "draft-1", ME), deps()))?.status).toBe(403);
+    await join();
+    const c = fakeCache();
+    const res = (await handleRead(edition("lpo", "draft-1", ME), deps({ cache: c.cache })))!;
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(JSON.parse(await res.text())).toMatchObject({ v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-publisher", notes: "Prose stays", package: ["A"], composite: { included: false } });
+    expect(c.log).toEqual({ matches: 0, puts: 0 });
+  });
+
+  it("serves a public instance's edition to anyone, from the edge cache, with the same headers as the snapshot", async () => {
+    await seedNames();
+    await setVisibility("public");
+    const c = fakeCache();
+    const { db, n } = counting();
+    const a = (await handleRead(edition(), deps({ db, cache: c.cache })))!;
+    const b = (await handleRead(edition(), deps({ db, cache: c.cache })))!;
+    expect(a.status).toBe(200);
+    expect(a.headers.get("cache-control")).toBe("no-cache");
+    expect(await b.text()).toBe(await a.text());
+    expect(c.log.puts).toBe(1);
+    expect(n.settings).toBe(2);
+    const etag = a.headers.get("etag")!;
+    expect((await handleRead(edition("lpo", "draft-1", undefined, { headers: { "if-none-match": etag } }), deps({ cache: c.cache })))?.status).toBe(304);
+  });
+
+  it("keeps editions and the snapshot, and one edition and another, in separate cache entries", async () => {
+    await seedNames();
+    await addEdition(t.db, { slug: "final", designation: "final" });
+    await setVisibility("public");
+    const c = fakeCache();
+    await handleRead(get("/api/snapshot"), deps({ cache: c.cache }));
+    await handleRead(edition(), deps({ cache: c.cache }));
+    await handleRead(edition("lpo", "final"), deps({ cache: c.cache }));
+    expect(c.store.size).toBe(3);
+  });
+
+  it("strips every name from a redacted instance's edition, frozen copies and publisher included", async () => {
+    await seedNames();
+    await setVisibility("redacted");
+    const c = fakeCache();
+    const res = (await handleRead(edition(), deps({ cache: c.cache })))!;
+    const text = await res.text();
+    expect(res.status).toBe(200);
+    for (const name of SENT) expect(text, name).not.toContain(name);
+    expect(text).toContain("Committee member");
+    expect(text).toContain("Prose stays");
+    for (const { body } of c.store.values()) for (const name of SENT) expect(body, name).not.toContain(name);
+  });
+
+  it("answers 404 for an edition or set that does not exist, and for a malformed name, privately", async () => {
+    await seedNames();
+    await setVisibility("public");
+    for (const path of ["/api/editions/lpo/nope", "/api/editions/nope/draft-1", "/api/editions/lpo/..%2Fx", "/api/editions/LPO/draft-1", "/api/editions/lpo", "/api/editions/lpo/draft-1/extra", "/api/editions/"]) {
+      const res = (await handleRead(get(path), deps()))!;
+      expect(res.status, path).toBe(404);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
+  it("answers 503, without the stored text, when the frozen record cannot be read", async () => {
+    await seedNames();
+    await setVisibility("public");
+    for (const raw of ["not json at all S-frozen-name", JSON.stringify({ v: 1, S: "S-frozen-name" })]) {
+      await t.db.prepare("UPDATE editions SET snapshot_json = ?").bind(raw).run();
+      const res = (await handleRead(edition(), deps()))!;
+      expect(res.status).toBe(503);
+      expect(await res.text()).not.toContain("S-frozen-name");
+    }
+  });
+
+  it("is refused to anyone but a member, and 405 for other methods", async () => {
+    await seedNames();
+    expect((await handleRead(edition("lpo", "draft-1", ME, { method: "POST" }), deps()))?.status).toBe(405);
+  });
+});
+
+describe("gate, which also guards static data files", () => {
+  it("lets anyone through where the instance is open for that path", async () => {
+    await setVisibility("public");
+    expect(await gate(get("/data/snapshot.json"), deps(), ["public"])).toMatchObject({ open: true, visibility: "public", dataVersion: 1 });
+  });
+  it("does not open a redacted instance's static file: it is not redacted", async () => {
+    await setVisibility("redacted");
+    expect(await statusOf(gate(get("/data/snapshot.json"), deps(), ["public"]))).toBe(401);
+  });
+  it("requires membership everywhere else", async () => {
+    expect(await statusOf(gate(get("/data/snapshot.json"), deps(), ["public"]))).toBe(401);
+    expect(await statusOf(gate(get("/data/snapshot.json", ME), deps(), ["public"]))).toBe(403);
+    await join();
+    expect(await gate(get("/data/snapshot.json", ME), deps(), ["public"])).toMatchObject({ open: false, visibility: "private" });
+  });
+});

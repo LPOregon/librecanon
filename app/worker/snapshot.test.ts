@@ -1,0 +1,335 @@
+// assembleSnapshot (SPEC §7): the Snapshot built from a real local D1.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { editsOf } from "../src/core/merge/difflib";
+import { splitlines } from "../src/core/merge/merge";
+import type { D1 } from "./d1";
+import { sha256Hex } from "./hash";
+import { addComment, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
+import { assembleSnapshot } from "./snapshot";
+import { openTestDb, type TestDb } from "./testdb";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+
+const NOW = "2026-11-17T08:00:00Z";
+const snap = () => assembleSnapshot(t.db, { now: () => NOW });
+const BASE = "# Bylaws\n\n## Article I\n\nThe name is A.\nThe seat is B.\n\n## Article II\n\nThe term is one year.\n";
+const withSet = async () => {
+  await addSet(t.db);
+  await setDocument(t.db, "lpo", "bylaws", BASE);
+};
+
+describe("an instance", () => {
+  it("with nothing in it is private, revision 1, and has no sets", async () => {
+    expect(await snap()).toEqual({ v: 2, revision: 1, generatedAt: NOW, visibility: "private", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true, sets: [] });
+  });
+
+  it("carries its settings and bumped data_version", async () => {
+    await t.db.prepare("UPDATE instance_settings SET visibility = 'public', easter_eggs = 0, data_version = 7, minority_report_json = ?").bind(JSON.stringify({ allowed: false, minSigners: 4, basis: "Art. 11" })).run();
+    const s = await snap();
+    expect(s).toMatchObject({ revision: 7, visibility: "public", easterEggs: false, minorityReport: { allowed: false, minSigners: 4, basis: "Art. 11" } });
+  });
+
+  it("reads everything in one transaction, so a write cannot tear it", async () => {
+    await withSet();
+    let batches = 0;
+    let loose = 0;
+    const counting: D1 = {
+      prepare: (sql) => {
+        const st = t.db.prepare(sql);
+        for (const m of ["first", "all", "run"] as const) {
+          const real = st[m].bind(st) as (...a: never[]) => Promise<unknown>;
+          (st as unknown as Record<string, unknown>)[m] = (...a: never[]) => (loose++, real(...a));
+        }
+        return st;
+      },
+      batch: (s) => (batches++, t.db.batch(s)),
+    };
+    await assembleSnapshot(counting, { now: () => NOW });
+    expect({ batches, loose }).toEqual({ batches: 1, loose: 0 });
+  });
+});
+
+describe("a set", () => {
+  it("passes its config through and lists each document's adopted text with its hash", async () => {
+    await addSet(t.db, "lpo", { name: "LPO Bylaws" });
+    await setDocument(t.db, "lpo", "bylaws", BASE);
+    const { sets } = await snap();
+    expect(sets).toHaveLength(1);
+    expect(sets[0]?.config).toMatchObject({ v: 2, id: "lpo", name: "LPO Bylaws" });
+    expect(sets[0]?.documents).toEqual([{ id: "bylaws", base: { sha: await sha256Hex(BASE), text: BASE } }]);
+  });
+});
+
+describe("a proposal", () => {
+  const edited = BASE.replace("The seat is B.", "The seat is C.\nThe seal is D.");
+
+  it("shows its current revision as line edits against the adopted text", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, title: "Move the seat", author: "Pat Member", sections: [{ heading: "Justification", text: "Because." }], alternatives: ["B"], condition: "If funded", origin: "2024 report", reportNumber: "7", minorityReport: { for: "Pat", signers: ["Lee"] }, blanks: { fee: { label: "Fee", candidates: ["$5", "$10"] } } });
+    const [p] = (await snap()).sets[0]?.proposals ?? [];
+    expect(p).toMatchObject({
+      id: "A", number: 1, title: "Move the seat", author: "Pat Member", cycle: "2027", status: "proposed", state: "open",
+      revision: 1, depth: 0, locked: false, alternatives: ["B"], condition: "If funded", origin: "2024 report", reportNumber: "7",
+      minorityReport: { for: "Pat", signers: ["Lee"] }, blanks: { fee: { label: "Fee", candidates: ["$5", "$10"] } },
+      body: [{ heading: "Justification", text: "Because." }], comments: [], statusHistory: [], considerationHistory: [],
+    });
+    expect(p?.edits).toEqual({ bylaws: editsOf(splitlines(BASE), splitlines(edited)) });
+    expect(p?.behind).toBeUndefined();
+    expect(p?.parentId).toBeUndefined();
+  });
+
+  it("leaves out documents it does not change", async () => {
+    await withSet();
+    await setDocument(t.db, "lpo", "rules", "# Rules\n\nOne.\n");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    expect(Object.keys((await snap()).sets[0]?.proposals[0]?.edits ?? {})).toEqual(["bylaws"]);
+  });
+
+  it("uses only its newest revision", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, title: "First" });
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: BASE.replace("one year", "two years") }, title: "Second" });
+    const [p] = (await snap()).sets[0]?.proposals ?? [];
+    expect(p).toMatchObject({ title: "Second", revision: 2 });
+    expect(p?.edits).toEqual({ bylaws: editsOf(splitlines(BASE), splitlines(BASE.replace("one year", "two years"))) });
+  });
+
+  it("keeps a document whose id is __proto__ as an ordinary key", async () => {
+    await addSet(t.db);
+    await setDocument(t.db, "lpo", "__proto__", "# P\n\nOne.\n");
+    await addProposal(t.db, { id: "A", number: 1, changes: Object.fromEntries([["__proto__", "# P\n\nTwo.\n"]]) });
+    const { edits } = (await snap()).sets[0]!.proposals[0]!;
+    expect(Object.keys(edits)).toEqual(["__proto__"]);
+    expect(JSON.parse(JSON.stringify(edits)).__proto__).toBeDefined();
+  });
+
+  it("orders proposals by number", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: edited } });
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    expect((await snap()).sets[0]?.proposals.map((p) => p.id)).toEqual(["A", "B"]);
+  });
+
+  it.each([
+    ["withdrawn", { state: "withdrawn" }],
+    ["closed", { state: "closed" }],
+    ["closed, folded", { state: "closed", folded: true }],
+  ])("projects the stored state as %s", async (label, expected) => {
+    await withSet();
+    const stored = label === "withdrawn" ? "withdrawn" : label === "closed" ? "cycle-closed" : "folded";
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, state: stored });
+    expect((await snap()).sets[0]?.proposals[0]).toMatchObject(expected);
+  });
+
+  it("is locked once under consideration or decided", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, lock: "considering" });
+    await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: edited }, lock: "decided" });
+    await addProposal(t.db, { id: "C", number: 3, changes: { bylaws: edited } });
+    expect((await snap()).sets[0]?.proposals.map((p) => p.locked)).toEqual([true, true, false]);
+  });
+
+  it("lists comments oldest first, quote only when there is one", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    await addComment(t.db, { proposal: "A", by: "Lee", body: "Second", at: "2026-11-16T02:00:00Z" });
+    await addComment(t.db, { proposal: "A", by: "Pat", body: "First", quote: "The seat\nis B.", at: "2026-11-16T01:00:00Z" });
+    expect((await snap()).sets[0]?.proposals[0]?.comments).toEqual([
+      { by: "Pat", createdAt: "2026-11-16T01:00:00Z", quote: "The seat\nis B.", body: "First" },
+      { by: "Lee", createdAt: "2026-11-16T02:00:00Z", body: "Second" },
+    ]);
+  });
+
+  it("keeps formal consideration and state changes out of the status history", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", date: "2026-11-10" });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1, by: "Chair", date: "2026-11-11" });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "return_to_drafting", boundRev: 1, note: "By consent", by: "Chair", date: "2026-11-12" });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "restore", by: "Pat Member", date: "2026-11-14" });
+    const [p] = (await snap()).sets[0]?.proposals ?? [];
+    expect(p?.statusHistory).toEqual([{ status: "discussing", by: "Chair Person", date: "2026-11-10" }]);
+    expect(p?.considerationHistory).toEqual([
+      { action: "begin", boundRev: 1, by: "Chair", date: "2026-11-11" },
+      { action: "release", boundRev: 1, by: "Chair", date: "2026-11-12", authorization: "By consent" },
+    ]);
+    expect(p?.stateHistory).toEqual([
+      { event: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" },
+      { event: "restore", by: "Pat Member", date: "2026-11-14" },
+    ]);
+  });
+
+  it("records status events oldest first, with the tally and roll as recorded", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, status: "recommended" });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", by: "Chair", date: "2026-11-10" });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", by: "Chair", date: "2026-11-12", note: "9-3-1", tally: { yes: 9, no: 3, abstain: 1 }, roll: [{ member: "Pat", vote: "yes" }] });
+    expect((await snap()).sets[0]?.proposals[0]).toMatchObject({
+      status: "recommended",
+      statusHistory: [
+        { status: "discussing", by: "Chair", date: "2026-11-10" },
+        { status: "recommended", by: "Chair", date: "2026-11-12", note: "9-3-1", tally: { yes: 9, no: 3, abstain: 1 }, roll: [{ member: "Pat", vote: "yes" }] },
+      ],
+    });
+  });
+});
+
+describe("a proposal that is behind", () => {
+  const lines = splitlines;
+  const proposed = BASE.replace("The seat is B.", "The seat is C.");
+  const written = async (extra: Parameters<typeof addProposal>[1] extends infer P ? Partial<P> : never = {}) => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: proposed }, ...extra });
+  };
+  const first = async () => (await snap()).sets[0]?.proposals[0];
+
+  it("is not behind while the adopted text is the one it was written on", async () => {
+    await written();
+    expect((await first())?.behind).toBeUndefined();
+  });
+
+  it("is shown rebased onto new adopted text that changed elsewhere", async () => {
+    await written();
+    const next = BASE.replace("The term is one year.", "The term is two years.");
+    await setDocument(t.db, "lpo", "bylaws", next);
+    const p = await first();
+    expect(p?.behind).toEqual({ onto: "adopted", result: "rebased" });
+    expect(p?.edits).toEqual({ bylaws: editsOf(lines(next), lines(next.replace("The seat is B.", "The seat is C."))) });
+  });
+
+  it("conflicts, with no edits, when the new adopted text changed the same sentence", async () => {
+    await written();
+    await setDocument(t.db, "lpo", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
+    const p = await first();
+    expect(p?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    expect(p?.edits).toEqual({ bylaws: [] });
+  });
+
+  it("is empty, with no edits, when the new adopted text already holds its change", async () => {
+    await written();
+    await setDocument(t.db, "lpo", "bylaws", proposed);
+    const p = await first();
+    expect(p?.behind).toEqual({ onto: "adopted", result: "empty" });
+    expect(p?.edits).toEqual({ bylaws: [] });
+  });
+
+  it("conflicts, rather than guessing, when the text it was written on is gone", async () => {
+    await written({ baseShas: { bylaws: "f".repeat(64) } });
+    const p = await first();
+    expect(p?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    expect(p?.edits).toEqual({ bylaws: [] });
+  });
+
+  it("takes the worst result across its documents and keeps current documents as they are", async () => {
+    await withSet();
+    const rules = "# Rules\n\nOne.\nTwo.\n\nThree.\n";
+    await setDocument(t.db, "lpo", "rules", rules);
+    await setDocument(t.db, "lpo", "extra", "# Extra\n\nX.\n");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: proposed, rules: rules.replace("One.", "Uno."), extra: "# Extra\n\nY.\n" } });
+    await setDocument(t.db, "lpo", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
+    const newRules = rules.replace("Three.", "Tres.");
+    await setDocument(t.db, "lpo", "rules", newRules);
+    const p = await first();
+    expect(p?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    expect(p?.edits).toEqual({
+      bylaws: [],
+      rules: editsOf(lines(newRules), lines(newRules.replace("One.", "Uno."))),
+      extra: editsOf(lines("# Extra\n\nX.\n"), lines("# Extra\n\nY.\n")),
+    });
+  });
+
+  it("is, for an amendment, behind its parent's newer revision and rebased onto it", async () => {
+    await written();
+    const child = proposed.replace("The term is one year.", "The term is three years.");
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: child } });
+    const parentNext = proposed.replace("# Bylaws", "# LPO Bylaws");
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: parentNext } });
+    const [, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(c).toMatchObject({ id: "A.a1", parentId: "A", depth: 1, behind: { onto: "A", result: "rebased" } });
+    // Edits are always against the adopted text, so the parent's own change is part of its child's.
+    expect(c?.edits).toEqual({ bylaws: editsOf(lines(BASE), lines(parentNext.replace("The term is one year.", "The term is three years."))) });
+  });
+});
+
+describe("an amendment", () => {
+  const lines = splitlines;
+  const parentText = BASE.replace("The seat is B.", "The seat is C.");
+  const childText = parentText.replace("The term is one year.", "The term is three years.");
+  const amended = async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: parentText } });
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: childText } });
+  };
+
+  it("has edits against the adopted text, its parent's changes included", async () => {
+    await amended();
+    const [a, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(a?.edits).toEqual({ bylaws: editsOf(lines(BASE), lines(parentText)) });
+    expect(c?.edits).toEqual({ bylaws: editsOf(lines(BASE), lines(childText)) });
+    expect(c?.behind).toBeUndefined();
+  });
+
+  it("keeps a document that only its parent changes", async () => {
+    await withSet();
+    const rules = "# Rules\n\nOne.\nTwo.\n";
+    await setDocument(t.db, "lpo", "rules", rules);
+    await addProposal(t.db, { id: "A", number: 1, changes: { rules: rules.replace("One.", "Uno.") } });
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: childText } });
+    const c = (await snap()).sets[0]?.proposals[1];
+    expect(c?.edits).toEqual({
+      rules: editsOf(lines(rules), lines(rules.replace("One.", "Uno."))),
+      bylaws: editsOf(lines(BASE), lines(childText)),
+    });
+  });
+
+  it("is rebased onto its parent's rebased text when the parent is itself behind", async () => {
+    await amended();
+    const next = BASE.replace("# Bylaws", "# LPO Bylaws");
+    await setDocument(t.db, "lpo", "bylaws", next);
+    const [a, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(a?.behind).toEqual({ onto: "adopted", result: "rebased" });
+    expect(c?.behind).toEqual({ onto: "A", result: "rebased" });
+    const both = next.replace("The seat is B.", "The seat is C.").replace("The term is one year.", "The term is three years.");
+    expect(c?.edits).toEqual({ bylaws: editsOf(lines(next), lines(both)) });
+  });
+
+  it("shares its parent's conflict: no edits, and the parent's changes are not dropped into a false 'rebased'", async () => {
+    await amended();
+    await setDocument(t.db, "lpo", "bylaws", BASE.replace("The seat is B.", "The seat is E."));
+    const [a, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(a?.behind).toEqual({ onto: "adopted", result: "conflict" });
+    expect(c?.behind).toEqual({ onto: "A", result: "conflict" });
+    expect(c?.edits).toEqual({ bylaws: [] });
+  });
+
+  it("is behind when its parent is behind on a document the amendment does not change", async () => {
+    await withSet();
+    const rules = "# Rules\n\nOne.\nTwo.\n\nThree.\n";
+    await setDocument(t.db, "lpo", "rules", rules);
+    await addProposal(t.db, { id: "A", number: 1, changes: { rules: rules.replace("One.", "Uno.") } });
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: childText } });
+    const next = rules.replace("Three.", "Tres.");
+    await setDocument(t.db, "lpo", "rules", next);
+    const c = (await snap()).sets[0]?.proposals[1];
+    expect(c?.behind).toEqual({ onto: "A", result: "rebased" });
+    expect(c?.edits).toEqual({ bylaws: editsOf(lines(BASE), lines(childText)), rules: editsOf(lines(next), lines(next.replace("One.", "Uno."))) });
+  });
+
+  it("is rebased, not empty, when its parent's changes are already in the adopted text", async () => {
+    await withSet();
+    const rules = "# Rules\n\nOne.\nTwo.\n";
+    await setDocument(t.db, "lpo", "rules", rules);
+    await addProposal(t.db, { id: "A", number: 1, changes: { rules: rules.replace("One.", "Uno.") } });
+    await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: childText } });
+    await setDocument(t.db, "lpo", "rules", rules.replace("One.", "Uno."));
+    const [a, c] = (await snap()).sets[0]?.proposals ?? [];
+    expect(a?.behind).toEqual({ onto: "adopted", result: "empty" });
+    expect(c?.behind).toEqual({ onto: "A", result: "rebased" });
+  });
+});

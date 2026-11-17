@@ -1,0 +1,133 @@
+// Redaction for `redacted` instances (SPEC.md §15, Visibility). Plain TypeScript, no Svelte.
+// Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
+// snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
+// comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
+import type { ConsiderationEntry, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, SnapshotD1, StateEvent, StatusEntry } from "./snapshotD1";
+
+export const ANONYMOUS = "Committee member";
+
+/** A recorded status. The roll call is only names, so it goes; the tally computed from it stays. */
+const status = (e: StatusEntry): StatusEntry => ({
+  status: e.status,
+  ...(e.date !== undefined && { date: e.date }),
+  ...(e.by !== undefined && { by: ANONYMOUS }),
+  ...(e.note !== undefined && { note: e.note }),
+  ...(e.tally !== undefined && { tally: { yes: e.tally.yes, no: e.tally.no, abstain: e.tally.abstain } }),
+  ...(e.ballot !== undefined && { ballot: e.ballot }),
+  ...(e.withoutObjection !== undefined && { withoutObjection: e.withoutObjection }),
+  ...(e.asAmended !== undefined && { asAmended: e.asAmended }),
+  ...(e.reconsiders !== undefined && { reconsiders: e.reconsiders }),
+  ...(e.boundRev !== undefined && { boundRev: e.boundRev }),
+});
+
+const consideration = (e: ConsiderationEntry): ConsiderationEntry => ({
+  action: e.action,
+  boundRev: e.boundRev,
+  by: ANONYMOUS,
+  date: e.date,
+  ...(e.authorization !== undefined && { authorization: e.authorization }),
+});
+
+const state = (e: StateEvent): StateEvent => ({ event: e.event, by: ANONYMOUS, date: e.date, ...(e.note !== undefined && { note: e.note }) });
+
+const comment = (c: SnapComment): SnapComment => ({ by: ANONYMOUS, createdAt: c.createdAt, ...(c.quote !== undefined && { quote: c.quote }), body: c.body });
+
+const minority = (m: NonNullable<SnapProposal["minorityReport"]>): NonNullable<SnapProposal["minorityReport"]> => ({ for: m.for, signers: m.signers.map(() => ANONYMOUS) });
+
+const blanks = (b: SnapProposal["blanks"]): SnapProposal["blanks"] => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, { label: v.label, candidates: [...v.candidates] }]));
+
+const body = (b: SnapProposal["body"]): SnapProposal["body"] => b.map((s) => ({ heading: s.heading, text: s.text }));
+
+const edits = (e: SnapProposal["edits"]): SnapProposal["edits"] => Object.fromEntries(Object.entries(e).map(([doc, list]) => [doc, list.map(([i1, i2, rep]): [number, number, string[]] => [i1, i2, [...rep]])]));
+
+function proposal(p: SnapProposal): SnapProposal {
+  return {
+    id: p.id,
+    title: p.title,
+    number: p.number,
+    state: p.state,
+    ...(p.folded !== undefined && { folded: p.folded }),
+    author: ANONYMOUS,
+    cycle: p.cycle,
+    status: p.status,
+    statusHistory: p.statusHistory.map(status),
+    considerationHistory: p.considerationHistory.map(consideration),
+    stateHistory: p.stateHistory.map(state),
+    ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
+    ...(p.origin !== undefined && { origin: p.origin }),
+    ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
+    revision: p.revision,
+    ...(p.parentId !== undefined && { parentId: p.parentId }),
+    depth: p.depth,
+    alternatives: [...p.alternatives],
+    ...(p.condition !== undefined && { condition: p.condition }),
+    locked: p.locked,
+    blanks: blanks(p.blanks),
+    body: body(p.body),
+    edits: edits(p.edits),
+    ...(p.behind !== undefined && { behind: { onto: p.behind.onto, result: p.behind.result } }),
+    comments: p.comments.map(comment),
+    updatedAt: p.updatedAt,
+  };
+}
+
+function frozen(p: FrozenProposal): FrozenProposal {
+  return {
+    id: p.id,
+    title: p.title,
+    number: p.number,
+    author: ANONYMOUS,
+    cycle: p.cycle,
+    status: p.status,
+    statusHistory: p.statusHistory.map(status),
+    considerationHistory: p.considerationHistory.map(consideration),
+    ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
+    ...(p.origin !== undefined && { origin: p.origin }),
+    ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
+    ...(p.condition !== undefined && { condition: p.condition }),
+    revision: p.revision,
+    body: body(p.body),
+    edits: edits(p.edits),
+  };
+}
+
+const edition = (e: SnapEdition): SnapEdition => ({ slug: e.slug, name: e.name, designation: e.designation, date: e.date, publishedBy: ANONYMOUS });
+
+// shortcut: a set's config passes through as written. It is organization configuration (statuses, template, document rules),
+// written by an admin, and holds no member names; re-check this when config gains a contact or person field.
+const set = (s: SetSnapshot): SetSnapshot => ({
+  id: s.id,
+  config: s.config,
+  documents: s.documents.map((d) => ({ id: d.id, base: { sha: d.base.sha, text: d.base.text } })),
+  proposals: s.proposals.map(proposal),
+  editions: s.editions.map(edition),
+});
+
+export function redactSnapshot(s: SnapshotD1): SnapshotD1 {
+  return {
+    v: s.v,
+    revision: s.revision,
+    generatedAt: s.generatedAt,
+    visibility: s.visibility,
+    minorityReport: { allowed: s.minorityReport.allowed, minSigners: s.minorityReport.minSigners, ...(s.minorityReport.basis !== undefined && { basis: s.minorityReport.basis }) },
+    easterEggs: s.easterEggs,
+    sets: s.sets.map(set),
+  };
+}
+
+export function redactEdition(e: EditionDoc): EditionDoc {
+  return {
+    v: e.v,
+    set: e.set,
+    slug: e.slug,
+    name: e.name,
+    designation: e.designation,
+    date: e.date,
+    publishedBy: ANONYMOUS,
+    ...(e.notes !== undefined && { notes: e.notes }),
+    package: [...e.package],
+    composite: e.composite.included ? { included: true, ...(e.composite.choices !== undefined && { choices: { ...e.composite.choices } }) } : { included: false, reason: e.composite.reason },
+    documents: e.documents.map((d) => ({ id: d.id, sha: d.sha })),
+    proposals: e.proposals.map(frozen),
+  };
+}

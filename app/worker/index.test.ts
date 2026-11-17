@@ -1,0 +1,189 @@
+// The deployed Worker's read boundary, end to end: a real Access-style JWT, a real local D1 (SPEC §7, §10).
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fingerprint } from "../src/core/members";
+import worker from "./index";
+import { openTestDb, type TestDb } from "./testdb";
+
+const issuer = "https://index-test.cloudflareaccess.com";
+const audience = "test-audience";
+const key = "fingerprint-key";
+const now = "2026-11-17T00:00:00Z";
+const b64 = (s: string | Uint8Array) => btoa(typeof s === "string" ? s : String.fromCharCode(...s)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+let t: TestDb;
+let signing: CryptoKey;
+let jwk: JsonWebKey;
+const assets = vi.fn<(request: Request) => Promise<Response>>();
+const certs = vi.fn<() => Promise<Response>>();
+
+const env = (over: Record<string, unknown> = {}) => ({ DB: t.db, TEAM_DOMAIN: issuer, POLICY_AUD: audience, FINGERPRINT_KEY: key, ASSETS: { fetch: assets }, ...over });
+const sign = async (claims: Record<string, unknown> = {}, privateKey = signing) => {
+  const exp = Math.floor(Date.now() / 1000) + 600;
+  const body = `${b64(JSON.stringify({ alg: "RS256", kid: "test" }))}.${b64(JSON.stringify({ iss: issuer, aud: [audience], exp, email: "member@example.org", sub: "member", ...claims }))}`;
+  return `${body}.${b64(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, new TextEncoder().encode(body))))}`;
+};
+const request = (path: string, token?: string, init: RequestInit = {}) => new Request(`https://example.org${path}`, { ...init, headers: { ...(token ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) } });
+const join = async (email = "member@example.org") => t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat Member', ?)").bind(await fingerprint(email, key), now).run();
+const setVisibility = (v: string) => t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(v).run();
+
+beforeAll(async () => {
+  t = await openTestDb();
+  const pair = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  signing = pair.privateKey;
+  jwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "test" } as JsonWebKey;
+  vi.stubGlobal("fetch", certs);
+});
+afterAll(() => t.dispose());
+beforeEach(async () => {
+  await t.reset();
+  certs.mockReset().mockImplementation(async () => Response.json({ keys: [jwk] }));
+  assets.mockReset().mockImplementation(async (req) =>
+    req.headers.has("if-none-match")
+      ? new Response(null, { status: 304, headers: { etag: '"v1"', "cache-control": "public" } })
+      : new Response(req.method === "HEAD" ? null : "record", { status: 200, headers: { etag: '"v1"', "content-type": "application/json", "cache-control": "public", "cdn-cache-control": "max-age=999" } }),
+  );
+});
+
+describe("/api/snapshot behind the sign-in", () => {
+  it("refuses missing, forged, expired and wrong-audience tokens, privately and without naming anyone", async () => {
+    await join();
+    const other = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+    for (const token of [undefined, await sign({}, other.privateKey), await sign({ exp: 1 }), await sign({ aud: ["wrong"] })]) {
+      const res = await worker.fetch(request("/api/snapshot", token), env());
+      expect(res.status).toBe(401);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.text()).not.toContain("member@example.org");
+    }
+    expect(assets).not.toHaveBeenCalled();
+  });
+
+  it("serves a member the snapshot and refuses a nonmember", async () => {
+    await join();
+    const ok = await worker.fetch(request("/api/snapshot", await sign()), env());
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("private, no-store");
+    expect(JSON.parse(await ok.text())).toMatchObject({ visibility: "private", revision: 1, sets: [] });
+    expect((await worker.fetch(request("/api/snapshot", await sign({ email: "other@example.org" })), env())).status).toBe(403);
+    expect(assets).not.toHaveBeenCalled();
+  });
+
+  it("reads membership fresh on every request", async () => {
+    await join();
+    const token = await sign();
+    expect((await worker.fetch(request("/api/version", token), env())).status).toBe(200);
+    await t.db.prepare("DELETE FROM members").run();
+    expect((await worker.fetch(request("/api/version", token), env())).status).toBe(403);
+  });
+
+  it.each([["TEAM_DOMAIN"], ["POLICY_AUD"], ["FINGERPRINT_KEY"]])("refuses everything when %s is not configured", async (name) => {
+    await join();
+    const res = await worker.fetch(request("/api/snapshot", await sign()), env({ [name]: undefined }));
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("refuses with 503 when the signing keys cannot be fetched", async () => {
+    await join();
+    certs.mockRejectedValue(new Error("network"));
+    // A fresh isolate has no cached keys; use a team domain this test file has not used.
+    const res = await worker.fetch(request("/api/snapshot", await sign({ iss: "https://other.cloudflareaccess.com" })), env({ TEAM_DOMAIN: "https://other.cloudflareaccess.com" }));
+    expect(res.status).toBe(503);
+  });
+
+  it("refuses with 503, and no SQL, when D1 is unavailable", async () => {
+    await join();
+    const broken = { prepare: () => { throw new Error("secret-sql"); }, batch: () => Promise.reject(new Error("secret-sql")) };
+    const res = await worker.fetch(request("/api/snapshot", await sign()), env({ DB: broken }));
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain("secret-sql");
+  });
+});
+
+describe("static data files (/data/*)", () => {
+  it("are refused without a sign-in or membership on a private instance, before assets", async () => {
+    expect((await worker.fetch(request("/data/snapshot.json"), env())).status).toBe(401);
+    expect((await worker.fetch(request("/data/snapshot.json", await sign()), env())).status).toBe(403);
+    expect(assets).not.toHaveBeenCalled();
+  });
+
+  it("are served to a member, never cached", async () => {
+    await join();
+    const res = await worker.fetch(request("/data/snapshot.json", await sign()), env());
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("record");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("cdn-cache-control")).toBeNull();
+  });
+
+  it("keep HEAD and conditional answers uncacheable too", async () => {
+    await join();
+    const token = await sign();
+    for (const init of [{ method: "HEAD" }, { headers: { "if-none-match": '"v1"' } }]) {
+      const res = await worker.fetch(request("/data/snapshot.json", token, init), env());
+      expect(res.status).toBe(init.method ? 200 : 304);
+      expect(await res.text()).toBe("");
+      expect(res.headers.get("etag")).toBe('"v1"');
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+    }
+  });
+
+  it("are never open to anonymous readers, public or not: they hold fixture data, not the instance's", async () => {
+    for (const v of ["public", "redacted", "private"]) {
+      await setVisibility(v);
+      expect((await worker.fetch(request("/data/snapshot.json"), env())).status, v).toBe(401);
+    }
+    expect(assets).not.toHaveBeenCalled();
+    await setVisibility("public");
+    await join();
+    const res = await worker.fetch(request("/data/snapshot.json", await sign()), env());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("are refused with 503, before assets, when the settings cannot be read", async () => {
+    await t.db.prepare("DELETE FROM instance_settings").run();
+    expect((await worker.fetch(request("/data/snapshot.json", await sign()), env())).status).toBe(503);
+    expect(assets).not.toHaveBeenCalled();
+  });
+});
+
+describe("open instances", () => {
+  it("serve anonymous reads, without touching the sign-in keys, through the platform edge cache", async () => {
+    await setVisibility("public");
+    const store = new Map<string, string>();
+    const cache = {
+      match: vi.fn(async (k: string) => (store.has(k) ? new Response(store.get(k)) : undefined)),
+      put: vi.fn(async (k: string, r: Response) => void store.set(k, await r.text())),
+    };
+    vi.stubGlobal("caches", { default: cache });
+    try {
+      const a = await worker.fetch(request("/api/snapshot"), env());
+      const b = await worker.fetch(request("/api/snapshot"), env());
+      expect(a.status).toBe(200);
+      expect(a.headers.get("cache-control")).toBe("no-cache");
+      expect(await b.text()).toBe(await a.text());
+      expect(cache.put).toHaveBeenCalledTimes(1);
+      expect(cache.match).toHaveBeenCalledTimes(2);
+      expect(certs).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(globalThis, "caches");
+    }
+  });
+
+  it("route editions to the read path, not the legacy broker", async () => {
+    await setVisibility("public");
+    const res = await worker.fetch(request("/api/editions/lpo/nope"), env());
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not-found" });
+    await setVisibility("private");
+    expect((await worker.fetch(request("/api/editions/lpo/nope"), env())).status).toBe(401);
+  });
+});
+
+describe("everything else", () => {
+  it("is static: other paths go straight to assets", async () => {
+    const res = await worker.fetch(request("/index.html"), env());
+    expect(res.status).toBe(200);
+    expect(assets).toHaveBeenCalledTimes(1);
+  });
+});

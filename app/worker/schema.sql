@@ -1,0 +1,164 @@
+-- LibreCanon D1 schema (SPEC.md §7, "D1 schema"). One database per instance, bound as `env.DB`.
+-- Every table is STRICT. D1 enforces foreign keys always, so no PRAGMA is needed here.
+-- Pre-release: this file is edited in place and the database recreated. Add migrations only once an instance holds real data.
+-- Tables are created parents first (proposals and proposal_revisions point at each other, deferred):
+-- the test reset drops them newest first.
+
+CREATE TABLE instance_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'public', 'redacted')),
+  easter_eggs INTEGER NOT NULL DEFAULT 1 CHECK (easter_eggs IN (0, 1)),
+  organization_json TEXT NOT NULL DEFAULT '{}',
+  branding_json TEXT NOT NULL DEFAULT '{}',
+  minority_report_json TEXT NOT NULL DEFAULT '{"allowed":true,"minSigners":1}',
+  data_version INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+) STRICT;
+
+-- The singleton exists from the start, so data_version is always there to read and bump.
+INSERT INTO instance_settings (id, updated_at) VALUES (1, '1970-01-01T00:00:00Z');
+
+CREATE TABLE sets (
+  -- The names the routes can serve: lower-case letters, digits and hyphens, not starting with a hyphen.
+  id TEXT PRIMARY KEY CHECK (length(id) > 0 AND id NOT GLOB '*[^a-z0-9-]*' AND id GLOB '[a-z0-9]*'),
+  sort_order INTEGER NOT NULL,
+  config_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE documents (
+  set_id TEXT NOT NULL REFERENCES sets (id),
+  id TEXT NOT NULL,
+  sort_order INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  kind TEXT,
+  source TEXT,
+  adopted TEXT,
+  amendment_rules_json TEXT NOT NULL,
+  default_rule_json TEXT,
+  text TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  PRIMARY KEY (set_id, id)
+) STRICT;
+
+-- Every adopted text a proposal was ever based on, by hash: a rebase needs the text at the revision's
+-- baseSha (SPEC §6), and `documents` keeps only the current one. An import adds the new text here too.
+CREATE TABLE base_texts (
+  set_id TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  text TEXT NOT NULL,
+  PRIMARY KEY (set_id, doc_id, sha),
+  FOREIGN KEY (set_id, doc_id) REFERENCES documents (set_id, id)
+) STRICT;
+
+CREATE TABLE members (
+  fingerprint TEXT PRIMARY KEY CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+  name TEXT NOT NULL,
+  admin INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
+  created_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE member_roles (
+  fingerprint TEXT NOT NULL REFERENCES members (fingerprint) ON DELETE CASCADE,
+  set_id TEXT NOT NULL REFERENCES sets (id),
+  role TEXT NOT NULL CHECK (role IN ('chair', 'member', 'alternate', 'nonvoting')),
+  PRIMARY KEY (fingerprint, set_id)
+) STRICT;
+
+-- proposer_fingerprint and the other *_fingerprint columns carry no foreign key on purpose:
+-- removing a member must not rewrite history, which keeps the attested name.
+CREATE TABLE proposals (
+  set_id TEXT NOT NULL REFERENCES sets (id),
+  id TEXT NOT NULL,
+  number INTEGER NOT NULL UNIQUE,
+  cycle TEXT NOT NULL,
+  parent_id TEXT,
+  proposer_fingerprint TEXT,
+  proposer_name TEXT NOT NULL,
+  status_id TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded')),
+  lock_state TEXT NOT NULL DEFAULT 'draft' CHECK (lock_state IN ('draft', 'considering', 'decided')),
+  current_rev INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (set_id, id),
+  CHECK (parent_id IS NULL OR parent_id <> id),
+  FOREIGN KEY (set_id, parent_id) REFERENCES proposals (set_id, id),
+  -- Deferred: a proposal and its revision are inserted in one batch, and the check runs at commit.
+  FOREIGN KEY (set_id, id, current_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+
+-- Append-only: rows are inserted with rev = 1, 2, ... and never changed.
+CREATE TABLE proposal_revisions (
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  editor_fingerprint TEXT,
+  editor_name TEXT NOT NULL,
+  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'rebase', 'fold', 'seed')),
+  title TEXT NOT NULL,
+  sections_json TEXT NOT NULL,
+  blanks_json TEXT NOT NULL,
+  alternatives_json TEXT NOT NULL,
+  condition_text TEXT,
+  origin_text TEXT,
+  report_number TEXT,
+  minority_report_json TEXT,
+  changes_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (set_id, proposal_id, rev),
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id)
+) STRICT;
+
+CREATE TABLE comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  author_fingerprint TEXT,
+  author_name TEXT NOT NULL,
+  quote TEXT,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id)
+) STRICT;
+
+CREATE INDEX comments_by_proposal ON comments (set_id, proposal_id);
+
+CREATE TABLE status_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  status_id TEXT NOT NULL,
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'withdraw', 'restore', 'fold', 'cycle-closed')),
+  bound_rev INTEGER,
+  recorder_fingerprint TEXT,
+  recorder_name TEXT NOT NULL,
+  recorded_date TEXT,
+  note TEXT,
+  ballot TEXT,
+  tally_json TEXT,
+  roll_json TEXT,
+  without_objection INTEGER NOT NULL DEFAULT 0 CHECK (without_objection IN (0, 1)),
+  as_amended INTEGER NOT NULL DEFAULT 0 CHECK (as_amended IN (0, 1)),
+  reconsiders_event_id INTEGER REFERENCES status_events (id),
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
+  FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
+  CHECK (event_kind <> 'consider' OR bound_rev IS NOT NULL),
+  -- A release (SPEC §5, Formal consideration) names the wording it concerns, and `note` holds the committee permission that allowed it.
+  CHECK (event_kind <> 'return_to_drafting' OR (bound_rev IS NOT NULL AND length(trim(coalesce(note, ''))) > 0))
+) STRICT;
+
+CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);
+
+CREATE TABLE editions (
+  set_id TEXT NOT NULL REFERENCES sets (id),
+  slug TEXT NOT NULL CHECK (length(slug) > 0 AND slug NOT GLOB '*[^a-z0-9-]*' AND slug GLOB '[a-z0-9]*'),
+  title TEXT NOT NULL,
+  designation TEXT NOT NULL CHECK (designation IN ('draft', 'final', 'supplement')),
+  published_by_name TEXT NOT NULL,
+  published_at TEXT NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  PRIMARY KEY (set_id, slug)
+) STRICT;

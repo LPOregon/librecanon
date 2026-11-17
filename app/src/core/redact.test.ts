@@ -1,0 +1,106 @@
+// Redaction (SPEC §15, Visibility): every structured name becomes "Committee member"; prose is left alone.
+import { describe, expect, it } from "vitest";
+import { ANONYMOUS, redactEdition, redactSnapshot } from "./redact";
+import type { EditionDoc, SnapProposal, SnapshotD1 } from "./snapshotD1";
+
+/** Every place a person's name can sit, each with a unique sentinel the output must never contain. */
+const NAMES = ["S-author", "S-status-by", "S-roll-voter", "S-consider-by", "S-state-by", "S-comment-by", "S-signer-1", "S-signer-2", "S-edition-by", "S-frozen-author", "S-frozen-status-by", "S-frozen-signer", "S-frozen-consider-by", "S-frozen-roll"] as const;
+
+const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
+  id: "A", title: "Move the seat", number: 1, state: "open", author: "S-author", cycle: "2027", status: "recommended",
+  statusHistory: [{ status: "recommended", date: "2026-11-12", by: "S-status-by", note: "9-3-1 (prose stays)", tally: { yes: 9, no: 3, abstain: 1 }, ballot: "paper", roll: [{ member: "S-roll-voter", vote: "yes" }], withoutObjection: true, asAmended: true, reconsiders: "4", boundRev: 1 }],
+  considerationHistory: [{ action: "release", boundRev: 1, by: "S-consider-by", date: "2026-11-11", authorization: "By consent (prose stays)" }],
+  stateHistory: [{ event: "withdraw", by: "S-state-by", date: "2026-11-13", note: "Superseded (prose stays)" }],
+  reportNumber: "7", origin: "2024 report", minorityReport: { for: "Because (prose stays)", signers: ["S-signer-1", "S-signer-2"] },
+  revision: 2, parentId: "P", depth: 1, alternatives: ["B"], condition: "If funded", locked: true,
+  blanks: { fee: { label: "Fee", candidates: ["$5"] } }, body: [{ heading: "Justification", text: "Because (prose stays)." }],
+  edits: { bylaws: [[1, 2, ["New line."]]] }, behind: { onto: "P", result: "rebased" },
+  comments: [{ by: "S-comment-by", createdAt: "2026-11-10", quote: "quoted (prose stays)", body: "Comment (prose stays)." }],
+  updatedAt: "2026-11-14", ...over,
+});
+
+const snapshot = (): SnapshotD1 => ({
+  v: 2, revision: 5, generatedAt: "2026-11-17T00:00:00Z", visibility: "redacted", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true,
+  sets: [{ id: "lpo", config: { v: 2, id: "lpo", name: "LPO", short: "lpo", cycle: "2027" }, documents: [{ id: "bylaws", base: { sha: "x", text: "# T\n" } }], proposals: [proposal()],
+    editions: [{ slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by" }] }],
+});
+
+const edition = (): EditionDoc => ({
+  v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
+  package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }],
+  proposals: [{ id: "A", title: "Move the seat", number: 1, author: "S-frozen-author", cycle: "2027", status: "recommended", revision: 2, body: [{ heading: "Justification", text: "Because." }], edits: {},
+    statusHistory: [{ status: "recommended", by: "S-frozen-status-by", tally: { yes: 1, no: 0, abstain: 0 }, roll: [{ member: "S-frozen-roll", vote: "yes" }] }],
+    considerationHistory: [{ action: "begin", boundRev: 1, by: "S-frozen-consider-by", date: "2026-11-11" }],
+    minorityReport: { for: "Why", signers: ["S-frozen-signer"] } }],
+});
+
+describe("redactSnapshot", () => {
+  it("leaves no name anywhere in the serialized snapshot", () => {
+    const text = JSON.stringify(redactSnapshot(snapshot()));
+    for (const name of NAMES) expect(text, name).not.toContain(name);
+  });
+
+  it("replaces each structured name with the anonymous label, keeping counts and structure", () => {
+    const [p] = redactSnapshot(snapshot()).sets[0]!.proposals;
+    expect(p?.author).toBe(ANONYMOUS);
+    expect(p?.statusHistory[0]?.by).toBe(ANONYMOUS);
+    expect(p?.considerationHistory[0]?.by).toBe(ANONYMOUS);
+    expect(p?.stateHistory[0]?.by).toBe(ANONYMOUS);
+    expect(p?.comments[0]?.by).toBe(ANONYMOUS);
+    expect(p?.minorityReport?.signers).toEqual([ANONYMOUS, ANONYMOUS]);
+    expect(redactSnapshot(snapshot()).sets[0]?.editions[0]?.publishedBy).toBe(ANONYMOUS);
+  });
+
+  it("drops a roll call, which is only names, and keeps the tally computed from it", () => {
+    const entry = redactSnapshot(snapshot()).sets[0]!.proposals[0]!.statusHistory[0]!;
+    expect(entry.roll).toBeUndefined();
+    expect(entry.tally).toEqual({ yes: 9, no: 3, abstain: 1 });
+    expect(entry).toMatchObject({ withoutObjection: true, asAmended: true, reconsiders: "4", boundRev: 1, ballot: "paper" });
+  });
+
+  it("leaves prose, text and edits untouched", () => {
+    const [p] = redactSnapshot(snapshot()).sets[0]!.proposals;
+    const text = JSON.stringify(p);
+    for (const prose of ["9-3-1 (prose stays)", "By consent (prose stays)", "Superseded (prose stays)", "Because (prose stays)", "quoted (prose stays)", "Comment (prose stays)"]) expect(text).toContain(prose);
+    expect(p?.edits).toEqual({ bylaws: [[1, 2, ["New line."]]] });
+    expect(p).toMatchObject({ id: "A", title: "Move the seat", number: 1, revision: 2, parentId: "P", depth: 1, locked: true, behind: { onto: "P", result: "rebased" }, alternatives: ["B"] });
+  });
+
+  it("hides a field it does not know about, so a future identity field is private by default", () => {
+    const sneaky = { ...proposal(), proposer: "S-author", editor: "S-author" } as SnapProposal;
+    const s = snapshot();
+    s.sets[0]!.proposals = [sneaky];
+    const text = JSON.stringify(redactSnapshot(s));
+    expect(text).not.toContain("proposer");
+    expect(text).not.toContain("editor");
+    expect(text).not.toContain("S-author");
+  });
+
+  it("does not change its input", () => {
+    const s = snapshot();
+    redactSnapshot(s);
+    expect(JSON.stringify(s)).toContain("S-author");
+  });
+
+  it("keeps the instance fields of the snapshot", () => {
+    expect(redactSnapshot(snapshot())).toMatchObject({ v: 2, revision: 5, visibility: "redacted", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true });
+  });
+});
+
+describe("redactEdition", () => {
+  it("leaves no name anywhere in a frozen edition", () => {
+    const text = JSON.stringify(redactEdition(edition()));
+    for (const name of NAMES) expect(text, name).not.toContain(name);
+  });
+  it("keeps the frozen record: package, composite decision, documents, notes, tally", () => {
+    const e = redactEdition(edition());
+    expect(e).toMatchObject({ v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: ANONYMOUS, notes: "Notes (prose stays)", package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }] });
+    expect(e.proposals[0]?.statusHistory[0]).toMatchObject({ by: ANONYMOUS, tally: { yes: 1, no: 0, abstain: 0 } });
+    expect(e.proposals[0]?.statusHistory[0]?.roll).toBeUndefined();
+    expect(e.proposals[0]?.minorityReport?.signers).toEqual([ANONYMOUS]);
+  });
+  it("hides a field it does not know about", () => {
+    const e = { ...edition(), approvedBy: "S-edition-by" } as EditionDoc;
+    expect(JSON.stringify(redactEdition(e))).not.toContain("approvedBy");
+  });
+});

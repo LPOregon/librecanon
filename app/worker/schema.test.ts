@@ -1,0 +1,169 @@
+// The D1 schema (SPEC §7, "D1 schema") against a real local D1: no SQL mocks.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { openTestDb, type TestDb } from "./testdb";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+
+const now = "2026-11-16T00:00:00Z";
+const run = (sql: string, ...v: unknown[]) => t.db.prepare(sql).bind(...v).run();
+const rejects = async (p: Promise<unknown>) => expect(await p.then(() => "accepted", (e: Error) => String(e.message))).toMatch(/constraint failed|CHECK|FOREIGN|UNIQUE|NOT NULL/i);
+
+const set = (id = "lpo") => run("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, 0, '{}', ?)", id, now);
+const revision = (id: string, rev = 1) =>
+  t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('lpo', ?, ?, 'x', 'seed', 't', '[]', '{}', '[]', '[]', ?)").bind(id, rev, now);
+/** A proposal and its first revision commit together: proposals.current_rev must name a revision at commit. */
+const proposal = (id = "A", number = 1, extra: Record<string, unknown> = {}) =>
+  t.db.batch([
+    t.db
+      .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES ('lpo', ?, ?, '2027', ?, 'Seed import', 'proposed', ?, ?, ?, ?, ?)")
+      .bind(id, number, extra["parent_id"] ?? null, extra["state"] ?? "open", extra["lock_state"] ?? "draft", extra["current_rev"] ?? 1, now, now),
+    revision(id),
+  ]);
+
+describe("schema.sql", () => {
+  it("creates the eleven tables of the spec, all STRICT", async () => {
+    const { results } = await t.db.prepare("PRAGMA table_list").all<{ name: string; strict: number }>();
+    const mine = results.filter((r) => !r.name.startsWith("sqlite_") && !r.name.startsWith("_cf_")).sort((a, b) => a.name.localeCompare(b.name));
+    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "proposal_revisions", "proposals", "sets", "status_events"]);
+    expect(mine.filter((r) => !r.strict)).toEqual([]);
+  });
+
+  describe("instance_settings", () => {
+    it("starts as the one default row: private, data_version 1", async () => {
+      const { results } = await t.db.prepare("SELECT id, visibility, easter_eggs, data_version FROM instance_settings").all();
+      expect(results).toEqual([{ id: 1, visibility: "private", easter_eggs: 1, data_version: 1 }]);
+    });
+    it("never holds a second row", async () => {
+      await rejects(run("INSERT INTO instance_settings (id, updated_at) VALUES (2, ?)", now));
+      await rejects(run("INSERT INTO instance_settings (id, updated_at) VALUES (1, ?)", now));
+    });
+    it("accepts only the three visibilities", async () => {
+      await rejects(run("UPDATE instance_settings SET visibility = 'secret'"));
+      await run("UPDATE instance_settings SET visibility = 'redacted'");
+    });
+  });
+
+  describe("foreign keys are enforced", () => {
+    it("rejects a document of a set that does not exist", async () => {
+      await rejects(run("INSERT INTO documents (set_id, id, sort_order, title, amendment_rules_json, text, sha) VALUES ('nope', 'd', 0, 't', '[]', '', 'x')"));
+    });
+    it("rejects a proposal of a set that does not exist", () => rejects(proposal()));
+    it("rejects a revision of a proposal that does not exist", async () => {
+      await set();
+      await rejects(revision("A").run());
+    });
+    it("rejects a role for a member who does not exist", async () => {
+      await set();
+      await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'member')", "a".repeat(64)));
+    });
+    it("rejects a parent proposal that does not exist", async () => {
+      await set();
+      await rejects(proposal("A.a1", 1, { parent_id: "A" }));
+    });
+    // A deferred foreign key fails at commit; local D1 reports that as an opaque "internal error", so
+    // assert the refusal, that nothing persisted, and that the database still works afterwards.
+    const refusedAndClean = async (p: Promise<unknown>) => {
+      expect(await p.then(() => "accepted", () => "refused")).toBe("refused");
+      expect(await t.db.prepare("SELECT count(*) AS n FROM proposals").first()).toEqual({ n: 0 });
+      await proposal("OK", 1);
+    };
+    it("rejects a proposal whose current_rev names no revision", async () => {
+      await set();
+      await refusedAndClean(proposal("A", 1, { current_rev: 2 }));
+    });
+    it("rejects a proposal inserted without any revision", async () => {
+      await set();
+      await refusedAndClean(run("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('lpo', 'A', 1, '2027', 'x', 'proposed', 1, ?, ?)", now, now));
+    });
+    it("accepts a proposal and its revision in one batch", async () => {
+      await set();
+      await proposal();
+      expect(await t.db.prepare("SELECT count(*) AS n FROM proposal_revisions").first()).toEqual({ n: 1 });
+    });
+    it("keeps the adopted text of an old base by hash, per document", async () => {
+      await set();
+      await run("INSERT INTO documents (set_id, id, sort_order, title, amendment_rules_json, text, sha) VALUES ('lpo', 'bylaws', 0, 't', '[]', 'new', 'h2')");
+      await run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('lpo', 'bylaws', 'h1', 'old')");
+      await rejects(run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('lpo', 'bylaws', 'h1', 'again')"));
+      await rejects(run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('lpo', 'nope', 'h1', 'x')"));
+    });
+  });
+
+  describe("value constraints", () => {
+    beforeEach(() => set());
+    it("limits proposal state and lock_state", async () => {
+      await rejects(proposal("A", 1, { state: "deleted" }));
+      await rejects(proposal("A", 1, { lock_state: "frozen" }));
+      for (const [i, state] of ["open", "withdrawn", "cycle-closed", "folded"].entries()) await proposal(`P${i}`, i + 1, { state });
+    });
+    it("gives every proposal a distinct number across the instance", async () => {
+      await proposal("A", 1);
+      await rejects(proposal("B", 1));
+    });
+    it("limits member roles to chair, member, alternate and nonvoting", async () => {
+      const fp = "b".repeat(64);
+      await run("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat', ?)", fp, now);
+      await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'reader')", fp));
+      await run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'chair')", fp);
+    });
+    it("requires a 64-character hex fingerprint, so an email cannot be stored there", async () => {
+      await rejects(run("INSERT INTO members (fingerprint, name, created_at) VALUES ('pat@example.com', 'Pat', ?)", now));
+    });
+    it("limits event_kind and edition designation", async () => {
+      await proposal();
+      const ev = (kind: string) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', ?, 1, 'n', 'x', ?)", kind, now);
+      await rejects(ev("bogus"));
+      for (const kind of ["status", "consider", "return_to_drafting", "withdraw", "restore", "fold", "cycle-closed"]) await ev(kind);
+      const ed = (d: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('lpo', ?, 't', ?, 'x', ?, '{}')", `e-${d}`, d, now);
+      await rejects(ed("beta"));
+      for (const d of ["draft", "final", "supplement"]) await ed(d);
+    });
+    it("binds a formal consideration to an existing revision", async () => {
+      await proposal();
+      const ev = (bound: number | null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'consider', ?, 'x', ?)", bound, now);
+      await rejects(ev(null));
+      await rejects(ev(9));
+      await ev(1);
+    });
+  });
+
+  it("requires a release of a consideration to say who allowed it and which wording it concerned", async () => {
+    await set();
+    await proposal();
+    const release = (note: string | null, bound: number | null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'return_to_drafting', ?, ?, 'x', ?)", bound, note, now);
+    await rejects(release(null, 1));
+    await rejects(release("  ", 1));
+    await rejects(release("By consent", null));
+    await release("By consent", 1);
+  });
+
+  it("accepts only lower-case names for sets and editions, the ones the routes can serve", async () => {
+    for (const id of ["LPO", "lp_o", "", "-x", "a b", "a/b"]) await rejects(set(id));
+    for (const id of ["lpo", "lp-national", "a1"]) await set(id);
+    const ed = (slug: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('lpo', ?, 't', 'draft', 'x', ?, '{}')", slug, now);
+    for (const slug of ["Draft_1", "draft 1", "", "../x"]) await rejects(ed(slug));
+    await ed("draft-1");
+  });
+
+  it("refuses a proposal that is its own parent", async () => {
+    await set();
+    await rejects(proposal("A", 1, { parent_id: "A" }));
+  });
+
+  it("indexes the children of a proposal, so deleting one does not scan them", async () => {
+    const { results } = await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('comments_by_proposal', 'status_events_by_proposal')").all<{ name: string }>();
+    expect(results.map((r) => r.name).sort()).toEqual(["comments_by_proposal", "status_events_by_proposal"]);
+  });
+
+  it("rolls a whole batch back when one statement fails", async () => {
+    await set();
+    const bad = t.db.batch([t.db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('second', 1, '{}', ?)").bind(now), t.db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('lpo', 2, '{}', ?)").bind(now)]);
+    await rejects(bad);
+    expect(await t.db.prepare("SELECT count(*) AS n FROM sets").first()).toEqual({ n: 1 });
+  });
+});

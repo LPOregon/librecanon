@@ -1,0 +1,198 @@
+// Builds the Snapshot (SPEC.md §7) from D1. Every table is read in ONE db.batch, which D1 runs as a
+// single transaction, so a concurrent write can never leave a proposal pointing at a revision the read missed.
+import { rebaseProposal } from "../src/core/compute";
+import { editsOf } from "../src/core/merge/difflib";
+import { splitlines } from "../src/core/merge/merge";
+import { SNAPSHOT_FORMAT_V } from "../src/core/snapshotD1";
+import type { ConsiderationEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, SnapshotD1, StateEvent, StatusEntry, Visibility } from "../src/core/snapshotD1";
+import type { D1 } from "./d1";
+import { sha256Hex } from "./hash";
+
+type Row = Record<string, unknown>;
+const s = (v: unknown): string => String(v);
+const opt = <T>(v: unknown, f: (x: string) => T): T | undefined => (v === null || v === undefined ? undefined : f(s(v)));
+const json = (v: unknown): unknown => JSON.parse(s(v));
+
+const QUERIES = [
+  "SELECT visibility, easter_eggs, minority_report_json, data_version FROM instance_settings WHERE id = 1",
+  "SELECT id, config_json FROM sets ORDER BY sort_order, id",
+  "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
+  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY p.number",
+  "SELECT set_id, proposal_id, author_name, quote, body, created_at FROM comments ORDER BY created_at, id",
+  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, as_amended, reconsiders_event_id, bound_rev FROM status_events ORDER BY id",
+  "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
+  // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
+  "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
+  "SELECT set_id, proposal_id, changes_json FROM proposal_revisions WHERE (set_id, proposal_id) IN (SELECT set_id, parent_id FROM proposals WHERE parent_id IS NOT NULL)",
+] as const;
+
+const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {
+  const m = new Map<string, T[]>();
+  for (const r of rows) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
+  return m;
+};
+
+function statusEntry(r: Row): StatusEntry {
+  return {
+    status: s(r["status_id"]),
+    ...(r["recorded_date"] != null && { date: s(r["recorded_date"]) }),
+    by: s(r["recorder_name"]),
+    ...(r["note"] != null && { note: s(r["note"]) }),
+    ...(r["ballot"] != null && { ballot: s(r["ballot"]) }),
+    ...(r["tally_json"] != null && { tally: json(r["tally_json"]) as StatusEntry["tally"] }),
+    ...(r["roll_json"] != null && { roll: json(r["roll_json"]) as StatusEntry["roll"] }),
+    ...(r["without_objection"] === 1 && { withoutObjection: true }),
+    ...(r["as_amended"] === 1 && { asAmended: true }),
+    ...(r["reconsiders_event_id"] != null && { reconsiders: s(r["reconsiders_event_id"]) }),
+    ...(r["bound_rev"] != null && { boundRev: Number(r["bound_rev"]) }),
+  };
+}
+
+const when = (r: Row): string => s(r["recorded_date"] ?? r["created_at"]);
+
+function considerationEntry(r: Row): ConsiderationEntry {
+  const release = r["event_kind"] === "return_to_drafting";
+  return { action: release ? "release" : "begin", boundRev: Number(r["bound_rev"]), by: s(r["recorder_name"]), date: when(r), ...(release && { authorization: s(r["note"]) }) };
+}
+
+function stateEvent(r: Row): StateEvent {
+  return { event: s(r["event_kind"]) as StateEvent["event"], by: s(r["recorder_name"]), date: when(r), ...(r["note"] != null && { note: s(r["note"]) }) };
+}
+
+export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<SnapshotD1> {
+  const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
+  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
+  const cfg = settings[0];
+  if (!cfg) throw new Error("instance_settings row is missing"); // the schema inserts it; without it nothing can be trusted
+
+  const docsBySet = group(documents, (r) => s(r["set_id"]));
+  const proposalsBySet = group(proposals, (r) => s(r["set_id"]));
+  const commentsBy = group(comments, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+  const eventsBy = group(events, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+  const editionsBySet = group(editions, (r) => s(r["set_id"]));
+  const byId = new Map(proposals.map((p) => [`${s(p["set_id"])}/${s(p["id"])}`, p]));
+
+  type Change = { docId: string; baseSha: string; text: string };
+  // Parse each stored list of changes once, and hash each text once: a stack of amendments asks again and again.
+  const parsed = new WeakMap<Row, Change[]>();
+  const changesOf = (row: Row): Change[] => parsed.get(row) ?? (parsed.set(row, json(row["changes_json"]) as Change[]), parsed.get(row)!);
+  const hashes = new WeakMap<Change, Promise<string>>();
+  const hashOf = (c: Change): Promise<string> => hashes.get(c) ?? (hashes.set(c, sha256Hex(c.text)), hashes.get(c)!);
+  const oldAdopted = new Map(oldBases.map((r) => [`${s(r["set_id"])}/${s(r["doc_id"])}/${s(r["sha"])}`, s(r["text"])]));
+  const parentRevs = group(parentRevisions, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+
+  /** The text with hash `sha`, if it was ever this proposal's base: a revision of an ancestor, or an earlier adopted text. */
+  const textAt = async (setId: string, parentId: unknown, docId: string, sha: string): Promise<string | undefined> => {
+    for (let id = parentId, n = 0; id != null && n < 100; n++) {
+      for (const rev of parentRevs.get(`${setId}/${s(id)}`) ?? []) {
+        for (const c of changesOf(rev)) if (c.docId === docId && (await hashOf(c)) === sha) return c.text;
+      }
+      id = byId.get(`${setId}/${s(id)}`)?.["parent_id"];
+    }
+    return oldAdopted.get(`${setId}/${docId}/${sha}`);
+  };
+  const depthOf = (setId: string, p: Row): number => {
+    let d = 0;
+    for (let id = p["parent_id"]; id != null && d < 100; d++) id = byId.get(`${setId}/${s(id)}`)?.["parent_id"];
+    return d;
+  };
+
+  const setSnapshots: SetSnapshot[] = await Promise.all(sets.map(async (setRow) => {
+    const setId = s(setRow["id"]);
+    const docs = docsBySet.get(setId) ?? [];
+    const adopted = new Map(docs.map((d) => [s(d["id"]), { text: s(d["text"]), sha: s(d["sha"]) }]));
+    type Effective = { texts: Map<string, string>; conflicted: Set<string>; results: Array<"rebased" | "conflict" | "empty"> };
+    const effectives = new Map<string, Promise<Effective>>();
+    /**
+     * What each document reads once this proposal and its ancestors are applied (SPEC §6, Inputs): its own text, or,
+     * when the base it was written on has moved on (SPEC §5, behind), that text rebased onto the parent's effective text.
+     */
+    const effective = (p: Row, seen: string[] = []): Promise<Effective> => {
+      const id = s(p["id"]);
+      let got = effectives.get(id);
+      if (!got) {
+        got = (async (): Promise<Effective> => {
+          const parent = p["parent_id"] != null && !seen.includes(s(p["parent_id"])) ? byId.get(`${setId}/${s(p["parent_id"])}`) : undefined;
+          const above = parent ? await effective(parent, [...seen, id]) : undefined;
+          const texts = new Map(above?.texts);
+          // An amendment whose parent is behind is behind too, with the parent's worst result: its parent's conflict is
+          // its own, and a parent whose changes are all in the adopted text leaves the amendment rebased, not empty.
+          const conflicted = new Set(above?.conflicted);
+          const results: Effective["results"] = (above?.results ?? []).map((r) => (r === "empty" ? "rebased" : r));
+          for (const c of changesOf(p)) {
+            if (conflicted.has(c.docId)) continue;
+            const inherited = above?.texts.get(c.docId);
+            const base = inherited ?? adopted.get(c.docId)?.text ?? "";
+            if ((inherited !== undefined ? await sha256Hex(inherited) : adopted.get(c.docId)?.sha) === c.baseSha) {
+              texts.set(c.docId, c.text);
+              continue;
+            }
+            const old = await textAt(setId, p["parent_id"], c.docId, c.baseSha);
+            const rebased = old === undefined ? undefined : rebaseProposal(old, base, c.text);
+            results.push(rebased?.result ?? "conflict");
+            if (!rebased || rebased.result === "conflict") conflicted.add(c.docId);
+            texts.set(c.docId, rebased?.text ?? base);
+          }
+          return { texts, conflicted, results };
+        })();
+        effectives.set(id, got);
+      }
+      return got;
+    };
+    const proposalSnapshots = await Promise.all((proposalsBySet.get(setId) ?? []).map(async (p): Promise<SnapProposal> => {
+      const key = `${setId}/${s(p["id"])}`;
+      const state = s(p["state"]);
+      const eff = await effective(p);
+      const results = eff.results;
+      // Every edit is against the adopted text, ancestors' changes included (SPEC §6, §7): that is what Combine merges.
+      // fromEntries, not assignment: a document id of "__proto__" must stay an ordinary key.
+      const edits: SnapProposal["edits"] = Object.fromEntries([...eff.texts].map(([docId, text]) => [docId, eff.conflicted.has(docId) ? [] : editsOf(splitlines(adopted.get(docId)?.text ?? ""), splitlines(text))]));
+      const behind = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
+      return {
+        id: s(p["id"]),
+        title: s(p["title"]),
+        number: Number(p["number"]),
+        state: state === "withdrawn" ? "withdrawn" : state === "open" ? "open" : "closed",
+        ...(state === "folded" && { folded: true }),
+        author: s(p["proposer_name"]),
+        cycle: s(p["cycle"]),
+        status: s(p["status_id"]),
+        statusHistory: (eventsBy.get(key) ?? []).filter((e) => e["event_kind"] === "status").map(statusEntry),
+        considerationHistory: (eventsBy.get(key) ?? []).filter((e) => e["event_kind"] === "consider" || e["event_kind"] === "return_to_drafting").map(considerationEntry),
+        stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting"].includes(s(e["event_kind"]))).map(stateEvent),
+        ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
+        ...opt(p["origin_text"], (origin) => ({ origin })),
+        ...opt(p["minority_report_json"], (m) => ({ minorityReport: JSON.parse(m) as SnapProposal["minorityReport"] })),
+        revision: Number(p["current_rev"]),
+        ...opt(p["parent_id"], (parentId) => ({ parentId })),
+        depth: depthOf(setId, p),
+        alternatives: json(p["alternatives_json"]) as string[],
+        ...opt(p["condition_text"], (condition) => ({ condition })),
+        locked: p["lock_state"] !== "draft",
+        blanks: json(p["blanks_json"]) as SnapProposal["blanks"],
+        body: json(p["sections_json"]) as SnapProposal["body"],
+        edits,
+        ...(behind && { behind: { onto: p["parent_id"] == null ? "adopted" : s(p["parent_id"]), result: behind } }),
+        comments: (commentsBy.get(key) ?? []).map((c): SnapComment => ({ by: s(c["author_name"]), createdAt: s(c["created_at"]), ...(c["quote"] != null && { quote: s(c["quote"]) }), body: s(c["body"]) })),
+        updatedAt: s(p["updated_at"]),
+      };
+    }));
+    return {
+      id: setId,
+      config: json(setRow["config_json"]) as SetSnapshot["config"],
+      documents: docs.map((d) => ({ id: s(d["id"]), base: { sha: s(d["sha"]), text: s(d["text"]) } })),
+      proposals: proposalSnapshots,
+      editions: (editionsBySet.get(setId) ?? []).map((e): SnapEdition => ({ slug: s(e["slug"]), name: s(e["title"]), designation: s(e["designation"]) as SnapEdition["designation"], date: s(e["published_at"]), publishedBy: s(e["published_by_name"]) })),
+    };
+  }));
+
+  return {
+    v: SNAPSHOT_FORMAT_V,
+    revision: Number(cfg["data_version"]),
+    generatedAt: (opts.now ?? (() => new Date().toISOString()))(),
+    visibility: s(cfg["visibility"]) as Visibility,
+    minorityReport: json(cfg["minority_report_json"]) as SnapshotD1["minorityReport"],
+    easterEggs: cfg["easter_eggs"] === 1,
+    sets: setSnapshots,
+  };
+}

@@ -2,7 +2,9 @@
 // `/api/*` and private `/data/*` do (`run_worker_first` in wrangler.toml). The request handling is in broker.ts; this file wires it to Cloudflare
 // (Access keys, secrets) and the instance repo (GitHub App in githubApp.ts, per-proposal reads in proposals.ts).
 import { handle, reply, type Deps } from "./broker";
-import { memberLookup } from "../src/core/members";
+import { fingerprint, memberLookup } from "../src/core/members";
+import type { D1 } from "./d1";
+import { gate, handleRead, refuse, uncacheable, type EdgeCache, type ReadDeps } from "./read";
 import { readMembersFile } from "./githubApp";
 import { postComment, proposal, proposeNew, readWorkerProposal, syncLabels } from "./proposals";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
@@ -19,7 +21,8 @@ type Env = {
   GITHUB_APP_KEY?: string;
   /** `owner/name` of the instance repo; passed at deploy, unset means every write is refused. */
   GITHUB_REPO?: string;
-  VISIBILITY?: string;
+  /** The instance's D1 database (SPEC §7); without it every read is refused (503). */
+  DB: D1;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -69,26 +72,24 @@ const deps = (env: Env): Deps => {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path.startsWith("/data/") && env.VISIBILITY !== "public" && env.VISIBILITY !== "redacted") {
-      const d = deps(env);
-      const who = await d.verify(request);
-      let response: Response;
-      if (who instanceof Response) response = who;
-      else {
-        let allowed = false;
-        try {
-          allowed = !!(await d.member(who.email));
-          response = allowed ? await env.ASSETS.fetch(request) : reply(403, { error: "not-on-list" });
-        } catch {
-          response = reply(503, { error: allowed ? "assets-unavailable" : "members-unavailable" });
-        }
+    const reads: ReadDeps = {
+      db: env.DB,
+      verify: (r) => member(r, env),
+      fingerprint: (email) => (env.FINGERPRINT_KEY ? fingerprint(email, env.FINGERPRINT_KEY) : Promise.reject(new Error("not configured"))),
+      // The platform's edge cache; absent outside Cloudflare, where every read builds from D1.
+      cache: (globalThis as { caches?: { default?: EdgeCache } }).caches?.default,
+    };
+    if (path.startsWith("/data/")) {
+      // Static data files are fixture and demo data, never the instance's own (that is /api/snapshot), so only signed-in members get them.
+      const allowed = await gate(request, reads, []);
+      if (allowed instanceof Response) return allowed;
+      try {
+        return uncacheable(await env.ASSETS.fetch(request));
+      } catch {
+        return refuse(503, "assets-unavailable");
       }
-      const headers = new Headers(response.headers);
-      headers.set("cache-control", "private, no-store");
-      for (const name of ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control", "expires"]) headers.delete(name);
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
     if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
-    return handle(request, deps(env));
+    return (await handleRead(request, reads)) ?? handle(request, deps(env));
   },
 };

@@ -1,0 +1,212 @@
+// Read routes of the Worker: GET /api/snapshot and GET /api/version (SPEC §7, §10), and the one sign-in gate
+// that also guards static data files. Everything here fails closed: no refusal says why beyond a short code, and
+// no database error text, email address or fingerprint ever reaches the caller.
+import { redactEdition, redactSnapshot } from "../src/core/redact";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type VersionInfo, type Visibility } from "../src/core/snapshotD1";
+import type { D1 } from "./d1";
+import { assembleSnapshot } from "./snapshot";
+
+/** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
+export type EdgeCache = { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> };
+
+export type ReadDeps = {
+  db: D1;
+  /** The verified sign-in, or the refusal to return (Access JWT, SPEC §10). */
+  verify(request: Request): Promise<{ email: string } | Response>;
+  /** HMAC fingerprint of an email; rejects when the key is not configured. */
+  fingerprint(email: string): Promise<string>;
+  now?: () => string;
+  /** The edge cache for open instances; without one every read builds from D1. */
+  cache?: EdgeCache;
+  /** The running engine version, part of every cache key; defaults to this build's. */
+  engine?: string;
+};
+
+const PRIVATE = { "content-type": "application/json", "cache-control": "private, no-store" };
+export const refuse = (status: number, error: string, extra: Record<string, string> = {}): Response => new Response(JSON.stringify({ error }), { status, headers: { ...PRIVATE, ...extra } });
+
+/** The same response, marked uncacheable everywhere: private data must never be stored and replayed. */
+export function uncacheable(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", "private, no-store");
+  for (const name of ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control", "expires"]) headers.delete(name);
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+/** A refusal handed to us by the sign-in check: uncacheable, and JSON (a string body defaults to text/plain). */
+function privately(response: Response): Response {
+  const out = uncacheable(response);
+  if (!(out.headers.get("content-type") ?? "").includes("json")) out.headers.set("content-type", "application/json");
+  return out;
+}
+
+/** What the gate learned: whether anyone may read, and the settings row it read to decide (the only D1 read an open cache hit costs). */
+export type Allowed = { open: boolean; visibility: Visibility; dataVersion: number };
+
+const unavailable = (where: string): Response => {
+  console.error(`read: ${where} unavailable`); // names the step only: never the error, which can hold SQL
+  return refuse(503, "unavailable");
+};
+
+/**
+ * The refusal for this request, or `{ open }` when it may be served: `open` is true when the instance's visibility is one
+ * of `openFor` (anyone may read), false when a verified member may. Otherwise it needs a verified sign-in and a current
+ * row in D1 `members`. Visibility comes only from D1; a missing row, an unknown value or a database error is never open.
+ */
+export async function gate(request: Request, deps: ReadDeps, openFor: readonly Visibility[]): Promise<Response | Allowed> {
+  let settings: { visibility: string; data_version: number } | null;
+  try {
+    settings = await deps.db.prepare("SELECT data_version, visibility FROM instance_settings WHERE id = 1").first<{ visibility: string; data_version: number }>();
+  } catch {
+    return unavailable("settings");
+  }
+  if (!settings) return unavailable("settings");
+  const visibility = settings.visibility as Visibility;
+  const dataVersion = Number(settings.data_version);
+  if (openFor.includes(visibility)) return { open: true, visibility, dataVersion };
+
+  const who = await deps.verify(request);
+  if (who instanceof Response) return privately(who);
+  let print: string;
+  try {
+    print = await deps.fingerprint(who.email);
+  } catch {
+    return refuse(500, "not-configured");
+  }
+  try {
+    if (!(await deps.db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ?").bind(print).first())) return refuse(403, "not-on-list");
+  } catch {
+    return unavailable("members");
+  }
+  return { open: false, visibility, dataVersion };
+}
+
+const VERSION: VersionInfo = { engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: BACKUP_FORMAT_V, edition: EDITION_FORMAT_V } };
+
+const NAME = /^[a-z0-9][a-z0-9-]*$/;
+const JSON_HEADERS = { "content-type": "application/json" };
+
+/** `If-None-Match` names this validator (weak comparison, as the HTTP rules say for GET). */
+const matches = (header: string | null, etag: string): boolean => (header ?? "").split(",").some((v) => v.trim() === "*" || v.trim().replace(/^W\//, "") === etag.replace(/^W\//, ""));
+
+/** A built body, with the visibility and `data_version` it was actually built from (not the ones read a moment earlier). */
+type Built = { body: string; revision: number; visibility: Visibility } | Response;
+
+/** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
+function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
+  const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
+  if (typeof f !== "object" || f === null || typeof f["v"] !== "number" || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
+  return {
+    v: f["v"],
+    set,
+    slug,
+    name: String(row["title"]),
+    designation: String(row["designation"]) as EditionDoc["designation"],
+    date: String(row["published_at"]),
+    publishedBy: String(row["published_by_name"]),
+    ...(typeof f["notes"] === "string" && { notes: f["notes"] }),
+    package: f["package"] as EditionDoc["package"],
+    composite: f["composite"] as EditionDoc["composite"],
+    documents: f["documents"] as EditionDoc["documents"],
+    proposals: f["proposals"] as EditionDoc["proposals"],
+  };
+}
+
+const PLACEHOLDER_ENGINE = "0.0.0-local";
+
+/**
+ * A snapshot or edition for a reader the gate let through. A private reader's is built fresh and never stored. An open
+ * instance's is keyed by the hostname, the engine and format versions, the visibility and `data_version` (plus which
+ * edition), so a deploy, a visibility change or any write starts a new entry; the key is built here, never from the
+ * request's path, query or headers. Browsers get `no-cache` and an ETag so they revalidate; only the edge's own copy lives
+ * long. A cache that fails is skipped. While the engine version is the unset placeholder nothing is stored or validated,
+ * because a deploy would not change the key.
+ *
+ * `build` reports the visibility and version it really read; redaction follows those, and an open reader is refused
+ * (503) if the instance stopped being open since the gate looked.
+ */
+async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: string, build: () => Promise<Built>): Promise<Response> {
+  const attempt = async (): Promise<Built> => {
+    try {
+      const built = await build();
+      if (!(built instanceof Response) && allowed.open && built.visibility !== "public" && built.visibility !== "redacted") throw new Error("instance is no longer open");
+      return built;
+    } catch {
+      return unavailable(scope.split("/")[0] ?? scope);
+    }
+  };
+  if (!allowed.open) {
+    const built = await attempt();
+    return built instanceof Response ? built : new Response(built.body, { headers: PRIVATE });
+  }
+
+  const engine = deps.engine ?? ENGINE_VERSION;
+  const stable = engine !== PLACEHOLDER_ENGINE;
+  const stamp = (visibility: Visibility, revision: number) => encodeURIComponent([engine, SNAPSHOT_FORMAT_V, EDITION_FORMAT_V, visibility, revision, scope].join("|"));
+  const tagOf = (visibility: Visibility, revision: number) => `W/"${stamp(visibility, revision)}"`;
+  const keyOf = (visibility: Visibility, revision: number) => `${new URL(request.url).origin}/__reads/${stamp(visibility, revision)}`;
+  const reply = (body: string, tag?: string) => new Response(body, { headers: { ...JSON_HEADERS, "cache-control": "no-cache", ...(tag && { etag: tag }) } });
+
+  const known = tagOf(allowed.visibility, allowed.dataVersion);
+  if (stable) {
+    if (matches(request.headers.get("if-none-match"), known)) return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag: known } });
+    try {
+      const hit = await deps.cache?.match(keyOf(allowed.visibility, allowed.dataVersion));
+      if (hit) return reply(await hit.text(), known);
+    } catch {
+      /* a failing cache is a miss */
+    }
+  }
+  const built = await attempt();
+  if (built instanceof Response) return built;
+  // File it where it belongs: under the visibility and version it was really built from, which may be newer than the gate's.
+  const tag = tagOf(built.visibility, built.revision);
+  if (stable) {
+    try {
+      await deps.cache?.put(keyOf(built.visibility, built.revision), new Response(built.body, { headers: { ...JSON_HEADERS, "cache-control": "public, s-maxage=31536000", etag: tag } }));
+    } catch {
+      /* the read is already built; the next one will try again */
+    }
+  }
+  return reply(built.body, stable ? tag : undefined);
+}
+
+async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
+  const path = new URL(request.url).pathname;
+  const parts = path.startsWith("/api/editions/") ? path.slice("/api/editions/".length).split("/") : undefined;
+  if (path !== "/api/snapshot" && path !== "/api/version" && !parts) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
+
+  const allowed = await gate(request, deps, ["public", "redacted"]);
+  if (allowed instanceof Response) return allowed;
+  if (path === "/api/version") return new Response(JSON.stringify(VERSION), { headers: PRIVATE });
+
+  if (parts) {
+    const [set, slug] = parts;
+    if (parts.length !== 2 || !set || !slug || !NAME.test(set) || !NAME.test(slug)) return refuse(404, "not-found");
+    return serve(request, deps, allowed, `edition/${set}/${slug}`, async () => {
+      // The settings and the edition in one transaction, so the visibility we redact by is the one the data was read under.
+      const [settings, edition] = (await deps.db.batch([
+        deps.db.prepare("SELECT visibility, data_version FROM instance_settings WHERE id = 1"),
+        deps.db.prepare("SELECT title, designation, published_by_name, published_at, snapshot_json FROM editions WHERE set_id = ? AND slug = ?").bind(set, slug),
+      ])) as Array<{ results: Array<Record<string, unknown>> }>;
+      const s = settings?.results[0];
+      if (!s) throw new Error("settings missing");
+      const row = edition?.results[0];
+      if (!row) return refuse(404, "not-found");
+      const visibility = String(s["visibility"]) as Visibility;
+      const doc = editionDoc(row, set, slug);
+      return { body: JSON.stringify(visibility === "redacted" ? redactEdition(doc) : doc), revision: Number(s["data_version"]), visibility };
+    });
+  }
+  return serve(request, deps, allowed, "snapshot", async () => {
+    const snapshot = await assembleSnapshot(deps.db, deps.now ? { now: deps.now } : {});
+    return { body: JSON.stringify(snapshot.visibility === "redacted" ? redactSnapshot(snapshot) : snapshot), revision: snapshot.revision, visibility: snapshot.visibility };
+  });
+}
+
+/** The response for `/api/snapshot`, `/api/version` or `/api/editions/<set>/<slug>`, or null for any other path. HEAD is GET without the body. */
+export async function handleRead(request: Request, deps: ReadDeps): Promise<Response | null> {
+  const res = await respond(request, deps);
+  return res && request.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+}

@@ -9,12 +9,17 @@ preview_urls = false
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/data/*"]   # private default; build selects routing
+run_worker_first = ["/api/*", "/data/*"]   # /data/* is fixture and demo data: the Worker serves it only to signed-in members (SPEC §10)
+
+# The instance's only database (SPEC §7, §10). No ids: `wrangler deploy` provisions it on first run, and the
+# scripted setup (M5) applies worker/schema.sql with `wrangler d1 execute`, which needs the name (not a secret).
+[[d1_databases]]
+binding = "DB"
+database_name = "librecanon"
 
 # Identifiers, not secrets: the Zero Trust team domain and this site's Access application audience tag.
 # Another instance deploys with its own (`wrangler deploy --var POLICY_AUD:<tag>`); unset means every
 # /api request is refused.
 [vars]
-VISIBILITY = "private"
 TEAM_DOMAIN = "https://librecanon.cloudflareaccess.com"
 POLICY_AUD = "cea11d64bbdc5e5da260688406a7f040244dcce78d9511caa7793fce32544bb1"

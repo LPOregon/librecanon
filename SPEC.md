@@ -44,12 +44,12 @@ the labels.
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: ten `STRICT` tables holding settings, sets, adopted documents, member fingerprints and roles, proposals, immutable numbered revisions, comments, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: eleven `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
 | Hosting | Cloudflare (one Worker serving static assets and `/api/*` against D1) behind Cloudflare Access (private by default; a public committee can open it). |
-| Viewers | On `public` or `redacted` instances, no sign-in needed; `GET /api/snapshot` is served from Cloudflare's edge cache (`caches.default`) with zero D1 row reads between writes (§7). A `private` instance requires Cloudflare Access sign-in and current D1 membership (`Cache-Control: private, no-store`, §7, §10, §15). |
+| Viewers | On `public` or `redacted` instances, no sign-in needed; `GET /api/snapshot` is served from Cloudflare's edge cache (`caches.default`) with one D1 row read between writes (§7). A `private` instance requires Cloudflare Access sign-in and current D1 membership (`Cache-Control: private, no-store`, §7, §10, §15). |
 | Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). Zero GitHub tokens in the browser or Worker. |
 | Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup-v1`) through `Admin` (§10, §11, §15). |
 | Discussion | In the app: comments are stored in D1 `comments` with the member's attested roster name and optional verbatim quote (§9, §10). |
@@ -92,7 +92,7 @@ tools/verify_import.py          (to build) word-sequence check of an import agai
 app/                            the Vite + Svelte 5 app; `src/core/` is framework-free (CLAUDE.md)
 app/e2e/                        Playwright end-to-end tests
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (ten STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (eleven STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -282,7 +282,9 @@ statuses:
   `without_objection`, `as_amended`, `reconsiders_event_id` (foreign key to the reconsidered
   `status_events.id`, serialized in `Snapshot` as `Recorded.reconsiders`: the stringified target
   event id or `recorded_date` label), and `bound_rev`.
-  The `status_events` rows in order produce `statusHistory` and `considerationHistory`. The latest
+  The `status_events` rows in order produce `statusHistory` (`status`), `considerationHistory`
+  (`consider` begins and `return_to_drafting` releases; a release's `authorization` is the row's
+  `note`) and `stateHistory` (`withdraw`, `restore`, `fold`, `cycle-closed`). The latest
   valid transition sets `proposals.status_id` and `proposals.lock_state` (`'draft'`, `'considering'`,
   or `'decided'`), subject to the decision and reconsideration rules above and below. A later
   ordinary entry cannot supersede an unreconsidered substantive outcome or its lock; retain that
@@ -441,13 +443,17 @@ statuses:
 - **Children** = proposals whose `parent_id` is this proposal's `id`.
 
 Selecting a child automatically includes its ancestors (`closeSelection`, shown as "included via #x")
-and excludes any item whose ancestor is withdrawn.
+for display only: an ancestor of a selected item is never merged with it (§6), because the child's
+`edits` already carry the ancestor's changes. It excludes any item whose ancestor is withdrawn.
 
 ### Keeping proposals current
 
 A proposal is **behind** when the base it was written against has moved on: for a proposal, a
 document's `baseSha` in its current `proposal_revisions.changes_json` differs from the current
-`documents.sha`; for an amendment, its `baseSha` differs from its parent's current revision SHA.
+`documents.sha`; for an amendment, its `baseSha` differs from its parent's current revision SHA, or
+its parent is itself behind. Such an amendment is shown on its parent's rebased text with the parent's
+worst result (a parent's conflict is its amendments' conflict; a parent whose changes are all in the
+adopted text leaves its amendments rebased, not empty), and `onto` stays the parent.
 The diff against the moved base is never shown as is: the base's own change would read as a
 reversion by the proposal. The snapshot builder and app **rebase in memory** instead (§6, Inputs)
 and badge the result:
@@ -468,7 +474,9 @@ against `expectedRev` (`409` on mismatch). Git's own conflict rule for adjacent 
 the only conflicts are the ones our merge reports.
 
 - **Stacks** are processed parents first: a child rebases onto its parent's effective text, and
-  is updated only after its parent is current.
+  is updated only after its parent is current (Update on a child whose parent is behind is refused;
+  Update all handles the stack). The child's rebase revision records the SHA of its parent's current
+  revision.
 - **Update all** (a package, or everything behind) updates unlocked behind items in parent-first
   order. Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
   releases a lock.
@@ -615,8 +623,11 @@ the snapshot's `revision`, so readers never see a stale build and never wait on 
   `GET /api/snapshot`, `GET /api/editions/*` or `GET /api/version`; §10, §15). `redacted` strips
   structured identity server-side — proposal authors, commenters, status recorders, minority signers
   and roll-call voters — before serialization. Both are cached in Cloudflare's edge `caches.default`
-  keyed by `(visibility, data_version)`, so public readers consume **zero D1 row reads** between
-  writes.
+  keyed by `(engine version, format version, visibility, data_version)` (editions add set and slug),
+  so between writes a public read costs **one D1 row read** (`instance_settings`, to learn
+  `visibility` and `data_version`) and no more. Browsers receive `Cache-Control: no-cache` with an
+  `ETag` (a revalidating `If-None-Match` answers `304`), so a write is never hidden behind a browser
+  copy; only the copy stored in the edge cache carries a long `s-maxage`.
 - `GET /api/editions/<set>/<slug>` serves a frozen published edition (`editions.snapshot_json`, §18)
   under the exact same visibility, `redacted` stripping and `(visibility, data_version)` edge-cache
   rules as `GET /api/snapshot`.
@@ -637,15 +648,17 @@ type Snapshot = {
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
+    baseTexts?: Record<string, string>;  // sha → earlier adopted or parent-revision text that a bound wording needs (§5); only those, not every old text
     proposals: Array<{
       id: string; title: string; number: number;
       state: "open" | "withdrawn" | "closed"; folded?: boolean;
       author: string;                  // attested roster name (§10)
       proposer?: string;               // submitted-as name, when it differs from the author
       cycle: string;
-      status?: string;                 // derived from valid history under §5 decision/reconsideration rules, else the kind's default
+      status: string;                  // proposals.status_id: the write endpoints keep it equal to the §5 derivation (one pure function in core/; restore and seed re-check it)
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
       considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
+      stateHistory: Array<{ event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string }>;  // oldest first; kept out of statusHistory (§5)
       reportNumber?: string;           // sorted naturally (§17)
       origin?: string;                 // §17
       minorityReport?: { for: string; signers: string[] };  // substitutes for proposal `for` (§17)
@@ -656,13 +669,19 @@ type Snapshot = {
       blanks: Record<string, { label: string; candidates: string[] }>;
       body: Array<{ heading: string; text: string }>;   // as written; config.template gives roles
       edits: Record<string, Array<[number, number, string[]]>>;
-                                       // document id → line edits vs that document's base:
-                                       // [i1, i2, replacement]; documents the proposal leaves
-                                       // alone are absent (snapshot size scales with changes, not
-                                       // document length × proposal count; app rebuilds full text)
+                                       // document id → line edits vs that document's ADOPTED text
+                                       // (documents.text), amendments included: the edits of the
+                                       // proposal's effective text, its ancestors' changes among them,
+                                       // which is what Combine merges (§6). [i1, i2, replacement];
+                                       // documents neither it nor an ancestor changes are absent
+                                       // (snapshot size scales with changes, not document length ×
+                                       // proposal count; app rebuilds full text). The Proposal
+                                       // screen's "vs parent" redline is derived from these.
       behind?: { onto: "adopted" | string; result: "rebased" | "conflict" | "empty" };
-                                       // §5; onto = the parent's id for an amendment. When present,
-                                       // `edits` are the rebased edits (empty for a conflict)
+                                       // §5; onto = the parent's id for an amendment, which is behind
+                                       // too whenever its parent is. When present,
+                                       // `edits` are the rebased effective text diffed against the
+                                       // adopted text (empty for a conflict)
       comments: Array<{ by: string; createdAt: string; quote?: string; body: string }>;
       updatedAt: string;
     }>;
@@ -716,9 +735,12 @@ type Recorded = {
     boundRev: number;
     baseShas: Record<string, string>;   // docId → baseSha at boundRev across all affected documents (§5)
     blanks: Record<string, { label: string; candidates: string[]; chosen?: string }>;
-    // Resolved from `proposal_revisions` at `boundRev` (§5): "current" when the bound edits
-    // equal the proposal's current edits, the edits themselves otherwise, null when unresolvable.
-    edits?: "current" | Record<string, Array<[number, number, string[]]>> | null;
+    // Resolved from `proposal_revisions` at `boundRev` (§5; built with the decision UI, issue #10).
+    // Bound edits are in the coordinates of the BOUND base (an earlier adopted text or a parent
+    // revision), which the reader may no longer hold, so each carries its `baseSha`, and the set's
+    // `baseTexts` holds the texts those hashes name. "current" only when `boundRev` is the proposal's
+    // current revision and it is not behind; null when unresolvable.
+    edits?: "current" | Record<string, { baseSha: string; edits: Array<[number, number, string[]]> }> | null;
   };
 };
 type StatusEntry = { status: string } & Recorded;
@@ -733,7 +755,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds ten `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -741,38 +763,50 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds ten `ST
    name, public URL; §15), `branding_json` (optional title, accent colour, logo; §15),
    `minority_report_json` (`{ allowed, minSigners, basis }`; §5, §15), `data_version` (`INTEGER`,
    bumped on every write to key `/api/snapshot` and `/api/editions/*` edge caching and
-   `Snapshot.revision`), `updated_at`.
+   `Snapshot.revision`), `updated_at`. The schema inserts the `id = 1` row (private, `data_version` 1),
+   so it always exists.
 2. **`sets`**: `id TEXT PRIMARY KEY`, `sort_order`, `config_json` (validated v2 `SetConfig`), `updated_at`.
 3. **`documents`**: `PRIMARY KEY (set_id, id)`, `sort_order`, `title`, `kind`, `source`, `adopted`,
    `amendment_rules_json`, `default_rule_json`, `text` (adopted canonical Markdown, one sentence per
    line), `sha` (SHA-256 hex of `text`, used for edit and rebase base checks).
-4. **`members`**: `fingerprint TEXT PRIMARY KEY` (64-char hex HMAC-SHA-256 of lower-cased email under
+4. **`base_texts`**: `PRIMARY KEY (set_id, doc_id, sha)`, `text`. Every adopted text a revision was ever
+   based on, by hash: a rebase needs the document text at the revision's `baseSha` (§6), and `documents`
+   keeps only the current text. Importing or replacing a document adds its text here; rows are never
+   deleted except by a restore (§7, Portable backups). Same sensitivity as `documents.text`.
+5. **`members`**: `fingerprint TEXT PRIMARY KEY` (64-char hex HMAC-SHA-256 of lower-cased email under
    `env.FINGERPRINT_KEY`; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
    §10), `admin` (`0 | 1`), `created_at`.
-5. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
-6. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER NOT NULL UNIQUE`, `cycle`, `parent_id`,
+6. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
+7. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER NOT NULL UNIQUE`, `cycle`, `parent_id`,
    `proposer_fingerprint`, `proposer_name`, `status_id`, `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`
    (projected as `state: "closed"` for `'cycle-closed'` and `state: "closed", folded: true` for
    `'folded'` in `Snapshot`), `lock_state` (`'draft' | 'considering' | 'decided'`), `current_rev`,
-   `created_at`, `updated_at`.
-7. **`proposal_revisions`**: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
+   `created_at`, `updated_at`. `(set_id, id, current_rev)` is a deferred foreign key to
+   `proposal_revisions`: a proposal and its revision are inserted in one batch, and the commit fails
+   if `current_rev` names no revision.
+8. **`proposal_revisions`**: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
    `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'rebase' | 'fold' | 'seed'`),
    `title`, `sections_json`, `blanks_json`, `alternatives_json`, `condition_text`, `origin_text`,
    `report_number`, `minority_report_json` (`{ for, signers }`), `changes_json` (array of
    `{ docId, baseSha, text }` across one or more documents), `created_at`.
-8. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
+9. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
    `author_fingerprint`, `author_name`, `quote` (nullable, verbatim with newlines), `body`
    (verbatim), `created_at`.
-9. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
+10. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
    `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed'`),
    `bound_rev` (populated whenever `decided = true` or `event_kind = 'consider'`),
    `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
    `roll_json`, `without_objection`, `as_amended`, `reconsiders_event_id` (foreign key to the
    reconsidered `status_events.id`, serialized as string `Recorded.reconsiders` in `Snapshot`),
-   `created_at`.
-10. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
+   `created_at`. A `consider` event must carry `bound_rev`, which must name an existing revision; a
+   `return_to_drafting` event (the release of a consideration) must also carry `bound_rev` and a
+   non-empty `note`, the committee permission that allowed it.
+11. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
     (`'draft' | 'final' | 'supplement'`), `published_by_name`, `published_at`, `snapshot_json`
     (frozen set state + Report/Notice/optional Composite metadata and omission reason, §18).
+
+`comments` and `status_events` are indexed by `(set_id, proposal_id)`.
+
 ### Immediate read-after-write consistency & portable backups
 
 Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,rebase,fold,withdraw}`,
@@ -789,10 +823,12 @@ or read-back overlay reconciliation, and no GitHub API rate-limit budget to trac
   response; nothing confirmed is written to `localStorage` (§20).
 - **1-click portable backups (`librecanon-backup-v1`):** `GET /api/admin/export` streams a complete,
   self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", exportedAt,
-  instanceSettings, sets, documents, members, memberRoles, proposals, proposalRevisions, comments,
-  statusEvents, editions }`, with `Cache-Control: private, no-store`). `POST /api/admin/restore`
+  instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
+  comments, statusEvents, editions }`, with `Cache-Control: private, no-store`). `POST /api/admin/restore`
   validates the uploaded archive's schema, SHA-256 document hashes and foreign keys completely in
-  memory, verifies that the calling admin's fingerprint remains an admin in the restored `members`
+  memory, refuses any revision whose `baseSha` resolves to no `baseTexts` or `documents` entry and no
+  ancestor revision (a rebase could not be computed for it, §5), re-derives each proposal's status
+  and lock under §5 and refuses a mismatch with the stored values, verifies that the calling admin's fingerprint remains an admin in the restored `members`
   table (refusing admin self-lockout), and replaces the instance state atomically in one
   `db.batch(...)`.
 - **Parity check:** For any seed file (`seed/lpo-2027.yml`, `seed/lp-national-2026-test.yml`), the
@@ -1078,14 +1114,16 @@ There is no second mode and no member path around the Worker.
   `redacted` instances `GET /api/snapshot`, `GET /api/editions/*` and `GET /api/version` are open
   (not gated by Cloudflare Access, §15) and snapshot/edition reads are edge-cached (§7), since there
   is nothing to protect. Static `data/snapshot.json` and `data/version.json` files exist only for
-  offline, demo and published-archive builds — never for live private data.
+  offline, demo and published-archive builds — never for live private data. The Worker serves `/data/*` only to a signed-in member
+  on every instance, whatever its visibility: those files are fixture and demo data, never the instance's own
+  (that is `/api/snapshot`), and a static file is never redacted.
 - **Sign-in.** A member signs in through Cloudflare Access with a code emailed to them; no
   password and no other account. The Worker validates the Access token on every protected API request
   (signature against the team's published keys, a fixed algorithm, the application's audience
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: ten tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: eleven tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -1440,7 +1478,7 @@ a chair cannot change another set, assign
 - Snapshot builder (§7, §10): visibility gating (private requires Access JWT plus current D1
   membership with `private, no-store`; public open; redacted strips structured names server-side
   including roll calls); the edge cache keyed by `(visibility, data_version)` serving repeats
-  with zero D1 row reads; atomic writes with `409` on stale `expectedRev`; `bound_rev` locks
+  with one D1 row read; atomic writes with `409` on stale `expectedRev`; `bound_rev` locks
   surviving edits, folds and rebases.
 - Interim record (§18): the zip's manifest hashes match its files and its revision matches the snapshot revision;
   the approved package lists exactly the `in_package` proposals;
@@ -1601,7 +1639,10 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 - `redacted` — the site is open, but its snapshot is authorship-stripped. The Worker strips
   every structured name server-side — proposal authors, proposers,
   commenters, status recorders, minority-report signers, roll-call voters — to "Committee
-  member" and drops claims that go empty. Free prose is left untouched, so a
+  member" and drops claims that go empty (a roll call is only names, so it is dropped and the recorded
+  tally stays). It does this at serve time, rebuilding every object from an allowlist of known fields so a
+  field added later stays hidden until it is reviewed, and it applies to published editions as well,
+  because visibility can change after publication. Free prose is left untouched, so a
   committee that wants this must keep names out of Justification and Notes
   bodies. The app needs no changes: it renders whatever the snapshot says.
 
@@ -2012,6 +2053,13 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   time (status, date, recorder, tally, roll call, ballot). Rendering reads these frozen copies,
   never live proposals, so later edits cannot change a published edition. Refuses while any
   package proposal is behind (§5, committed text only).
+- **Frozen record.** `editions.snapshot_json` is `{ v, notes?, package, composite, documents, proposals }`
+  (`EditionDoc` in `core/snapshotD1.ts`): `package` the proposal ids in report order; `composite`
+  `{ included: true, choices? }` or `{ included: false, reason }`; `documents` each `{ id, sha }` (the
+  text is `base_texts` by that hash); `proposals` each package proposal's number, title, author, status
+  record, body sections, `revision`, `minorityReport`, `condition`, `origin` and `edits` at publish time.
+  The response adds the row's `set`, `slug`, `name`, `designation`, `date` and `publishedBy`. The Worker
+  picks known fields only, so nothing else in a stored record is ever served.
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
   from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
   `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
@@ -2281,7 +2329,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 ### Denial of service
 
-- Public and redacted snapshot reads come from the edge cache and cost zero D1 row reads between
+- Public and redacted snapshot reads come from the edge cache and cost one D1 row read between
   writes. Private reads are one cheap Worker request each. Writes are single atomic D1
   transactions; the per-person write limit (§10) stops one client from spending the instance's
   write budget, and a request over a Cloudflare cap fails closed with a plain message.
