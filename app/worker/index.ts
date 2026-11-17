@@ -5,6 +5,7 @@ import { handle, reply, type Deps } from "./broker";
 import { fingerprint, memberLookup } from "../src/core/members";
 import type { D1 } from "./d1";
 import { gate, handleRead, refuse, uncacheable, type EdgeCache, type ReadDeps } from "./read";
+import { handleWrite } from "./write";
 import { readMembersFile } from "./githubApp";
 import { postComment, proposal, proposeNew, readWorkerProposal, syncLabels } from "./proposals";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
@@ -23,6 +24,8 @@ type Env = {
   GITHUB_REPO?: string;
   /** The instance's D1 database (SPEC §7); without it every read is refused (503). */
   DB: D1;
+  /** Cloudflare's rate-limiting binding for the per-person write limit (SPEC §10); absent means no limit. */
+  WRITE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -90,6 +93,11 @@ export default {
       }
     }
     if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
-    return (await handleRead(request, reads)) ?? handle(request, deps(env));
+    const limiter = env.WRITE_LIMIT;
+    return (
+      (await handleRead(request, reads)) ??
+      (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }) })) ??
+      handle(request, deps(env))
+    );
   },
 };

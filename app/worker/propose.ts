@@ -1,0 +1,245 @@
+// POST /api/propose and POST /api/proposal/<number>/edit (SPEC.md §5, §9). Each is one transaction. What a writer relied on
+// (the revision it saw, the text it was written on) is re-checked INSIDE that transaction by guards, so a write that lost a
+// race fails whole and changes nothing; the checks made beforehand only choose which refusal to explain it with.
+import { deriveState, type StatusConfig } from "../src/core/deriveState";
+import { nextAmendment, nextLetter } from "../src/core/ids";
+import { inputProblems } from "../src/core/merge/blank-lines";
+import { splitlines } from "../src/core/merge/merge";
+import type { D1, D1Statement } from "./d1";
+import { sha256Hex } from "./hash";
+import { refuse } from "./read";
+import { MAY, bump, commit, created, guard, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+
+const MAX_TITLE = 120;
+const MAX_SECTIONS = 10;
+const MAX_HEADING = 80;
+const MAX_SECTION = 10_000;
+const MAX_BLANKS = 10;
+const MAX_LABEL = 200;
+const MAX_CANDIDATES = 20;
+const MAX_CANDIDATE = 100;
+const MAX_CONDITION = 200;
+const MAX_ALTERNATIVES = 20;
+const MAX_DOCS = 10;
+const MAX_TEXT = 1_000_000; // characters over all documents of one revision: a D1 row holds at most 2 MB
+const BLANK_NAME = /^[A-Za-z][A-Za-z0-9]{0,15}$/;
+const SHA = /^[0-9a-f]{64}$/;
+const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
+const MAX_CHAIN = 10; // ancestors an amendment may have: generated ids grow with depth, and a parent chain is read in one query
+/** Every character the merge's `splitlines` treats as a line break, other than the newline itself. Text holding one would hash and merge as different texts. */
+const LINE_BREAKS = /[\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
+
+type Change = { docId: string; baseSha: string; text: string };
+type Draft = { title: string; sections: Array<{ heading: string; text: string }>; blanks: Record<string, { label: string; candidates: string[] }>; alternatives: string[]; condition?: string; changes: Change[] };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const noNul = (v: string) => !v.includes("\u0000");
+/** One non-empty line. */
+const line = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) ? v : undefined);
+const block = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) ? v : undefined);
+
+/** The writer's draft, or undefined when any part is malformed. The author's id, status, lock and set are never taken from it. */
+function parseDraft(b: Record<string, unknown>): Draft | undefined {
+  const title = line(b["title"], MAX_TITLE);
+  if (!title || !Array.isArray(b["sections"]) || b["sections"].length < 1 || b["sections"].length > MAX_SECTIONS) return undefined;
+  const sections: Draft["sections"] = [];
+  for (const s of b["sections"]) {
+    if (!isObj(s) || Object.keys(s).length !== 2) return undefined;
+    const heading = line(s["heading"], MAX_HEADING);
+    const body = block(s["text"], MAX_SECTION);
+    if (heading === undefined || heading.startsWith("#") || body === undefined) return undefined;
+    sections.push({ heading, text: body });
+  }
+  const blanks: Draft["blanks"] = {};
+  if (b["blanks"] !== undefined) {
+    if (!isObj(b["blanks"])) return undefined;
+    const entries = Object.entries(b["blanks"]);
+    if (entries.length < 1 || entries.length > MAX_BLANKS) return undefined;
+    for (const [name, v] of entries) {
+      if (!BLANK_NAME.test(name) || !isObj(v) || Object.keys(v).length !== 2 || !Array.isArray(v["candidates"])) return undefined;
+      const label = line(v["label"], MAX_LABEL);
+      const candidates = v["candidates"].map((c) => line(c, MAX_CANDIDATE));
+      if (label === undefined || candidates.length < 1 || candidates.length > MAX_CANDIDATES || candidates.some((c) => c === undefined)) return undefined;
+      Object.defineProperty(blanks, name, { value: { label, candidates: candidates as string[] }, enumerable: true });
+    }
+  }
+  let alternatives: string[] = [];
+  if (b["alternatives"] !== undefined) {
+    if (!Array.isArray(b["alternatives"]) || b["alternatives"].length > MAX_ALTERNATIVES || !b["alternatives"].every((a) => typeof a === "string" && PROPOSAL_ID.test(a))) return undefined;
+    alternatives = [...new Set(b["alternatives"] as string[])];
+  }
+  const condition = b["condition"] === undefined ? undefined : line(b["condition"], MAX_CONDITION);
+  if (b["condition"] !== undefined && condition === undefined) return undefined;
+  if (!Array.isArray(b["changes"]) || b["changes"].length < 1 || b["changes"].length > MAX_DOCS) return undefined;
+  const changes: Change[] = [];
+  let size = 0;
+  for (const c of b["changes"]) {
+    if (!isObj(c) || Object.keys(c).length !== 3) return undefined;
+    const docId = c["doc"];
+    const baseSha = c["baseSha"];
+    const text = c["text"];
+    if (typeof docId !== "string" || !SET_ID.test(docId) || typeof baseSha !== "string" || !SHA.test(baseSha) || typeof text !== "string" || text.trim() === "" || LINE_BREAKS.test(text) || !noNul(text)) return undefined;
+    // One sentence per line and the blank-line rules (SPEC §4): text that would break the merge is refused here.
+    if (inputProblems(splitlines(text)).length) return undefined;
+    size += text.length;
+    if (size > MAX_TEXT || changes.some((x) => x.docId === docId)) return undefined;
+    changes.push({ docId, baseSha, text });
+  }
+  return { title, sections, blanks, alternatives, ...(condition !== undefined && { condition }), changes };
+}
+
+type Bases = { expected: Map<string, string>; adopted: Set<string>; chain: Array<{ id: string; rev: number; state: string }>; fromAdopted: Map<string, string> };
+
+/** The hash each document's new text must have been written on: the nearest ancestor's own text, else the adopted text. */
+async function chainBases(db: D1, set: string, parentId: string | null): Promise<Bases> {
+  const [docsResult, chainResult] = (await db.batch([
+    db.prepare("SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
+    // The whole ancestor chain, nearest first, in one query.
+    db
+      .prepare(
+        "WITH RECURSIVE a(id, parent_id, depth) AS (SELECT id, parent_id, 1 FROM proposals WHERE set_id = ?1 AND id = ?2 UNION ALL SELECT p.id, p.parent_id, a.depth + 1 FROM proposals p JOIN a ON p.id = a.parent_id WHERE p.set_id = ?1 AND a.depth < 100) " +
+          "SELECT a.id, a.depth, p.current_rev, p.state, r.changes_json FROM a JOIN proposals p ON p.set_id = ?1 AND p.id = a.id JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY a.depth",
+      )
+      .bind(set, parentId),
+  ])) as Array<{ results: Array<Record<string, unknown>> }>;
+  const docs = (docsResult?.results ?? []).map((d) => ({ id: String(d["id"]), sha: String(d["sha"]) }));
+  const fromAdopted = new Map(docs.map((d) => [d.id, d.sha]));
+  const rows = chainResult?.results ?? [];
+  const chain: Bases["chain"] = rows.map((r) => ({ id: String(r["id"]), rev: Number(r["current_rev"]), state: String(r["state"]) }));
+  const expected = new Map(fromAdopted);
+  const covered = new Map<string, string>();
+  for (const r of [...rows].reverse()) for (const c of JSON.parse(String(r["changes_json"])) as Change[]) covered.set(c.docId, await sha256Hex(c.text)); // nearest ancestor last: it wins
+  for (const [doc, sha] of covered) expected.set(doc, sha);
+  return { expected, adopted: new Set(docs.map((d) => d.id)), chain, fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))) };
+}
+
+/** The refusal for a draft that is not written on the current base, or null. */
+function baseRefusal(changes: Change[], bases: Bases): Response | null {
+  if (changes.some((c) => !bases.adopted.has(c.docId))) return refuse(400, "unknown-document");
+  if (changes.some((c) => bases.expected.get(c.docId) !== c.baseSha)) return refuse(409, "stale-base");
+  if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
+  return null;
+}
+
+/** Guards for what the base check relied on: each ancestor still at the revision seen, each adopted document still at its hash. */
+function baseGuards(db: D1, set: string, changes: Change[], bases: Bases): D1Statement[] {
+  return [
+    ...bases.chain.map((a) => guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, a.id, a.rev)),
+    ...changes.flatMap((c) => (bases.fromAdopted.has(c.docId) ? [guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, c.docId, bases.fromAdopted.get(c.docId))] : [])),
+  ];
+}
+
+async function alternativesRefusal(db: D1, set: string, ids: string[], self?: string): Promise<Response | null> {
+  if (!ids.length) return null;
+  if (self !== undefined && ids.includes(self)) return refuse(400, "unknown-alternative");
+  const found = (await db.prepare(`SELECT id FROM proposals WHERE set_id = ? AND id IN (${ids.map(() => "?").join(",")})`).bind(set, ...ids).all<{ id: string }>()).results;
+  return found.length === ids.length ? null : refuse(400, "unknown-alternative");
+}
+
+const revisionRow = (db: D1, set: string, id: string, rev: number, reason: string, ctx: Ctx, d: Draft, carried: { origin: string | null; report: string | null; minority: string | null }): D1Statement =>
+  db
+    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, minority_report_json, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(set, id, rev, ctx.member.fingerprint, ctx.member.name, reason, d.title, JSON.stringify(d.sections), JSON.stringify(d.blanks), JSON.stringify(d.alternatives), d.condition ?? null, carried.origin, carried.report, carried.minority, JSON.stringify(d.changes), ctx.now);
+
+const bad = () => refuse(400, "bad-request");
+
+/** POST /api/propose {set, parent?, title, sections, blanks?, alternatives?, condition?, changes}: a member or the chair opens a proposal or an amendment. */
+export async function propose(ctx: Ctx): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  const set = body["set"];
+  const parentNumber = body["parent"];
+  const draft = parseDraft(body);
+  if (typeof set !== "string" || !SET_ID.test(set) || !draft || (parentNumber !== undefined && (!Number.isSafeInteger(parentNumber) || (parentNumber as number) < 1))) return bad();
+  if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
+
+  // Each round of simultaneous proposers lets one take the next letter; the rest look again. A committee is small.
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const setRow = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
+    if (!setRow) return refuse(404, "not-found");
+    const parent = parentNumber === undefined ? null : await db.prepare("SELECT id, state FROM proposals WHERE set_id = ? AND number = ?").bind(set, parentNumber).first<{ id: string; state: string }>();
+    if (parentNumber !== undefined && !parent) return refuse(404, "not-found");
+    const bases = await chainBases(db, set, parent?.id ?? null);
+    const refusal = (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ?? (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ?? baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
+    if (refusal) return refusal;
+
+    const used = (await db.prepare("SELECT id FROM proposals WHERE set_id = ?").bind(set).all<{ id: string }>()).results.map((r) => r.id);
+    const id = parent ? nextAmendment(parent.id, used) : nextLetter(used);
+    let status: string;
+    let cycle: string;
+    try {
+      const config = JSON.parse(setRow.config_json) as { statuses: StatusConfig[]; cycle?: unknown };
+      status = deriveState([], config.statuses, parent ? "amendment" : "proposal").status;
+      cycle = String(config.cycle ?? "");
+    } catch {
+      return refuse(500, "bad-config"); // a set with no default status for this kind cannot take a new item
+    }
+    const done = await commit(db, [
+      roleGuard(db, member.fingerprint, set, MAY.propose),
+      ...baseGuards(db, set, draft.changes, bases),
+      db
+        .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)")
+        .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
+      revisionRow(db, set, id, 1, "create", ctx, draft, { origin: null, report: null, minority: null }),
+      bump(db, now),
+      db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
+      readVersion(db),
+    ]);
+    if (done.conflict) {
+      // Removed or demoted during the request: refused. Otherwise someone else took the letter or number, or the base moved: look again.
+      if (!(await roleStill(db, member.fingerprint, set, MAY.propose))) return refuse(403, "forbidden");
+      continue;
+    }
+    const n = done.results.length;
+    return created({ id, number: done.results[n - 2]?.results?.[0]?.["number"], revision: 1, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
+  }
+  return refuse(409, "conflict");
+}
+
+/** POST /api/proposal/<number>/edit {set, expectedRev, ...draft}: the author, or the chair, appends a revision to an unlocked draft. */
+export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  const set = body["set"];
+  const expectedRev = body["expectedRev"];
+  const draft = parseDraft(body);
+  if (typeof set !== "string" || !SET_ID.test(set) || !draft || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1) return bad();
+  if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
+
+  type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; origin_text: string | null; report_number: string | null; minority_report_json: string | null };
+  const check = async (): Promise<Response | { row: Row; bases: Bases }> => {
+    const row = await db
+      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.origin_text, r.report_number, r.minority_report_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .bind(set, Number(numberText))
+      .first<Row>();
+    if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
+    if (row.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
+    if (row.state !== "open") return refuse(409, "closed");
+    if (row.lock_state !== "draft") return refuse(409, "locked");
+    if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+    const bases = await chainBases(db, set, row.parent_id);
+    const refusal = baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives, row.id));
+    return refusal ?? { row, bases };
+  };
+
+  const first = await check();
+  if (first instanceof Response) return first;
+  const { row, bases } = first;
+  const rev = row.current_rev + 1;
+  // The author's own role must still allow writing; anyone else needs to still be the chair.
+  const roles = row.proposer_fingerprint === member.fingerprint ? MAY.propose : (["chair"] as const);
+  const done = await commit(db, [
+    roleGuard(db, member.fingerprint, set, roles),
+    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),
+    ...baseGuards(db, set, draft.changes, bases),
+    revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number, minority: row.minority_report_json }),
+    db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) {
+    // Lost a race: say why, from what is there now.
+    if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
+    const again = await check();
+    return again instanceof Response ? again : refuse(409, "conflict");
+  }
+  return created({ id: row.id, number: Number(numberText), revision: rev, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] });
+}

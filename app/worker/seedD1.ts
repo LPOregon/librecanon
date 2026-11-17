@@ -87,3 +87,11 @@ export const addEdition = (db: D1, e: { set?: string; slug?: string; designation
     .prepare("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .bind(e.set ?? "lpo", e.slug ?? "draft-1", "Draft 1", e.designation ?? "draft", e.by ?? "Chair Person", "2026-11-15", e.raw ?? JSON.stringify(e.frozen ?? { v: 1, package: [], composite: { included: false, reason: "None" }, documents: [], proposals: [] }))
     .run();
+
+/** A member and their roles; `fingerprint` is the already-computed HMAC of their email. */
+export async function addMember(db: D1, m: { fingerprint: string; name?: string; admin?: boolean; roles?: Record<string, string> }): Promise<void> {
+  await db.batch([
+    db.prepare("INSERT INTO members (fingerprint, name, admin, created_at) VALUES (?, ?, ?, ?)").bind(m.fingerprint, m.name ?? "Pat Member", m.admin ? 1 : 0, NOW),
+    ...Object.entries(m.roles ?? {}).map(([set, role]) => db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(m.fingerprint, set, role)),
+  ]);
+}

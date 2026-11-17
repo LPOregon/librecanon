@@ -1,0 +1,134 @@
+// The write endpoints of the Worker (SPEC.md §7, §10). Every write is one POST with a JSON body, run in this order, and each
+// step refuses before the next does any work: method, same-origin, Access sign-in, member lookup in D1, per-person limit,
+// body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
+// The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
+// raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
+import { isSafeName } from "../src/core/members";
+import { refuse } from "./read";
+import { MAY, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
+import { propose, edit } from "./propose";
+import { withdraw } from "./lifecycle";
+
+export type { WriteDeps };
+
+/** Read a JSON object body, counting bytes as they arrive so a missing or false content-length cannot get a big body buffered. */
+async function readJson(request: Request, keys: readonly string[], maxBytes: number): Promise<Record<string, unknown> | Response> {
+  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return refuse(415, "json-required");
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) return refuse(413, "too-large");
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = request.body?.getReader();
+  for (;;) {
+    const part = reader ? await reader.read() : { done: true as const, value: undefined };
+    if (part.done) break;
+    total += part.value.byteLength;
+    if (total > maxBytes) {
+      await reader?.cancel();
+      return refuse(413, "too-large");
+    }
+    chunks.push(part.value);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) (bytes.set(c, at), (at += c.byteLength));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return refuse(400, "bad-json");
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return refuse(400, "bad-request");
+  // Own keys only: a "__proto__" member is an own key here and is refused with every other field not listed.
+  if (Object.keys(parsed).some((k) => !keys.includes(k))) return refuse(400, "bad-request");
+  return parsed as Record<string, unknown>;
+}
+
+/** POST /api/comment {set, number, quote?, body}: every role may comment, on a proposal of the set named. */
+async function comment({ db, member, body, now }: Ctx): Promise<Response> {
+  const set = body["set"];
+  const number = body["number"];
+  const text_ = text(body["body"], 20_000);
+  const quote = body["quote"] === undefined ? undefined : text(body["quote"], 5_000);
+  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(number) || (number as number) < 1 || !text_ || (body["quote"] !== undefined && quote === undefined)) return refuse(400, "bad-request");
+  if (!mayDo(member, set, "comment")) return refuse(403, "forbidden");
+
+  // The role is for the set in the request, so the proposal must belong to that set (and a missing one looks the same).
+  const proposal = await db.prepare("SELECT id FROM proposals WHERE number = ? AND set_id = ?").bind(number, set).first<{ id: string }>();
+  if (!proposal) return refuse(404, "not-found");
+  const done = await commit(db, [
+    roleGuard(db, member.fingerprint, set, MAY.comment),
+    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ?)", set, proposal.id),
+    db.prepare("INSERT INTO comments (set_id, proposal_id, author_fingerprint, author_name, quote, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(set, proposal.id, member.fingerprint, member.name, quote ?? null, text_, now),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) return (await roleStill(db, member.fingerprint, set, MAY.comment)) ? refuse(404, "not-found") : refuse(403, "forbidden");
+  // results[2] is the comment insert (after the two guards); [4] is the version read.
+  return created({ id: done.results[2]?.meta?.last_row_id ?? null, dataVersion: done.results[4]?.results?.[0]?.["dataVersion"] ?? null });
+}
+
+const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
+const ROUTES: Route[] = [
+  { path: /^\/api\/comment$/, keys: ["set", "number", "quote", "body"], maxBytes: 100_000, run: comment },
+  { path: /^\/api\/propose$/, keys: [...DRAFT, "parent"], maxBytes: 1_300_000, run: propose },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
+];
+
+/** The response for a write route, or null for any other path. */
+export async function handleWrite(request: Request, deps: WriteDeps): Promise<Response | null> {
+  const url = new URL(request.url);
+  let params: string[] = [];
+  const route = ROUTES.find((r) => {
+    const m = r.path.exec(url.pathname);
+    if (m) params = m.slice(1);
+    return m !== null;
+  });
+  if (!route) return null;
+  if (request.method !== "POST") return refuse(405, "method-not-allowed", { allow: "POST" });
+  // Same-origin only: a page on another site cannot make a signed-in member's browser write.
+  if (request.headers.get("origin") !== url.origin) return refuse(403, "bad-origin");
+
+  const who = await deps.verify(request);
+  if (who instanceof Response) return who.headers.get("cache-control") === "private, no-store" ? who : refuse(who.status, "refused");
+  let print: string;
+  try {
+    print = await deps.fingerprint(who.email);
+  } catch {
+    return refuse(500, "not-configured");
+  }
+  let member: Member | undefined;
+  try {
+    const [row, roles] = (await deps.db.batch([
+      deps.db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(print),
+      deps.db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
+    ])) as Array<{ results: Array<Record<string, unknown>> }>;
+    const m = row?.results[0];
+    if (m) member = { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) };
+  } catch {
+    console.error("write: members unavailable");
+    return refuse(503, "unavailable");
+  }
+  if (!member) return refuse(403, "not-on-list");
+  // The name goes on every record, so one that could break rendering or exports is a broken roster row, not a request.
+  if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
+  if (deps.limit) {
+    let allowed: boolean;
+    try {
+      allowed = await deps.limit(print);
+    } catch {
+      console.error("write: limiter unavailable");
+      return refuse(503, "unavailable"); // a limiter that cannot answer does not wave writes through
+    }
+    if (!allowed) return refuse(429, "rate-limited");
+  }
+
+  const body = await readJson(request, route.keys, route.maxBytes);
+  if (body instanceof Response) return body;
+  try {
+    return await route.run({ deps, db: deps.db, member, body, now: deps.now?.() ?? new Date().toISOString() }, params);
+  } catch {
+    console.error("write: failed"); // the step only: an error here can hold SQL
+    return refuse(503, "unavailable");
+  }
+}

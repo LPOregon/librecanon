@@ -1,0 +1,46 @@
+// The status and lock a proposal or amendment is in, derived from its recorded events (SPEC.md §5, Status and committee
+// decisions). One pure function for every writer and checker: the write endpoints use it to set `proposals.status_id` and
+// `lock_state`, and restore and seed re-run it and refuse a mismatch. Events are applied in id order; one that is not a
+// valid transition from where the item is leaves it unchanged, so history that was refused at write time cannot move it.
+
+export type Lock = "draft" | "considering" | "decided";
+export type Derived = { status: string; lock: Lock };
+export type StatusConfig = { id: string; applies_to: Array<"proposal" | "amendment">; default?: boolean; decided?: boolean; [key: string]: unknown };
+export type EventKind = "status" | "consider" | "return_to_drafting" | "withdraw" | "restore" | "fold" | "cycle-closed";
+/** One `status_events` row, reduced to what the derivation reads. */
+export type StateEvent = { id: number; kind: EventKind; status: string; /** `reconsiders_event_id` */ reconsiders: number | null };
+
+export function deriveState(events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: "proposal" | "amendment"): Derived {
+  const initial = statuses.find((s) => s.default && s.applies_to.includes(kind));
+  if (!initial) throw new Error(`no default status for ${kind}`);
+  let status = initial.id;
+  let lock: Lock = "draft";
+  let standing: number | null = null; // the event that made the current decision
+
+  for (const e of [...events].sort((a, b) => a.id - b.id)) {
+    if (e.kind === "status") {
+      if (e.reconsiders !== null) {
+        // Only a reconsideration of the decision that stands returns the item to its default and releases the lock.
+        if (lock === "decided" && e.reconsiders === standing) {
+          status = initial.id;
+          lock = "draft";
+          standing = null;
+        }
+        continue;
+      }
+      const def = statuses.find((s) => s.id === e.status && s.applies_to.includes(kind));
+      if (!def || lock === "decided") continue; // unknown, wrong kind, or a decision already stands
+      status = def.id;
+      if (def.decided) {
+        lock = "decided";
+        standing = e.id;
+      }
+    } else if (e.kind === "consider") {
+      if (lock === "draft") lock = "considering";
+    } else if (e.kind === "return_to_drafting") {
+      if (lock === "considering") lock = "draft";
+    }
+    // withdraw, restore, fold and cycle-closed change the proposal's state, not its status or lock.
+  }
+  return { status, lock };
+}

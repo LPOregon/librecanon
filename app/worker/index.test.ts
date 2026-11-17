@@ -1,6 +1,7 @@
 // The deployed Worker's read boundary, end to end: a real Access-style JWT, a real local D1 (SPEC §7, §10).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../src/core/members";
+import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import worker from "./index";
 import { openTestDb, type TestDb } from "./testdb";
 
@@ -177,6 +178,42 @@ describe("open instances", () => {
     expect(await res.json()).toEqual({ error: "not-found" });
     await setVisibility("private");
     expect((await worker.fetch(request("/api/editions/lpo/nope"), env())).status).toBe(401);
+  });
+});
+
+describe("writes behind the sign-in", () => {
+  const seed = async () => {
+    await addSet(t.db);
+    await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
+    await addMember(t.db, { fingerprint: await fingerprint("member@example.org", key), roles: { lpo: "member" } });
+  };
+  const comment = async (token?: string, init: { origin?: string } = {}) =>
+    worker.fetch(request("/api/comment", token, { method: "POST", headers: { "content-type": "application/json", origin: init.origin ?? "https://example.org" }, body: JSON.stringify({ set: "lpo", number: 1, body: "Hello" }) }), env());
+
+  it("records a comment from a member, in D1, under their roster name", async () => {
+    await seed();
+    const res = await comment(await sign());
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ ok: true, dataVersion: 2 });
+    expect((await t.db.prepare("SELECT author_name, body FROM comments").first())).toEqual({ author_name: "Pat Member", body: "Hello" });
+  });
+
+  it("refuses without a valid token, from another origin, and from someone not on the list, writing nothing", async () => {
+    await seed();
+    expect((await comment()).status).toBe(401);
+    expect((await comment(await sign({ aud: ["wrong"] }))).status).toBe(401);
+    expect((await comment(await sign(), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await comment(await sign({ email: "other@example.org" }))).status).toBe(403);
+    expect((await t.db.prepare("SELECT count(*) AS n FROM comments").first())).toEqual({ n: 0 });
+  });
+
+  it("applies the write limit binding when the instance has one", async () => {
+    await seed();
+    const limit = vi.fn(async () => ({ success: false }));
+    const res = await worker.fetch(request("/api/comment", await sign(), { method: "POST", headers: { "content-type": "application/json", origin: "https://example.org" }, body: JSON.stringify({ set: "lpo", number: 1, body: "Hello" }) }), env({ WRITE_LIMIT: { limit } }));
+    expect(res.status).toBe(429);
+    expect(limit).toHaveBeenCalledWith({ key: await fingerprint("member@example.org", key) });
   });
 });
 

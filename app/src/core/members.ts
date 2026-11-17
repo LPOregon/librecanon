@@ -1,7 +1,12 @@
 // The members file and the email fingerprint (SPEC.md §10, Members and roles). Imported by the Worker,
 // so no Svelte, no app state. A file that does not validate throws: the caller refuses, never guesses.
 import { load } from "js-yaml";
-import { isSafeName } from "./marker";
+
+/**
+ * A display name safe to record, render and export (SPEC §10): 1 to 100 characters, no leading or trailing space, no `<` or `>`,
+ * no control character (\p{C}), no line or paragraph separator (U+2028, U+2029), no line break.
+ */
+export const isSafeName = (s: unknown): s is string => typeof s === "string" && s === s.trim() && /^[^\p{C}\u2028\u2029<>]{1,100}$/u.test(s);
 
 export const ROLES = ["alternate", "nonvoting", "member", "chair"] as const;
 export type Member = { name: string; id: string; admin?: boolean; roles: Record<string, string> };

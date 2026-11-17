@@ -413,7 +413,7 @@ statuses:
   show in the parent's history ("includes #4.0.a1, adopted 2026-11-08").
 - **Withdrawing a proposal and cascade to open children.** An author or chair may withdraw an
   unlocked draft (`lock_state = 'draft'`, `POST /api/proposal/<number>/withdraw`). Withdrawing a
-  parent proposal atomically cascades withdrawal to its open un-adopted child amendments in the same
+  parent proposal atomically cascades withdrawal to its open child amendments, at any depth, that have no recorded decision (an adopted or rejected amendment stays as recorded), in the same
   D1 transaction (stated clearly in the confirmation sheet: *"and its amendments go with it"*), and
   `closeSelection` excludes any proposal with a withdrawn ancestor as defense-in-depth. Proposals
   closed at cycle close (`proposals.state = 'cycle-closed'`, shown in the past cycle's view, not the
@@ -815,10 +815,16 @@ atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_ver
 the updated state immediately. There is no background snapshot Action, no rebuild delay, no receipt
 or read-back overlay reconciliation, and no GitHub API rate-limit budget to track.
 
-- **Concurrency guard (`409`):** Mutating writes verify `expectedRev === current_rev` (and each
-  document's `baseSha` where applicable) inside the SQL `UPDATE … WHERE current_rev = ?` guard. If
-  `changes === 0`, the transaction aborts with `409` and the client preserves the member's unsaved
-  draft in full.
+- **Concurrency guard (`409`):** Every write is one `db.batch(...)` that begins with guard
+  statements: each is a `SELECT CASE WHEN <condition> THEN 1 ELSE abs(-9223372036854775808) END`,
+  which raises an error when its condition fails and so rolls the whole batch back (D1 aborts a batch
+  only on an error, never on a statement that changed zero rows). The guards re-assert, inside the
+  transaction, everything the write relied on: the caller still holds the role (a removal or demotion
+  takes effect at once), the proposal is still at the `expectedRev` and `lock_state` seen, each
+  document's `baseSha` (or each ancestor's revision, for an amendment) still holds. A failed guard
+  gives `409` (or `403` when the role is gone) with nothing written, and the client preserves the
+  member's unsaved draft in full. Working letters and numbers are allocated by the app and made safe
+  by the unique keys; a collision looks again.
 - **No committee text in browser storage:** Confirmed changes come directly from the Worker's D1
   response; nothing confirmed is written to `localStorage` (§20).
 - **1-click portable backups (`librecanon-backup-v1`):** `GET /api/admin/export` streams a complete,

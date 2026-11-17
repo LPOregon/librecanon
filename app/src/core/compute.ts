@@ -96,7 +96,8 @@ export function combineSet(set: SetSnap, selIds: string[], order?: [string, stri
   const seenAlts = new Set<string>();
   for (const id of ids) {
     for (const alt of byId.get(id)?.alternatives ?? []) {
-      if (ids.includes(alt) && (byId.get(alt)?.alternatives ?? []).includes(id)) {
+      // Declared on either side: a proposal written through the Worker names its alternatives on itself only (SPEC §5).
+      if (ids.includes(alt)) {
         const key = [id, alt].sort().join("|");
         if (!seenAlts.has(key)) {
           seenAlts.add(key);

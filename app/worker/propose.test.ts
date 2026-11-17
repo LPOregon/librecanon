@@ -1,0 +1,556 @@
+// POST /api/propose, /api/proposal/<n>/edit and /api/proposal/<n>/withdraw (SPEC §5, §9, §10): one transaction each,
+// refused before any write when stale, locked, or not the caller's to do.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fingerprint } from "../src/core/members";
+import type { D1, D1Statement } from "./d1";
+import { sha256Hex } from "./hash";
+import { addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
+import { assembleSnapshot } from "./snapshot";
+import { openTestDb, type TestDb } from "./testdb";
+import { handleWrite, type WriteDeps } from "./write";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+
+const KEY = "test-fingerprint-key";
+const ORIGIN = "https://example.org";
+const NOW = "2026-11-17T09:00:00Z";
+const PAT = "pat@example.org";
+const LEE = "lee@example.org";
+const CHAIR = "chair@example.org";
+const ALT = "alt@example.org";
+const BASE = "# Bylaws\n\nOne.\nTwo.\n";
+const RULES = "# Rules\n\nAlpha.\n";
+const STATUSES = [
+  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+  { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
+  { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true },
+];
+
+const deps = (over: Partial<WriteDeps> = {}): WriteDeps => ({
+  db: t.db,
+  verify: async (r) => ({ email: r.headers.get("x-email") ?? PAT }),
+  fingerprint: (email) => fingerprint(email, KEY),
+  now: () => NOW,
+  ...over,
+});
+const call = (path: string, body: Record<string, unknown>, as = PAT, d: WriteDeps = deps()) =>
+  handleWrite(new Request(`${ORIGIN}${path}`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: JSON.stringify(body) }), d) as Promise<Response>;
+const json = async (res: Response) => JSON.parse(await res.text()) as Record<string, unknown>;
+
+
+/** A D1 that, right after the first read matching `fragment`, runs `action` once: a write landing between a check and its commit. */
+const afterRead = (match: string | ((sql: string) => boolean), action: () => Promise<unknown>): D1 => {
+  const matches = (sql: string) => (typeof match === "string" ? sql.includes(match) : match(sql));
+  let fired = false;
+  const wrap = (st: D1Statement, hit: boolean): D1Statement => ({
+    bind: (...v) => wrap(st.bind(...v), hit),
+    first: async () => {
+      const r = await st.first();
+      if (hit && !fired) ((fired = true), await action());
+      return r as never;
+    },
+    all: async () => {
+      const r = await st.all();
+      if (hit && !fired) ((fired = true), await action());
+      return r as never;
+    },
+    run: () => st.run(),
+  });
+  return { prepare: (sql) => (matches(sql) ? wrap(t.db.prepare(sql), true) : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+};
+/** The last read a withdrawal's check makes (the amendments below it): a write after this lands between the check and the commit. */
+// Only the standalone read, not the same text inside a batch statement (a wrapped statement cannot be batched).
+const AFTER_CASCADE_READ = (sql: string) => sql.startsWith("WITH RECURSIVE d(id)") && sql.includes("SELECT 1 FROM") && !/INSERT|UPDATE|CASE/.test(sql);
+const EDIT_ROW_READ = "r.origin_text";
+const removeMember = (email: string) => async () => void (await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(email, KEY)).run());
+
+const sha = sha256Hex;
+const change = async (doc: string, text: string, base = BASE) => ({ doc, baseSha: await sha(base), text });
+const propose = async (over: Record<string, unknown> = {}, as = PAT) =>
+  call("/api/propose", { set: "lpo", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes: [await change("bylaws", BASE.replace("One.", "Uno."))], ...over }, as);
+const edit = async (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) =>
+  call(`/api/proposal/${n}/edit`, { set: "lpo", expectedRev: 1, title: "Moved", sections: [{ heading: "Justification", text: "Better." }], changes: [await change("bylaws", BASE.replace("One.", "Eins."))], ...over }, as, d);
+const withdraw = (n: number, over: Record<string, unknown> = {}, as = PAT) => call(`/api/proposal/${n}/withdraw`, { set: "lpo", expectedRev: 1, action: "withdraw", ...over }, as);
+
+const seed = async () => {
+  await addSet(t.db, "lpo", { cycle: "2027", statuses: STATUSES });
+  await setDocument(t.db, "lpo", "bylaws", BASE);
+  await setDocument(t.db, "lpo", "rules", RULES);
+  for (const [email, name, role] of [[PAT, "Pat Member", "member"], [LEE, "Lee Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: role } });
+  }
+};
+const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
+const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
+const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
+const lockIt = (id: string, lock: string) => t.db.prepare("UPDATE proposals SET lock_state = ? WHERE set_id = 'lpo' AND id = ?").bind(lock, id).run();
+const setState = (id: string, state: string) => t.db.prepare("UPDATE proposals SET state = ? WHERE set_id = 'lpo' AND id = ?").bind(state, id).run();
+
+describe("POST /api/propose", () => {
+  it("opens a proposal: next working letter and number, default status, attested author, one transaction", async () => {
+    await seed();
+    const res = await propose({ alternatives: [], condition: "If funded", blanks: { Fee: { label: "The fee", candidates: ["$5", "$10"] } } });
+    expect(res.status).toBe(201);
+    expect(await json(res)).toEqual({ ok: true, id: "A", number: 1, revision: 1, dataVersion: 2 });
+    expect(await one("SELECT set_id, id, number, cycle, parent_id, proposer_name, status_id, state, lock_state, current_rev FROM proposals")).toEqual({
+      set_id: "lpo", id: "A", number: 1, cycle: "2027", parent_id: null, proposer_name: "Pat Member", status_id: "discussing", state: "open", lock_state: "draft", current_rev: 1,
+    });
+    const rev = await one<Record<string, string>>("SELECT * FROM proposal_revisions");
+    expect(rev).toMatchObject({ rev: 1, reason: "create", editor_name: "Pat Member", title: "Move it", condition_text: "If funded", created_at: NOW });
+    expect(JSON.parse(rev["changes_json"]!)).toEqual([{ docId: "bylaws", baseSha: await sha(BASE), text: BASE.replace("One.", "Uno.") }]);
+    expect(JSON.parse(rev["blanks_json"]!)).toEqual({ Fee: { label: "The fee", candidates: ["$5", "$10"] } });
+    expect((await one<{ p: string }>("SELECT proposer_fingerprint AS p FROM proposals")).p).toBe(await fingerprint(PAT, KEY));
+  });
+
+  it("numbers and letters each new proposal after the last, and never reuses a withdrawn one", async () => {
+    await seed();
+    await propose();
+    await propose({}, LEE);
+    expect((await one<{ ids: string }>("SELECT group_concat(id) AS ids FROM (SELECT id FROM proposals ORDER BY number)")).ids).toBe("A,B");
+    await setState("B", "withdrawn");
+    expect(await json(await propose())).toMatchObject({ id: "C", number: 3 });
+  });
+
+  it("gives parallel proposals distinct letters and numbers", async () => {
+    await seed();
+    const results = await Promise.all([PAT, LEE, CHAIR, PAT, LEE].map((who) => propose({}, who)));
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201, 201, 201]);
+    const rows = (await t.db.prepare("SELECT id, number FROM proposals ORDER BY number").all<{ id: string; number: number }>()).results;
+    expect(rows.map((r) => r.id)).toEqual(["A", "B", "C", "D", "E"]);
+    expect(rows.map((r) => r.number)).toEqual([1, 2, 3, 4, 5]);
+    expect(await count("proposal_revisions")).toBe(5);
+  });
+
+  it("takes changes to several documents in one proposal", async () => {
+    await seed();
+    const res = await propose({ changes: [await change("bylaws", BASE.replace("One.", "Uno.")), await change("rules", RULES.replace("Alpha.", "Beta."), RULES)] });
+    expect(res.status).toBe(201);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.edits).toHaveProperty("rules");
+  });
+
+  it("refuses with 409, writing nothing, when the adopted text moved since the writer loaded it", async () => {
+    await seed();
+    await setDocument(t.db, "lpo", "bylaws", BASE.replace("Two.", "Zwei."));
+    const res = await propose();
+    expect(res.status).toBe(409);
+    expect(await json(res)).toEqual({ error: "stale-base" });
+    expect(await count("proposals")).toBe(0);
+    expect(await version()).toBe(1);
+  });
+
+  it.each([
+    ["no changes", { changes: [] }], ["missing changes", { changes: undefined }], ["a change with no text", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "" }] }],
+    ["a bad sha", { changes: [{ doc: "bylaws", baseSha: "xyz", text: "# T\n" }] }], ["a carriage return", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "# T\r\nOne.\r\n" }] }],
+    ["a leading blank line", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "\n# T\n" }] }], ["two blank lines in a row", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "# T\n\n\nOne.\n" }] }],
+    ["no title", { title: "" }], ["a multi-line title", { title: "a\nb" }], ["a too-long title", { title: "x".repeat(121) }],
+    ["no sections", { sections: [] }], ["a section with a # heading", { sections: [{ heading: "# Hack", text: "x" }] }], ["an extra section key", { sections: [{ heading: "H", text: "x", extra: 1 }] }],
+    ["a bad blank name", { blanks: { "1bad": { label: "x", candidates: ["a"] } } }], ["a blank with no candidates", { blanks: { Fee: { label: "x", candidates: [] } } }],
+    ["a bad set name", { set: "LPO" }], ["an unknown field", { proposer: "Someone Else" }], ["a non-number parent", { parent: "1" }], ["alternatives that are not ids", { alternatives: [5] }],
+    ...["\u2028", "\u2029", "\v", "\f", "\u0085", "\u001c"].map((ch): [string, Record<string, unknown>] => [`a line-break character U+${ch.charCodeAt(0).toString(16).padStart(4, "0")} in the text`, { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: `# T\n\nOne${ch}two.\n` }] }]),
+  ])("refuses %s with 400, writing nothing", async (_label, over) => {
+    await seed();
+    expect((await propose(over as Record<string, unknown>)).status).toBe(400);
+    expect(await count("proposals")).toBe(0);
+  });
+
+  it("refuses a document the set does not have, and the same document twice", async () => {
+    await seed();
+    expect(await json(await propose({ changes: [await change("nope", "# T\n")] }))).toEqual({ error: "unknown-document" });
+    const c = await change("bylaws", BASE.replace("One.", "Uno."));
+    expect((await propose({ changes: [c, c] })).status).toBe(400);
+    expect(await count("proposals")).toBe(0);
+  });
+
+  it("lets a member or the chair propose, and refuses an alternate, a stranger and a role in another set", async () => {
+    await seed();
+    expect((await propose({}, CHAIR)).status).toBe(201);
+    expect((await propose({}, LEE)).status).toBe(201);
+    expect((await propose({}, ALT)).status).toBe(403);
+    await addSet(t.db, "other");
+    await addMember(t.db, { fingerprint: await fingerprint("elsewhere@example.org", KEY), name: "E", roles: { other: "chair" } });
+    expect((await propose({}, "elsewhere@example.org")).status).toBe(403);
+    expect(await count("proposals")).toBe(2);
+  });
+
+  it("names alternatives only if they exist in the set", async () => {
+    await seed();
+    await propose();
+    expect((await propose({ alternatives: ["A"] })).status).toBe(201);
+    expect(await json(await propose({ alternatives: ["Q"] }))).toEqual({ error: "unknown-alternative" });
+    expect(await count("proposals")).toBe(2);
+  });
+
+  describe("an amendment", () => {
+    const parentText = BASE.replace("One.", "Uno.");
+    const amend = async (parent: number, over: Record<string, unknown> = {}, as = LEE) =>
+      propose({ parent, changes: [await change("bylaws", parentText.replace("Two.", "Zwei."), parentText)], ...over }, as);
+
+    it("is written on its parent's text, gets the parent's amendment id, and starts at the amendment default status", async () => {
+      await seed();
+      await propose();
+      const res = await amend(1);
+      expect(res.status).toBe(201);
+      expect(await json(res)).toMatchObject({ id: "A.a1", number: 2 });
+      expect(await one("SELECT parent_id, status_id FROM proposals WHERE id = 'A.a1'")).toEqual({ parent_id: "A", status_id: "pending" });
+      expect((await amend(1, {}, CHAIR)).status).toBe(201);
+      expect(await one<{ id: string }>("SELECT id FROM proposals WHERE number = 3")).toEqual({ id: "A.a2" });
+    });
+
+    it("keeps a hyphenated seeded parent whole", async () => {
+      await seed();
+      await addProposal(t.db, { id: "5-alt", number: 5, changes: { bylaws: parentText } });
+      expect(await json(await amend(5))).toMatchObject({ id: "5-alt.a1" });
+    });
+
+    it("refuses with 409 a base that is the adopted text when the parent changed the document", async () => {
+      await seed();
+      await propose();
+      const res = await propose({ parent: 1, changes: [await change("bylaws", parentText.replace("Two.", "Zwei."), BASE)] }, LEE);
+      expect(res.status).toBe(409);
+      expect(await count("proposals")).toBe(1);
+    });
+
+    it("may amend a parent that is under formal consideration, but not one that is withdrawn", async () => {
+      await seed();
+      await propose();
+      await lockIt("A", "considering");
+      expect((await amend(1)).status).toBe(201);
+      await setState("A", "withdrawn");
+      expect(await json(await amend(1))).toEqual({ error: "parent-closed" });
+    });
+
+    it("refuses to nest amendments without limit", async () => {
+      await seed();
+      let text = BASE.replace("One.", "Uno.");
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: text } });
+      let id = "A";
+      for (let n = 2; n <= 10; n++) {
+        const next = text.replace("Two.", `Two${n}.`);
+        await addProposal(t.db, { id: `${id}.a1`, number: n, parent: id, changes: { bylaws: next } });
+        id = `${id}.a1`;
+        text = next;
+      }
+      expect(await json(await propose({ parent: 10, changes: [await change("bylaws", text.replace("Two10.", "Z."), text)] }, LEE))).toEqual({ error: "too-deep" });
+      expect(await count("proposals")).toBe(10);
+    });
+
+    it("answers 404 for a parent that is in another set or does not exist", async () => {
+      await seed();
+      expect((await amend(7)).status).toBe(404);
+    });
+  });
+});
+
+describe("POST /api/proposal/<n>/edit", () => {
+  const made = async () => {
+    await seed();
+    await propose();
+  };
+
+  it("appends the next revision, keeps the earlier one untouched, and carries forward what an edit does not own", async () => {
+    await made();
+    await t.db.prepare("UPDATE proposal_revisions SET origin_text = 'From 2024', report_number = '7', minority_report_json = ?").bind(JSON.stringify({ for: "Why", signers: ["Lee"] })).run();
+    const before = await one<Record<string, unknown>>("SELECT * FROM proposal_revisions WHERE rev = 1");
+    const res = await edit(1, { alternatives: [], condition: "If funded" });
+    expect(res.status).toBe(201);
+    expect(await json(res)).toEqual({ ok: true, id: "A", number: 1, revision: 2, dataVersion: 3 });
+    expect(await one("SELECT * FROM proposal_revisions WHERE rev = 1")).toEqual(before);
+    expect(await one("SELECT rev, reason, editor_name, title, condition_text, origin_text, report_number, minority_report_json FROM proposal_revisions WHERE rev = 2")).toEqual({
+      rev: 2, reason: "edit", editor_name: "Pat Member", title: "Moved", condition_text: "If funded", origin_text: "From 2024", report_number: "7", minority_report_json: JSON.stringify({ for: "Why", signers: ["Lee"] }),
+    });
+    expect(await one("SELECT current_rev, status_id, lock_state, state FROM proposals")).toEqual({ current_rev: 2, status_id: "discussing", lock_state: "draft", state: "open" });
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]).toMatchObject({ title: "Moved", revision: 2 });
+  });
+
+  it("refuses a stale tab with 409 and changes nothing, so the second writer keeps their draft and the first's work stands", async () => {
+    await made();
+    expect((await edit(1)).status).toBe(201);
+    const res = await edit(1, { title: "Late" });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toEqual({ error: "stale-revision" });
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
+  it("lets only one of two parallel edits of the same revision through", async () => {
+    await made();
+    const results = await Promise.all([edit(1), edit(1, { title: "Other" }, CHAIR)]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
+  it("refuses with 409 while the wording is under formal consideration or decided, and when the proposal is closed", async () => {
+    await made();
+    for (const lock of ["considering", "decided"]) {
+      await lockIt("A", lock);
+      expect(await json(await edit(1)), lock).toEqual({ error: "locked" });
+    }
+    await lockIt("A", "draft");
+    for (const state of ["withdrawn", "cycle-closed", "folded"]) {
+      await setState("A", state);
+      expect(await json(await edit(1)), state).toEqual({ error: "closed" });
+    }
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("lets the author or the chair edit, and refuses another member or an alternate", async () => {
+    await made();
+    expect((await edit(1, {}, LEE)).status).toBe(403);
+    expect((await edit(1, {}, ALT)).status).toBe(403);
+    expect((await edit(1, {}, CHAIR)).status).toBe(201);
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
+  it("answers 404 for another set's number or one that does not exist", async () => {
+    await made();
+    expect((await edit(9)).status).toBe(404);
+    await addSet(t.db, "other");
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fingerprint(PAT, KEY)).run();
+    expect((await edit(1, { set: "other" })).status).toBe(404);
+  });
+
+  it("refuses with 409 a base that is no longer the adopted text", async () => {
+    await made();
+    await setDocument(t.db, "lpo", "bylaws", BASE.replace("Two.", "Zwei."));
+    expect(await json(await edit(1))).toEqual({ error: "stale-base" });
+  });
+
+  it("saves a proposal that was behind, written on the new base, which brings it current", async () => {
+    await made();
+    const next = BASE.replace("Two.", "Zwei.");
+    await setDocument(t.db, "lpo", "bylaws", next);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.behind?.result).toBe("rebased");
+    const res = await edit(1, { changes: [await change("bylaws", next.replace("One.", "Eins."), next)] });
+    expect(res.status).toBe(201);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.behind).toBeUndefined();
+  });
+
+  it("edits an amendment on its parent's current text", async () => {
+    await made();
+    const parentText = BASE.replace("One.", "Uno.");
+    await propose({ parent: 1, changes: [await change("bylaws", parentText.replace("Two.", "Zwei."), parentText)] }, LEE);
+    const res = await edit(2, { changes: [await change("bylaws", parentText.replace("Two.", "Zwo."), parentText)] }, LEE);
+    expect(res.status).toBe(201);
+    expect(await one("SELECT current_rev FROM proposals WHERE id = 'A.a1'")).toEqual({ current_rev: 2 });
+  });
+
+  it("refuses with 403, writing nothing, a member who is removed just after the check", async () => {
+    await made();
+    const res = await edit(1, {}, PAT, deps({ db: afterRead(EDIT_ROW_READ, removeMember(PAT)) }));
+    expect(res.status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses a chair who is demoted just after the check, when they were editing someone else's proposal", async () => {
+    await made();
+    const demote = async () => void (await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?").bind(await fingerprint(CHAIR, KEY)).run());
+    const res = await edit(1, {}, CHAIR, deps({ db: afterRead(EDIT_ROW_READ, demote) }));
+    expect(res.status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("is refused, with nothing written, when the chair puts the wording under consideration just after the check", async () => {
+    await made();
+    const wrap = (st: D1Statement): D1Statement => ({
+      bind: (...v) => wrap(st.bind(...v)),
+      first: async () => {
+        const r = await st.first();
+        await lockIt("A", "considering");
+        return r as never;
+      },
+      all: () => st.all(),
+      run: () => st.run(),
+    });
+    const racing: D1 = { prepare: (sql) => (sql.includes(EDIT_ROW_READ) ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const res = await edit(1, {}, PAT, deps({ db: racing }));
+    expect(res.status).toBe(409);
+    expect(await count("proposal_revisions")).toBe(1);
+    expect(await one("SELECT current_rev FROM proposals")).toEqual({ current_rev: 1 });
+  });
+});
+
+describe("POST /api/proposal/<n>/withdraw", () => {
+  const stack = async () => {
+    await seed();
+    await propose();
+    const p1 = BASE.replace("One.", "Uno.");
+    await propose({ parent: 1, changes: [await change("bylaws", p1.replace("Two.", "Zwei."), p1)] }, LEE);
+    const p2 = p1.replace("Two.", "Zwei.");
+    await propose({ parent: 2, changes: [await change("bylaws", p2 + "Three.\n", p2)] }, LEE);
+  };
+  const events = async () => (await t.db.prepare("SELECT proposal_id, event_kind, status_id, recorder_name, recorded_date FROM status_events ORDER BY id").all()).results;
+  const made = async () => {
+    await seed();
+    await propose();
+  };
+
+  it("withdraws an open draft: state changes, status and lock stay, the event names who", async () => {
+    await made();
+    const res = await withdraw(1);
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ ok: true, id: "A", number: 1 });
+    expect(await one("SELECT state, status_id, lock_state, current_rev FROM proposals")).toEqual({ state: "withdrawn", status_id: "discussing", lock_state: "draft", current_rev: 1 });
+    expect(await events()).toEqual([{ proposal_id: "A", event_kind: "withdraw", status_id: "discussing", recorder_name: "Pat Member", recorded_date: "2026-11-17" }]);
+    expect(await version()).toBe(3);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]).toMatchObject({ state: "withdrawn", stateHistory: [{ event: "withdraw", by: "Pat Member", date: "2026-11-17" }] });
+  });
+
+  it("refuses a second withdrawal and anything that is not open", async () => {
+    await made();
+    expect((await withdraw(1)).status).toBe(201);
+    expect(await json(await withdraw(1))).toEqual({ error: "closed" });
+    expect(await count("status_events")).toBe(1);
+  });
+
+  it("lets the author or the chair withdraw, and refuses another member or an alternate", async () => {
+    await made();
+    expect((await withdraw(1, {}, LEE)).status).toBe(403);
+    expect((await withdraw(1, {}, ALT)).status).toBe(403);
+    expect((await withdraw(1, {}, CHAIR)).status).toBe(201);
+  });
+
+  it("refuses with 409 once the wording is under consideration or decided", async () => {
+    await made();
+    for (const lock of ["considering", "decided"]) {
+      await lockIt("A", lock);
+      expect(await json(await withdraw(1)), lock).toEqual({ error: "locked" });
+    }
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("refuses a stale expectedRev", async () => {
+    await made();
+    await edit(1);
+    expect(await json(await withdraw(1))).toEqual({ error: "stale-revision" });
+  });
+
+  it("is not defeated by an unrelated write landing between the check and the commit", async () => {
+    await made();
+    const comment = async () => {
+      await t.db.batch([t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('lpo', 'A', 'Lee', 'x', ?)").bind(NOW), t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1")]);
+    };
+    const res = await call("/api/proposal/1/withdraw", { set: "lpo", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(AFTER_CASCADE_READ, comment) }));
+    expect(res.status).toBe(201);
+    expect(await one("SELECT state FROM proposals")).toEqual({ state: "withdrawn" });
+  });
+
+  it("answers 404 for another set's number, for withdraw and restore alike", async () => {
+    await made();
+    await addSet(t.db, "other");
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fingerprint(PAT, KEY)).run();
+    for (const action of ["withdraw", "restore"]) expect((await withdraw(1, { set: "other", action })).status, action).toBe(404);
+    expect(await one("SELECT state FROM proposals")).toEqual({ state: "open" });
+  });
+
+  it("refuses with 403, writing nothing, a member who is removed just after the check", async () => {
+    await made();
+    const res = await call("/api/proposal/1/withdraw", { set: "lpo", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead("FROM proposals WHERE set_id = ? AND number = ?", removeMember(PAT)) }));
+    expect(res.status).toBe(403);
+    expect(await one("SELECT state FROM proposals")).toEqual({ state: "open" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  describe("the cascade to amendments", () => {
+
+    it("withdraws the open amendments of a proposal, and theirs, in the same transaction, each with its own event", async () => {
+      await stack();
+      expect((await withdraw(1)).status).toBe(201);
+      expect((await t.db.prepare("SELECT id, state FROM proposals ORDER BY number").all()).results).toEqual([
+        { id: "A", state: "withdrawn" }, { id: "A.a1", state: "withdrawn" }, { id: "A.a1.a1", state: "withdrawn" },
+      ]);
+      expect((await events()).map((e) => [e["proposal_id"], e["event_kind"]])).toEqual([["A.a1", "withdraw"], ["A.a1.a1", "withdraw"], ["A", "withdraw"]].sort());
+      expect(await version()).toBe(5);
+    });
+
+    it("leaves an adopted (decided) amendment and one already closed alone", async () => {
+      await stack();
+      await lockIt("A.a1.a1", "decided");
+      await setState("A.a1", "folded");
+      expect((await withdraw(1)).status).toBe(201);
+      expect((await t.db.prepare("SELECT id, state FROM proposals ORDER BY number").all()).results).toEqual([
+        { id: "A", state: "withdrawn" }, { id: "A.a1", state: "folded" }, { id: "A.a1.a1", state: "open" },
+      ]);
+    });
+
+    it("refuses the whole withdrawal, changing nothing, while an amendment is under consideration", async () => {
+      await stack();
+      await lockIt("A.a1", "considering");
+      expect(await json(await withdraw(1))).toEqual({ error: "amendment-locked" });
+      expect((await t.db.prepare("SELECT state FROM proposals").all()).results.every((r) => r["state"] === "open")).toBe(true);
+      expect(await count("status_events")).toBe(0);
+    });
+
+    it("withdraws an amendment that is proposed after the check but before the commit", async () => {
+      await made();
+      const late = async () => {
+        const p = BASE.replace("One.", "Uno.");
+        await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: p.replace("Two.", "Zwei.") }, baseShas: { bylaws: await sha(p) } });
+      };
+      const res = await call("/api/proposal/1/withdraw", { set: "lpo", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(AFTER_CASCADE_READ, late) }));
+      expect(res.status).toBe(201);
+      expect((await json(res))["affected"]).toEqual(["A", "A.a1"]);
+      expect((await t.db.prepare("SELECT state FROM proposals ORDER BY number").all()).results.map((r) => r["state"])).toEqual(["withdrawn", "withdrawn"]);
+    });
+
+    it("can withdraw an amendment alone without touching its parent", async () => {
+      await stack();
+      expect((await withdraw(2, {}, LEE)).status).toBe(201);
+      expect((await t.db.prepare("SELECT id, state FROM proposals ORDER BY number").all()).results.map((r) => r["state"])).toEqual(["open", "withdrawn", "withdrawn"]);
+    });
+  });
+
+  describe("restore", () => {
+    const restore = (n: number, as = PAT, over: Record<string, unknown> = {}) => withdraw(n, { action: "restore", ...over }, as);
+
+    it("reopens a withdrawn proposal with the status and lock it had", async () => {
+      await made();
+      await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1 });
+      await t.db.prepare("UPDATE proposals SET lock_state = 'considering'").run();
+      await t.db.prepare("UPDATE proposals SET state = 'withdrawn'").run();
+      // Restoration never bypasses a remaining lock, and does not change it either.
+      const res = await restore(1);
+      expect(res.status).toBe(201);
+      expect(await one("SELECT state, status_id, lock_state FROM proposals")).toEqual({ state: "open", status_id: "discussing", lock_state: "considering" });
+      expect((await events()).at(-1)).toMatchObject({ event_kind: "restore", recorder_name: "Pat Member" });
+    });
+
+    it("refuses to restore what is not withdrawn, and a cycle-closed or folded proposal", async () => {
+      await made();
+      expect(await json(await restore(1))).toEqual({ error: "not-withdrawn" });
+      for (const state of ["cycle-closed", "folded"]) {
+        await setState("A", state);
+        expect(await json(await restore(1)), state).toEqual({ error: "not-withdrawn" });
+      }
+    });
+
+    it("refuses to restore an amendment while its parent is withdrawn", async () => {
+      await made();
+      const p = BASE.replace("One.", "Uno.");
+      await propose({ parent: 1, changes: [await change("bylaws", p.replace("Two.", "Zwei."), p)] }, LEE);
+      await withdraw(1);
+      expect(await json(await restore(2, LEE))).toEqual({ error: "parent-closed" });
+      expect((await restore(1)).status).toBe(201);
+      expect((await restore(2, LEE)).status).toBe(201);
+    });
+
+    it("refuses to restore under a withdrawn grandparent, even when the parent between stayed open", async () => {
+      await stack();
+      await lockIt("A.a1", "decided"); // an adopted amendment stays open when its parent is withdrawn
+      await withdraw(1);
+      expect(await json(await restore(3, LEE))).toEqual({ error: "parent-closed" });
+      await restore(1);
+      expect((await restore(3, LEE)).status).toBe(201);
+    });
+
+    it("lets only the author or the chair restore", async () => {
+      await made();
+      await withdraw(1);
+      expect((await restore(1, LEE)).status).toBe(403);
+      expect((await restore(1, CHAIR)).status).toBe(201);
+    });
+  });
+});

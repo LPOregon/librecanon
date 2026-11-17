@@ -1,0 +1,220 @@
+// The write pipeline and POST /api/comment (SPEC §7, §10): every refusal happens before any write, and a write is one transaction.
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fingerprint } from "../src/core/members";
+import type { D1, D1Statement } from "./d1";
+import { addMember, addProposal, addSet, setDocument } from "./seedD1";
+import { assembleSnapshot } from "./snapshot";
+import { openTestDb, type TestDb } from "./testdb";
+import { handleWrite, type WriteDeps } from "./write";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+beforeEach(() => t.reset());
+
+const KEY = "test-fingerprint-key";
+const ME = "member@example.org";
+const NOW = "2026-11-17T09:00:00Z";
+const ORIGIN = "https://example.org";
+
+const deps = (over: Partial<WriteDeps> = {}): WriteDeps => ({
+  db: t.db,
+  verify: async (request) => {
+    const email = request.headers.get("x-email");
+    return email ? { email } : new Response(JSON.stringify({ error: "missing-token" }), { status: 401 });
+  },
+  fingerprint: (email) => fingerprint(email, KEY),
+  now: () => NOW,
+  ...over,
+});
+
+type Init = { email?: string | null; origin?: string | null; method?: string; headers?: Record<string, string>; raw?: BodyInit };
+const post = (path: string, body: unknown, init: Init = {}) => {
+  const headers: Record<string, string> = { "content-type": "application/json", ...init.headers };
+  if (init.origin !== null) headers["origin"] = init.origin ?? ORIGIN;
+  if (init.email !== null) headers["x-email"] = init.email ?? ME;
+  return new Request(`${ORIGIN}${path}`, { method: init.method ?? "POST", headers, body: init.raw ?? JSON.stringify(body) });
+};
+const comment = (body: Record<string, unknown> = {}, init: Init = {}) => post("/api/comment", { set: "lpo", number: 1, body: "Looks right.", ...body }, init);
+const send = (request: Request, d: WriteDeps = deps()) => handleWrite(request, d);
+
+const BASE = "# Bylaws\n\nOne.\n";
+const seed = async (roles: Record<string, string> = { lpo: "member" }, name = "Pat Member") => {
+  await addSet(t.db);
+  await setDocument(t.db, "lpo", "bylaws", BASE);
+  await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
+  await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name, roles });
+};
+const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
+const body = async (res: Response | null) => JSON.parse(await res!.text()) as Record<string, unknown>;
+
+describe("routing and the checks before any work", () => {
+  it("ignores paths it does not serve", async () => {
+    expect(await send(post("/api/nothing", {}))).toBeNull();
+    expect(await send(post("/api/comment/extra", {}))).toBeNull();
+  });
+  it("answers anything but POST with 405", async () => {
+    await seed();
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const res = await send(new Request(`${ORIGIN}/api/comment`, { method, headers: { origin: ORIGIN, "x-email": ME } }));
+      expect(res?.status, method).toBe(405);
+      expect(res?.headers.get("allow")).toBe("POST");
+    }
+  });
+  it.each([[null], ["https://evil.example"], ["null"], ["https://example.org.evil.example"], ["http://example.org"]])("refuses origin %s before it checks who is asking", async (origin) => {
+    await seed();
+    let verified = false;
+    const res = await send(comment({}, { origin }), deps({ verify: async () => ((verified = true), { email: ME }) }));
+    expect(res?.status).toBe(403);
+    expect(await body(res)).toEqual({ error: "bad-origin" });
+    expect(verified).toBe(false);
+    expect(await count("comments")).toBe(0);
+  });
+  it("refuses someone who is not signed in, privately", async () => {
+    await seed();
+    const res = (await send(comment({}, { email: null })))!;
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await count("comments")).toBe(0);
+  });
+  it("refuses someone signed in who is not on the member list, and a member who has been removed", async () => {
+    await seed();
+    expect((await send(comment({}, { email: "stranger@example.org" })))?.status).toBe(403);
+    expect((await send(comment()))?.status).toBe(201);
+    await t.db.prepare("DELETE FROM members").run();
+    expect((await send(comment()))?.status).toBe(403);
+    expect(await count("comments")).toBe(1);
+  });
+  it("refuses with 500 when the fingerprint key is missing, and 503 when D1 is down, without any SQL", async () => {
+    await seed();
+    expect((await send(comment(), deps({ fingerprint: () => Promise.reject(new Error("no key")) })))?.status).toBe(500);
+    const broken: D1 = { prepare: () => { throw new Error("secret-sql"); }, batch: () => Promise.reject(new Error("secret-sql")) };
+    const res = (await send(comment(), deps({ db: broken })))!;
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain("secret-sql");
+  });
+  it("refuses a member whose recorded name is not safe to render, and writes nothing", async () => {
+    await seed({ lpo: "member" }, "<b>Pat</b>");
+    const res = await send(comment());
+    expect(res?.status).toBe(500);
+    expect(await body(res)).toEqual({ error: "bad-member-name" });
+    expect(await count("comments")).toBe(0);
+  });
+  it("applies the per-person limit, keyed by fingerprint and never by email", async () => {
+    await seed();
+    const keys: string[] = [];
+    const limited = deps({ limit: async (key) => (keys.push(key), false) });
+    const res = (await send(comment(), limited))!;
+    expect(res.status).toBe(429);
+    expect(await body(res)).toEqual({ error: "rate-limited" });
+    expect(keys).toEqual([await fingerprint(ME, KEY)]);
+    expect(await count("comments")).toBe(0);
+    expect((await send(comment(), deps({ limit: async () => true })))?.status).toBe(201);
+  });
+});
+
+describe("the request body", () => {
+  it("must be JSON", async () => {
+    await seed();
+    expect((await send(comment({}, { headers: { "content-type": "text/plain" } })))?.status).toBe(415);
+  });
+  it("is read as bytes against a cap, so a spoofed or missing content-length cannot get a large body buffered", async () => {
+    await seed();
+    const big = JSON.stringify({ set: "lpo", number: 1, body: "x".repeat(150_000) });
+    const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } });
+    const request = new Request(`${ORIGIN}/api/comment`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": ME, "content-length": "10" }, body: stream, duplex: "half" } as RequestInit);
+    expect((await send(request))?.status).toBe(413);
+    expect(await count("comments")).toBe(0);
+  });
+  it("counts bytes, not characters", async () => {
+    await seed();
+    expect((await send(comment({ body: "é".repeat(60_000) })))?.status).toBe(413);
+  });
+  it("must be valid UTF-8 JSON holding an object with only the listed fields", async () => {
+    await seed();
+    const bad: Array<[string, BodyInit]> = [["not json", "{nope"], ["array", "[]"], ["null", "null"], ["bad utf-8", new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x7d])], ["empty", ""]];
+    for (const [label, raw] of bad) expect((await send(comment({}, { raw })))?.status, label).toBe(400);
+    expect((await send(comment({ extra: 1 })))?.status).toBe(400);
+    expect((await send(comment({}, { raw: '{"set":"lpo","number":1,"body":"x","__proto__":{"admin":true}}' })))?.status).toBe(400);
+    expect(await count("comments")).toBe(0);
+  });
+});
+
+describe("POST /api/comment", () => {
+  it.each([
+    [{ set: "LPO" }], [{ set: 5 }], [{ number: 0 }], [{ number: 1.5 }], [{ number: "1" }], [{ body: "" }], [{ body: "   " }], [{ body: 5 }],
+    [{ body: "x".repeat(20_001) }], [{ quote: "" }], [{ quote: "x".repeat(5_001) }], [{ body: "a\u0000b" }],
+  ])("refuses the bad request %j", async (over) => {
+    await seed();
+    expect((await send(comment(over)))?.status).toBe(400);
+    expect(await count("comments")).toBe(0);
+  });
+
+  it("lets every role comment, and refuses someone with no role in the set", async () => {
+    for (const role of ["alternate", "nonvoting", "member", "chair"]) {
+      await t.reset();
+      await seed({ lpo: role });
+      expect((await send(comment()))?.status, role).toBe(201);
+    }
+    await t.reset();
+    await seed({});
+    expect((await send(comment()))?.status).toBe(403);
+    await t.reset();
+    await addSet(t.db, "other");
+    await seed({ other: "chair" });
+    expect((await send(comment()))?.status).toBe(403);
+    expect(await count("comments")).toBe(0);
+  });
+
+  it("answers 404 when the proposal is not in the set named, the same as for a proposal that does not exist", async () => {
+    await addSet(t.db, "other");
+    await seed({ lpo: "member", other: "member" });
+    expect((await send(comment({ set: "other" })))?.status).toBe(404);
+    expect((await send(comment({ number: 99 })))?.status).toBe(404);
+    expect(await count("comments")).toBe(0);
+  });
+
+  it("stores the comment verbatim under the attested name, bumps data_version, and shows it in the snapshot", async () => {
+    await seed();
+    const quote = "The seat\nis B.\n\n> already quoted";
+    const text = "> a blockquote line\n\nAnd more, with <angle brackets> & \"quotes\".";
+    const res = (await send(comment({ body: text, quote })))!;
+    expect(res.status).toBe(201);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(await body(res)).toEqual({ ok: true, id: 1, dataVersion: 2 });
+    expect(await t.db.prepare("SELECT author_fingerprint, author_name, quote, body, created_at FROM comments").first()).toEqual({
+      author_fingerprint: await fingerprint(ME, KEY), author_name: "Pat Member", quote, body: text, created_at: NOW,
+    });
+    expect(await version()).toBe(2);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments).toEqual([{ by: "Pat Member", createdAt: NOW, quote, body: text }]);
+  });
+
+  it("takes the name from the roster, never from the request", async () => {
+    await seed();
+    expect((await send(comment({ by: "Someone Else" })))?.status).toBe(400);
+    await send(comment());
+    expect((await t.db.prepare("SELECT author_name FROM comments").first<{ author_name: string }>())!.author_name).toBe("Pat Member");
+  });
+
+  it("is refused, with nothing written, when the proposal vanishes between the check and the write", async () => {
+    await seed();
+    const wrap = (st: D1Statement): D1Statement => ({
+      bind: (...v) => wrap(st.bind(...v)),
+      first: async () => {
+        const r = await st.first();
+        await t.db.batch([t.db.prepare("DELETE FROM proposal_revisions"), t.db.prepare("DELETE FROM proposals")]);
+        return r as never;
+      },
+      all: () => st.all(),
+      run: () => st.run(),
+    });
+    const racing: D1 = { prepare: (sql) => (sql.includes("FROM proposals WHERE number") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)), batch: (s) => t.db.batch(s) };
+    const res = (await send(comment(), deps({ db: racing })))!;
+    expect([404, 409]).toContain(res.status);
+    expect(await count("comments")).toBe(0);
+    expect(await version()).toBe(1);
+  });
+});

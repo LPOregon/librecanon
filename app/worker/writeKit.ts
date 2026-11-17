@@ -1,0 +1,57 @@
+// Shared by the write endpoints (SPEC.md §7, §10): the request context, guards, the one-transaction commit, and field checks.
+import type { D1, D1Statement } from "./d1";
+import type { ReadDeps } from "./read";
+
+export type WriteDeps = ReadDeps & {
+  /** The per-person write limit (SPEC §10): true when the person may write. Keyed by fingerprint, never email. */
+  limit?(key: string): Promise<boolean>;
+};
+export type Member = { fingerprint: string; name: string; admin: boolean; roles: Record<string, string> };
+export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
+export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; run(ctx: Ctx, params: string[]): Promise<Response> };
+
+export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
+/** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */
+export const MAY = {
+  comment: ["alternate", "nonvoting", "member", "chair"],
+  propose: ["member", "chair"],
+} as const;
+export const mayDo = (member: Member, set: string, action: keyof typeof MAY): boolean => (MAY[action] as readonly string[]).includes(member.roles[set] ?? "");
+
+export const created = (body: Record<string, unknown>): Response => new Response(JSON.stringify({ ok: true, ...body }), { status: 201, headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
+
+/** A statement that fails the whole batch when `condition` is not true. */
+export const guard = (db: D1, condition: string, ...params: unknown[]): D1Statement =>
+  db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE abs(-9223372036854775808) END AS ok`).bind(...params);
+/** Every write raises data_version: it keys the edge cache and the snapshot's revision (SPEC §7). */
+export const bump = (db: D1, now: string): D1Statement => db.prepare("UPDATE instance_settings SET data_version = data_version + 1, updated_at = ? WHERE id = 1").bind(now);
+export const readVersion = (db: D1): D1Statement => db.prepare("SELECT data_version AS dataVersion FROM instance_settings WHERE id = 1");
+
+type BatchResult = { meta?: { last_row_id?: number; changes?: number }; results?: Array<Record<string, unknown>> };
+/** Run a write batch. `conflict` is a failed guard or a unique-key collision (someone else got there first); anything else throws. */
+export async function commit(db: D1, statements: D1Statement[]): Promise<{ conflict: false; results: BatchResult[] } | { conflict: true }> {
+  try {
+    return { conflict: false, results: (await db.batch(statements)) as BatchResult[] };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "";
+    if (/integer overflow|UNIQUE constraint/i.test(message)) return { conflict: true };
+    throw e;
+  }
+}
+
+/** Text a member sends: stored verbatim, so only its size, emptiness and NUL are checked. */
+export const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\u0000") ? v : undefined);
+
+
+/** Fails the batch unless the caller still holds one of `roles` in `set`: membership and role are re-asserted inside the transaction. */
+export const roleGuard = (db: D1, fingerprint: string, set: string, roles: readonly string[]): D1Statement =>
+  guard(db, `EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${roles.map(() => "?").join(", ")}))`, fingerprint, set, ...roles);
+
+/** After a failed batch: does the caller still hold one of `roles`? (Removal or demotion during the request is a 403, not a conflict.) */
+export async function roleStill(db: D1, fingerprint: string, set: string, roles: readonly string[]): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 AS ok FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${roles.map(() => "?").join(", ")})`)
+    .bind(fingerprint, set, ...roles)
+    .first();
+  return row !== null;
+}

@@ -18,13 +18,7 @@ export type PrMeta = {
 
 export type PrSection = { heading: string; text: string };
 
-export function slugify(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "proposal";
-}
+export { nextAmendment, nextLetter, slugify } from "./ids";
 
 export function commitMessage(id: string, title: string, by: string): string {
   return `#${id} ${title} — proposed by ${by} via LibreCanon`;
@@ -65,39 +59,6 @@ export function parseProposalMarker(body: string | null): { id: string | null; c
   } catch {
     return none;
   }
-}
-
-const LETTER_ID = /^[A-Z]+$/;
-
-const letterValue = (s: string): number => {
-  let n = 0;
-  for (const c of s) n = n * 26 + (c.charCodeAt(0) - 64);
-  return n;
-};
-
-const valueLetter = (n: number): string => {
-  let s = "";
-  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s;
-  return s;
-};
-
-/** Bijective base 26, one past the highest used letter; non-letter ids (4.2, 5-alt) are ignored. */
-export function nextLetter(used: string[]): string {
-  let max = 0;
-  for (const id of used) if (LETTER_ID.test(id)) max = Math.max(max, letterValue(id));
-  return valueLetter(max + 1);
-}
-
-/** `<parentId>.a<n>`, n one past the highest directly under that parent. */
-export function nextAmendment(parentId: string, used: string[]): string {
-  const esc = parentId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`^${esc}\\.a(\\d+)$`);
-  let max = 0;
-  for (const id of used) {
-    const m = id.match(re);
-    if (m) max = Math.max(max, Number(m[1]));
-  }
-  return `${parentId}.a${max + 1}`;
 }
 
 /** UTF-8 bytes as base64 (btoa throws on non-Latin1; bylaws text has en-dashes). */

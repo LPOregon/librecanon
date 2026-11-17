@@ -53,6 +53,20 @@ describe("combine computation", () => {
     expect(alts.warnings.join("\n")).toMatch(/4\.0.*4\.1|alternatives/i);
   });
 
+  it("warns when only one of two selected proposals lists the other as an alternative", () => {
+    // Proposals and amendments written through the Worker name their alternatives on one side only (SPEC §5).
+    const set = structuredClone(loadSnapshotTest().sets.find((s) => s.id === "lpo")!);
+    const a = set.proposals.find((p) => p.id === "4.0")!;
+    const b = set.proposals.find((p) => p.id === "4.1")!;
+    a.alternatives = ["4.1"];
+    b.alternatives = [];
+    const got = combineSet(set, ["4.0", "4.1"]);
+    expect(got.warnings.filter((w) => /alternatives/i.test(w))).toHaveLength(1);
+    a.alternatives = [];
+    b.alternatives = ["4.0"];
+    expect(combineSet(set, ["4.0", "4.1"]).warnings.filter((w) => /alternatives/i.test(w))).toHaveLength(1);
+  });
+
   it("order swap path reorders the tie-break and orderSwaps mirrors soft", () => {
     const snap = loadSnapshotTest();
     const set = snap.sets.find((s) => s.id === "lpo")!;
