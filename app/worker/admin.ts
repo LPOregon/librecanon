@@ -1,0 +1,186 @@
+// The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it. Admin only: `members.admin = 1`,
+// asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
+// Each is one db.batch, guards first; a request refused by a check made beforehand changes nothing, and a lost race fails whole.
+import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
+import { deriveState, type EventKind, type StatusConfig } from "../src/core/deriveState";
+import { validateSetConfig } from "../src/core/setConfig";
+import { inputProblems } from "../src/core/merge/blank-lines";
+import { splitlines } from "../src/core/merge/merge";
+import type { D1 } from "./d1";
+import { sha256Hex } from "./hash";
+import { refuse } from "./read";
+import { planSeed } from "./seed";
+import { revisionRow } from "./propose";
+import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+
+const MAX_FILE = 1_000_000; // bytes: a D1 row holds at most 2 MB
+
+/** A refusal that lists every problem found, so the admin fixes them in one pass. */
+const problems = (status: number, error: string, list: string[]): Response => new Response(JSON.stringify({ error, problems: list }), { status, headers: refuse(status, error).headers });
+
+const isAdmin = (db: D1, fingerprint: string) => db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ? AND admin = 1").bind(fingerprint).first().then((r) => r !== null);
+const adminGuard = (db: D1, fingerprint: string) => guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", fingerprint);
+/** After a failed batch: the admin was demoted during the request (403), or someone else changed what it relied on (409). */
+const lost = async (db: D1, fingerprint: string) => ((await isAdmin(db, fingerprint)) ? refuse(409, "conflict") : refuse(403, "forbidden"));
+
+const parseYaml = (text: string, failsafe = false): unknown => {
+  try {
+    // JSON_SCHEMA: true/false and numbers, but a bare date stays text. FAILSAFE: every scalar is text (front matter).
+    return load(text, { schema: failsafe ? FAILSAFE_SCHEMA : JSON_SCHEMA });
+  } catch {
+    return undefined;
+  }
+};
+
+/** `source` and `adopted` from a document's front matter (the block between two `---` lines at the top), as text. */
+function frontMatter(text: string): { source: string | null; adopted: string | null } | undefined {
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  if (!m) return { source: null, adopted: null };
+  const v = parseYaml(m[1] ?? "", true);
+  if (!isObj(v)) return undefined;
+  const pick = (k: string) => (typeof v[k] === "string" && v[k].length <= 500 ? v[k] : null);
+  return { source: pick("source"), adopted: pick("adopted") };
+}
+
+type DocConfig = { id: string; file: string; title: string; kind?: string; amendment_rules?: unknown; default_rule?: unknown };
+
+/** POST /api/admin/import-set {config, files}: a set's `config.yml` as text, and each document it lists as `files[<file>]`. Creates the set or replaces its config and documents. */
+export async function importSet({ db, member, body, now }: Ctx): Promise<Response> {
+  const files = body["files"];
+  if (typeof body["config"] !== "string" || body["config"].length > 200_000 || !isObj(files)) return refuse(400, "bad-request");
+  const parsed = parseYaml(body["config"]);
+  if (parsed === undefined) return refuse(400, "bad-yaml");
+  const checked = validateSetConfig(parsed);
+  if (!checked.config) return problems(400, "invalid-config", checked.errors);
+  const config = checked.config;
+  const set = config.id;
+  if (!SET_ID.test(set)) return refuse(400, "bad-request");
+  const docs = config.documents as DocConfig[];
+  const statusIds = (config.statuses as Array<{ id: string }>).map((s) => s.id);
+
+  const list: string[] = [];
+  const texts = new Map<string, { text: string; sha: string; source: string | null; adopted: string | null }>();
+  for (const name of Object.keys(files)) if (!docs.some((d) => d.file === name)) list.push(`${name}: uploaded but no document lists it`);
+  for (const d of docs) {
+    const text = Object.hasOwn(files, d.file) ? files[d.file] : undefined;
+    if (typeof text !== "string") {
+      list.push(`${d.id}: no file uploaded as ${d.file}`);
+      continue;
+    }
+    const lines = splitlines(text);
+    const bad = [...(text.trim() === "" ? ["is empty"] : []), ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []), ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []), ...inputProblems(lines)];
+    const front = frontMatter(text);
+    if (!front) bad.push("has front matter that is not a mapping");
+    for (const m of bad) list.push(`${d.id}: ${m}`);
+    if (!bad.length && front) texts.set(d.id, { text, sha: await sha256Hex(text), ...front });
+  }
+
+  // What the set holds now: its config, its documents, and every proposal and recorded event. The new config must read them as they are read today.
+  const [held, existingDocs, proposals, events] = (await db.batch([
+    db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
+    db.prepare("SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
+    db.prepare("SELECT number, id, parent_id, status_id, lock_state FROM proposals WHERE set_id = ?").bind(set),
+    db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
+  ])) as Array<{ results: Array<Record<string, unknown>> }>;
+  const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
+  const heldDocs = existingDocs?.results ?? [];
+  const proposalRows = proposals?.results ?? [];
+  const eventRows = events?.results ?? [];
+  for (const r of heldDocs) if (!docs.some((d) => d.id === r["id"])) list.push(`${r["id"]}: document is in the set but not in this config (a document is never removed: proposals may rest on it)`);
+  const inUse = new Set([...proposalRows, ...eventRows].map((r) => String(r["status_id"])));
+  for (const id of inUse) if (!statusIds.includes(id)) list.push(`status ${id} is still used by a proposal or a recorded decision, so the config cannot drop it`);
+  // The status and lock each proposal holds must still be what its recorded events give under the new config (SPEC §5; restore checks the same).
+  for (const p of proposalRows) {
+    if (!inUse.has(String(p["status_id"])) || !statusIds.includes(String(p["status_id"]))) continue;
+    const mine = eventRows.filter((e) => e["proposal_id"] === p["id"]).map((e) => ({ id: Number(e["id"]), kind: String(e["event_kind"]) as EventKind, status: String(e["status_id"]), reconsiders: e["reconsiders_event_id"] === null ? null : Number(e["reconsiders_event_id"]) }));
+    const derived = deriveState(mine, config.statuses as StatusConfig[], p["parent_id"] === null ? "proposal" : "amendment");
+    if (derived.status !== p["status_id"] || derived.lock !== p["lock_state"]) list.push(`#${p["number"]}: ${p["status_id"]}/${p["lock_state"]} would read as ${derived.status}/${derived.lock} under this config (a status in use cannot change whether it decides, which kind it applies to, or the default of its kind)`);
+  }
+  if (list.length) return problems(400, "invalid-set", list);
+  const before = new Map(heldDocs.map((r) => [String(r["id"]), String(r["sha"])]));
+
+  const done = await commit(db, [
+    adminGuard(db, member.fingerprint),
+    // What the checks above read, still as read: the config (another import landed), the events and the proposals (a decision or an item arrived).
+    guard(db, heldConfig === undefined ? "NOT EXISTS (SELECT 1 FROM sets WHERE id = ?)" : "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, ...(heldConfig === undefined ? [] : [heldConfig])),
+    guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ?) = ? AND (SELECT COUNT(*) FROM proposals WHERE set_id = ?) = ?", set, eventRows.reduce((m, e) => Math.max(m, Number(e["id"])), 0), set, proposalRows.length),
+    db
+      .prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM sets), ?, ?) ON CONFLICT (id) DO UPDATE SET config_json = excluded.config_json, updated_at = excluded.updated_at")
+      .bind(set, JSON.stringify(config), now),
+    ...docs.flatMap((d, i) => {
+      const t = texts.get(d.id)!;
+      return [
+        db
+          .prepare(
+            "INSERT INTO documents (set_id, id, sort_order, title, kind, source, adopted, amendment_rules_json, default_rule_json, text, sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+              "ON CONFLICT (set_id, id) DO UPDATE SET sort_order = excluded.sort_order, title = excluded.title, kind = excluded.kind, source = excluded.source, adopted = excluded.adopted, amendment_rules_json = excluded.amendment_rules_json, default_rule_json = excluded.default_rule_json, text = excluded.text, sha = excluded.sha",
+          )
+          .bind(set, d.id, i, d.title, d.kind ?? null, t.source, t.adopted, JSON.stringify(d.amendment_rules ?? []), d.default_rule === undefined ? null : JSON.stringify(d.default_rule), t.text, t.sha),
+        // The old text stays here by hash: a proposal written on it is rebased from it (SPEC §6, §7).
+        db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, d.id, t.sha, t.text),
+      ];
+    }),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) return lost(db, member.fingerprint);
+  return created({
+    set,
+    documents: docs.map((d) => ({ id: d.id, sha: texts.get(d.id)!.sha, changed: before.get(d.id) !== texts.get(d.id)!.sha })),
+    ignored: checked.ignored,
+    dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null,
+  });
+}
+
+/** POST /api/admin/seed {seed}: a seed file as text. Writes each proposal it holds, in one transaction, or none. */
+export async function seed(ctx: Ctx): Promise<Response> {
+  const { db, member, body, now } = ctx;
+  if (typeof body["seed"] !== "string" || byteLength(body["seed"]) > MAX_FILE) return refuse(400, "bad-request");
+  const parsed = parseYaml(body["seed"]);
+  if (!isObj(parsed)) return refuse(400, "bad-yaml");
+  const set = parsed["set"];
+  if (typeof set !== "string" || !SET_ID.test(set)) return refuse(400, "bad-request");
+
+  const [setRow, docs, ids] = (await db.batch([
+    db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
+    db.prepare("SELECT id, text, sha FROM documents WHERE set_id = ?").bind(set),
+    db.prepare("SELECT id FROM proposals WHERE set_id = ?").bind(set),
+  ])) as Array<{ results: Array<Record<string, string>> }>;
+  const configJson = setRow?.results[0]?.["config_json"];
+  if (configJson === undefined) return refuse(404, "not-found"); // import the set first
+  const config = JSON.parse(configJson) as { cycle: string; statuses: never; template: never; documents: Array<{ id: string }> };
+  const adopted = new Map((docs?.results ?? []).map((d) => [String(d["id"]), String(d["text"])]));
+  const shas = new Map((docs?.results ?? []).map((d) => [String(d["id"]), String(d["sha"])]));
+
+  const { plan, skipped, errors } = await planSeed(parsed, config, adopted, new Set((ids?.results ?? []).map((r) => String(r["id"]))));
+  if (errors.length) return problems(400, "invalid-seed", errors);
+  if (!plan.length) return created({ set, proposals: [], skipped, dataVersion: null });
+
+  const done = await commit(db, [
+    adminGuard(db, member.fingerprint),
+    // The base the plan was built on: the set's config and every adopted text must be as they were read, and each text kept by hash so a rebase can find it.
+    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, configJson),
+    ...[...shas].map(([doc, sha]) =>
+      guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?) AND EXISTS (SELECT 1 FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?)", set, doc, sha, set, doc, sha),
+    ),
+    // Parents come before their amendments in the seed, so each insert finds its parent. The number is taken inside the transaction.
+    ...plan.flatMap((p) => [
+      db
+        .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, NULL, ?, ?, 'open', 'draft', 1, ?, ?)")
+        .bind(set, p.id, config.cycle, p.parent, p.proposer, p.status, now, now),
+      revisionRow(db, set, p.id, 1, "seed", ctx, p.draft, { origin: p.origin, report: p.report, minority: p.minority }),
+    ]),
+    bump(db, now),
+    db.prepare("SELECT id, number FROM proposals WHERE set_id = ? ORDER BY number").bind(set),
+    readVersion(db),
+  ]);
+  if (done.conflict) return lost(db, member.fingerprint);
+  const n = done.results.length;
+  const wanted = new Set(plan.map((p) => p.id));
+  return created({
+    set,
+    proposals: (done.results[n - 2]?.results ?? []).filter((r) => wanted.has(String(r["id"]))).map((r) => ({ id: r["id"], number: r["number"] })),
+    skipped,
+    dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] ?? null,
+  });
+}

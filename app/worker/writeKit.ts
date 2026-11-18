@@ -8,7 +8,8 @@ export type WriteDeps = ReadDeps & {
 };
 export type Member = { fingerprint: string; name: string; admin: boolean; roles: Record<string, string> };
 export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
-export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; run(ctx: Ctx, params: string[]): Promise<Response> };
+/** `admin`: only an admin may call it; the request is refused before its body is read. */
+export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */
@@ -38,6 +39,9 @@ export async function commit(db: D1, statements: D1Statement[]): Promise<{ confl
     throw e;
   }
 }
+
+/** Bytes of the text in UTF-8: what D1 limits (a row holds 2 MB), where `length` counts UTF-16 units. */
+export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
 
 /** Text a member sends: stored verbatim, so only its size, emptiness and NUL are checked. */
 export const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\u0000") ? v : undefined);

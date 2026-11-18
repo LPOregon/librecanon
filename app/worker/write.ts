@@ -1,11 +1,12 @@
 // The write endpoints of the Worker (SPEC.md §7, §10). Every write is one POST with a JSON body, run in this order, and each
 // step refuses before the next does any work: method, same-origin, Access sign-in, member lookup in D1, per-person limit,
-// body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
+// the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
 import { isSafeName } from "../src/core/members";
 import { refuse } from "./read";
 import { MAY, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
+import { importSet, seed } from "./admin";
 import { propose, edit } from "./propose";
 import { withdraw } from "./lifecycle";
 import { fold } from "./fold";
@@ -79,6 +80,9 @@ const ROUTES: Route[] = [
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: rebase },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
   { path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "asAmended", "expectedRev", "reconsidersEventId"], maxBytes: 50_000, run: status },
+  // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
+  { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
+  { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
 ];
 
 /** The response for a write route, or null for any other path. */
@@ -128,6 +132,9 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
     }
     if (!allowed) return refuse(429, "rate-limited");
   }
+
+  // An admin route is for admins: anyone else is refused before the body is read, so they cannot make the Worker buffer or parse it.
+  if (route.admin && !member.admin) return refuse(403, "forbidden");
 
   const body = await readJson(request, route.keys, route.maxBytes);
   if (body instanceof Response) return body;

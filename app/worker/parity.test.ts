@@ -1,5 +1,6 @@
-// The assembler against the Python reference (tools/check_seed.py, SPEC §7 "Parity check"): D1 in, the same edits and rebase results out.
-import { existsSync, readFileSync } from "node:fs";
+// The assembler against the Python reference (tools/check_seed.py, SPEC §7 "Parity check"): D1 in, the rebase results out.
+// The edits of both seed sets are checked where they are imported, in admin.test.ts.
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { load } from "js-yaml";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -26,39 +27,6 @@ function applyEdits(base: string, edits: Edit[]): string {
   for (const [i1, i2, rep] of [...edits].reverse()) lines.splice(i1, i2 - i1, ...rep);
   return lines.join("\n") + "\n";
 }
-
-type OracleSet = { id: string; config: Record<string, unknown>; documents: Array<{ id: string; base: { text: string } }>; proposals: Array<{ id: string; number: number; title: string; alternatives: string[]; edits: Record<string, Edit[]> }> };
-
-describe("edits of the seed proposals", () => {
-  const snapshotPath = resolve(app, "public/data/snapshot.json");
-  it.skipIf(!existsSync(snapshotPath))("match tools/build_snapshot_local.py, for every proposal of both seed sets", async () => {
-    const oracle = JSON.parse(readFileSync(snapshotPath, "utf8")) as { sets: OracleSet[] };
-    for (const [i, set] of oracle.sets.entries()) {
-      await addSet(t.db, set.id, set.config, i);
-      for (const d of set.documents) await setDocument(t.db, set.id, d.id, d.base.text);
-      for (const p of set.proposals) {
-        const base = new Map(set.documents.map((d) => [d.id, d.base.text]));
-        const changes = Object.fromEntries(Object.entries(p.edits).map(([doc, edits]) => [doc, applyEdits(base.get(doc) ?? "", edits)]));
-        // Proposal numbers are unique across the instance, and both seed sets start at 1.
-        await addProposal(t.db, { set: set.id, id: p.id, number: i * 1000 + p.number, title: p.title, alternatives: p.alternatives, changes });
-      }
-    }
-    const got = await assembleSnapshot(t.db);
-    expect(got.sets.map((s) => s.id)).toEqual(oracle.sets.map((s) => s.id));
-    let compared = 0;
-    for (const set of oracle.sets) {
-      const mine = got.sets.find((s) => s.id === set.id);
-      expect(mine?.documents.map((d) => [d.id, d.base.text])).toEqual(set.documents.map((d) => [d.id, d.base.text]));
-      for (const p of set.proposals) {
-        const q = mine?.proposals.find((x) => x.id === p.id);
-        expect(q?.behind, `${set.id}#${p.id} is not behind`).toBeUndefined();
-        expect(q?.edits, `${set.id}#${p.id} edits`).toEqual(p.edits);
-        compared++;
-      }
-    }
-    expect(compared).toBeGreaterThanOrEqual(21);
-  });
-});
 
 type Scenario = { id: string; result: string; documents: Record<string, { result: string; edits: Edit[] }> };
 

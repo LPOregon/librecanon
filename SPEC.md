@@ -1365,7 +1365,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
 Seeding reads `seed/<set>-<year>.yml` and, for each proposal in order: writes one
 `proposal_revisions` row (`reason: 'seed'`) with its `changes_json` across every document it
 touches, its §5 metadata (working id, title, sections, blanks, alternatives, `parent:`), and its
-default status. Idempotent: skip proposals whose id already exists in the set and cycle. Each
+default status. Idempotent: skip proposals whose id already exists in the set. Each
 edit names its document with `doc:` (optional with one document). Run
 `tools/check_seed.py` first; it fails on any `find` that does not occur exactly once in its
 document, and on any base or resulting text that breaks the blank-line rule (§4).
@@ -1373,6 +1373,23 @@ document, and on any base or resulting text that breaks the blank-line rule (§4
 The seeder is **Admin › Seed** (in the app, by an admin): one atomic D1 transaction per seed
 file, after the same exactly-once check; multi-document proposals and `parent:` amendments are
 fully supported, and any validation failure rejects the whole batch before anything is written.
+`POST /api/admin/seed {seed}` takes the file as text and the set it names (`set:`) must already be
+imported (`POST /api/admin/import-set {config, files}`: `config.yml` as text and each document it
+lists as `files[<file>]`, so the folder under `texts/<set>/` uploads as it is). A seed proposal's
+`id` is a quoted string; its `parent:` names an earlier proposal of the same file (one already in the
+instance is refused: add that amendment in the app); its body
+sections come from the template headings (`justification:` answers to the rationale). Numbers
+continue from the instance's highest (they are unique across sets); the author is `Seed import`
+unless `proposer:` names a person, the revision's editor is the admin who ran it, and each starts
+in the default status of its kind. Keys the file does not define are refused, except the
+reference tools' own (`source_doc`, `rebases`, `combos`). Inside the transaction the caller must still
+be an admin, the set's config unchanged, and each adopted text unchanged and kept by hash in
+`base_texts`, so a seed that lost a race to an import writes nothing (`409`). Importing a set
+(`import-set`) likewise refuses, before and inside its transaction, a config that drops a document,
+or a status a proposal or recorded decision uses, or changes what a status in use means (whether it
+decides, which kind it applies to, the default of its kind): each proposal's recorded events must
+still give the status and lock it holds (§5). Both endpoints are for admins only and refuse anyone
+else before reading the body.
 `tools/check_seed.py` remains the reference merge and fixture validator (§6); there is no
 separate repo-seeding script.
 
@@ -1731,7 +1748,9 @@ backup archive format, and the edition records (§18). The app reports the engin
   admin edits by hand: the set config JSON. The snapshot, backups and edition rows are always written with `v`.
 - **Bump only for a breaking change:** a field's meaning changes, a field becomes required, or
   a field is removed. Adding an optional field is not a bump. Readers ignore unknown keys, and
-  the Admin page lists them as warnings so typos get noticed. Otherwise every new option would
+  the Admin page lists them as warnings so typos get noticed (set import does this for the top level
+  of a config: an unknown key there is dropped and listed; one inside a status, document or template
+  entry is refused, because those entries are stored and acted on). Otherwise every new option would
   force an engine upgrade.
 - **A snapshot newer than the app** means a stale tab met a newly deployed engine (the same
   release builds the site and serves its snapshot), so the admin has nothing to fix. The message is

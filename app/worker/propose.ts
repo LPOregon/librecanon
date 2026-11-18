@@ -8,7 +8,7 @@ import { splitlines } from "../src/core/merge/merge";
 import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "./hash";
 import { refuse } from "./read";
-import { LINE_BREAKS, MAY, bump, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { LINE_BREAKS, MAY, bump, byteLength, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const MAX_TITLE = 120;
 const MAX_SECTIONS = 10;
@@ -21,11 +21,11 @@ const MAX_CANDIDATE = 100;
 const MAX_CONDITION = 200;
 const MAX_ALTERNATIVES = 20;
 const MAX_DOCS = 10;
-const MAX_TEXT = 1_000_000; // characters over all documents of one revision: a D1 row holds at most 2 MB
+export const MAX_TEXT = 1_000_000; // bytes of text over all documents of one revision: a D1 row holds at most 2 MB
 const BLANK_NAME = /^[A-Za-z][A-Za-z0-9]{0,15}$/;
 const SHA = /^[0-9a-f]{64}$/;
-const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
-const MAX_CHAIN = 10; // ancestors an amendment may have: generated ids grow with depth, and a parent chain is read in one query
+export const PROPOSAL_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/;
+export const MAX_CHAIN = 10; // ancestors an amendment may have: generated ids grow with depth, and a parent chain is read in one query
 
 export type Change = { docId: string; baseSha: string; text: string };
 export type Draft = { title: string; sections: Array<{ heading: string; text: string }>; blanks: Record<string, { label: string; candidates: string[] }>; alternatives: string[]; condition?: string; changes: Change[] };
@@ -34,6 +34,22 @@ const noNul = (v: string) => !v.includes("\u0000");
 /** One non-empty line. */
 const line = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) ? v : undefined);
 const block = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) ? v : undefined);
+
+/** A proposal's blanks (SPEC §5): `{ name: { label, candidates } }`, or undefined when malformed. Shared with the seed importer. */
+export function parseBlanks(v: unknown): Draft["blanks"] | undefined {
+  if (!isObj(v)) return undefined;
+  const entries = Object.entries(v);
+  if (entries.length < 1 || entries.length > MAX_BLANKS) return undefined;
+  const blanks: Draft["blanks"] = {};
+  for (const [name, entry] of entries) {
+    if (!BLANK_NAME.test(name) || !isObj(entry) || Object.keys(entry).length !== 2 || !Array.isArray(entry["candidates"])) return undefined;
+    const label = line(entry["label"], MAX_LABEL);
+    const candidates = entry["candidates"].map((c) => line(c, MAX_CANDIDATE));
+    if (label === undefined || candidates.length < 1 || candidates.length > MAX_CANDIDATES || candidates.some((c) => c === undefined)) return undefined;
+    Object.defineProperty(blanks, name, { value: { label, candidates: candidates as string[] }, enumerable: true });
+  }
+  return blanks;
+}
 
 /** The writer's draft, or undefined when any part is malformed. The author's id, status, lock and set are never taken from it. */
 function parseDraft(b: Record<string, unknown>): Draft | undefined {
@@ -47,19 +63,8 @@ function parseDraft(b: Record<string, unknown>): Draft | undefined {
     if (heading === undefined || heading.startsWith("#") || body === undefined) return undefined;
     sections.push({ heading, text: body });
   }
-  const blanks: Draft["blanks"] = {};
-  if (b["blanks"] !== undefined) {
-    if (!isObj(b["blanks"])) return undefined;
-    const entries = Object.entries(b["blanks"]);
-    if (entries.length < 1 || entries.length > MAX_BLANKS) return undefined;
-    for (const [name, v] of entries) {
-      if (!BLANK_NAME.test(name) || !isObj(v) || Object.keys(v).length !== 2 || !Array.isArray(v["candidates"])) return undefined;
-      const label = line(v["label"], MAX_LABEL);
-      const candidates = v["candidates"].map((c) => line(c, MAX_CANDIDATE));
-      if (label === undefined || candidates.length < 1 || candidates.length > MAX_CANDIDATES || candidates.some((c) => c === undefined)) return undefined;
-      Object.defineProperty(blanks, name, { value: { label, candidates: candidates as string[] }, enumerable: true });
-    }
-  }
+  const blanks = b["blanks"] === undefined ? {} : parseBlanks(b["blanks"]);
+  if (!blanks) return undefined;
   let alternatives: string[] = [];
   if (b["alternatives"] !== undefined) {
     if (!Array.isArray(b["alternatives"]) || b["alternatives"].length > MAX_ALTERNATIVES || !b["alternatives"].every((a) => typeof a === "string" && PROPOSAL_ID.test(a))) return undefined;
@@ -78,7 +83,7 @@ function parseDraft(b: Record<string, unknown>): Draft | undefined {
     if (typeof docId !== "string" || !SET_ID.test(docId) || typeof baseSha !== "string" || !SHA.test(baseSha) || typeof text !== "string" || text.trim() === "" || LINE_BREAKS.test(text) || !noNul(text)) return undefined;
     // One sentence per line and the blank-line rules (SPEC §4): text that would break the merge is refused here.
     if (inputProblems(splitlines(text)).length) return undefined;
-    size += text.length;
+    size += byteLength(text);
     if (size > MAX_TEXT || changes.some((x) => x.docId === docId)) return undefined;
     changes.push({ docId, baseSha, text });
   }
