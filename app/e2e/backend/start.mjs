@@ -1,0 +1,16 @@
+// Starts the real Worker for the backend e2e: a fresh local D1 (nothing remote, nothing persisted outside .e2e-state), the schema, one
+// admin, and `wrangler dev` serving the built app from dist/. Access is the stub in access-stub.mjs. Run `npm run build` first.
+import { execFileSync, spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { rmSync } from "node:fs";
+import { ADMIN_EMAIL, AUDIENCE, ISSUER, KEY, STATE } from "./constants.mjs";
+
+const fingerprint = (email) => createHmac("sha256", KEY).update(email.trim().toLowerCase()).digest("hex");
+const wrangler = (...args) => execFileSync("npx", ["wrangler", ...args], { stdio: "inherit" });
+
+rmSync(STATE, { recursive: true, force: true });
+wrangler("d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--file", "worker/schema.sql");
+wrangler("d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--command", `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'E2E Admin', 1, '2026-11-18T00:00:00Z')`);
+
+const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+spawn("npx", ["wrangler", "dev", "--local", "--port", "8788", "--ip", "127.0.0.1", "--persist-to", STATE, "--var", `TEAM_DOMAIN:${ISSUER}`, "--var", `POLICY_AUD:${AUDIENCE}`, "--var", `FINGERPRINT_KEY:${KEY}`, "--var", "CF_ACCESS_TOKEN:", "--var", "CF_ACCESS_POLICY_ID:", "--var", "CF_ACCOUNT_ID:", "--define", `__ENGINE_VERSION__:"${sha}"`], { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 0));

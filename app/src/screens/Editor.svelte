@@ -2,89 +2,87 @@
   export type EditOpen = {
     /** Quoted selection; matched to a paragraph of the doc, else appended. */
     quote: string;
-    /** Comment-only mode. */
-    commentOnly?: boolean;
   };
 </script>
 
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { accessChanged, discardOn401, getAccess } from "../core/access";
-  import { snapshot } from "../core/state";
+  import { ensureFresh, refusalText, send, WriteUncertain } from "../core/client";
+  import { hashFor } from "../core/route";
+  import { ensureWorkerSession, mayPropose, session } from "../core/session";
+  import { refreshSnapshot } from "../core/state";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
-  import type { Proposal, SetSnap } from "../core/snapshot";
+  import type { SnapProposal, SetSnapshot } from "../core/snapshot";
+  import { blockingParent, buildFileText, editChanges, newChanges, ownParent, quoteTag, rejectNoOp, thirdDegreeWarning } from "../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../core/edit/context";
   import { editedDocLines } from "../core/edit/split";
-  import {
-    buildFileText,
-    defaultStatusId,
-    editOnBranch,
-    EditConflict,
-    patchPr,
-    postComment,
-    prBodyFor,
-    rebaseThenUpdate,
-    rejectNoOp,
-    saveNew,
-    slugify,
-    thirdDegreeWarning,
-    type PrSection,
-  } from "../core/edit/save";
 
-  const draftKey = (set: string, doc: string, sha: string) => `librecanon/draft/${set}/${doc}/${sha}`;
+  type Section = { heading: string; text: string };
+  type Blank = { name: string; label: string; candidates: string };
 
   let {
     set,
     docId,
     baseText,
-    baseSha,
     parent,
     proposal,
-    prNumber,
     open,
     onClose,
-    onSaved,
   }: {
-    set: SetSnap;
+    set: SetSnapshot;
     docId: string;
+    /** The text being edited: the adopted text, the parent's text, or (editing) the proposal's own. */
     baseText: string;
-    baseSha: string;
-    parent?: Proposal;
-    proposal?: Proposal;
-    prNumber?: number;
+    parent?: SnapProposal;
+    proposal?: SnapProposal;
     open: EditOpen;
     onClose: () => void;
-    onSaved?: (branch: string) => void;
   } = $props();
 
+  // The draft survives a refused save, a stale tab and a signed-out session: it is kept per document and per thing edited, and only a
+  // save the Worker accepted clears it (SPEC §20: the draft is the only thing in browser storage, and it is the person's own words).
+  const draftKey = $derived(`librecanon/draft/${set.id}/${docId}/${proposal ? `edit-${proposal.id}-r${proposal.revision}` : parent ? `amend-${parent.id}-r${parent.revision}` : `new-${set.documents.find((d) => d.id === docId)?.base.sha ?? ""}`}/${quoteTag(open.quote)}`);
+
   const doc = $derived(set.config.documents.find((d) => d.id === docId)!);
-  const joined = $derived(($accessChanged, $snapshot?.access === "personal-token" && getAccess(set.id) !== null));
-  let para = $state((() => {
-    try {
-      return localStorage.getItem(draftKey(set.id, docId, baseSha)) ?? open.quote;
-    } catch {
-      return open.quote;
-    }
-  })());
+  const mayWrite = $derived(proposal ? $session !== null : mayPropose($session, set.id));
+  let para = $state(
+    untrack(() => {
+      try {
+        return localStorage.getItem(draftKey) ?? open.quote;
+      } catch {
+        return open.quote;
+      }
+    }),
+  );
   let title = $state(untrack(() => proposal?.title ?? ""));
-  let id = $state("");
-  let sections = $state<PrSection[]>(untrack(() => set.config.template.map((t) => ({ heading: t.heading, text: "" }))));
-  let blanks = $state<Array<{ name: string; label: string; candidates: string }>>([]);
-  let comment = $state("");
+  let sections = $state<Section[]>(
+    untrack(() => [
+      ...set.config.template.map((t) => ({ heading: t.heading, text: proposal?.body.find((s) => s.heading === t.heading)?.text ?? "" })),
+      // A heading the template does not list (the set's template changed since) is kept as it is, never dropped on an edit.
+      ...(proposal?.body.filter((s) => !set.config.template.some((t) => t.heading === s.heading)) ?? []),
+    ]),
+  );
+  let blanks = $state<Blank[]>(untrack(() => Object.entries(proposal?.blanks ?? {}).map(([name, b]) => ({ name, label: b.label, candidates: b.candidates.join(", ") }))));
   let busy = $state(false);
+  // After a result that could not be known the Save stays off until the record has been read again: a second click could write twice.
+  let uncertain = $state(false);
   let error = $state<string | null>(null);
-  let fresh = $state<string | null>(null);
   let sheetOpen = $state(true);
   let paragraph: HTMLTextAreaElement = $state()!;
   const uid = $props.id();
   $effect(() => { if (!sheetOpen) onClose(); });
 
+  // Only the person's own typing is kept: the passage the editor opened on is already in the record (SPEC §20: nothing confirmed goes to
+  // browser storage), and once a save is accepted nothing more is written, whatever the new snapshot does to the key.
+  let accepted = false;
   $effect(() => {
+    if (accepted) return;
     try {
-      localStorage.setItem(draftKey(set.id, docId, baseSha), para);
+      if (para === open.quote) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, para);
     } catch {
       /* ignore */
     }
@@ -132,110 +130,93 @@
     backToChange();
   };
   $effect(() => { preview; void tick().then(checkFocus); });
-  onMount(() => { if (!open.commentOnly) backToChange(); });
+  onMount(() => backToChange());
   const missingRequired = $derived(
     set.config.template.filter((t) => t.required && !sections.find((s) => s.heading === t.heading)?.text.trim()),
   );
 
-  const save = async (mode: "new" | "edit" | "comment" | "patch") => {
+  const save = async () => {
     error = null;
     busy = true;
     try {
-      const access = getAccess(set.id);
-      if (!access) throw new Error("Join first.");
-      if (mode === "comment") {
-        if (prNumber === undefined) throw new Error("Nothing to comment on here — open a proposal to comment.");
-        if (!comment.trim()) throw new Error("Write the comment first.");
-        await postComment({ set: set.id, number: prNumber, quote: open.quote || undefined, body: comment.trim() });
-      } else if (mode === "patch") {
-        await patchPr({
-          set: set.id,
-          number: prNumber!,
-          ...(title.trim() ? { title: `#${proposal!.id} ${title.trim()}` } : {}),
-          body: prBodyFor(
-            {
-              id: proposal!.id, set: set.id, cycle: proposal!.cycle, proposer: proposal!.proposer,
-              ...(proposal!.reportNumber ? { report_number: proposal!.reportNumber } : {}),
-              ...(proposal!.origin ? { origin: proposal!.origin } : {}),
-              ...(proposal!.minorityReport ? { minority_report: proposal!.minorityReport } : {}),
-            },
-            sections,
-          ),
-        });
-      } else {
-        const text = buildFileText(baseText, built.lines);
-        rejectNoOp(splitlines(baseText), built.lines);
-        const behindTarget = mode === "edit" ? proposal?.behind : parent?.behind;
-        const behindId = mode === "edit" ? proposal?.id : parent?.id;
-        if (behindTarget?.result === "conflict") {
-          throw new Error(`#${behindId} conflicts with ${behindTarget.onto === "main" ? "current main" : `#${behindTarget.onto}`}: update it first, then ${mode === "edit" ? "edit" : "amend"}.`);
-        }
-        if (mode === "edit") {
-          const branch = proposal!.headRef;
-          const doEdit = (sha: string | undefined, t: string) =>
-            editOnBranch({ set: set.id, branch, path: doc.file, text: t, sha, message: `#${proposal!.id} ${proposal!.title} — edited by ${access.name()} via LibreCanon` });
-          try {
-            await doEdit(baseSha || undefined, text);
-          } catch (e) {
-            const err = e instanceof Error ? e : new Error("Save failed.");
-            if (err instanceof EditConflict) fresh = err.fresh;
-            throw err;
-          }
-        } else {
-          const newId = id.trim() || (parent ? `${parent.id}.a1` : slugify(title.trim()) || "1");
-          const isAmend = !!parent;
-          const metaBlanks: Record<string, { label: string; candidates: string[] }> = {};
-          for (const b of blanks) {
-            if (b.name.trim()) metaBlanks[b.name.trim()] = { label: b.label.trim() || b.name.trim(), candidates: b.candidates.split(",").map((c) => c.trim()).filter(Boolean) };
-          }
-          const behind = parent?.behind;
-          let baseRef = parent ? parent.headRef : "main";
-          if (behind && behind.result === "rebased") {
-            const snap = set.documents.find((d) => d.id === docId)!;
-            await rebaseThenUpdate({
-              branch: parent!.headRef,
-              oldText: snap.base.text,
-              newBaseText: snap.base.text,
-              proposalText: baseText,
-              baseRef: behind.onto,
-              branchHead: parent!.headSha,
-              message: `Update ${parent!.headRef} onto ${behind.onto}`,
-              path: doc.file,
-              set: set.id,
-            });
-            baseRef = parent!.headRef;
-          }
-          const n = await saveNew({
-            set: set.id,
-            prefix: `${set.id}/`,
-            id: newId,
-            title: title.trim() || open.quote.split("\n")[0]!.slice(0, 80),
-            baseRef,
-            files: [{ path: doc.file, text }],
-            meta: {
-              id: newId,
-              set: set.id,
-              cycle: set.config.cycle,
-              ...(parent ? { parentId: parent.id } : {}),
-              ...(Object.keys(metaBlanks).length ? { blanks: metaBlanks } : {}),
-            },
-            sections: sections.filter((s) => s.text.trim()),
-            statusId: defaultStatusId(set.config.statuses, isAmend),
-          });
-          try {
-            localStorage.removeItem(draftKey(set.id, docId, baseSha));
-          } catch {
-            /* ignore */
-          }
-          onSaved?.(`${set.id}/p/${newId}-${slugify(title.trim())}`);
-          void n;
-        }
+      await ensureFresh();
+      const text = buildFileText(baseText, built.lines);
+      rejectNoOp(splitlines(baseText), built.lines);
+      const behindTarget = proposal ? proposal.behind : parent?.behind;
+      const behindId = proposal ? proposal.id : parent?.id;
+      if (behindTarget?.result === "conflict") {
+        throw new Error(`#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${proposal ? "edit" : "amend"}.`);
       }
+      // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
+      const stale = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
+      if (stale) throw new Error(`#${stale.id} is behind: update it first (its author or the chair can), then ${proposal ? "edit" : "amend"}.`);
+      const written = sections.filter((s) => s.text.trim()).map((s) => ({ heading: s.heading, text: s.text.trim() }));
+      if (written.length === 0) throw new Error("Write at least one section, such as the rationale.");
+      const metaBlanks: Record<string, { label: string; candidates: string[] }> = {};
+      for (const b of blanks) {
+        if (!b.name.trim()) continue;
+        const candidates = b.candidates.split(",").map((c) => c.trim()).filter(Boolean);
+        if (candidates.length === 0) throw new Error(`Give the blank [[${b.name}]] at least one candidate, such as "10, 25".`);
+        metaBlanks[b.name.trim()] = { label: b.label.trim() || b.name.trim(), candidates };
+      }
+      const name = title.trim() || (proposal ? proposal.title : parent ? `Amendment to #${parent.id}` : open.quote.split("\n")[0]!.slice(0, 80) || "Proposed change");
+      // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
+      const out = proposal
+        ? await send(`/api/proposal/${proposal.number}/edit`, {
+            set: set.id,
+            expectedRev: proposal.revision,
+            title: name,
+            sections: written,
+            ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
+            alternatives: proposal.alternatives,
+            ...(proposal.condition !== undefined && { condition: proposal.condition }),
+            changes: await editChanges(set, proposal, { doc: docId, text }),
+          })
+        : await send("/api/propose", {
+            set: set.id,
+            ...(parent && { parent: parent.number }),
+            title: name,
+            sections: written,
+            ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
+            changes: await newChanges(set, parent, { doc: docId, text }),
+          });
+      if (!out.ok) {
+        if (out.refusal.error === "signed-out") session.set(null);
+        throw new Error(`${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`);
+      }
+      accepted = true;
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        /* ignore */
+      }
+      const saved = typeof out.data["id"] === "string" ? out.data["id"] : undefined;
+      try {
+        await refreshSnapshot();
+      } catch {
+        /* the write is done; the next load shows it */
+      }
+      // Read before closing: closing unmounts this editor, and its props belong to a parent that has just let go of them.
+      const goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
       onClose();
+      if (goTo) window.location.hash = goTo;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Save failed.";
-      if (/401/.test(msg)) discardOn401(set.id, 401);
-      error = msg;
+      if (e instanceof WriteUncertain) uncertain = true;
+      error = e instanceof Error ? e.message : "Save failed.";
+    } finally {
+      busy = false;
+    }
+  };
+
+  /** Read the record again: the person looks for their change, and only then is Save offered once more. */
+  const checkRecord = async () => {
+    busy = true;
+    try {
+      await refreshSnapshot();
+      uncertain = false;
+      error = null;
+    } catch {
+      error = "Couldn't read the record. Try again.";
     } finally {
       busy = false;
     }
@@ -250,25 +231,22 @@
     <p>Comments and proposals are part of the permanent record.</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => (sheetOpen = false)}>Cancel</button>
-      {#if !open.commentOnly && prNumber !== undefined}<button class="btn is-plain" type="button" disabled={busy || !joined} onclick={() => save("comment")}>Comment</button>{/if}
-      {#if proposal}<button class="btn is-plain" type="button" disabled={busy || !joined} onclick={() => save("patch")}>Save title/body</button>{/if}
-      {#if proposal || (!proposal && !open.commentOnly)}<button class="btn is-primary" type="button" disabled={busy || !joined} onclick={() => save(proposal ? "edit" : "new")}>{saveLabel}</button>{/if}
-      {#if open.commentOnly && prNumber !== undefined}<button class="btn is-primary" type="button" disabled={busy || !joined} onclick={() => save("comment")}>Comment</button>{/if}
+      <button class="btn is-primary" type="button" disabled={busy || uncertain || !mayWrite} onclick={save}>{saveLabel}</button>
     </div>
   </div>
 {/snippet}
-<Sheet bind:open={sheetOpen} wide title={open.commentOnly ? "Comment" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
+<Sheet bind:open={sheetOpen} wide title={proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
 <section aria-label="Proposal editor" class="editor">
   <p class="editor-context">{doc.title}</p>
   {#if warnThird}<p role="alert">This would be a third-degree amendment; fold the amendment it builds on first, or amend the proposal directly.</p>{/if}
-  {#if !joined}<p><a href={`#/${set.id}/join`}>Join</a> the committee to save.</p>{/if}
+  {#if !$session}<p><button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to save. Your wording is kept.</p>
+  {:else if !mayWrite}<p>Your role on this committee can comment but not propose.</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if !open.commentOnly && !proposal && missingRequired.length}
+  {#if uncertain}<p><button type="button" class="btn is-plain" disabled={busy} onclick={checkRecord}>Check the record</button> to see whether it was saved. Your wording is kept.</p>{/if}
+  {#if missingRequired.length}
     <p>Missing required: {#each missingRequired as item, i}<a href={`#${uid}-section-${set.config.template.indexOf(item)}`} onclick={(e) => { e.preventDefault(); document.getElementById(`${uid}-section-${set.config.template.indexOf(item)}`)?.focus(); }}>{item.heading}</a>{i < missingRequired.length - 1 ? ", " : ""}{/each}</p>
   {/if}
-  {#if fresh !== null}<section aria-label="Upstream change"><p>Changed upstream. Latest text reloaded below; your draft is kept above.</p><pre>{fresh}</pre></section>{/if}
   {#if open.quote}<blockquote class="editor-quote">{open.quote}</blockquote>{/if}
-  {#if !open.commentOnly}
     <div class="editor-grid">
       <label class="field">Your wording<textarea class="is-rule" bind:this={paragraph} value={para} oninput={(e) => (para = e.currentTarget.value)} rows={4}></textarea></label>
       <div class="editor-preview">
@@ -291,7 +269,9 @@
       <button class="btn" type="button" onclick={() => (para = `${para.replace(/\s+$/, "")}\n\n### Sec. . \n\nNew text.`)}>Add a new section after this one</button>
       <button class="btn" type="button" onclick={() => {
         const sel = paragraph.value.slice(paragraph.selectionStart, paragraph.selectionEnd);
-        const name = (sel || "X").replace(/[\W]+/g, "").slice(0, 12) || "X";
+        // The Worker takes a letter first, then letters and digits, 16 at most.
+        const raw = (sel || "X").replace(/[^A-Za-z0-9]+/g, "").slice(0, 15);
+        const name = /^[A-Za-z]/.test(raw) ? raw : `B${raw}`.slice(0, 16);
         if (sel) para = `${paragraph.value.slice(0, paragraph.selectionStart)}[[${name}]]${paragraph.value.slice(paragraph.selectionEnd)}`;
         blanks = blanks.some((x) => x.name === name) ? blanks : [...blanks, { name, label: "", candidates: "" }];
       }}>Insert blank</button>
@@ -302,16 +282,9 @@
         <input value={b.candidates} oninput={(e) => (blanks = blanks.map((x, j) => (j === i ? { ...x, candidates: e.currentTarget.value } : x)))} placeholder="10, 25" />
       </label>
     {/each}
-    {#if !proposal}
       <label class="field">Title<input value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
-      <label class="field">Id<input value={id} oninput={(e) => (id = e.currentTarget.value)} placeholder={parent ? `${parent.id}.a1` : "4.2"} /></label>
       {#each sections as s, i (s.heading)}
         <label class="field" for={`${uid}-section-${i}`}>{s.heading}<textarea id={`${uid}-section-${i}`} value={s.text} oninput={(e) => (sections = sections.map((x, j) => (j === i ? { ...x, text: e.currentTarget.value } : x)))} rows={3}></textarea>{#if missingRequired.some((t) => t.heading === s.heading)}<span class="help">Required for a complete proposal.</span>{/if}</label>
       {/each}
-    {/if}
-  {/if}
-  {#if prNumber !== undefined}
-    <label class="field">Comment<textarea value={comment} oninput={(e) => (comment = e.currentTarget.value)} rows={3} aria-invalid={error === "Write the comment first." ? "true" : undefined} aria-describedby={error === "Write the comment first." ? `${uid}-comment-error` : undefined}></textarea>{#if error === "Write the comment first."}<span class="error" id={`${uid}-comment-error`}>{error}</span>{/if}</label>
-  {:else if open.commentOnly}<p>Nothing to comment on here — open a proposal to comment.</p>{/if}
 </section>
 </Sheet>

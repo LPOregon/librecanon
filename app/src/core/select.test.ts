@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Proposal } from "./snapshot";
+import type { SnapProposal } from "./snapshot";
 import { closeSelection } from "./select";
 import { hashFor, parseHash } from "./route";
-const p = (id: string, parentId?: string) => ({ id, parentId }) as Proposal;
+const p = (id: string, parentId?: string) => ({ id, parentId }) as SnapProposal;
 describe("closeSelection", () => {
   it("drops a redundant ancestor, keeps the child", () => {
     const byId = new Map([["4.0", p("4.0")], ["4.0.a1", p("4.0.a1", "4.0")]]);

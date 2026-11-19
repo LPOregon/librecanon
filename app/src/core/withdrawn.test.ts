@@ -1,39 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { withdrawnNoteFor } from "./select";
-import type { Proposal } from "./snapshot";
+import type { SnapProposal } from "./snapshot";
 import { dropWithdrawn, isWithdrawn, visibleProposals } from "./select";
-const p = (id: string, over: Partial<Proposal> = {}): Proposal =>
+const p = (id: string, over: Partial<SnapProposal> = {}): SnapProposal =>
   ({
     id,
     state: "open",
-    merged: false,
-    labels: [],
     status: "discussing",
     alternatives: [],
     ...over,
-  }) as unknown as Proposal;
+  }) as unknown as SnapProposal;
 
-describe("isWithdrawn (SPEC §5 strict reading)", () => {
-  it("is true for closed + unmerged without cycle-closed", () => {
-    expect(isWithdrawn(p("1", { state: "closed" }))).toBe(true);
+describe("isWithdrawn (SPEC §5: the state says so)", () => {
+  it("is true for a withdrawn proposal", () => {
+    expect(isWithdrawn(p("1", { state: "withdrawn" }))).toBe(true);
   });
   it("is false for open", () => {
     expect(isWithdrawn(p("1", { state: "open" }))).toBe(false);
   });
-  it("is false for merged (folded amendments, certified packages)", () => {
-    expect(isWithdrawn(p("1", { state: "closed", merged: true }))).toBe(false);
-  });
-  it("is false for cycle-closed (belongs to the past cycle view)", () => {
-    expect(
-      isWithdrawn(p("1", { state: "closed", labels: ["cycle-closed"] })),
-    ).toBe(false);
+  it("is false for closed: a folded amendment or one closed with its cycle is not withdrawn", () => {
+    expect(isWithdrawn(p("1", { state: "closed", folded: true }))).toBe(false);
+    expect(isWithdrawn(p("1", { state: "closed" }))).toBe(false);
   });
 });
 
 describe("dropWithdrawn (Combine shared-link selection)", () => {
   it("keeps others and reports the notice id", () => {
     const byId = new Map([
-      ["1", p("1", { state: "closed" })],
+      ["1", p("1", { state: "withdrawn" })],
       ["2", p("2")],
     ]);
     expect(dropWithdrawn(byId, ["1", "2"])).toEqual({ ids: ["2"], dropped: ["1"] });
@@ -48,8 +42,8 @@ describe("withdrawnNoteFor (clean link clears the notice)", () => {
 });
 
 describe("visibleProposals (Withdrawn filter only)", () => {
-  const w = p("w", { state: "closed" });
-  const c = p("c", { state: "closed", labels: ["cycle-closed"] });
+  const w = p("w", { state: "withdrawn" });
+  const c = p("c", { state: "closed" });
   const o = p("o");
   it("All excludes withdrawn but keeps cycle-closed", () => {
     expect(visibleProposals([w, c, o], "all").map((x) => x.id)).toEqual(["c", "o"]);

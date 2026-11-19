@@ -1,10 +1,12 @@
 // POST /api/admin/import-set and POST /api/admin/seed (SPEC §7, §12, §15): admin-only, atomic, and the same proposals as the Python reference.
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Edit } from "../src/core/merge/difflib";
 import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "./hash";
+import { sha256Hex as sha } from "../src/core/hash";
 import { assembleSnapshot } from "./snapshot";
 import { addMember, addSet } from "./seedD1";
 import { KEY, ORIGIN, afterBatch, json, writeKit } from "./testkit";
@@ -470,9 +472,19 @@ proposals:
 type Oracle = { sets: Array<{ id: string; proposals: Array<{ id: string; title: string; alternatives: string[]; blanks: unknown; body: unknown; edits: Record<string, Edit[]> }> }> };
 
 describe("the seed files of the repository", () => {
-  const snapshotPath = resolve(import.meta.dirname, "../public/data/snapshot.json");
-  it.skipIf(!existsSync(snapshotPath))("import the same proposals as tools/build_snapshot_local.py: 15 and 6, numbered in turn, with the same edits", async () => {
-    const oracle = JSON.parse(readFileSync(snapshotPath, "utf8")) as Oracle;
+  /** The Python reference's own build of both seed sets (`tools/build_snapshot_local.py`), made fresh here: an independent oracle, never the fixture this Worker wrote. */
+  const oracleFromPython = (): Oracle => {
+    const dir = mkdtempSync(join(tmpdir(), "librecanon-oracle-"));
+    try {
+      const out = join(dir, "snapshot.json");
+      execFileSync("uv", ["run", "tools/build_snapshot_local.py", "seed/lpo-2027.yml", "texts/lpo", "seed/lp-national-2026-test.yml", "texts/lp-national", "--out", out], { cwd: root, stdio: "pipe" });
+      return JSON.parse(readFileSync(out, "utf8")) as Oracle;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  it("import the same proposals as tools/build_snapshot_local.py: 15 and 6, numbered in turn, with the same edits", async () => {
+    const oracle = oracleFromPython();
     for (const [dir, file] of [["lpo", "seed/lpo-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
       expect((await importSet(files(dir))).status).toBe(201);
       const res = await seed(read(file));
@@ -498,7 +510,7 @@ describe("the seed files of the repository", () => {
     const docs = (id: string) => one<{ c: string }>("SELECT changes_json AS c FROM proposal_revisions WHERE set_id = 'lp-national' AND proposal_id = ?", id).then((r) => (JSON.parse(r.c) as Array<{ docId: string }>).map((c) => c.docId));
     expect(await docs("4")).toEqual(["bylaws", "special-rules"]);
     expect(await docs("8")).toEqual(["bylaws", "special-rules"]);
-  });
+  }, 60_000); // a cold `uv` resolving pyyaml can take longer than the default 5 s
 
   it("another set's proposals can be seeded after the first (the numbers are the instance's, not the set's)", async () => {
     await addSet(t.db, "other");

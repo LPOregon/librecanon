@@ -1,4 +1,4 @@
-// Route helpers: hash <-> Route mapping plus join-route detection.
+// Route helpers: hash <-> Route mapping.
 // Framework-neutral (step 1 of the Svelte migration): screens import this,
 // never React.
 import type { Selection } from "./select";
@@ -77,13 +77,4 @@ export function hashFor(route: Route): string {
   }
   if (route.sel.present) parts.push("present=1");
   return `#/${route.set}/combine?${parts.join("&")}`;
-}
-
-/** `#/join` (single set) or `#/<set>/join`; null when this hash is not a join route. */
-export function joinSet(hash: string, sets: { id: string }[]): string | null {
-  const h = hash.startsWith("#") ? hash.slice(1) : hash;
-  const segs = h.split("/").filter((s) => s !== "");
-  if (segs.length === 1 && segs[0] === "join") return sets[0]?.id ?? null;
-  if (segs.length === 2 && segs[1] === "join" && sets.some((s) => s.id === segs[0])) return segs[0] as string;
-  return null;
 }

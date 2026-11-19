@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
-import type { Proposal, SetSnap, Snapshot } from "./snapshot";
+import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
 import { articlesTouched, combineSet, procedureFor, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
@@ -36,7 +36,7 @@ describe("combine computation", () => {
 
   it("statusChipOf returns the definition and the latest entry for the current status", () => {
     const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
-    const p = { ...set.proposals[0]!, status: "recommended", statusHistory: [{ status: "recommended", tally: { yes: 1, no: 2, abstain: 3 } }, { status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } }] } as unknown as Proposal;
+    const p = { ...set.proposals[0]!, status: "recommended", statusHistory: [{ status: "recommended", tally: { yes: 1, no: 2, abstain: 3 } }, { status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } }] } as unknown as SnapProposal;
     const got = statusChipOf(set, p);
     expect(got.def?.id).toBe("recommended");
     expect(got.entry?.tally?.yes).toBe(9);
@@ -84,20 +84,19 @@ describe("combine computation", () => {
       );
     }
     // Same-kind inserts tie-break on selection order, so the swap flips them.
-    const prop = (id: string, rep: string[]): Proposal => ({
-      id, title: id, number: 1, url: "", state: "open", author: { name: "t", verified: false },
-      cycle: "c", labels: [], status: "s", statusHistory: [], merged: false,
-      baseRef: "main", headRef: `t/p/${id}`, headSha: "x",
-      depth: 0, alternatives: [],
+    const prop = (id: string, rep: string[]): SnapProposal => ({
+      id, title: id, number: 1, state: "open", author: "t",
+      cycle: "c", status: "s", statusHistory: [], considerationHistory: [], stateHistory: [],
+      revision: 1, depth: 0, alternatives: [], locked: false,
       blanks: {}, body: [], edits: { d: [[1, 1, rep]] }, comments: [],
       updatedAt: "t",
     });
-    const tiny: SetSnap = {
+    const tiny: SetSnapshot = {
       id: "t",
-      config: { id: "t", name: "t", short: "t", cycle: "c", statuses: [], template: [], documents: [{ id: "d", file: "d.md", title: "D" }] },
+      config: { v: 2, id: "t", name: "t", short: "t", cycle: "c", statuses: [], template: [], documents: [{ id: "d", file: "d.md", title: "D" }] },
       documents: [{ id: "d", base: { sha: "x", text: "line one.\nline two.\n" } }],
       proposals: [prop("a", ["AAA."]), prop("b", ["BBB."])],
-      skipped: [], editions: [],
+      editions: [],
     };
     expect(combineSet(tiny, ["a", "b"]).perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["a", "b"]]);
     const flipped = combineSet(tiny, ["a", "b"], ["b", "a"]);

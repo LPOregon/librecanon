@@ -4,10 +4,10 @@ import { rebaseProposal } from "../src/core/compute";
 import { branding as parseBranding, organization as parseOrganization } from "../src/core/instanceSettings";
 import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
-import { SNAPSHOT_FORMAT_V } from "../src/core/snapshotD1";
-import type { ConsiderationEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, SnapshotD1, StateEvent, StatusEntry, Visibility } from "../src/core/snapshotD1";
+import { SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
+import type { ConsiderationEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 
 type Row = Record<string, unknown>;
 const s = (v: unknown): string => String(v);
@@ -66,7 +66,7 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
   return v && Object.keys(v).length ? v : undefined;
 };
 
-export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<SnapshotD1> {
+export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<Snapshot> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
   const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
   const cfg = settings[0];
@@ -200,7 +200,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
     revision: Number(cfg["data_version"]),
     generatedAt: (opts.now ?? (() => new Date().toISOString()))(),
     visibility: s(cfg["visibility"]) as Visibility,
-    minorityReport: json(cfg["minority_report_json"]) as SnapshotD1["minorityReport"],
+    minorityReport: json(cfg["minority_report_json"]) as Snapshot["minorityReport"],
     easterEggs: cfg["easter_eggs"] === 1,
     ...(organization && { organization }),
     ...(branding && { branding }),

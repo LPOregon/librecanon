@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "./hash";
+import { sha256Hex as sha } from "../src/core/hash";
 import { assembleSnapshot } from "./snapshot";
 import { TABLES } from "./backup";
 import { addComment, addEdition, addMember } from "./seedD1";

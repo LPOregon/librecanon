@@ -1,5 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { join, lpo, mockApi, patch, proposal } from "./helpers";
+import { lpo, mockWrites, patch, proposal, signIn } from "./helpers";
+
+/** Who wrote the seeded proposals, so the person is their author and may edit them. */
+const AUTHOR = "Seed import";
 
 test("open one, see the redline", async ({ page }) => {
   await page.goto("/#/lpo/p/4.2");
@@ -92,13 +95,13 @@ test("not joined: no actions, one way in", async ({ page }) => {
   for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw", "Post comment"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
-  await expect(aside(page).getByRole("link", { name: "Join to take part" })).toHaveAttribute("href", "#/lpo/join");
+  await expect(aside(page).getByRole("button", { name: "Sign in to take part" })).toBeVisible();
   await expect(page.getByLabel("Add a comment")).toHaveCount(0);
 });
 
 test("joined actions: one gold button, Comment focuses the field", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw"]) {
     await expect(aside(page).getByRole("button", { name, exact: true })).toBeVisible();
@@ -110,31 +113,32 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
 });
 
 test("Edit opens the editor on this proposal", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   await aside(page).getByRole("button", { name: "Edit", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit #4.2" });
-  await expect(editor.getByRole("button", { name: "Save title/body" })).toBeVisible();
-  // The editor's own Comment button exists only when it knows the proposal's number.
-  await expect(editor.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Save edit" })).toBeVisible();
+  await expect(editor.getByLabel("Title")).toHaveValue("Voting members seasoning requirement");
 });
 
 test("posting a comment clears the field and says so", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   const post = page.getByRole("button", { name: "Post comment" });
   await expect(post).toBeDisabled();
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
   await post.click();
-  await expect(page.getByRole("status")).toContainText("Comment posted.");
   await expect(page.getByLabel("Add a comment")).toHaveValue("");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.path).toBe("/api/comment");
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, body: "Thirty is workable." });
 });
 
 test("withdraw asks first", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Withdraw #4.2?" });
@@ -146,11 +150,15 @@ test("withdraw asks first", async ({ page }) => {
   await dlg.getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole("status")).toContainText("Withdrawn.");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.path).toBe("/api/proposal/9/withdraw");
+  // The revision the person was looking at, so a change that landed meanwhile is a 409, not a silent withdrawal.
+  expect(sent[0]!.body).toEqual({ set: "lpo", action: "withdraw", expectedRev: 1 });
 });
 
 test("set status from the sheet", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Set status" });
@@ -161,20 +169,29 @@ test("set status from the sheet", async ({ page }) => {
   await dlg.getByRole("button", { name: "Set status" }).click();
   await expect(dlg).toBeHidden();
   await expect(page.getByRole("status")).toContainText("Status recorded.");
+  expect(sent[0]!.path).toBe("/api/status");
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, note: "After discussion." });
 });
 
-test("a failed write shows an alert after its dialog closes", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
-  await page.route("https://api.github.com/**", (route) =>
-    route.request().method() === "GET" ? route.fallback() : route.fulfill({ status: 500, json: { message: "boom" } }),
-  );
+test("a write whose result cannot be known says so and is not repeated", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Withdraw #4.2?" });
   await dlg.getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("could not be confirmed");
+  expect(sent).toHaveLength(1);
+});
+
+test("a refused write says why in plain words", async ({ page }) => {
+  await mockWrites(page, [{ path: /withdraw$/, status: 409, json: { error: "stale-revision" } }]);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
 });
 
 test("fold appears for a foldable amendment", async ({ page }) => {
@@ -182,8 +199,8 @@ test("fold appears for a foldable amendment", async ({ page }) => {
     lpo(json).config.statuses.find((s: { id: string }) => s.id === "adopted").enables_fold = true;
     Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, status: "adopted" });
   });
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/1a");
   await expect(aside(page).getByRole("button", { name: "Fold into #1" })).toBeVisible();
 });
@@ -192,7 +209,7 @@ test("history is a timeline", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "4.2").statusHistory = [
       { status: "discussing", date: "not a date" },
-      { status: "recommended", date: "2026-11-09", by: { name: "Maya Chen", verified: true }, note: "After discussion.", tally: { yes: 5, no: 2, abstain: 1 }, ballot: "B-7" },
+      { status: "recommended", date: "2026-11-09", by: "Maya Chen", note: "After discussion.", tally: { yes: 5, no: 2, abstain: 1 }, ballot: "B-7" },
     ];
   });
   await page.goto("/#/lpo/p/4.2");
@@ -208,7 +225,7 @@ test("history is a timeline", async ({ page }) => {
 test("discussion shows who, when, the quote and the body", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "4.2").comments = [
-      { by: { name: "Maya Chen", verified: true }, createdAt: "2026-11-09T14:02:00Z", quote: "registered in attendance", body: "Thirty is workable for us.", url: "https://example.invalid/c1" },
+      { by: "Maya Chen", createdAt: "2026-11-09T14:02:00Z", quote: "registered in attendance", body: "Thirty is workable for us." },
     ];
   });
   await page.goto("/#/lpo/p/4.2");
@@ -223,13 +240,15 @@ test("discussion shows who, when, the quote and the body", async ({ page }) => {
 
 test("withdrawn: says so and offers no Withdraw", async ({ page }) => {
   await patch(page, (json) => {
-    Object.assign(proposal(json, "4.2"), { state: "closed", merged: false });
+    Object.assign(proposal(json, "4.2"), { state: "withdrawn" });
   });
-  await mockApi(page);
-  await join(page);
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
-  await expect(aside(page).getByText("Withdrawn (closed without merge).")).toBeVisible();
+  await expect(aside(page).getByText("Withdrawn.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
+  // The author may take it back.
+  await expect(aside(page).getByRole("button", { name: "Restore", exact: true })).toBeVisible();
 });
 
 test("unknown proposal is an empty state", async ({ page }) => {
@@ -241,8 +260,8 @@ test("unknown proposal is an empty state", async ({ page }) => {
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test("actions collapse into a bar with one gold button and a More menu", async ({ page }) => {
-    await mockApi(page);
-    await join(page);
+    await mockWrites(page);
+    await signIn(page, { name: AUTHOR });
     await page.goto("/#/lpo/p/4.2");
     await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeHidden();
     await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
@@ -259,8 +278,8 @@ test.describe("phone", () => {
 test.describe("tablet", () => {
   test.use({ viewport: { width: 820, height: 1180 } });
   test("the More menu opens inside the viewport at 820", async ({ page }) => {
-    await mockApi(page);
-    await join(page);
+    await mockWrites(page);
+    await signIn(page, { name: AUTHOR });
     await page.goto("/#/lpo/p/4.2");
     await page.getByRole("button", { name: "More actions" }).click();
     await expect(page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
@@ -268,14 +287,92 @@ test.describe("tablet", () => {
 });
 
 
-test("401 posting a comment immediately removes joined actions", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
-  await page.route("https://api.github.com/**/issues/**/comments", route => route.fulfill({ status: 401, json: {} }));
+test("a 401 posting a comment signs the person out at once and keeps their words", async ({ page }) => {
+  await mockWrites(page, [{ path: "/api/comment", status: 401, json: { error: "expired" } }]);
+  await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   await page.getByLabel("Add a comment").fill("A retained comment");
   await page.getByRole("button", { name: "Post comment" }).click();
-  await expect(page.getByRole("alert")).toContainText("401");
-  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("signed out");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Amend", exact: true })).toHaveCount(0);
+  // Signing in again (the session answers once more) brings the field back with what was typed.
+  await page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("A retained comment");
+});
+
+test("Edit is the author's alone: a chair who is not the author may withdraw but not rewrite", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: "Someone Else", roles: { lpo: "chair" } });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+});
+
+test("an alternate may comment but not amend, edit, set a status or withdraw", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: "Alt Person", roles: { lpo: "alternate" } });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  for (const name of ["Amend", "Edit", "Set status", "Withdraw"]) await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("a decision binds the revision on screen; an ordinary status carries none", async ({ page }) => {
+  await patch(page, (json) => { proposal(json, "4.2").revision = 3; });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  for (const [i, [status, bound]] of ([["recommended", true], ["discussing", false]] as const).entries()) {
+    await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: "Set status" });
+    await dlg.getByLabel("Status").selectOption(status);
+    await dlg.getByRole("button", { name: "Set status" }).click();
+    await expect.poll(() => sent.length).toBe(i + 1);
+    expect("expectedRev" in sent[i]!.body, status).toBe(bound);
+  }
+  expect(sent.at(0)!.body["expectedRev"]).toBe(3);
+});
+
+test("on a redacted instance every author is 'Committee member', so anyone who may propose is offered Edit and the Worker decides", async ({ page }) => {
+  await patch(page, (json) => {
+    json.visibility = "redacted";
+    proposal(json, "4.2").author = "Committee member";
+  });
+  await mockWrites(page);
+  await signIn(page, { name: "Real Author", roles: { lpo: "member" } });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+});
+
+test("an author who has since become an alternate is offered no Edit, Withdraw or Update", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR, roles: { lpo: "alternate" } });
+  await page.goto("/#/lpo/p/4.2");
+  for (const name of ["Edit", "Withdraw", "Update to the current text"]) await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("a child behind only because its parent is behind is not offered Update; the parent comes first", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1"), { behind: { onto: "adopted", result: "rebased" } });
+    Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, behind: { onto: "1", result: "rebased" } });
+  });
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/1a");
+  await expect(aside(page).getByRole("button", { name: "Update to the current text" })).toHaveCount(0);
+  await page.goto("/#/lpo/p/1");
+  await expect(aside(page).getByRole("button", { name: "Update to the current text" })).toBeVisible();
+});
+
+test("after a result that cannot be known every action is off until the record is checked", async ({ page }) => {
+  await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.getByRole("alert")).toContainText("could not be confirmed");
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
 });

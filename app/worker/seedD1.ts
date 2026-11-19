@@ -1,7 +1,7 @@
 // Test-only helpers that put rows in a real local D1 in states the endpoints cannot reach in one call (a revision 2, a decided
 // status, a withdrawn proposal). The real importers are `import-set` and `seed` in admin.ts; tests of those use them.
 import type { D1 } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 
 const NOW = "2026-11-16T00:00:00Z";
 

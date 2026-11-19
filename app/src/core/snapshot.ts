@@ -1,7 +1,19 @@
-// Snapshot types (SPEC.md §7) + loader + version guard (§15, Format versions).
-// The local generator (tools/build_snapshot_local.py) and the later GitHub-API
-// reader both emit this shape; M1 screens only read a subset of it.
-export type EditTuple = [number, number, string[]];
+// The snapshot shape (SPEC.md §7, "Snapshot"), the version guard (§15, Format versions) and the loader. Plain data, no Svelte.
+import type { Edit } from "./merge/difflib";
+
+export type EditTuple = Edit;
+
+export type Visibility = "private" | "public" | "redacted";
+
+// Injected from the checkout revision by both Vite builds (the Worker bundle needs it defined too, see issue #1).
+declare const __ENGINE_VERSION__: string;
+export const ENGINE_VERSION = typeof __ENGINE_VERSION__ === "undefined" ? "0.0.0-local" : __ENGINE_VERSION__;
+/** The `v` of each written format (SPEC §15, Format versions); `GET /api/version` reports them. */
+export const SNAPSHOT_FORMAT_V = 2;
+export const CONFIG_FORMAT_V = 2;
+export const BACKUP_FORMAT_V = 1;
+export const EDITION_FORMAT_V = 1;
+export type VersionInfo = { engine: string; formats: { snapshot: number; config: number; backup: number; edition: number } };
 
 export type StatusDef = {
   id: string;
@@ -34,81 +46,117 @@ export type DocDef = {
   default_rule?: { label: string; detail?: string };
 };
 
-export type Person = { name: string; login?: string; id?: number; verified: boolean };
+/** The set's validated config (`sets.config_json`, SPEC §7). Keys the engine does not read pass through untyped. */
+export type SetConfig = { v: number; id: string; name: string; short: string; cycle: string; statuses: StatusDef[]; template: TemplateEntry[]; documents: DocDef[]; [key: string]: unknown };
 
 export type Recorded = {
   date?: string;
-  by?: Person;
+  by?: string;
   note?: string;
   tally?: { yes: number; no: number; abstain: number };
   ballot?: string;
+  roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
+  withoutObjection?: boolean;
+  asAmended?: boolean;
+  /** Stringified id of the reconsidered `status_events` row. */
+  reconsiders?: string;
+  boundRev?: number;
 };
 
 export type StatusEntry = { status: string } & Recorded;
 
-export type ProposalComment = {
-  by: Person;
-  createdAt: string;
-  quote?: string;
-  body: string;
-  url: string;
+export type ConsiderationEntry = {
+  action: "begin" | "release";
+  boundRev: number;
+  by: string;
+  date: string;
+  /** The committee permission that allowed a release (`status_events.note`). */
+  authorization?: string;
 };
 
-export type Proposal = {
-  id: string; title: string; number: number; url: string;
-  state: "open" | "closed"; author: Person; proposer?: string;
-  cycle: string; labels: string[]; status: string; statusHistory: StatusEntry[];
-  merged: boolean; reportNumber?: string; origin?: string;
+/** A change of the proposal's state, kept apart from its status history (SPEC §5): withdrawing, restoring, folding, closing with the cycle. */
+export type StateEvent = { event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string };
+
+export type SnapComment = { by: string; createdAt: string; quote?: string; body: string };
+
+export type SnapProposal = {
+  id: string;
+  title: string;
+  number: number;
+  state: "open" | "withdrawn" | "closed";
+  folded?: boolean;
+  /** Attested roster name (`proposals.proposer_name`). */
+  author: string;
+  cycle: string;
+  status: string;
+  statusHistory: StatusEntry[];
+  considerationHistory: ConsiderationEntry[];
+  stateHistory: StateEvent[];
+  reportNumber?: string;
+  origin?: string;
   minorityReport?: { for: string; signers: string[] };
-  baseRef: string; headRef: string; headSha: string;
-  parentId?: string; depth: number; alternatives: string[];
+  /** `current_rev`: the revision readers see. */
+  revision: number;
+  parentId?: string;
+  depth: number;
+  alternatives: string[];
+  condition?: string;
+  locked: boolean;
   blanks: Record<string, { label: string; candidates: string[] }>;
   body: Array<{ heading: string; text: string }>;
-  edits: Record<string, EditTuple[]>;
-  behind?: { onto: "main" | string; result: "rebased" | "conflict" | "empty" };
-  comments: ProposalComment[];
+  /** Document id → line edits against that document's adopted text, an amendment's ancestors' changes included (SPEC §6, §7): what Combine merges. Rebased edits when `behind`; empty for a conflict. */
+  edits: Record<string, Edit[]>;
+  behind?: { onto: "adopted" | string; result: "rebased" | "conflict" | "empty" };
+  comments: SnapComment[];
   updatedAt: string;
 };
 
-export type Skipped = { number: number; reason: string };
+export type SnapEdition = { slug: string; name: string; designation: "draft" | "final" | "supplement"; date: string; publishedBy: string };
 
-export type Edition = {
-  slug: string; name: string; date: string; publishedBy: string;
-  notes?: string; url: string;
+/** What a frozen edition keeps of a proposal (SPEC §18): the package's text and its status record at publish time. */
+export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits">;
+
+/** A published edition as `GET /api/editions/<set>/<slug>` serves it: the `editions` columns plus the frozen `snapshot_json` (SPEC §18). */
+export type EditionDoc = {
+  v: number;
+  set: string;
+  slug: string;
+  name: string;
+  designation: "draft" | "final" | "supplement";
+  date: string;
+  publishedBy: string;
+  notes?: string;
+  /** Proposal ids in report order. */
+  package: string[];
+  /** Fixed at publication: included (with any illustrative alternative choices) or omitted with the reason. */
+  composite: { included: true; choices?: Record<string, string> } | { included: false; reason: string };
+  /** Each document's SHA; the text is `base_texts` by that hash. */
+  documents: Array<{ id: string; sha: string }>;
+  proposals: FrozenProposal[];
 };
 
-export type SetSnap = {
+export type SetSnapshot = {
   id: string;
-  config: {
-    id: string; name: string; short: string; cycle: string;
-    statuses: StatusDef[]; template: TemplateEntry[]; documents: DocDef[];
-    bots?: string[];
-  };
+  config: SetConfig;
   documents: Array<{ id: string; base: { sha: string; text: string } }>;
-  proposals: Proposal[];
-  skipped: Skipped[];
-  editions: Edition[];
+  proposals: SnapProposal[];
+  editions: SnapEdition[];
 };
 
 export type Snapshot = {
   v: number;
+  /** `instance_settings.data_version`: bumped on every write. */
+  revision: number;
   generatedAt: string;
-  repo: { owner: string; name: string };
-  access: "worker" | "personal-token";
-  /** From librecanon.yml (SPEC.md §5, §15); absent in a seed-built snapshot, which means 1. */
-  minorityReport?: { minSigners: number; basis?: string };
-  /** From librecanon.yml (SPEC.md §8); present only when false, so reader and seed snapshots compare identical. */
-  easterEggs?: boolean;
-  sets: SetSnap[];
+  visibility: Visibility;
+  minorityReport: { allowed: boolean; minSigners: number; basis?: string };
+  easterEggs: boolean;
+  /** `instance_settings.organization_json`: only what the admin set, only the known fields (SPEC §7, §15). */
+  organization?: { name?: string; short?: string; url?: string };
+  /** `instance_settings.branding_json`: title, accent colour (`#rrggbb`), logo (a path on this origin). */
+  branding?: { title?: string; accent?: string; logo?: string };
+  sets: SetSnapshot[];
 };
-
-export type VersionInfo = { engine: string; formats: { snapshot: number; config: number } };
-
-// Injected from the checkout revision by both Vite builds.
-declare const __ENGINE_VERSION__: string;
-export const ENGINE_VERSION = typeof __ENGINE_VERSION__ === "undefined" ? "0.0.0-local" : __ENGINE_VERSION__;
-export const SNAPSHOT_FORMAT_V = 2;
-export const CONFIG_FORMAT_V = 2;
 
 /** A snapshot at or below our format version reads (older ones just work). */
 export function isSupported(snap: Snapshot): boolean {
@@ -116,24 +164,34 @@ export function isSupported(snap: Snapshot): boolean {
 }
 
 /**
- * True when the tab is current: the deployed engine matches this build and
- * every format `v` in version.json is one this build knows. Callers fetch
- * `./data/version.json` with `{ cache: "no-store" }` on focus/before writes;
- * false means "reload" + block saving (§15).
+ * True when the tab is current: the deployed engine matches this build and every format `v` is one this build knows.
+ * Callers fetch `/api/version` with `{ cache: "no-store" }` on focus and before writes; false means "reload" and block saving (§15).
  */
 export function checkVersion(deployed: VersionInfo): boolean {
-  return deployed.engine === ENGINE_VERSION && deployed.formats?.snapshot === SNAPSHOT_FORMAT_V && deployed.formats?.config === CONFIG_FORMAT_V;
+  const f = deployed.formats;
+  return deployed.engine === ENGINE_VERSION && f?.snapshot === SNAPSHOT_FORMAT_V && f?.config === CONFIG_FORMAT_V;
+}
+
+/**
+ * The instance's snapshot: `/api/snapshot` on a deployed instance. A static demo or test build has no Worker, so a missing or
+ * non-JSON answer falls back to its `./data/snapshot.json`; a refusal or a failure of the Worker never does (that file is fixture data).
+ */
+async function published(api: string, fixture: string): Promise<Response> {
+  const res = await fetch(api, { cache: "no-store" });
+  const json = (res.headers.get("content-type") ?? "").includes("json");
+  return res.status === 404 || (res.ok && !json) ? fetch(fixture, { cache: "no-store" }) : res;
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {
-  const res = await fetch("./data/snapshot.json", { cache: "no-store" });
+  const res = await published("/api/snapshot", "./data/snapshot.json");
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
   return snap;
 }
 
-/** SPEC.md §10: unverified names are claims; verified accounts show Name (@login). */
-export function displayName(by: Person): string {
-  return by.verified && by.login ? `${by.name} (@${by.login})` : by.name;
+/** The deployed engine and formats (`/api/version`, or a static build's `./data/version.json`); null when they cannot be read. */
+export async function loadVersion(): Promise<VersionInfo | null> {
+  const res = await published("/api/version", "./data/version.json");
+  return res.ok ? ((await res.json()) as VersionInfo) : null;
 }

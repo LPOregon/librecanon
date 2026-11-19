@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
 import type { D1, D1Statement } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";

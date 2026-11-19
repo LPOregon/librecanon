@@ -2,7 +2,7 @@
 // Pure: the Worker's import-set endpoint and the Admin screen share it. It reports every problem it finds, so one refusal
 // names them all, and returns the config reduced to the keys the engine reads. A top-level key it does not know is
 // dropped and reported (a typo should be noticed, an old key such as `branch_prefix` should not block an import).
-import { CONFIG_FORMAT_V, type SetConfig } from "./snapshotD1";
+import { CONFIG_FORMAT_V, type SetConfig } from "./snapshot";
 
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const KINDS = ["proposal", "amendment"] as const;

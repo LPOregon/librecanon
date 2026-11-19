@@ -1,9 +1,8 @@
-// The site Worker's script (SPEC.md §10). Static files never reach this code: only `/api/*` and private `/data/*` do
-// (`run_worker_first` in wrangler.toml). Reads and the sign-in routes are in read.ts, writes in write.ts; this file wires them to
+// The site Worker's script (SPEC.md §10). Static files never reach this code: only `/api/*` and `/data/*` do (`run_worker_first` in wrangler.toml). Reads and the sign-in routes are in read.ts, writes in write.ts; this file wires them to
 // Cloudflare (D1, Access keys, secrets).
 import { fingerprint } from "../src/core/members";
 import type { D1 } from "./d1";
-import { gate, handleRead, refuse, uncacheable, type EdgeCache, type ReadDeps } from "./read";
+import { handleRead, refuse, type EdgeCache, type ReadDeps } from "./read";
 import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
@@ -95,16 +94,8 @@ export default {
       // The platform's edge cache; absent outside Cloudflare, where every read builds from D1.
       cache: (globalThis as { caches?: { default?: EdgeCache } }).caches?.default,
     };
-    if (path.startsWith("/data/")) {
-      // Static data files are fixture and demo data, never the instance's own (that is /api/snapshot), so only signed-in members get them.
-      const allowed = await gate(request, reads, []);
-      if (allowed instanceof Response) return allowed;
-      try {
-        return uncacheable(await env.ASSETS.fetch(request));
-      } catch {
-        return refuse(503, "assets-unavailable");
-      }
-    }
+    // The demo and test fixture (`npm run snapshot`) is never part of a site: a stray copy in dist/ must not be served to anyone.
+    if (path.startsWith("/data/")) return refuse(404, "not-found");
     if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
     const limiter = env.WRITE_LIMIT;
     const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;

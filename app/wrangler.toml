@@ -1,7 +1,7 @@
 # The site: a Worker serving the built static app (SPEC §15). `wrangler deploy` creates it on first run.
 # The app uses hash routing, so no single-page-app fallback is needed.
 name = "librecanon"
-main = "worker/index.ts"   # runs for /api/* and private /data/* (SPEC §10)
+main = "worker/index.ts"   # runs for /api/* and refuses /data/* (SPEC §10)
 compatibility_date = "2026-11-01"
 # No Version/Preview URLs: each would be another public hostname that Access must also cover (SPEC §15).
 preview_urls = false
@@ -9,7 +9,7 @@ preview_urls = false
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/data/*"]   # /data/* is fixture and demo data: the Worker serves it only to signed-in members (SPEC §10)
+run_worker_first = ["/api/*", "/data/*"]   # the static site is open; every record is behind /api/*; /data/* is answered 404 so a stray fixture in dist/ is never served (SPEC §10)
 
 # The instance's only database (SPEC §7, §10). No ids: `wrangler deploy` provisions it on first run, and the
 # scripted setup (M5) applies worker/schema.sql with `wrangler d1 execute`, which needs the name (not a secret).

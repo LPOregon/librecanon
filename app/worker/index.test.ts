@@ -100,51 +100,15 @@ describe("/api/snapshot behind the sign-in", () => {
   });
 });
 
-describe("static data files (/data/*)", () => {
-  it("are refused without a sign-in or membership on a private instance, before assets", async () => {
-    expect((await worker.fetch(request("/data/snapshot.json"), env())).status).toBe(401);
-    expect((await worker.fetch(request("/data/snapshot.json", await sign()), env())).status).toBe(403);
-    expect(assets).not.toHaveBeenCalled();
-  });
-
-  it("are served to a member, never cached", async () => {
-    await join();
-    const res = await worker.fetch(request("/data/snapshot.json", await sign()), env());
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("record");
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("cdn-cache-control")).toBeNull();
-  });
-
-  it("keep HEAD and conditional answers uncacheable too", async () => {
-    await join();
-    const token = await sign();
-    for (const init of [{ method: "HEAD" }, { headers: { "if-none-match": '"v1"' } }]) {
-      const res = await worker.fetch(request("/data/snapshot.json", token, init), env());
-      expect(res.status).toBe(init.method ? 200 : 304);
-      expect(await res.text()).toBe("");
-      expect(res.headers.get("etag")).toBe('"v1"');
-      expect(res.headers.get("cache-control")).toBe("private, no-store");
-    }
-  });
-
-  it("are never open to anonymous readers, public or not: they hold fixture data, not the instance's", async () => {
-    for (const v of ["public", "redacted", "private"]) {
-      await setVisibility(v);
-      expect((await worker.fetch(request("/data/snapshot.json"), env())).status, v).toBe(401);
+describe("static files", () => {
+  it("never serve /data/*: a fixture left in dist/ is answered 404, signed in or not, and assets are never asked", async () => {
+    for (const token of [undefined, await sign()]) {
+      const res = await worker.fetch(request("/data/snapshot.json", token), env());
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "not-found" });
     }
     expect(assets).not.toHaveBeenCalled();
-    await setVisibility("public");
-    await join();
-    const res = await worker.fetch(request("/data/snapshot.json", await sign()), env());
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
-  });
-
-  it("are refused with 503, before assets, when the settings cannot be read", async () => {
-    await t.db.prepare("DELETE FROM instance_settings").run();
-    expect((await worker.fetch(request("/data/snapshot.json", await sign()), env())).status).toBe(503);
-    expect(assets).not.toHaveBeenCalled();
+    expect((await worker.fetch(request("/index.html"), env())).status).toBe(200);
   });
 });
 

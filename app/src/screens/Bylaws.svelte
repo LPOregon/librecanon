@@ -1,19 +1,18 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
-  import { accessChanged, getAccess } from "../core/access";
+  import { tick } from "svelte";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
-  import type { SetSnap } from "../core/snapshot";
-  import { snapshot } from "../core/state";
+  import type { SetSnapshot } from "../core/snapshot";
+  import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
-  let { set, doc, onSignIn, resume, onResumeDone }: { set: SetSnap; doc?: string; onSignIn: (docId: string, quote: string) => void; resume: { docId: string; quote: string } | null; onResumeDone: () => void } = $props();
+  let { set, doc }: { set: SetSnapshot; doc?: string } = $props();
 
-  let edit = $state<EditOpen | null>(untrack(() => resume ? { quote: resume.quote } : null));
+  let edit = $state<EditOpen | null>(null);
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;
@@ -132,9 +131,9 @@
 {/snippet}
 
 <main>
-  <EditPopover enabled={$snapshot?.access === "personal-token"} signedIn={($accessChanged, getAccess(set.id) !== null)} onPropose={(quote) => { if (getAccess(set.id)) edit = { quote }; else onSignIn(cur.id, quote); }} />
+  <EditPopover enabled={!$session || mayPropose($session, set.id)} signedIn={!!$session} onPropose={(quote) => { if ($session) edit = { quote }; else void ensureWorkerSession(); }} />
   {#if edit}
-    <Editor {set} docId={cur.id} baseText={cur.base.text} baseSha={cur.base.sha} open={edit} onClose={() => { edit = null; onResumeDone(); }} />
+    <Editor {set} docId={cur.id} baseText={cur.base.text} open={edit} onClose={() => { edit = null; }} />
   {/if}
   <div class="workspace">
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>

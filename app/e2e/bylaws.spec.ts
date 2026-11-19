@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { existingSession, patch, proposal } from "./helpers";
+import { patch, proposal, signIn } from "./helpers";
 
 const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
 const editor = (page: Page) => page.locator("section[aria-label='Proposal editor']");
@@ -44,7 +44,7 @@ test("the margin lists the open proposals touching each section", async ({ page 
 
 test("closed proposals leave the margin and the count", async ({ page }) => {
   await patch(page, (json) => {
-    Object.assign(proposal(json, "7"), { state: "closed", merged: false });
+    Object.assign(proposal(json, "7"), { state: "withdrawn" });
   });
   await page.goto("/#/lpo/text");
   await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#9"]);
@@ -52,7 +52,7 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
 });
 
 test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {
-  await existingSession(page);
+  await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -66,7 +66,7 @@ test("highlight to edit: Propose a change opens the editor on the selected line"
 });
 
 test("a selection across lines keeps its line breaks", async ({ page }) => {
-  await existingSession(page);
+  await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/text");
   await expect(page.locator(".doc .line").first()).toBeVisible();
   await page.evaluate(() => {
@@ -92,17 +92,16 @@ test("selection does not offer a comment without a proposal", async ({ page }) =
 });
 
 test("the editor opens on the document shown, with its saved draft", async ({ page }) => {
-  await existingSession(page, "lp-national");
+  await signIn(page, { name: "Member", roles: { "lp-national": "member" } });
   await page.goto("/#/lp-national/text/special-rules");
   await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
-  const sha = await page.evaluate(async () => {
-    const snap = await (await fetch("/data/snapshot.json")).json();
-    const set = snap.sets.find((s: { id: string }) => s.id === "lp-national");
-    return set.documents.find((d: { id: string }) => d.id === "special-rules").base.sha as string;
-  });
-  await page.evaluate((key) => localStorage.setItem(key, "A saved draft of Rule 8."), `librecanon/draft/lp-national/special-rules/${sha}`);
+  const rule = "Nominations for Party officers shall be from the floor.";
+  await page.getByText(rule, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await editor(page).getByLabel("Your wording").fill("A saved draft of Rule 8.");
+  await page.keyboard.press("Escape");
   await page.reload();
-  await page.getByText("Nominations for Party officers shall be from the floor.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await page.getByText(rule, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(editor(page).getByLabel("Your wording")).toHaveValue("A saved draft of Rule 8.");
 });
@@ -201,7 +200,7 @@ test.describe("phone", () => {
 });
 
 test("selection menu dismisses on Escape and ignores interface text", async ({ page }) => {
-  await existingSession(page);
+  await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/text");
   const line = page.locator(".doc p").first();
   await line.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
@@ -212,7 +211,7 @@ test("selection menu dismisses on Escape and ignores interface text", async ({ p
 });
 
 test("keyboard selection keeps focus and opens the captured quote", async ({ page }) => {
-  await existingSession(page);
+  await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/text");
   const line = page.locator(".doc .line").filter({ hasText: "One-fifth of the members of the Executive Committee" });
   await line.evaluate((el) => {
@@ -289,7 +288,7 @@ for (const width of [390, 1440]) {
 }
 
 test("remounting Text leaves one selection menu and one action", async ({ page }) => {
-  await existingSession(page);
+  await signIn(page, { name: "Member", roles: { lpo: "member" } });
   for (let i = 0; i < 3; i++) {
     await page.goto("/#/lpo/text");
     await expect(page.locator("[popover].selection-menu")).toHaveCount(1);

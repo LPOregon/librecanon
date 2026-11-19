@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { checkVersion, ENGINE_VERSION, isSupported, type Snapshot, type VersionInfo } from "./snapshot";
 describe("snapshot shape", () => {
-  it("local snapshot carries M2 fields", () => {
+  it("fixture snapshot has the D1 shape", () => {
     const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
     const p = snap.sets[0].proposals[0];
-    for (const k of ["headSha","headRef","baseRef","statusHistory","comments","updatedAt"]) expect(p).toHaveProperty(k);
+    for (const k of ["statusHistory","considerationHistory","stateHistory","revision","locked","comments","updatedAt"]) expect(p).toHaveProperty(k);
+    expect(snap.revision).toBeGreaterThan(0);
     expect(isSupported(snap)).toBe(true);
   });
 });
@@ -23,7 +24,7 @@ describe("format compatibility", () => {
     }
   });
   it("requires the deployed engine and both formats to match before writes", () => {
-    const manifest = { engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } };
+    const manifest = { engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } };
     expect(checkVersion(manifest)).toBe(true);
     for (const changed of [
       { ...manifest, engine: "other" },
@@ -39,6 +40,6 @@ describe("format compatibility", () => {
     const version = JSON.parse(readFileSync("public/data/version.json", "utf8"));
     expect(snap.v).toBe(2);
     expect(snap.sets.map((set: { id: string }) => set.id)).toEqual(["lpo", "lp-national"]);
-    expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2 } });
+    expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } });
   });
 });

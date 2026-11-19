@@ -1,0 +1,154 @@
+// The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
+// decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
+
+test.describe.configure({ mode: "serial" });
+
+const MEMBER_EMAIL = "member@e2e.example";
+const root = resolve(import.meta.dirname, "../../..");
+const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+
+const fingerprint = (email: string) => createHmac("sha256", KEY).update(email.trim().toLowerCase()).digest("hex");
+/** The roster is changed in D1 directly: changing it through the Worker needs the Access policy token, which a local run does not have. */
+const sql = (command: string) => void execFileSync("npx", ["wrangler", "d1", "execute", "librecanon", "--local", "--persist-to", STATE, "--command", command], { stdio: "pipe" });
+
+const tokenFor = async (request: APIRequestContext, email: string) => (await (await request.get(`http://127.0.0.1:8791/token?email=${encodeURIComponent(email)}`)).text()).trim();
+
+/** Every request the page makes carries this person's Access token, as it would behind Access. */
+async function as(page: Page, email: string) {
+  await page.context().setExtraHTTPHeaders({ "cf-access-jwt-assertion": await tokenFor(page.request, email) });
+}
+
+async function post(request: APIRequestContext, email: string, path: string, data: Record<string, unknown>) {
+  return request.post(path, { data, headers: { "cf-access-jwt-assertion": await tokenFor(request, email), origin: "http://127.0.0.1:8788" } });
+}
+
+test("a person who is not on the list is refused by the Worker, not by the page", async ({ request }) => {
+  const token = await tokenFor(request, "stranger@e2e.example");
+  const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": token } });
+  expect(session.status()).toBe(403);
+  expect((await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": token } })).status()).toBe(403);
+  expect((await request.get("/api/session")).status()).toBe(401);
+  expect((await request.get("/api/session", { headers: { "cf-access-jwt-assertion": "forged.token.here" } })).status()).toBe(401);
+});
+
+test("an admin imports a set and seeds it, and the app shows its proposals", async ({ page, request }) => {
+  const config = read("texts/lpo/config.yml");
+  const files = { "bylaws.md": read("texts/lpo/bylaws.md") };
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files });
+  expect(imported.status(), await imported.text()).toBe(201);
+  const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", { seed: read("seed/lpo-2027.yml") });
+  expect(seeded.status(), await seeded.text()).toBe(201);
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo");
+  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /signed in as e2e admin/i })).toBeVisible();
+  await expect(page.locator(".rows > li").first()).toBeVisible();
+});
+
+test("changing the committee's list says plainly when the instance has no Access policy settings", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Email").fill(MEMBER_EMAIL);
+  await page.getByLabel("Name (for a new person)").fill("E2E Member");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("not set up on this instance");
+  // Nothing was written: the person is still not on the list.
+  const session = await page.request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(page.request, MEMBER_EMAIL) } });
+  expect(session.status()).toBe(403);
+});
+
+test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ request }) => {
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'lpo', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'lpo', 'chair')`);
+  const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
+  expect(await session.json()).toEqual({ name: "E2E Member", admin: false, roles: { lpo: "member" } });
+  const admin = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
+  expect(await admin.json()).toEqual({ name: "E2E Admin", admin: true, roles: { lpo: "chair" } });
+});
+
+test("a member's comment is kept by the Worker and is there after a reload", async ({ page }) => {
+  await as(page, MEMBER_EMAIL);
+  await page.goto("/#/lpo/p/1");
+  await page.getByLabel("Add a comment").fill("A comment that reaches D1.");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.locator("article.comment", { hasText: "A comment that reaches D1." })).toBeVisible();
+  await page.reload();
+  await expect(page.locator("article.comment", { hasText: "A comment that reaches D1." })).toBeVisible();
+  await expect(page.locator("article.comment .name", { hasText: "E2E Member" })).toBeVisible();
+});
+
+test("a member's amendment is allocated an id by the Worker, and the page goes to it", async ({ page }) => {
+  await as(page, MEMBER_EMAIL);
+  await page.goto("/#/lpo/p/1");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: /^Amend #1/ });
+  await dialog.getByLabel("Your wording").fill("Reworded by the backend test.");
+  await dialog.getByLabel("Title").fill("A backend amendment");
+  await dialog.getByLabel("Justification").fill("Proves the whole path.");
+  await dialog.getByRole("button", { name: /^Amend #1/ }).click();
+  await expect(page).toHaveURL(/#\/lpo\/p\/1\.a1$/);
+  await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
+  await expect(page.getByRole("main").getByText("E2E Member").first()).toBeVisible();
+});
+
+test("a member edits their own amendment, which has no blanks, and the Worker accepts it", async ({ page }) => {
+  await as(page, MEMBER_EMAIL);
+  await page.goto("/#/lpo/p/1.a1");
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit #1.a1" });
+  await dialog.getByLabel("Your wording").fill("Edited through the real Worker.");
+  await dialog.getByLabel("Justification").fill("Proves edit end to end.");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("ins", { hasText: "Edited" }).first()).toBeVisible();
+});
+
+test("a fixture left in dist/data is never served by the Worker", async ({ request }) => {
+  expect((await request.get("/data/snapshot.json")).status()).toBe(404);
+});
+
+test("an alternate or an outsider cannot write, whatever the page shows", async ({ request }) => {
+  const stranger = await post(request, "stranger@e2e.example", "/api/comment", { set: "lpo", number: 1, body: "no" });
+  expect(stranger.status()).toBe(403);
+  const asMember = await post(request, MEMBER_EMAIL, "/api/admin/seed", { seed: "set: lpo\nproposals: []\n" });
+  expect(asMember.status()).toBe(403);
+});
+
+test("the chair records a decision, bound to the revision on screen", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/p/1.a1");
+  await page.getByRole("button", { name: "Set status", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Set status" });
+  await dialog.getByLabel("Status").selectOption("adopted");
+  await dialog.getByLabel("Note").fill("Carried in the backend test.");
+  await dialog.getByRole("button", { name: "Set status" }).click();
+  await expect(page.getByRole("status")).toContainText("Status recorded.");
+  await expect(page.locator(".timeline")).toContainText("Adopted");
+  // It is locked now: wording cannot change.
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+});
+
+test("a backup exported by the admin restores the whole record", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/admin");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  const file = await (await download).path();
+  const archive = JSON.parse(readFileSync(file!, "utf8"));
+  expect(JSON.stringify(archive)).not.toContain("@e2e.example");
+  await page.getByLabel("Restore from a backup").setInputFiles(file!);
+  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Restored.");
+  await page.goto("/#/lpo/p/1.a1");
+  await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
+  await expect(page.locator(".timeline")).toContainText("Adopted");
+});

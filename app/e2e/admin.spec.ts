@@ -1,38 +1,154 @@
 import { expect, test } from "@playwright/test";
-import { patch } from "./helpers";
+import { mockWrites, patch, signIn } from "./helpers";
 
-test("Admin shows validation beside each action and accepts versioned config", async ({ page }) => {
-  await patch(page, snapshot => { snapshot.sets.find((set: { id: string }) => set.id === "lpo").config.v = 1; });
+const admin = { name: "Ruth Root", admin: true, roles: {} };
+
+test("Admin shows validation beside the configuration and accepts versioned config", async ({ page }) => {
+  await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "lpo").config.v = 1; });
   await page.goto("/#/lpo/admin");
   await expect(page.getByText("Unknown config key (warning): v", { exact: true })).toHaveCount(0);
-  for (const name of ["Check + commit via PR", "Check + seed via PRs"]) {
-    const section = page.locator("section").filter({ has: page.getByRole("button", { name }) });
-    await section.getByRole("button", { name }).click();
-    await expect(section.getByRole("alert")).toContainText("admin personal token");
-  }
+  await expect(page.getByText("Config OK.")).toBeVisible();
 });
 
-for (const mode of ["personal-token", "worker"]) {
-  test(`direct Admin access in ${mode} keeps its separate token`, async ({ page }) => {
-    await patch(page, snapshot => { snapshot.access = mode; });
-    await page.goto("/#/lpo/admin");
-    await expect(page.getByLabel("Personal token (memory only, never stored)")).toBeVisible();
-    await expect(page.getByLabel("Upload .md or .txt file")).toBeVisible();
-    await page.getByRole("button", { name: "Check + commit via PR" }).click();
-    await expect(page.getByRole("alert")).toContainText("admin personal token");
-  });
-}
-
-
-test("Admin reports PDF and seed errors while retaining input", async ({ page }) => {
+test("nobody signed in sees only the sign-in prompt and the configuration check", async ({ page }) => {
   await page.goto("/#/lpo/admin");
-  await page.getByLabel("Personal token (memory only, never stored)").fill("test");
-  await page.getByLabel("Pasted text or .md/.txt file (PDF is v2 and refused)").fill("Keep this text");
-  await page.getByLabel("Upload .md or .txt file").setInputFiles({ name: "file.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
-  await expect(page.getByRole("alert")).toContainText("PDF import is v2");
-  await expect(page.getByLabel("Pasted text or .md/.txt file (PDF is v2 and refused)")).toHaveValue("Keep this text");
-  await page.getByLabel("Seed YAML").fill("proposals: []");
-  await page.getByRole("button", { name: "Check + seed via PRs" }).click();
-  await expect(page.getByRole("alert")).toContainText("no proposals in seed YAML");
-  await expect(page.getByLabel("Seed YAML")).toHaveValue("proposals: []");
+  await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "People" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
+});
+
+test("a chair manages people for their set and sees nothing instance-wide", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
+  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["member", "alternate", "nonvoting"]);
+  await page.getByLabel("Email").fill("New.Person@Example.org");
+  await page.getByLabel("Name (for a new person)").fill("New Person");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Added.");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.path).toBe("/api/members");
+  expect(sent[0]!.body).toEqual({ action: "add", email: "New.Person@Example.org", name: "New Person", set: "lpo", role: "member" });
+});
+
+test("an admin can also make chairs and admins, and is told when the sign-in list could not follow", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { failed: "add", added: false, removed: false, tidied: 0, held: 0 } } }]);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["chair", "member", "alternate", "nonvoting"]);
+  await page.getByLabel("Email").fill("a@example.org");
+  await page.getByLabel("Name (for a new person)").fill("A Person");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("could not be updated");
+  await page.getByLabel("Email").fill("b@example.org");
+  await page.getByRole("button", { name: "Make admin" }).click();
+  await expect.poll(() => sent.map((s) => s.body["action"])).toEqual(["add", "set-admin"]);
+});
+
+test("a refusal says why, lists the problems, and keeps what was typed", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page, [{ path: "/api/admin/seed", status: 400, json: { error: "invalid-seed", problems: ["proposal 3: find occurs twice"] } }]);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Seed file (YAML)").fill("set: lpo\nproposals: []\n");
+  await page.getByRole("button", { name: "Check and seed" }).click();
+  await expect(page.getByRole("alert")).toContainText("refused");
+  await expect(page.getByText("proposal 3: find occurs twice")).toBeVisible();
+  await expect(page.getByLabel("Seed file (YAML)")).toHaveValue("set: lpo\nproposals: []\n");
+});
+
+test("opening the instance needs the admin's explicit word, and saves with it", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const save = page.getByRole("button", { name: "Save settings" });
+  await page.getByLabel("Who can read").selectOption("public");
+  await expect(save).toBeDisabled();
+  await page.getByLabel(/I understand that opening this instance/).check();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  expect(sent[0]!.path).toBe("/api/admin/settings");
+  expect(sent[0]!.body["visibility"]).toBe("public");
+  expect(sent[0]!.body["confirmOpen"]).toBe(true);
+});
+
+test("closing the instance needs no confirmation and sends none", async ({ page }) => {
+  await signIn(page, admin);
+  await patch(page, (json) => { json.visibility = "public"; });
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Who can read").selectOption("private");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  expect(sent[0]!.body).not.toHaveProperty("confirmOpen");
+});
+
+test("import needs the set's config.yml and sends it with the document files", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const button = page.getByRole("button", { name: "Check and import" });
+  await expect(button).toBeDisabled();
+  await page.getByLabel("Files").setInputFiles([
+    { name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\nid: lpo\n") },
+    { name: "bylaws.md", mimeType: "text/markdown", buffer: Buffer.from("# Bylaws\nOne.\n") },
+  ]);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.getByRole("status")).toContainText("Set imported.");
+  expect(sent[0]!.path).toBe("/api/admin/import-set");
+  expect(sent[0]!.body).toEqual({ config: "v: 2\nid: lpo\n", files: { "bylaws.md": "# Bylaws\nOne.\n" } });
+});
+
+test("restore is guarded by an explicit tick and by the file being a backup", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const restore = page.getByRole("button", { name: "Restore", exact: true });
+  await expect(restore).toBeDisabled();
+  await page.getByLabel("Restore from a backup").setInputFiles({ name: "not.json", mimeType: "application/json", buffer: Buffer.from("nonsense") });
+  await page.getByLabel(/replaces the whole instance/).check();
+  await restore.click();
+  await expect(page.getByRole("alert")).toContainText("not a backup");
+  expect(sent).toHaveLength(0);
+  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1 })) });
+  await restore.click();
+  await expect(page.getByRole("status")).toContainText("Restored.");
+  expect(sent[0]!.path).toBe("/api/admin/restore");
+  expect(sent[0]!.body).toEqual({ format: "librecanon-backup", v: 1 });
+});
+
+test("export downloads the backup file and says where to keep it", async ({ page }) => {
+  await signIn(page, admin);
+  await page.route("**/api/admin/export", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ format: "librecanon-backup", v: 1 }) }));
+  await page.goto("/#/lpo/admin");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^librecanon-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  await expect(page.getByRole("status")).toContainText("outside Cloudflare");
+});
+
+test("the settings form shows what the record says after a save, so an old value is never saved back", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Organization name").fill("Typed but not the record");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  // The mock Worker changed nothing, so the record still has no organization name: the form follows the record.
+  await expect(page.getByLabel("Organization name")).toHaveValue("");
+});
+
+test("a backup file cannot confirm opening the instance on the admin's behalf", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, confirmOpen: true })) });
+  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).not.toHaveProperty("confirmOpen");
 });

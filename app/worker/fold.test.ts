@@ -1,7 +1,7 @@
 // POST /api/proposal/<n>/fold (SPEC §5, Fold in): the chair folds an adopted amendment into its parent proposal as a new 'fold' revision, never into adopted text.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "./hash";
+import { sha256Hex as sha } from "../src/core/hash";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";

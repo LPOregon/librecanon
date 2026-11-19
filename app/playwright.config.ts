@@ -4,6 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 // `npm run build` first), so specs run with no network and no GitHub calls.
 export default defineConfig({
   testDir: "./e2e",
+  testIgnore: "**/backend/**", // the real-Worker suite has its own config: `npm run e2e:backend`
   fullyParallel: true,
   reporter: "list",
   use: { baseURL: "http://127.0.0.1:4173", trace: "retain-on-failure" },

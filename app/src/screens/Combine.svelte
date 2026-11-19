@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
-  import { accessChanged, getAccess } from "../core/access";
+  import { tick } from "svelte";
   import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
   import { mergedLines, splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { fillBlanks, groupHunks, type RedlineMode } from "../core/redline";
   import { closeSelection, dropWithdrawn, isWithdrawn, type Selection, withdrawnNoteFor } from "../core/select";
+  import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { selection, snapshot } from "../core/state";
   import { hashFor } from "../core/route";
-  import type { Proposal, SetSnap } from "../core/snapshot";
+  import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
@@ -19,13 +19,13 @@
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
 
-  const quoteDoc = (set: SetSnap, quote: string) => {
+  const quoteDoc = (set: SetSnapshot, quote: string) => {
     const first = quote.trim().split("\n")[0] ?? "";
     return set.documents.find((d) => first !== "" && d.base.text.includes(first));
   };
 
   const behindOf = (p: { behind?: { onto: string; result: "rebased" | "conflict" | "empty" } } | undefined) => p?.behind;
-  const docTitle = (set: SetSnap, docId: string): string =>
+  const docTitle = (set: SetSnapshot, docId: string): string =>
     set.config.documents.find((d) => d.id === docId)?.title ?? docId;
 
   const PRINT_CSS = `@media print {
@@ -39,13 +39,13 @@
     { value: "changes-only", label: "Changes only" },
   ];
 
-  let { set, sel, onSignIn, resume, onResumeDone }: { set: SetSnap; sel: Selection; onSignIn: (docId: string, quote: string) => void; resume: { docId: string; quote: string } | null; onResumeDone: () => void } = $props();
+  let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
   const cur = $derived($selection);
   let mode = $state<RedlineMode>("redline");
   let notice = $state(false);
   let withdrawnNote = $state<string[]>([]);
-  let edit = $state<EditOpen | null>(untrack(() => resume ? { quote: resume.quote } : null));
-  let editDocId = $state<string | undefined>(untrack(() => resume?.docId));
+  let edit = $state<EditOpen | null>(null);
+  let editDocId = $state<string | undefined>(undefined);
   let sheetOpen = $state(false);
   let railQuery = $state("");
   let current = $state(-1); // index of the change the reader is at; -1 before the first
@@ -347,7 +347,7 @@
   </svg>
 {/snippet}
 
-{#snippet railRow(p: Proposal)}
+{#snippet railRow(p: SnapProposal)}
   {@const w = isWithdrawn(p)}
   {@const b = behindOf(p)}
   <li class="row is-compact" class:is-withdrawn={w}>
@@ -591,16 +591,15 @@
 
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
-  <EditPopover enabled={$snapshot?.access === "personal-token"} signedIn={($accessChanged, getAccess(set.id) !== null)} onPropose={(quote, docId) => { const id = docId ?? quoteDoc(set, quote)?.id ?? set.documents[0]!.id; if (getAccess(set.id)) { editDocId = id; edit = { quote }; } else onSignIn(id, quote); }} />
+  <EditPopover enabled={!$session || mayPropose($session, set.id)} signedIn={!!$session} onPropose={(quote, docId) => { if (!$session) { void ensureWorkerSession(); return; } editDocId = docId ?? quoteDoc(set, quote)?.id ?? set.documents[0]!.id; edit = { quote }; }} />
   {#if edit}
     {@const first = set.documents.find((d) => d.id === editDocId) ?? set.documents[0]!}
     <Editor
       {set}
       docId={first.id}
       baseText={first.base.text}
-      baseSha={first.base.sha}
       open={edit}
-      onClose={() => { edit = null; onResumeDone(); }}
+      onClose={() => { edit = null; }}
     />
   {/if}
   <h1 class="visually-hidden">Combined text</h1>

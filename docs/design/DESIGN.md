@@ -252,11 +252,12 @@ phone (< 48rem)
 - **Failure**: an `.empty` block in the screen area: a serif sentence saying what happened in
   plain words, one line of what to do, a quiet Retry button. Offline and rate-limit states use
   the same block. Never a bare paragraph, never a blank screen.
-- **Freshness:** label the shared snapshot's age separately from local writes. A read-back change
-  awaiting deployment has quiet `.meta` text, “Saved; awaiting shared update”. A confirmed save
-  whose read-back failed says “Saved, but the display could not be refreshed” and offers Refresh,
-  not another submission. A write with unknown outcome says it could not be confirmed.
-  Do not imply other readers' open pages have refreshed. No polling is added.
+- **Freshness:** a write is followed by reading the snapshot again, which the Worker answers
+  read-after-write, so there is no "awaiting update" state. A save that was accepted but whose
+  re-read failed says “Saved, but the page could not refresh. Reload to see it.”, never another
+  submission. A write with unknown outcome says it could not be confirmed, turns every action off,
+  and offers “Check the record”; only after the record has been read again are actions offered
+  once more. Do not imply other readers' open pages have refreshed. No polling is added.
 - **Set picker** (`#/` with several sets): the display title “Choose a body of rules”, then
   one large row per set: name in `--t-title`, a line of counts (documents, open proposals).
 

@@ -5,7 +5,7 @@ import { deriveState, type StatusConfig } from "../src/core/deriveState";
 import { isSafeName } from "../src/core/members";
 import { inputProblems } from "../src/core/merge/blank-lines";
 import { splitlines } from "../src/core/merge/merge";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, MAX_TEXT, PROPOSAL_ID, parseBlanks, type Draft } from "./propose";
 import { LINE_BREAKS, byteLength, isObj, oneLine } from "./writeKit";
 

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import type { D1 } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { addComment, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";

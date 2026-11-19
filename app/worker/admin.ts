@@ -7,7 +7,7 @@ import { validateSetConfig } from "../src/core/setConfig";
 import { inputProblems } from "../src/core/merge/blank-lines";
 import { splitlines } from "../src/core/merge/merge";
 import type { D1 } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
 import { planSeed } from "./seed";
 import { revisionRow } from "./propose";

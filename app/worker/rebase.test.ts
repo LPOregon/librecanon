@@ -1,7 +1,7 @@
 // POST /api/proposal/<n>/rebase (SPEC §5, Keeping proposals current): Update appends a 'rebase' revision written on the current base.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
-import { sha256Hex as sha } from "./hash";
+import { sha256Hex as sha } from "../src/core/hash";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";

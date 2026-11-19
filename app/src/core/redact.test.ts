@@ -1,7 +1,7 @@
 // Redaction (SPEC §15, Visibility): every structured name becomes "Committee member"; prose is left alone.
 import { describe, expect, it } from "vitest";
 import { ANONYMOUS, redactEdition, redactSnapshot } from "./redact";
-import type { EditionDoc, SnapProposal, SnapshotD1 } from "./snapshotD1";
+import type { EditionDoc, SnapProposal, Snapshot } from "./snapshot";
 
 /** Every place a person's name can sit, each with a unique sentinel the output must never contain. */
 const NAMES = ["S-author", "S-status-by", "S-roll-voter", "S-consider-by", "S-state-by", "S-comment-by", "S-signer-1", "S-signer-2", "S-edition-by", "S-frozen-author", "S-frozen-status-by", "S-frozen-signer", "S-frozen-consider-by", "S-frozen-roll"] as const;
@@ -19,9 +19,9 @@ const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
   updatedAt: "2026-11-14", ...over,
 });
 
-const snapshot = (): SnapshotD1 => ({
+const snapshot = (): Snapshot => ({
   v: 2, revision: 5, generatedAt: "2026-11-17T00:00:00Z", visibility: "redacted", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true,
-  sets: [{ id: "lpo", config: { v: 2, id: "lpo", name: "LPO", short: "lpo", cycle: "2027" }, documents: [{ id: "bylaws", base: { sha: "x", text: "# T\n" } }], proposals: [proposal()],
+  sets: [{ id: "lpo", config: { v: 2, id: "lpo", name: "LPO", short: "lpo", cycle: "2027", statuses: [], template: [], documents: [] }, documents: [{ id: "bylaws", base: { sha: "x", text: "# T\n" } }], proposals: [proposal()],
     editions: [{ slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by" }] }],
 });
 

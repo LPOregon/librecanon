@@ -1,63 +1,59 @@
-// Shared e2e helpers: GitHub API mock + join flow. Selectors stay
-// role/text-based so these specs survive a framework change.
-import { expect, type Page } from "@playwright/test";
+// Shared e2e helpers: a signed-in session and a recording Worker, both mocked at the network. The app is served by `vite preview`
+// (no Worker), so `/api/snapshot` and `/api/version` fall back to the static fixture and every write is answered here. Selectors stay
+// role/text-based so these specs survive a framework change. The real Worker + D1 is covered by backend.spec.ts.
+import type { Page, Route } from "@playwright/test";
 
-/** Canned GitHub API: repo perms and the write path (refs/contents/pulls). */
-export async function mockApi(page: Page) {
-  await page.route("https://api.github.com/**", async (route) => {
-    const req = route.request();
-    const url = req.url();
-    const method = req.method();
-    if (method === "GET" && /\/repos\/[^/]+\/[^/]+$/.test(url)) {
-      return route.fulfill({ json: { permissions: { push: true } } });
-    }
-    if (method === "GET" && url.includes("/git/refs/heads/")) {
-      return route.fulfill({ json: { object: { sha: "abc123" } } });
-    }
-    if (method === "GET" && url.includes("/contents/")) {
-      return route.fulfill({ json: { sha: "def456" } });
-    }
-    if (method === "POST" && url.endsWith("/git/refs")) {
-      return route.fulfill({ status: 201, json: {} });
-    }
-    if (method === "PUT" && url.includes("/contents/")) {
-      return route.fulfill({ json: { content: { sha: "ghi789" } } });
-    }
-    if (method === "POST" && url.endsWith("/pulls")) {
-      return route.fulfill({ status: 201, json: { number: 99 } });
-    }
-    return route.fulfill({ json: {} });
-  });
+export type Sent = { url: string; path: string; method: string; body: Record<string, any> };
+
+type Who = { name?: string; admin?: boolean; roles?: Record<string, string>; email?: string };
+
+/** Sign in as someone (Access + the roster, mocked). Call before `page.goto`: the session loads when the app starts. */
+export async function signIn(page: Page, who: Who = {}) {
+  const { name = "E2E Member", admin = false, roles = { lpo: "chair" }, email = "e2e@example.org" } = who;
+  await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
+  await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles } }));
 }
 
-/** Join the committee through the UI (API mocked). */
-export async function join(page: Page) {
-  await page.goto("/#/lpo/join");
-  await page.getByLabel("Your name", { exact: true }).fill("E2E Member");
-  await page.getByLabel("Personal access token", { exact: true }).fill("ghp_e2e_token");
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Join" }).click();
-  // Success navigates to the set; the stored session shows on the Join page.
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
-  await page.goto("/#/lpo/join");
-  await expect(page.getByText("Joined as E2E Member")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Leave" })).toBeVisible();
+/** Signed in at Access but not on the list: `/api/session` says 403. */
+export async function signInUnlisted(page: Page, email = "stranger@example.org") {
+  await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
+  await page.route("**/api/session", (route) => route.fulfill({ status: 403, json: { error: "not-on-list" } }));
+}
+
+/**
+ * Answer every write the app makes and record it. `answers` overrides a path (a string or a RegExp) with a status and a body, once or always.
+ * The default is the Worker's success shape, `201 { ok, id, number, revision, dataVersion }`.
+ */
+export async function mockWrites(page: Page, answers: Array<{ path: string | RegExp; status?: number; json?: unknown; times?: number }> = []) {
+  const sent: Sent[] = [];
+  const left = answers.map((a) => ({ ...a, left: a.times ?? Infinity }));
+  await page.route("**/api/**", async (route: Route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (req.method() !== "POST") return route.fallback();
+    sent.push({ url: req.url(), path, method: req.method(), body: req.postDataJSON() ?? {} });
+    const hit = left.find((a) => a.left > 0 && (typeof a.path === "string" ? a.path === path : a.path.test(path)));
+    if (hit) {
+      hit.left -= 1;
+      return route.fulfill({ status: hit.status ?? 201, json: hit.json ?? { ok: true } });
+    }
+    return route.fulfill({ status: 201, json: { ok: true, id: "A", number: 99, revision: 1, dataVersion: 2 } });
+  });
+  return sent;
 }
 
 /** Rewrite the snapshot in flight; `fn` receives the whole parsed snapshot. */
 export async function patch(page: Page, fn: (json: any) => void) {
   await page.route("**/data/snapshot.json", async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
-    fn(json);
-    await route.fulfill({ response: res, json });
+    try {
+      const res = await route.fetch();
+      const json = await res.json();
+      fn(json);
+      await route.fulfill({ response: res, json });
+    } catch {
+      // The page closed while this read was in flight (a refresh after the last step of a test): nothing is waiting for it.
+    }
   });
 }
 export const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
 export const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);
-
-/** Seed an existing personal-token session for tests of editor presentation. */
-export async function existingSession(page: Page, set = "lpo") {
-  await page.goto("/#/");
-  await page.evaluate((id) => localStorage.setItem(`librecanon/access/${id}`, JSON.stringify({ mode: "personal-token", name: "Member", token: "test" })), set);
-}

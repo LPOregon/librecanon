@@ -84,13 +84,14 @@ fixtures/<set>/                 <doc>/<id>.md (each proposal's full text of each
 tools/bylaws2md.py              PDF text -> Markdown importer (pdftotext -layout input)
 tools/check_seed.py             seed validator + reference merge; regenerates fixtures
 tools/test_merge.py             self-check of the reference merge on cases the seed does not reach
-tools/build_snapshot_local.py   builds static data/snapshot.json from seeds (offline/demo/tests)
+tools/build_snapshot_local.py   Python reference build of the seed sets (the oracle the TS import is tested against)
+app/worker/fixture.gen.ts       writes the static data/snapshot.json fixture through the real Worker (offline/demo/tests)
 tools/test_config.py            self-check of set configuration validation
 tools/test_redact.py            self-check of authorship redaction (§15, Visibility)
 tools/verify_import.py          (to build) word-sequence check of an import against its PDF text
 app/                            the Vite + Svelte 5 app; `src/core/` is framework-free (CLAUDE.md)
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
-app/e2e/                        Playwright end-to-end tests
+app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
 app/worker/schema.sql           the Cloudflare D1 SQLite schema (eleven STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
@@ -1163,9 +1164,9 @@ There is no second mode and no member path around the Worker.
   `redacted` instances `GET /api/snapshot`, `GET /api/editions/*` and `GET /api/version` are open
   (not gated by Cloudflare Access, §15) and snapshot/edition reads are edge-cached (§7), since there
   is nothing to protect. Static `data/snapshot.json` and `data/version.json` files exist only for
-  offline, demo and published-archive builds — never for live private data. The Worker serves `/data/*` only to a signed-in member
-  on every instance, whatever its visibility: those files are fixture and demo data, never the instance's own
-  (that is `/api/snapshot`), and a static file is never redacted.
+  offline, demo and test builds (`npm run snapshot` writes them through the real Worker) and are never part of a deployed
+  site: the deploy workflow does not run that step, and the Worker answers `404` to anything under `/data/*` (it is in `run_worker_first`), so a copy left in `dist/` by a local build is never served. A static file is never redacted,
+  so it must never hold live private data.
 - **Sign-in.** A member signs in through Cloudflare Access with a code emailed to them; no
   password and no other account. The Worker validates the Access token on every protected API request
   (signature against the team's published keys, a fixed algorithm, the application's audience

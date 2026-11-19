@@ -1,18 +1,16 @@
 <script lang="ts">
   import Markdown from "../Markdown.svelte";
-  import { applyProposalReadback, getCommentForm, hasUndisplayedConfirmedComment, isCommentAwaitingShared, recordConfirmedComment, refreshSharedSnapshot, snapshot, type CommentFormState } from "../core/state";
-  import { accessChanged, discardOn401, getAccess } from "../core/access";
-  import { canFold, foldIn, postComment, setStatus, withdrawPr } from "../core/api";
+  import { ensureFresh, refusalText, send, WriteUncertain, type Outcome } from "../core/client";
+  import { getCommentForm, refreshSnapshot, snapshot, type CommentFormState } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
-  import { ensureFresh } from "../core/edit/save";
-  import { ensureWorkerSession, session } from "../core/session";
-  import { fetchWorkerProposal, postWorkerComment, WorkerWriteUncertain } from "../core/worker";
+  import { effectiveText, ownParent } from "../core/edit/draft";
+  import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { fmtDate } from "../core/format";
-  import { mergedLines, mergeEdits, splitlines } from "../core/merge/merge";
+  import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
-  import { displayName, type Person, type SetSnap, type StatusEntry } from "../core/snapshot";
+  import type { SetSnapshot, StateEvent, StatusEntry } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
@@ -22,16 +20,14 @@
   import Toast from "../Toast.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
 
-  let { set, id }: { set: SetSnap; id: string } = $props();
+  let { set, id }: { set: SetSnapshot; id: string } = $props();
 
   const p = $derived(set.proposals.find((q) => q.id === id));
   let picks = $state<Record<string, string>>({});
   let edit = $state<{ docId: string; mode: "amend" | "edit" } | null>(null);
-  // Worker comment draft and receipt outcome for the viewed proposal. The
-  // store lives in core/state.ts (memory-only, keyed by proposal number) so
-  // it survives this screen's remount on every proposal navigation and never
-  // leaks one proposal's state onto another. This effect only restores on
-  // navigation; typing writes the store from oninput, never from rendering.
+  // The comment draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so they survive this
+  // screen's remount on every proposal navigation and never leak onto another proposal. This effect only restores on navigation;
+  // typing writes the store from oninput, never from rendering.
   let commentBody = $state("");
   let commentMode: CommentFormState["mode"] = $state("idle");
   $effect(() => {
@@ -49,10 +45,14 @@
   let stYes = $state("");
   let stNo = $state("");
   let stAbs = $state("");
+  let relNote = $state("");
   let busy = $state(false);
+  // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
+  let uncertain = $state(false);
   let error = $state<string | null>(null);
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
+  let releaseOpen = $state(false);
   let toaster: { show: (text: string) => void } | undefined = $state();
 
   const labelById = $derived.by(() => {
@@ -74,11 +74,20 @@
   const children = $derived(p ? set.proposals.filter((q) => q.parentId === p.id) : []);
   const unpicked = $derived(p ? Object.entries(p.blanks).filter(([name]) => !(name in picks)) : []);
   const kind = $derived(p ? (p.parentId ? "amendment" : "proposal") : "proposal");
-  const eligible = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind)));
+  const eligible = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind) && (!s.roles || (role !== undefined && s.roles.includes(role)))));
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
-  const joined = $derived(($accessChanged, $snapshot?.access === "personal-token" && getAccess(set.id) !== null));
-  const workerJoined = $derived($snapshot?.access === "worker" && Object.hasOwn($session?.roles ?? {}, set.id));
+  // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
+  const role = $derived($session?.roles[set.id]);
+  const inCommittee = $derived(role !== undefined);
+  const isChair = $derived(role === "chair");
+  // Names are not unique, and a redacted instance shows every author as "Committee member": this only decides what to offer. The Worker
+  // checks authorship by fingerprint and refuses the rest, so on a redacted instance anyone who may propose is offered it.
+  const redacted = $derived($snapshot?.visibility === "redacted");
+  const isAuthor = $derived(!!p && proposing && (redacted || $session?.name === p.author));
+  const parentBehind = $derived(p ? ownParent(set, p)?.behind !== undefined : false);
+  const proposing = $derived(mayPropose($session, set.id));
+  const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
   const statusId = $derived(stId ?? p?.status);
 
   /** Location line: same expressions as the Proposals row, for this one proposal. */
@@ -88,31 +97,32 @@
   const proc = $derived(docs[0] ? procedureFor(set, docs[0].def.id, docs[0].touched) : { label: "" });
 
   type Action = { label: string; run: () => void; primary?: boolean; danger?: boolean };
+  const focusComment = () => {
+    commentField?.scrollIntoView({ block: "center" });
+    commentField?.focus({ preventScroll: true });
+  };
+  const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
   const actions = $derived.by((): Action[] => {
-    if (workerJoined && p) return [{ label: "Comment", primary: true, run: () => { commentField?.scrollIntoView({ block: "center" }); commentField?.focus({ preventScroll: true }); } }];
-    if (!joined || !p) return [];
+    if (!inCommittee || !p) return [];
     const proposal = p;
-    const list: Action[] = [
-      {
-        label: "Comment",
-        primary: true,
-        run: () => {
-          commentField?.scrollIntoView({ block: "center" });
-          commentField?.focus({ preventScroll: true });
-        },
-      },
-      { label: "Amend", run: () => (edit = { docId: docs[0]?.def.id ?? set.documents[0]!.id, mode: "amend" }) },
-      { label: "Edit", run: () => (edit = { docId: docs[0]?.def.id ?? set.documents[0]!.id, mode: "edit" }) },
-      { label: "Set status", run: () => (statusOpen = true) },
-    ];
-    if (proposal.parentId && canFold(set.config.statuses, proposal.status) && proposal.state === "open") {
-      list.push({
-        label: `Fold into #${proposal.parentId}`,
-        run: () => void write(`Folded into #${proposal.parentId}.`, ({ headers }) => foldIn({ number: proposal.number, headers })),
-      });
+    const open = proposal.state === "open";
+    const first = docs[0]?.def.id ?? set.documents[0]!.id;
+    const list: Action[] = [{ label: "Comment", primary: true, run: focusComment }];
+    if (proposing && open) list.push({ label: "Amend", run: () => (edit = { docId: first, mode: "amend" }) });
+    if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", run: () => (edit = { docId: first, mode: "edit" }) });
+    if (proposing && open) list.push({ label: "Set status", run: () => (statusOpen = true) });
+    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
+    if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", run: () => (releaseOpen = true) });
+    // A child cannot be updated while its parent is behind: the parent comes first (SPEC §5).
+    if ((isAuthor || isChair) && open && !proposal.locked && proposal.behind?.result === "rebased" && !parentBehind) {
+      list.push({ label: "Update to the current text", run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) });
     }
-    if (proposal.state === "open") {
-      list.push({ label: "Withdraw", danger: true, run: () => (withdrawOpen = true) });
+    if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
+      list.push({ label: `Fold into #${proposal.parentId}`, run: () => void act(`Folded into #${proposal.parentId}.`, () => send(`/api/proposal/${proposal.number}/fold`, { set: set.id, expectedRev: proposal.revision })) });
+    }
+    if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", danger: true, run: () => (withdrawOpen = true) });
+    if ((isAuthor || isChair) && proposal.state === "withdrawn") {
+      list.push({ label: "Restore", run: () => void act("Restored.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "restore", expectedRev: proposal.revision })) });
     }
     return list;
   });
@@ -121,125 +131,135 @@
 
   const histMeta = (s: StatusEntry): string[] => {
     const out: string[] = [];
-    if (s.by) out.push(displayName(s.by));
+    if (s.by) out.push(s.by);
     if (s.date) out.push(fmtDate(s.date));
     if (s.ballot) out.push(`ballot ${s.ballot}`);
     return out;
   };
+  const STATE_WORDS: Record<StateEvent["event"], string> = { withdraw: "Withdrawn", restore: "Restored", fold: "Folded into its parent", "cycle-closed": "Closed with the cycle" };
 
-  /** Every write: Join gate + stale-tab guard; 401 discards credentials. True on success. */
-  const write = async (label: string, fn: (ctx: { headers: Record<string, string>; name: string }) => Promise<void>) => {
+  /**
+   * Every write: the stale-tab guard, the request, then the snapshot read again (it is read-after-write consistent). A refusal keeps
+   * whatever the person typed and says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
+   */
+  const act = async (label: string, request: () => Promise<Outcome>): Promise<boolean> => {
     error = null;
     busy = true;
     try {
       await ensureFresh();
-      const access = getAccess(set.id);
-      if (!access) throw new Error("Join first.");
-      await fn({ headers: { authorization: `Bearer ${access.token()}` }, name: access.name() });
+      const out = await request();
+      if (!out.ok) {
+        error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
+        if (out.refusal.error === "signed-out") session.set(null);
+        return false;
+      }
+      try {
+        await refreshSnapshot();
+      } catch {
+        error = "Saved, but the page could not refresh. Reload to see it.";
+      }
       toaster?.show(label);
       return true;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Save failed.";
-      if (/401/.test(msg)) discardOn401(set.id, 401);
-      error = msg;
+      if (e instanceof WriteUncertain) uncertain = true;
+      error = e instanceof Error ? e.message : "Save failed.";
       return false;
     } finally {
       busy = false;
     }
   };
 
-  const submitStatus = (proposal: { number: number; labels: string[] }) => {
-    statusOpen = false;
-    void write("Status recorded.", ({ headers, name }) => {
-      const tally =
-        stYes.trim() !== "" || stNo.trim() !== "" || stAbs.trim() !== ""
-          ? { yes: Number(stYes) || 0, no: Number(stNo) || 0, abstain: Number(stAbs) || 0 }
-          : undefined;
-      return setStatus({
-        number: proposal.number,
-        status: statusId!,
-        record: {
-          ...(stDate.trim() ? { date: stDate.trim() } : {}),
-          by: name,
-          ...(stNote.trim() ? { note: stNote.trim() } : {}),
-          ...(tally ? { tally } : {}),
-          ...(stBallot.trim() ? { ballot: stBallot.trim() } : {}),
-        },
-        existingLabels: proposal.labels,
-        headers,
-      });
-    });
-  };
-
-  async function submitWorkerComment(number: number) {
+  const checkRecord = async () => {
     busy = true;
     try {
-      await ensureFresh();
-    } catch (e) {
-      error = e instanceof Error ? e.message : "Couldn't check the current version.";
-      busy = false;
-      return;
-    }
-    let url: string;
-    const form = getCommentForm(set.id, number);
-    try {
-      url = await postWorkerComment(set.id, number, commentBody.trim());
-    } catch (e) {
-      if (e instanceof TypeError || e instanceof WorkerWriteUncertain) {
-        form.mode = "uncertain";
-        commentMode = "uncertain";
-      } else error = e instanceof Error ? e.message : "Comment failed.";
-      busy = false;
-      return;
-    }
-    recordConfirmedComment(set.id, number, url);
-    try {
-      const proj = await fetchWorkerProposal(number);
-      form.mode = applyProposalReadback(proj) && proj.proposal.comments.some((c) => c.url === url) ? "awaiting" : "unrefreshed";
+      await refreshSnapshot();
+      uncertain = false;
+      error = null;
     } catch {
-      form.mode = "unrefreshed";
+      error = "Couldn't read the record. Try again.";
     } finally {
       busy = false;
     }
-    commentMode = form.mode;
-    if (form.mode === "awaiting") {
-      form.body = "";
-      commentBody = "";
+  };
+
+  const submitStatus = (proposal: { number: number; revision: number }) => {
+    statusOpen = false;
+    const tally =
+      stYes.trim() !== "" || stNo.trim() !== "" || stAbs.trim() !== ""
+        ? { yes: Number(stYes) || 0, no: Number(stNo) || 0, abstain: Number(stAbs) || 0 }
+        : undefined;
+    // A decision binds the revision on screen; an ordinary status carries none (SPEC §5).
+    void act("Status recorded.", () =>
+      send("/api/status", {
+        set: set.id,
+        number: proposal.number,
+        event: "status",
+        status: statusId!,
+        ...(statusDef(statusId!)?.decided === true && { expectedRev: proposal.revision }),
+        ...(stDate.trim() && { date: stDate.trim() }),
+        ...(stNote.trim() && { note: stNote.trim() }),
+        ...(stBallot.trim() && { ballot: stBallot.trim() }),
+        ...(tally && { tally }),
+      }),
+    );
+  };
+
+  const submitRelease = (proposal: { number: number }) => {
+    releaseOpen = false;
+    void act("Returned to drafting.", () => send("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", note: relNote.trim() }));
+  };
+
+  async function submitComment(number: number) {
+    const form = getCommentForm(set.id, number);
+    error = null;
+    busy = true;
+    form.mode = commentMode = "sending";
+    try {
+      await ensureFresh();
+      const out = await send("/api/comment", { set: set.id, number, body: commentBody.trim() });
+      if (!out.ok) {
+        error = refusalText(out.refusal);
+        if (out.refusal.error === "signed-out") session.set(null);
+        form.mode = commentMode = "idle"; // refused, so nothing was saved: the draft stays
+        return;
+      }
+      form.body = commentBody = "";
+      form.mode = commentMode = "idle";
+      try {
+        await refreshSnapshot();
+      } catch {
+        error = "Saved, but the page could not refresh. Reload to see it.";
+      }
+    } catch (e) {
+      if (e instanceof WriteUncertain) form.mode = commentMode = "uncertain";
+      else {
+        form.mode = commentMode = "idle";
+        error = e instanceof Error ? e.message : "Comment failed.";
+      }
+    } finally {
+      busy = false;
     }
   }
 
-  async function refreshComments(number: number) {
-    const form = getCommentForm(set.id, number);
+  async function refreshAfterUncertain(number: number) {
     busy = true;
     try {
-      try {
-        applyProposalReadback(await fetchWorkerProposal(number));
-      } catch {
-        // Fall through to the shared snapshot below.
-      }
-      await refreshSharedSnapshot();
+      await refreshSnapshot();
+      // A send whose result was unknown is never resolved by matching text: the person reads the record and decides.
+      const form = getCommentForm(set.id, number);
+      form.mode = commentMode = "idle";
     } catch {
-      error = "Couldn't refresh the shared record.";
+      error = "Couldn't refresh the record.";
+    } finally {
       busy = false;
-      return;
     }
-    busy = false;
-    if (form.mode === "uncertain") {
-      // A missing receipt cannot be resolved by matching comment text.
-    } else if (!isCommentAwaitingShared(set.id, number)) {
-      form.body = "";
-      commentBody = "";
-      form.mode = "idle";
-    } else {
-      const current = snapshot.get()?.sets.find((s) => s.id === set.id)?.proposals.find((q) => q.number === number);
-      if (current && !hasUndisplayedConfirmedComment(set.id, current)) {
-        form.body = "";
-        commentBody = "";
-        form.mode = "awaiting";
-      }
-    }
-    commentMode = form.mode;
   }
+
+  /** The paragraph an edit of this proposal starts from: its first changed wording in the document, else the end of the text. */
+  const quoteOf = (docId: string): string => {
+    const first = p?.edits[docId]?.[0];
+    return first ? first[2].join("\n") : "";
+  };
 </script>
 
 {#if !p}
@@ -258,7 +278,7 @@
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
       <p class="meta">
         <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} withdrawn={withdrawn} />
-        <span>·&nbsp;{proposal.proposer ?? displayName(proposal.author)}</span>
+        <span>·&nbsp;{proposal.author}</span>
         {#if touchedText}<span>·&nbsp;{touchedText}</span>{/if}
         {#if proc.label}<span class="pair">·&nbsp;<ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} /></span>{/if}
         {#if proposal.parentId}
@@ -273,6 +293,7 @@
       </p>
     </div>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
+    {#if uncertain}<p><button type="button" class="btn" disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
     <div class="proposal">
       <div>
         {#each proposal.body as s (s.heading)}
@@ -349,7 +370,7 @@
             {#each proposal.comments as c, i (i)}
               <article class="comment">
                 <header>
-                  <span class="name">{displayName(c.by)}</span>
+                  <span class="name">{c.by}</span>
                   <time datetime={c.createdAt}>{fmtDate(c.createdAt)}</time>
                 </header>
                 {#if c.quote}
@@ -361,17 +382,11 @@
               </article>
             {/each}
           {/if}
-          {#if !joined && !workerJoined}
-            {#if $snapshot?.access === "worker"}
-              {#if $session?.name}
-                <p class="meta">You are not on this committee's list; ask the chair</p>
-              {:else}
-                <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
-              {/if}
+          {#if !inCommittee}
+            {#if $session}
+              <p class="meta">You are not on this committee's list for this set; ask the chair.</p>
             {:else}
-              <p class="meta">
-                <a href={`#/${set.id}/join`}>Join</a> the committee to comment.
-              </p>
+              <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}
           {:else}
             <div>
@@ -388,36 +403,13 @@
                 ></textarea>
                 <span class="help">Comments are part of the permanent record.</span>
               </label>
-              <button
-                type="button"
-                class="btn"
-                disabled={busy || commentMode !== "idle" || !commentBody.trim()}
-                onclick={() =>
-                  workerJoined ? submitWorkerComment(proposal.number) : write("Comment posted.", ({ headers }) =>
-                    postComment({ number: proposal.number, body: commentBody.trim(), headers }),
-                  ).then((ok) => {
-                    if (ok) {
-                      commentBody = "";
-                      getCommentForm(set.id, proposal.number).body = "";
-                    }
-                  })}
-              >
+              <button type="button" class="btn" disabled={busy || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
                 Post comment
               </button>
-              {#if workerJoined}
-                <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
-                {#if commentMode === "awaiting"}
-                  <p class="meta">Saved; awaiting shared update</p>
-                  <button class="btn" type="button" disabled={busy} onclick={() => void refreshComments(proposal.number)}>Refresh shared record</button>
-                {/if}
-                {#if commentMode === "unrefreshed"}
-                  <p class="notice" role="alert">Saved, but the display could not be refreshed</p>
-                  <button class="btn" type="button" disabled={busy} onclick={() => void refreshComments(proposal.number)}>Refresh</button>
-                {/if}
-                {#if commentMode === "uncertain"}
-                  <p class="notice" role="alert">The result could not be confirmed. Refresh and check the record; contact an admin before trying again.</p>
-                  <button class="btn" type="button" disabled={busy} onclick={() => void refreshComments(proposal.number)}>Refresh</button>
-                {/if}
+              <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
+              {#if commentMode === "uncertain"}
+                <p class="notice" role="alert">The result could not be confirmed. Refresh and check the record before trying again.</p>
+                <button class="btn" type="button" disabled={busy} onclick={() => void refreshAfterUncertain(proposal.number)}>Refresh</button>
               {/if}
             </div>
           {/if}
@@ -425,21 +417,17 @@
       </div>
       <aside aria-label="Actions and history">
         <div class="actions">
-          {#if joined || workerJoined}
+          {#if inCommittee}
             {#each actions as a (a.label)}
-              <button type="button" class="btn" class:is-primary={a.primary} class:is-danger={a.danger} disabled={busy} onclick={a.run}>
+              <button type="button" class="btn" class:is-primary={a.primary} class:is-danger={a.danger} disabled={busy || uncertain} onclick={a.run}>
                 {a.label}
               </button>
             {/each}
-          {:else if $snapshot?.access === "worker"}
-            {#if !$session?.name}
-              <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
-            {/if}
-          {:else}
-            <a class="btn" href={`#/${set.id}/join`}>Join to take part</a>
+          {:else if !$session}
+            <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
           {/if}
         </div>
-        {#if withdrawn}<p class="meta">Withdrawn (closed without merge).</p>{/if}
+        {#if withdrawn}<p class="meta">Withdrawn.</p>{/if}
         {#if proposal.statusHistory.length > 0}
           <span class="label">History</span>
           <ol class="timeline">
@@ -453,12 +441,24 @@
             {/each}
           </ol>
         {/if}
+        {#if proposal.stateHistory.length > 0}
+          <span class="label">Changes of state</span>
+          <ol class="timeline">
+            {#each proposal.stateHistory as e, i (i)}
+              <li>
+                <strong>{STATE_WORDS[e.event]}</strong><br />
+                <span class="meta">{e.by} · {fmtDate(e.date)}</span>
+                {#if e.note}<br /><span class="meta">{e.note}</span>{/if}
+              </li>
+            {/each}
+          </ol>
+        {/if}
       </aside>
     </div>
     <div class="tray action-bar">
-      {#if joined || workerJoined}
+      {#if inCommittee}
         {#if primary}
-          <button type="button" class="btn is-primary" disabled={busy} onclick={primary.run}>{primary.label}</button>
+          <button type="button" class="btn is-primary" disabled={busy || uncertain} onclick={primary.run}>{primary.label}</button>
         {/if}
         {#if rest.length > 0}
           <button type="button" class="btn is-plain is-icon" popovertarget="proposal-actions" aria-label="More actions">
@@ -466,18 +466,12 @@
           </button>
           <Popover id="proposal-actions">
             {#each rest as a (a.label)}
-              <button type="button" popovertarget="proposal-actions" popovertargetaction="hide" disabled={busy} onclick={a.run}>
-                {a.label}
-              </button>
+              <button type="button" popovertarget="proposal-actions" popovertargetaction="hide" disabled={busy || uncertain} onclick={a.run}>{a.label}</button>
             {/each}
           </Popover>
         {/if}
-      {:else if $snapshot?.access === "worker"}
-        {#if !$session?.name}
-          <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
-        {/if}
-      {:else}
-        <a class="btn" href={`#/${set.id}/join`}>Join to take part</a>
+      {:else if !$session}
+        <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
       {/if}
     </div>
     <Sheet bind:open={statusOpen} title="Set status" footer={statusFooter}>
@@ -527,29 +521,31 @@
         disabled={busy}
         onclick={() => {
           withdrawOpen = false;
-          void write("Withdrawn.", ({ headers }) => withdrawPr({ number: proposal.number, headers }));
+          void act("Withdrawn.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "withdraw", expectedRev: proposal.revision }));
         }}
       >
         Withdraw #{proposal.id}
       </button>
     {/snippet}
+    <Sheet bind:open={releaseOpen} title="Return #{proposal.id} to drafting?" footer={releaseFooter}>
+      <p>Its wording can change again. Record the committee's permission.</p>
+      <label class="field">
+        Committee's permission <input class="input" value={relNote} oninput={(e) => (relNote = e.currentTarget.value)} placeholder="Consent of the committee" />
+      </label>
+    </Sheet>
+    {#snippet releaseFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (releaseOpen = false)}>Cancel</button>
+      <button type="button" class="btn" disabled={busy || !relNote.trim()} onclick={() => submitRelease(proposal)}>Return to drafting</button>
+    {/snippet}
     {#if edit}
-      {@const d =
-        docs.find((x) => x.def.id === edit!.docId) ?? {
-          def: set.documents.find((x) => x.id === edit!.docId)!,
-          base: splitlines(set.documents.find((x) => x.id === edit!.docId)!.base.text),
-          result: mergeEdits(splitlines(set.documents.find((x) => x.id === edit!.docId)!.base.text), []),
-        }}
-      {@const merged = mergedLines(d.base, d.result) ?? d.base}
-      {@const open: EditOpen = { quote: "" }}
+      {@const docId = edit!.docId}
+      {@const open: EditOpen = { quote: edit!.mode === "edit" ? quoteOf(docId) : "" }}
       <Editor
         {set}
-        docId={d.def.id}
-        baseText={merged.join("\n") + "\n"}
-        baseSha=""
+        {docId}
+        baseText={effectiveText(set, proposal, docId)}
         parent={edit!.mode === "amend" ? proposal : undefined}
         proposal={edit!.mode === "edit" ? proposal : undefined}
-        prNumber={proposal.number}
         {open}
         onClose={() => (edit = null)}
       />

@@ -1,6 +1,6 @@
 <script lang="ts">
   let { onto, result, short = false }: { onto: string; result: "rebased" | "conflict" | "empty"; short?: boolean } = $props();
-  const where = $derived(onto === "main" ? "current main" : `#${onto}`);
+  const where = $derived(onto === "adopted" ? "the adopted text" : `#${onto}`);
   const text = $derived(
     result === "rebased"
       ? `Shown rebased onto ${where}. Update to make this permanent.`
@@ -10,7 +10,7 @@
 
 <!-- Rows pass `short`: one chip, the sentence as its title. Warn only when attention is needed (DESIGN §3). -->
 {#if result === "empty"}
-  <span class="chip">Already in main</span>
+  <span class="chip">Already in the adopted text</span>
 {:else if short}
   <span class="chip is-warn" title={text}>{result === "conflict" ? "Behind: conflict" : "Behind"}</span>
 {:else}

@@ -5,7 +5,7 @@
   import { hashFor, parseHash } from "../core/route";
   import { selection } from "../core/state";
   import { isWithdrawn, visibleProposals } from "../core/select";
-  import type { Proposal, SetSnap } from "../core/snapshot";
+  import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
@@ -13,9 +13,9 @@
   import StatusChip from "../StatusChip.svelte";
 
   type TouchedDoc = { docId: string; touched: Touched[] };
-  type RowItem = { p: Proposal; child: boolean };
+  type RowItem = { p: SnapProposal; child: boolean };
 
-  function touchedOf(set: SetSnap, linesByDoc: Map<string, string[]>, p: Proposal): TouchedDoc[] {
+  function touchedOf(set: SetSnapshot, linesByDoc: Map<string, string[]>, p: SnapProposal): TouchedDoc[] {
     const out: TouchedDoc[] = [];
     for (const doc of set.documents) {
       const edits = p.edits[doc.id] ?? [];
@@ -34,7 +34,7 @@
     return route.kind === "combine" ? route.sel.ids : [];
   }
 
-  let { set }: { set: SetSnap } = $props();
+  let { set }: { set: SetSnapshot } = $props();
 
   const linesByDoc = $derived.by(() => {
     const m = new Map<string, string[]>();
@@ -92,7 +92,7 @@
     for (const p of set.proposals) m.set(p.id, touchedOf(set, linesByDoc, p));
     return m;
   });
-  const keyOf = (p: Proposal): string => {
+  const keyOf = (p: SnapProposal): string => {
     const d = docsById.get(p.id)?.[0];
     return d?.touched[0]?.article ? `${d.docId}|${d.touched[0].article}` : "—";
   };
@@ -118,11 +118,11 @@
   });
 
   const needle = $derived(query.trim().replace(/^#/, "").toLowerCase());
-  const matches = (p: Proposal): boolean =>
+  const matches = (p: SnapProposal): boolean =>
     needle === "" ||
     p.id.toLowerCase().includes(needle) ||
     p.title.toLowerCase().includes(needle) ||
-    (p.proposer ?? "").toLowerCase().includes(needle);
+    p.author.toLowerCase().includes(needle);
   const shown = $derived(
     visibleProposals(set.proposals, filter).filter((p) => matches(p) && (section === "" || keyOf(p) === section)),
   );
@@ -130,7 +130,7 @@
 
   // An amendment nests under its parent only when the parent is shown; otherwise it is a top-level row.
   const childrenOf = $derived.by(() => {
-    const m = new Map<string, Proposal[]>();
+    const m = new Map<string, SnapProposal[]>();
     for (const p of shown) {
       if (!p.parentId || !shownIds.has(p.parentId)) continue;
       const list = m.get(p.parentId) ?? [];
@@ -143,7 +143,7 @@
   const groups = $derived.by(() => {
     const order: string[] = [];
     const members = new Map<string, RowItem[]>();
-    const walk = (p: Proposal, child: boolean, into: RowItem[]) => {
+    const walk = (p: SnapProposal, child: boolean, into: RowItem[]) => {
       into.push({ p, child });
       for (const c of childrenOf.get(p.id) ?? []) walk(c, true, into);
     };
@@ -163,7 +163,7 @@
   const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel: { ids, blanks: {} } }));
 </script>
 
-{#snippet row(p: Proposal, child: boolean)}
+{#snippet row(p: SnapProposal, child: boolean)}
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
@@ -175,7 +175,7 @@
   {@const nComments = p.comments.length}
   {@const commentWord = `${nComments} ${nComments === 1 ? "comment" : "comments"}`}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
-  {@const behindWord = !p.behind ? "" : p.behind.result === "empty" ? "already in main" : p.behind.result === "conflict" ? "behind: conflict" : "behind"}
+  {@const behindWord = !p.behind ? "" : p.behind.result === "empty" ? "already in the adopted text" : p.behind.result === "conflict" ? "behind: conflict" : "behind"}
   {@const words = [nComments > 0 ? commentWord : "", blanks.length > 0 ? blankWord : "", behindWord].filter(Boolean).join(", ")}
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn}>
     <label class="check-cell">
@@ -198,7 +198,7 @@
     {/if}
     <span class="meta">
       {#if location}<span class="item">{location}</span>{/if}
-      {#if p.proposer}<span class="item">{p.proposer}</span>{/if}
+      <span class="item">{p.author}</span>
       {#if p.parentId}
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
       {/if}

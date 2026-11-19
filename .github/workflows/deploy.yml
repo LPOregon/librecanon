@@ -1,14 +1,10 @@
-name: Snapshot, build, deploy
+name: Build and deploy
 
-# This workflow runs in the context of main and must never check out PR
-# code: everything comes through the API with GITHUB_TOKEN (SPEC §7).
+# Deploys main: every push goes to the sandbox, a manual run may choose production. Nothing here reads or writes proposals: the
+# records live in D1 behind the Worker (SPEC §10), so no pull-request or comment event starts a run.
 on:
   push:
     branches: [main]
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened, closed, labeled, unlabeled]
-  issue_comment:
-    types: [created]
   workflow_dispatch:
     inputs:
       target:
@@ -16,8 +12,6 @@ on:
         type: choice
         options: [sandbox, production]
         default: sandbox
-  repository_dispatch:
-    types: [snapshot]
 
 concurrency:
   group: deploy
@@ -31,23 +25,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # PR code never enters the build: always the base branch head.
           ref: main
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
-        with:
-          python-version: "3.12"
       - run: npm --prefix app ci
-      - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
       - name: Deploy site to Cloudflare
-        # pull_request_target hands secrets to fork PRs too, so this condition is the gate: only this
-        # repository's own events deploy. Nothing from the PR is ever checked out or run.
-        if: github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: app
         # The Worker bundle is built by wrangler, not Vite, so the engine version is defined here (SPEC §15): it keys the edge cache and /api/version.
         run: |

@@ -4,7 +4,7 @@
 // the check relied on; a write that lost a race looks again and rebases onto what is there now, or is refused with its reason.
 import { rebaseProposal } from "../src/core/compute";
 import type { D1 } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
 import { MAY, bump, commit, created, guard, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";

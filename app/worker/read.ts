@@ -1,9 +1,9 @@
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
-// (/api/whoami, /api/session, /api/login), and the one sign-in gate that also guards static data files. Everything here fails closed: no refusal says why beyond a short code, and
+// (/api/whoami, /api/session, /api/login), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type VersionInfo, type Visibility } from "../src/core/snapshotD1";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { assembleSnapshot } from "./snapshot";
 import { memberOf, type Member } from "./writeKit";

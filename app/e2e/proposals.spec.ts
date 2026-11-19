@@ -47,8 +47,8 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   await expect(row("4.2").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
   await expect(row("7").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
   await expect(row("6").locator(".chip.is-warn")).toHaveCount(0); // already in main needs no attention
-  await expect(row("6").locator(".chip", { hasText: "Already in main" })).toHaveCount(1);
-  await expect(row("6").locator(".chip", { hasText: "Already in main" })).not.toHaveAttribute("title");
+  await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).toHaveCount(1);
+  await expect(row("6").locator(".chip", { hasText: "Already in the adopted text" })).not.toHaveAttribute("title");
 });
 
 // Going straight from one set to another reuses the screen, so nothing may be computed once from `set`.
@@ -106,7 +106,7 @@ test("chips filter, count and clear", async ({ page }) => {
 
 test("withdrawn rows are listed only under Withdrawn and cannot be selected", async ({ page }) => {
   await patchLpo(page, (set) => {
-    Object.assign(set.proposals.find((p) => p.id === "9")!, { state: "closed", merged: false, labels: [] });
+    Object.assign(set.proposals.find((p) => p.id === "9")!, { state: "withdrawn" });
   });
   await page.goto("/#/lpo");
   await expect(page.locator('a[href="#/lpo/p/9"]')).toHaveCount(0);

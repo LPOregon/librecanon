@@ -1,7 +1,7 @@
 // GET /api/snapshot and GET /api/version on a private instance (SPEC §7, §10): every refusal fails closed.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
-import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshotD1";
+import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
 import type { D1, D1Statement } from "./d1";
 import { gate, handleRead, type ReadDeps } from "./read";
 import { addComment, addEdition, addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
@@ -548,7 +548,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
   });
 });
 
-describe("gate, which also guards static data files", () => {
+describe("gate", () => {
   it("lets anyone through where the instance is open for that path", async () => {
     await setVisibility("public");
     expect(await gate(get("/data/snapshot.json"), deps(), ["public"])).toMatchObject({ open: true, visibility: "public", dataVersion: 1 });

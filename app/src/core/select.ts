@@ -1,19 +1,17 @@
-import type { Proposal } from "./snapshot";
+import type { SnapProposal } from "./snapshot";
 
 export type Selection = { ids: string[]; order?: [string, string]; blanks: Record<string, Record<string, string>>; present?: boolean };
 
-// Route helpers (Route, parseHash, hashFor, joinSet) live in ./route.ts.
+// Route helpers (Route, parseHash, hashFor) live in ./route.ts.
 
-// SPEC.md §5 strict reading: closed without merge is withdrawn, except
-// `cycle-closed` (past cycle's view) and merged PRs (folded amendments,
-// certified packages — never withdrawn). Overrides the status label for
-// display and selection.
-export function isWithdrawn(p: Proposal): boolean {
-  return p.state === "closed" && !p.merged && !p.labels.includes("cycle-closed");
+// SPEC.md §5: only a withdrawn proposal is withdrawn. A folded amendment and one closed with its cycle are `state: "closed"`, never
+// withdrawn. Overrides the status label for display and selection.
+export function isWithdrawn(p: SnapProposal): boolean {
+  return p.state === "withdrawn";
 }
 
 /** Proposals list filter: withdrawn appears only under Withdrawn. */
-export function visibleProposals(proposals: Proposal[], filter: string): Proposal[] {
+export function visibleProposals(proposals: SnapProposal[], filter: string): SnapProposal[] {
   if (filter === "all") return proposals.filter((p) => !isWithdrawn(p));
   if (filter === "withdrawn") return proposals.filter(isWithdrawn);
   return proposals.filter((p) => p.status === filter && !isWithdrawn(p));
@@ -21,7 +19,7 @@ export function visibleProposals(proposals: Proposal[], filter: string): Proposa
 
 /** Combine selection: withdrawn cannot be selected; the caller notices `dropped`. */
 export function dropWithdrawn(
-  byId: Map<string, Proposal>,
+  byId: Map<string, SnapProposal>,
   ids: string[],
 ): { ids: string[]; dropped: string[] } {
   const dropped = ids.filter((id) => {
@@ -32,7 +30,7 @@ export function dropWithdrawn(
 }
 // SPEC.md §6: a selected child pulls in its ancestors; an ancestor selected
 // alongside its own descendant is redundant, so only the child stays.
-export function closeSelection(byId: Map<string, Proposal>, ids: string[]): string[] {
+export function closeSelection(byId: Map<string, SnapProposal>, ids: string[]): string[] {
   const ordered: string[] = [];
   const seen = new Set<string>();
   const emitWithAncestors = (id: string) => {

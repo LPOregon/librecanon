@@ -1,178 +1,240 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { load } from "js-yaml";
-  import {
-    blankLineErrors,
-    checkFindOnce,
-    commitViaPr,
-    cycleSlug,
-    duplicateCycleSlugs,
-    importDocument,
-    paceSeedBranch,
-    refPath,
-    seedBranchesToCreate,
-    unknownKeys,
-    validateStatuses,
-  } from "../core/admin";
-  import { apiFetch } from "../core/api";
-  import { newBranchFor } from "../core/edit/split";
-  import { b64ToUtf8, defaultStatusId, ensureFresh, prBodyFor, slugify, utf8ToB64 } from "../core/edit/save";
-  import type { SetSnap } from "../core/snapshot";
+  import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
+  import { ensureFresh, refusalText, send, WriteUncertain, type Outcome } from "../core/client";
+  import { ensureWorkerSession, session } from "../core/session";
+  import { refreshSnapshot, snapshot } from "../core/state";
+  import type { SetSnapshot } from "../core/snapshot";
 
-  const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "branch_prefix", "cycle", "convention", "documents", "statuses", "template"];
+  const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "cycle", "convention", "report_order", "minority_report", "documents", "statuses", "template", "committee_rules"];
+  const VISIBILITY = ["private", "redacted", "public"] as const;
+  const rank = (v: string) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
 
-  type SeedEdit = { doc?: string; find: string; replace: string };
-  type SeedProposal = { id: string; title: string; parent?: string; edits: SeedEdit[]; justification?: string };
+  let { set }: { set: SetSnapshot } = $props();
 
-  let { set }: { set: SetSnap } = $props();
+  const snap = $derived($snapshot);
+  const isAdmin = $derived($session?.admin === true);
+  const isChair = $derived($session?.roles[set.id] === "chair");
 
-  let token = $state("");
   let busy = $state(false);
+  // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
+  let uncertain = $state(false);
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
-  let action = $state<"Import" | "Seed">("Import");
-  let importText = $state("");
-  let importDoc = $state(untrack(() => set.config.documents[0]?.id ?? ""));
-  let seedYaml = $state("");
-  let seedReport = $state<string[] | null>(null);
+  let problems = $state<string[]>([]);
+  let area = $state("");
 
-  const run = async (label: "Import" | "Seed", fn: () => Promise<string>) => {
-    action = label;
+  /**
+   * Every action: the stale-tab guard, the request, the snapshot read again. A refusal says why and lists what the Worker listed; an
+   * answer that cannot be known is never repeated for the person. Returns the Worker's answer when it accepted the request.
+   */
+  const run = async (where: string, label: string, request: () => Promise<Outcome>): Promise<Record<string, unknown> | null> => {
+    area = where;
     error = null;
     notice = null;
-    if (!token.trim()) {
-      error = "Enter the admin personal token first.";
-      return;
-    }
+    problems = [];
     busy = true;
     try {
-      notice = await fn();
+      await ensureFresh();
+      const out = await request();
+      if (!out.ok) {
+        error = refusalText(out.refusal);
+        problems = out.refusal.problems ?? [];
+        if (out.refusal.error === "signed-out") session.set(null);
+        return null;
+      }
+      notice = label;
+      try {
+        await refreshSnapshot();
+        // The form shows what the record says now: a restore or a save must not leave old values to be saved back over it.
+        if (where === "settings" || where === "backup") fillSettings();
+      } catch {
+        notice = `${label} The page could not refresh: reload to see it.`;
+      }
+      return out.data;
     } catch (e) {
-      error = `${label} failed: ${e instanceof Error ? e.message : String(e)}`;
+      if (e instanceof WriteUncertain) uncertain = true;
+      error = e instanceof Error ? e.message : "That failed.";
+      return null;
     } finally {
       busy = false;
     }
   };
 
-  const prefix = $derived(`${set.id}/`);
-  const docOf = (id: string) => set.config.documents.find((d) => d.id === id);
-
-  const authed = async (t: string): Promise<Record<string, string>> => ({ authorization: `Bearer ${t}` });
-  const refExists = async (branch: string, headers: Record<string, string>): Promise<boolean> => {
-    const res = await apiFetch(refPath(branch), { headers });
-    return res.ok;
-  };
-  const fetchTextAt = async (path: string, ref: string, headers: Record<string, string>): Promise<string> => {
-    const res = await apiFetch(`/contents/${path}?ref=${encodeURIComponent(ref)}`, { headers });
-    if (!res.ok) throw new Error(`read ${path}@${ref} failed with ${res.status}`);
-    const data = (await res.json()) as { content?: string };
-    return b64ToUtf8((data.content ?? "").replace(/\n/g, ""));
-  };
-  const applyEdits = (base: string, edits: SeedEdit[]): string => {
-    let s = base;
-    for (const e of edits) s = s.replace(e.find, e.replace);
-    return s;
+  const checkRecord = async () => {
+    busy = true;
+    try {
+      await refreshSnapshot();
+      fillSettings();
+      uncertain = false;
+      error = null;
+    } catch {
+      error = "Couldn't read the record. Try again.";
+    } finally {
+      busy = false;
+    }
   };
 
-  const importDocText = () =>
-    run("Import", async () => {
-      if (importText.startsWith("%PDF")) throw new Error("PDF import is v2: paste text or upload .md/.txt.");
-      const doc = docOf(importDoc);
-      if (!doc) throw new Error(`unknown document ${importDoc}`);
-      const r = importDocument(importText);
-      if (r.errors.length > 0) throw new Error(r.errors.join("; "));
-      const n = await commitViaPr({
-        token: token.trim(),
-        branch: `admin/import-${doc.id}`,
-        files: [{ path: `texts/${set.id}/${doc.file}`, text: r.text, message: `Import ${doc.id}` }],
-        pr: { title: `Import ${doc.title}`, body: `Word-count check: pasted ${r.sourceWords}, built ${r.builtWords}.` },
-      });
-      return `Import PR #${n} opened (${r.builtWords} words).`;
-    });
+  // People (SPEC §10): a person is named by email, which the Worker fingerprints and drops. Nothing here remembers an address.
+  let email = $state("");
+  let name = $state("");
+  let role = $state<"member" | "alternate" | "nonvoting" | "chair">("member");
+  let makeAdmin = $state(false);
+  const roles = $derived(isAdmin ? (["chair", "member", "alternate", "nonvoting"] as const) : (["member", "alternate", "nonvoting"] as const));
+  const people = (action: string, body: Record<string, unknown>, label: string) => run("people", label, () => send("/api/members", { action, ...body }));
+  const signInNote = (data: Record<string, unknown> | null): string => {
+    const s = data?.["signIn"] as { failed?: string; held?: number } | undefined;
+    if (s?.failed) return ` The sign-in list could not be updated (${s.failed}); run "Check sign-in list".`;
+    if (s?.held) return ` ${s.held} sign-in address(es) are held until an admin confirms the tidy.`;
+    return "";
+  };
+  const addPerson = async () => {
+    const data = await people("add", { email, name: name.trim(), set: set.id, role, ...(isAdmin && makeAdmin && { admin: true }) }, "Added.");
+    if (data) {
+      notice = `Added.${signInNote(data)}`;
+      email = name = "";
+      makeAdmin = false;
+    }
+  };
+  const removePerson = async (whole: boolean) => {
+    const data = await people("remove", { email, ...(!whole && { set: set.id }) }, whole ? "Removed from every set." : "Removed from this set.");
+    if (data) {
+      notice = `${notice}${signInNote(data)}`;
+      email = "";
+    }
+  };
+  const changeRole = async () => {
+    const data = await people("set-role", { email, set: set.id, role }, "Role changed.");
+    if (data) email = "";
+  };
+  const setAdmin = async (admin: boolean) => {
+    const data = await people("set-admin", { email, admin }, admin ? "Made an admin." : "No longer an admin.");
+    if (data) email = "";
+  };
+  let confirmTidy = $state(false);
+  const tidy = async () => {
+    const data = await people("tidy", { confirm: confirmTidy }, "Sign-in list checked.");
+    const s = data?.["signIn"] as { tidied?: number; held?: number } | undefined;
+    if (data) notice = `Sign-in list checked: ${s?.tidied ?? 0} address(es) removed${s?.held ? `; ${s.held} held, tick the box and check again to remove them` : ""}.`;
+  };
 
-  const seed = () =>
-    run("Seed", async () => {
-      const parsed = load(seedYaml) as { proposals?: SeedProposal[] };
-      const proposals = parsed.proposals ?? [];
-      if (proposals.length === 0) throw new Error("no proposals in seed YAML");
-      await ensureFresh();
-      const headers = await authed(token.trim());
-      const problems: string[] = [];
-      const baseTexts = new Map<string, string>();
-      for (const d of set.config.documents) {
-        baseTexts.set(d.id, await fetchTextAt(`texts/${set.id}/${d.file}`, "main", headers));
-      }
-      const byId = new Map(set.proposals.map((p) => [p.id, p]));
-      for (const p of proposals) {
-        const docId = p.edits[0]?.doc ?? set.config.documents[0]!.id;
-        let base = baseTexts.get(docId) ?? "";
-        if (p.parent) {
-          const parent = byId.get(p.parent);
-          if (!parent?.headRef) problems.push(`#${p.id}: unknown parent #${p.parent}`);
-          else base = await fetchTextAt(`texts/${set.id}/${docOf(docId)!.file}`, parent.headRef, headers);
-        }
-        for (const e of p.edits) {
-          const err = checkFindOnce(base, e.find);
-          if (err) problems.push(`#${p.id}: ${err}`);
-          else base = base.replace(e.find, e.replace);
-        }
-        const blanks = blankLineErrors(base.split("\n"));
-        if (blanks.length > 0) problems.push(`#${p.id}: ${blanks.join("; ")}`);
-      }
-      if (problems.length > 0) {
-        seedReport = problems;
-        throw new Error(`${problems.length} seed problem(s), listed below`);
-      }
-      const branchOf = (p: SeedProposal): string => newBranchFor(set.id, prefix, p.id, slugify(p.title));
-      const existing = new Set<string>();
-      for (const p of proposals) {
-        if (await refExists(branchOf(p), headers)) existing.add(p.id);
-      }
-      const created: string[] = [];
-      let branchIndex = 0;
-      for (const id of seedBranchesToCreate(proposals.map((p) => p.id), existing)) {
-        await paceSeedBranch(branchIndex++);
-        const p = proposals.find((q) => q.id === id)!;
-        const docId = p.edits[0]?.doc ?? set.config.documents[0]!.id;
-        const doc = docOf(docId)!;
-        let base = baseTexts.get(docId) ?? "";
-        let baseRef = "main";
-        if (p.parent) {
-          const parent = byId.get(p.parent)!;
-          base = await fetchTextAt(`texts/${set.id}/${doc.file}`, parent.headRef, headers);
-          baseRef = parent.headRef;
-        }
-        const text = applyEdits(base, p.edits);
-        const branch = branchOf(p);
-        await ensureFresh();
-        const head = (await (await apiFetch(refPath(baseRef), { headers })).json()) as { object: { sha: string } };
-        await apiFetch(`/git/refs`, { method: "POST", headers, body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: head.object.sha }) });
-        const put = await apiFetch(`/contents/texts/${set.id}/${doc.file}`, {
-          method: "PUT",
-          headers,
-          body: JSON.stringify({ message: `#${p.id} ${p.title}`, content: utf8ToB64(text), branch }),
-        });
-        if (!put.ok) throw new Error(`seed #${p.id}: write failed with ${put.status}`);
-        const amendment = p.parent !== undefined;
-        await apiFetch(`/pulls`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            title: `#${p.id} ${p.title}`,
-            head: branch,
-            base: baseRef,
-            body: prBodyFor(
-              { id: p.id, set: set.id, cycle: set.config.cycle, proposer: "Seed import" },
-              [{ heading: "Justification", text: p.justification ?? "" }],
-            ),
-            labels: [`status:${defaultStatusId(set.config.statuses, amendment)}`],
-          }),
-        });
-        created.push(`#${p.id}`);
-      }
-      const skipped = proposals.length - created.length;
-      return `Seeded ${created.join(", ") || "nothing"}${skipped > 0 ? ` (${skipped} skipped, branch exists)` : ""}.`;
-    });
+  // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
+  let visibility = $state<string>("private");
+  let confirmOpen = $state(false);
+  let easterEggs = $state(true);
+  let orgName = $state("");
+  let orgShort = $state("");
+  let orgUrl = $state("");
+  let brandTitle = $state("");
+  let brandAccent = $state("");
+  let brandLogo = $state("");
+  let minAllowed = $state(true);
+  let minSigners = $state("1");
+  let minBasis = $state("");
+  function fillSettings() {
+    const now = snapshot.get();
+    if (!now) return;
+    visibility = now.visibility;
+    confirmOpen = false;
+    easterEggs = now.easterEggs;
+    orgName = now.organization?.name ?? "";
+    orgShort = now.organization?.short ?? "";
+    orgUrl = now.organization?.url ?? "";
+    brandTitle = now.branding?.title ?? "";
+    brandAccent = now.branding?.accent ?? "";
+    brandLogo = now.branding?.logo ?? "";
+    minAllowed = now.minorityReport.allowed;
+    minSigners = String(now.minorityReport.minSigners);
+    minBasis = now.minorityReport.basis ?? "";
+  }
+  untrack(fillSettings);
+  const opening = $derived(!!snap && rank(visibility) > rank(snap.visibility));
+  const clean = <T extends Record<string, string>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, v.trim()]));
+  const saveSettings = () =>
+    run("settings", "Settings saved.", () =>
+      send("/api/admin/settings", {
+        visibility,
+        ...(opening && { confirmOpen }),
+        easterEggs,
+        organization: clean({ name: orgName, short: orgShort, url: orgUrl }),
+        branding: clean({ title: brandTitle, accent: brandAccent, logo: brandLogo }),
+        minorityReport: { allowed: minAllowed, minSigners: Number(minSigners) || 1, ...(minBasis.trim() && { basis: minBasis.trim() }) },
+      }),
+    );
+
+  // A set and its documents (SPEC §15): the set's config.yml and each document it lists, as the files themselves.
+  let files = $state<Record<string, string>>({});
+  const readFiles = async (list: FileList | null) => {
+    const next: Record<string, string> = {};
+    for (const f of list ?? []) next[f.name] = await f.text();
+    files = next;
+  };
+  const configName = $derived(Object.keys(files).find((n) => /^config\.ya?ml$/i.test(n)));
+  const importSet = () => {
+    if (!configName) {
+      area = "import";
+      error = "Choose the set's config.yml together with the document files it lists.";
+      return Promise.resolve(null);
+    }
+    const { [configName]: config, ...docs } = files;
+    return run("import", "Set imported.", () => send("/api/admin/import-set", { config, files: docs }));
+  };
+
+  let seedYaml = $state("");
+  const seedSet = async () => {
+    const data = await run("seed", "Seeded.", () => send("/api/admin/seed", { seed: seedYaml }));
+    if (data) {
+      const made = (data["proposals"] as unknown[] | undefined)?.length ?? 0;
+      const skipped = (data["skipped"] as unknown[] | undefined)?.length ?? 0;
+      notice = `Seeded ${made} proposal(s)${skipped ? `; ${skipped} already there` : ""}.`;
+      seedYaml = "";
+    }
+  };
+
+  // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
+  const exportBackup = async () => {
+    area = "backup";
+    error = null;
+    notice = null;
+    busy = true;
+    try {
+      const res = await fetch("/api/admin/export", { cache: "no-store" });
+      if (!res.ok || res.redirected || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `librecanon-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      notice = "Backup downloaded. Keep it somewhere private and outside Cloudflare.";
+    } catch (e) {
+      error = e instanceof Error ? e.message : "The backup could not be made.";
+    } finally {
+      busy = false;
+    }
+  };
+  let restoreFile = $state<File | null>(null);
+  let restoreSure = $state(false);
+  let restoreOpen = $state(false);
+  const restore = async () => {
+    let archive: Record<string, unknown>;
+    try {
+      archive = JSON.parse(await restoreFile!.text()) as Record<string, unknown>;
+      if (typeof archive !== "object" || archive === null || Array.isArray(archive)) throw new Error();
+    } catch {
+      area = "backup";
+      error = "That file is not a backup.";
+      return;
+    }
+    // The confirmation is the admin's tick, never a key the file itself carries.
+    const { confirmOpen: _fromFile, ...body } = archive;
+    const data = await run("backup", "Restored.", () => send("/api/admin/restore", { ...body, ...(restoreOpen && { confirmOpen: true }) }));
+    if (data) {
+      restoreFile = null;
+      restoreSure = false;
+      restoreOpen = false;
+    }
+  };
 
   const config = $derived(set.config);
   const statusCheck = $derived(validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
@@ -180,76 +242,122 @@
   const dupes = $derived(duplicateCycleSlugs([config.cycle]));
 </script>
 
+{#snippet report(where: string)}
+  {#if area === where && error}<p role="alert">{error}</p>{/if}
+  {#if area === where && notice}<p role="status">{notice}</p>{/if}
+  {#if area === where && problems.length}<ul>{#each problems as m, i (i)}<li>{m}</li>{/each}</ul>{/if}
+{/snippet}
+
 <main class="admin">
-  <h1>Admin — {config.name}</h1>
-  <section>
-    <h2>Admin token</h2>
-    <label class="field">
-      Personal token (memory only, never stored)
-      <input type="password" value={token} oninput={(e) => (token = e.currentTarget.value)} autocomplete="off" />
-    </label>
-  </section>
-  <section>
-    <h2>Import one document</h2>
-    <label class="field">
-      Document
-      <select value={importDoc} oninput={(e) => (importDoc = e.currentTarget.value)}>
-        {#each config.documents as d (d.id)}
-          <option value={d.id}>{d.title}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="field">
-      Pasted text or .md/.txt file (PDF is v2 and refused)
-      <textarea value={importText} oninput={(e) => (importText = e.currentTarget.value)} rows={8}></textarea>
-    </label>
-    <label class="field">Upload .md or .txt file
-    <input
-      type="file"
-      accept=".md,.txt,.pdf"
-      onchange={(e) => {
-        const f = e.currentTarget.files?.[0];
-        if (!f) return;
-        if (f.name.toLowerCase().endsWith(".pdf") || f.type === "application/pdf") {
-          action = "Import";
-          notice = null;
-          error = "PDF import is v2: paste text or upload .md/.txt.";
-          return;
-        }
-        void f.text().then((t) => (importText = t));
-      }}
-    />
-    </label>
-    <div>
-      <button class="btn" disabled={busy} onclick={() => void importDocText()}>Check + commit via PR</button>
-    </div>
-    {#if action === "Import" && error}<p role="alert">{error}</p>{/if}
-    {#if action === "Import" && notice}<p role="status">{notice}</p>{/if}
-  </section>
-  <section>
-    <h2>Seed</h2>
-    <label class="field">
-      Seed YAML
-      <textarea value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)} rows={8}></textarea>
-    </label>
-    <div>
-      <button class="btn" disabled={busy} onclick={() => void seed()}>Check + seed via PRs</button>
-    </div>
-    {#if action === "Seed" && error}<p role="alert">{error}</p>{/if}
-    {#if action === "Seed" && notice}<p role="status">{notice}</p>{/if}
-    {#if seedReport}
-      <ul>
-        {#each seedReport as r, i (i)}
-          <li>{r}</li>
-        {/each}
-      </ul>
-    {/if}
-  </section>
+  <h1>Admin</h1>
+  {#if uncertain}
+    <p role="alert">The last change may or may not have been saved. <button type="button" class="btn" disabled={busy} onclick={() => void checkRecord()}>Check the record</button> before trying again.</p>
+  {/if}
+  {#if !$session}
+    <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
+  {/if}
+
+  {#if isAdmin || isChair}
+    <section>
+      <h2>People</h2>
+      <p class="help">Name a person by email. The address is used once to find them and is never stored. Added and removed people follow on the sign-in list.</p>
+      <div class="fields">
+        <label class="field">Email <input class="input" type="email" autocomplete="off" value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
+        <label class="field">Name (for a new person) <input class="input" value={name} oninput={(e) => (name = e.currentTarget.value)} /></label>
+        <label class="field">Role in {set.config.name}
+          <select class="input" value={role} onchange={(e) => (role = e.currentTarget.value as typeof role)}>
+            {#each roles as r (r)}<option value={r}>{r}</option>{/each}
+          </select>
+        </label>
+        {#if isAdmin}<label class="field"><span><input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin (when adding)</span></label>{/if}
+      </div>
+      <div class="actions">
+        <button class="btn" disabled={busy || uncertain || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add</button>
+        <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void changeRole()}>Change role</button>
+        <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void removePerson(false)}>Remove from this set</button>
+        {#if isAdmin}
+          <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void removePerson(true)}>Remove entirely</button>
+          <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void setAdmin(true)}>Make admin</button>
+          <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void setAdmin(false)}>Remove admin</button>
+        {/if}
+      </div>
+      {#if isAdmin}
+        <div class="actions">
+          <button class="btn is-plain" disabled={busy || uncertain} onclick={() => void tidy()}>Check sign-in list</button>
+          <label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>
+        </div>
+      {/if}
+      {@render report("people")}
+    </section>
+  {/if}
+
+  {#if isAdmin}
+    <section>
+      <h2>Instance settings</h2>
+      <div class="fields">
+        <label class="field">Who can read
+          <select class="input" value={visibility} onchange={(e) => (visibility = e.currentTarget.value as typeof visibility)}>
+            {#each VISIBILITY as v (v)}<option value={v}>{v}</option>{/each}
+          </select>
+        </label>
+        {#if opening}
+          <label class="field"><span><input type="checkbox" checked={confirmOpen} onchange={(e) => (confirmOpen = e.currentTarget.checked)} /> I understand that opening this instance cannot be taken back: copies and caches may keep what was public.</span></label>
+        {/if}
+        <label class="field"><span><input type="checkbox" checked={easterEggs} onchange={(e) => (easterEggs = e.currentTarget.checked)} /> Small surprises in the interface</span></label>
+        <label class="field">Organization name <input class="input" value={orgName} oninput={(e) => (orgName = e.currentTarget.value)} /></label>
+        <label class="field">Short name <input class="input" value={orgShort} oninput={(e) => (orgShort = e.currentTarget.value)} /></label>
+        <label class="field">Website <input class="input" value={orgUrl} oninput={(e) => (orgUrl = e.currentTarget.value)} placeholder="https://" /></label>
+        <label class="field">Site title <input class="input" value={brandTitle} oninput={(e) => (brandTitle = e.currentTarget.value)} /></label>
+        <label class="field">Accent colour <input class="input" value={brandAccent} oninput={(e) => (brandAccent = e.currentTarget.value)} placeholder="#fed000" /></label>
+        <label class="field">Logo (a path on this site) <input class="input" value={brandLogo} oninput={(e) => (brandLogo = e.currentTarget.value)} placeholder="/logo.svg" /></label>
+        <label class="field"><span><input type="checkbox" checked={minAllowed} onchange={(e) => (minAllowed = e.currentTarget.checked)} /> Minority reports allowed</span></label>
+        <label class="field">Signers needed <input class="input" inputmode="numeric" size={3} value={minSigners} oninput={(e) => (minSigners = e.currentTarget.value)} /></label>
+        <label class="field">Basis (where the rule comes from) <input class="input" value={minBasis} oninput={(e) => (minBasis = e.currentTarget.value)} /></label>
+      </div>
+      <div class="actions"><button class="btn" disabled={busy || uncertain || (opening && !confirmOpen)} onclick={() => void saveSettings()}>Save settings</button></div>
+      {@render report("settings")}
+    </section>
+
+    <section>
+      <h2>Import a set</h2>
+      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. A set that exists is replaced; the old text stays for rebasing.</p>
+      <div class="fields">
+        <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
+      </div>
+      <div class="actions"><button class="btn" disabled={busy || uncertain || !configName} onclick={() => void importSet()}>Check and import</button></div>
+      {@render report("import")}
+    </section>
+
+    <section>
+      <h2>Seed proposals</h2>
+      <div class="fields">
+        <label class="field">Seed file (YAML)
+          <textarea class="input" rows={8} value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)}></textarea>
+        </label>
+        <label class="field">…or choose a file <input class="input" type="file" accept=".yml,.yaml" onchange={(e) => void e.currentTarget.files?.[0]?.text().then((t) => (seedYaml = t))} /></label>
+      </div>
+      <div class="actions"><button class="btn" disabled={busy || uncertain || !seedYaml.trim()} onclick={() => void seedSet()}>Check and seed</button></div>
+      {@render report("seed")}
+    </section>
+
+    <section>
+      <h2>Backup</h2>
+      <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key.</p>
+      <div class="actions"><button class="btn" disabled={busy || uncertain} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
+      <div class="fields">
+        <label class="field">Restore from a backup <input class="input" type="file" accept=".json,application/json" onchange={(e) => (restoreFile = e.currentTarget.files?.[0] ?? null)} /></label>
+        <label class="field"><span><input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand this replaces the whole instance's record with the file's.</span></label>
+        <label class="field"><span><input type="checkbox" checked={restoreOpen} onchange={(e) => (restoreOpen = e.currentTarget.checked)} /> If the backup is more open than now, I confirm opening it.</span></label>
+      </div>
+      <div class="actions"><button class="btn is-danger" disabled={busy || uncertain || !restoreFile || !restoreSure} onclick={() => void restore()}>Restore</button></div>
+      {@render report("backup")}
+    </section>
+  {/if}
+
   <section>
     <h2>Configuration check</h2>
-    <p>cycle_slug: {cycleSlug(config.cycle)}</p>
-    {#each statusCheck.errors as e, i (i)}
-      <p role="alert">{e}</p>
+    {#each statusCheck.errors as m, i (i)}
+      <p role="alert">{m}</p>
     {/each}
     {#each statusCheck.warnings as w, i (i)}
       <p>{w}</p>
@@ -269,4 +377,5 @@
   section { margin-top: var(--s-7); }
   section h2 { margin-bottom: var(--s-5); }
   section .field, section > div { margin-top: var(--s-4); max-width: 40rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
 </style>

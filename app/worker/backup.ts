@@ -6,10 +6,10 @@ import { deriveState, type EventKind, type StatusConfig } from "../src/core/deri
 import { branding, minorityRule, organization } from "../src/core/instanceSettings";
 import { isSafeName } from "../src/core/members";
 import { validateSetConfig } from "../src/core/setConfig";
-import { BACKUP_FORMAT_V } from "../src/core/snapshotD1";
+import { BACKUP_FORMAT_V } from "../src/core/snapshot";
 import { adminGuard, lost, problems } from "./admin";
 import type { D1Statement } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
 import { byteLength, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";

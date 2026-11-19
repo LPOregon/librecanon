@@ -1,12 +1,15 @@
 import { expect, test } from "@playwright/test";
-import { existingSession, join, mockApi } from "./helpers";
+import { mockWrites, patch, proposal, signIn } from "./helpers";
+
+/** The seeded proposals were written by this name, so signing in as them makes the person their author. */
+const AUTHOR = "Seed import";
+const CHAIR = { name: AUTHOR, roles: { lpo: "chair" } };
+const MEMBER = { name: "Member", roles: { lpo: "member" } };
 
 test("amend and save", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
-  const requests: Array<{ url: string; method: string; body: any }> = [];
-  page.on("request", req => { if (req.url().startsWith("https://api.github.com/")) requests.push({ url: req.url(), method: req.method(), body: req.postDataJSON() }); });
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await expect(dialog).toBeVisible();
@@ -14,21 +17,23 @@ test("amend and save", async ({ page }) => {
   const para = editor.getByLabel("Your wording");
   await para.fill(`${await para.inputValue()}\nAdditional sentence for e2e.`);
   await expect(dialog.getByText("Additional sentence for e2e.")).toBeVisible();
+  await dialog.getByLabel("Justification").fill("Because the committee asked.");
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
-  await expect(editor).toBeHidden();
-  const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo"));
-  const parent = snap.proposals.find((p: any) => p.id === "4.2");
-  const pr = requests.find(r => r.method === "POST" && r.url.endsWith("/pulls"))!;
-  expect(pr.body.base).toBe(parent.headRef);
-  expect(pr.body.head).toContain("lpo/p/4.2.a1-");
-  const put = requests.find(r => r.method === "PUT" && r.url.includes("/contents/"))!;
-  expect(put.url).toContain(`/contents/${snap.config.documents[0].file}`);
-  expect(put.body.branch).toBe(pr.body.head);
-  expect(Buffer.from(put.body.content, "base64").toString("utf8")).toContain("Additional sentence for e2e.");
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe("/api/propose");
+  expect(sent[0]!.body).toMatchObject({ set: "lpo", parent: 9, sections: [{ heading: "Justification", text: "Because the committee asked." }] });
+  const [change] = sent[0]!.body["changes"];
+  expect(change.doc).toBe("bylaws");
+  expect(change.baseSha).toMatch(/^[0-9a-f]{64}$/);
+  expect(change.text).toContain("Additional sentence for e2e.");
+  // The Worker allocated the id; the page goes to the new proposal.
+  await expect(page).toHaveURL(/#\/lpo\/p\/A$/);
+  // No branch, id or file path: the Worker allocates the id and owns the record.
+  expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "parent", "sections", "set", "title"]);
 });
 
 test("required advisory navigates within the editor without changing route", async ({ page }) => {
-    await existingSession(page);
+    await signIn(page, MEMBER);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -43,8 +48,8 @@ test("required advisory navigates within the editor without changing route", asy
 
 for (const dismissal of ["Close", "Cancel", "Escape"]) {
   test(`${dismissal} closes editor and allows reopening`, async ({ page }) => {
-    await mockApi(page);
-    await join(page);
+    await mockWrites(page);
+    await signIn(page, CHAIR);
     await page.goto("/#/lpo/p/4.2");
     const opener = page.getByRole("button", { name: "Amend", exact: true }).first();
     await opener.click();
@@ -60,78 +65,74 @@ for (const dismissal of ["Close", "Cancel", "Escape"]) {
 }
 
 test("failed amendment preserves draft and displays error", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
-  await page.route("https://api.github.com/**/git/refs", route => route.fulfill({ status: 500, json: { message: "Write failed" } }));
+  await mockWrites(page, [{ path: "/api/propose", status: 409, json: { error: "stale-base" } }]);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await dialog.getByLabel("Your wording").fill("Draft wording that must survive failure.");
   await dialog.getByLabel("Title").fill("Draft title");
+  await dialog.getByLabel("Justification").fill("Kept too.");
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
-  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toContainText("text this was written on has changed");
   await expect(dialog.getByLabel("Your wording")).toHaveValue("Draft wording that must survive failure.");
   await expect(dialog.getByLabel("Title")).toHaveValue("Draft title");
+  await expect(dialog.getByLabel("Justification")).toHaveValue("Kept too.");
 });
 
-test("edit conflict reloads upstream text and retains draft", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
-  await page.route("https://api.github.com/**/contents/**", async route => {
-    if (route.request().method() === "PUT") return route.fulfill({ status: 409, json: {} });
-    return route.fulfill({ json: { content: btoa("Fresh upstream wording.") } });
-  });
+test("a stale edit says someone changed it and retains the draft, including after a reload", async ({ page }) => {
+  await mockWrites(page, [{ path: /\/edit$/, status: 409, json: { error: "stale-revision" } }]);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").fill("My retained draft.");
+  await dialog.getByLabel("Justification").fill("Why.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("409");
+  await expect(dialog.getByRole("alert")).toContainText("Someone changed this since you opened it");
   await expect(dialog.getByLabel("Your wording")).toHaveValue("My retained draft.");
-  await expect(dialog.getByRole("region", { name: "Upstream change" })).toContainText("Fresh upstream wording.");
+  await page.reload();
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  await expect(page.getByRole("dialog", { name: "Edit #4.2" }).getByLabel("Your wording")).toHaveValue("My retained draft.");
 });
 
-test("401 during edit discards access and preserves draft", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
-  await page.route("https://api.github.com/**/contents/**", route => route.fulfill({ status: 401, json: { message: "Unauthorized" } }));
+test("a 401 during edit signs the person out and preserves the draft", async ({ page }) => {
+  await mockWrites(page, [{ path: /\/edit$/, status: 401, json: { error: "expired" } }]);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").fill("My retained draft.");
+  await dialog.getByLabel("Justification").fill("Why.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("401");
+  await expect(dialog.getByRole("alert")).toContainText("signed out");
   await expect(dialog.getByLabel("Your wording")).toHaveValue("My retained draft.");
   await expect(dialog.getByRole("button", { name: "Save edit" })).toBeDisabled();
-  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await page.goto("/#/lpo/join");
-  await expect(page.getByLabel("Personal access token")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
-test("edit comment posts to its proposal and validates empty comment", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
-  await page.goto("/#/lpo/p/4.2");
+test("edit sends the revision it was opened on, and keeps the proposal's parent-less shape, blanks and alternatives", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/lpo/p/4.0");
+  const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo"));
+  const p = snap.proposals.find((q: any) => q.id === "4.0");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  const comment = dialog.getByLabel("Comment");
-  await dialog.getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(comment).toHaveAttribute("aria-invalid", "true");
-  await expect(dialog.locator(`#${await comment.getAttribute("aria-describedby")}`)).toContainText("Write the comment first.");
-  await comment.fill("A retained comment.");
-  const request = page.waitForRequest(req => req.method() === "POST" && /\/issues\/\d+\/comments$/.test(req.url()));
-  await dialog.getByRole("button", { name: "Comment", exact: true }).click();
-  const posted = await request;
-  const number = await page.evaluate(async () => (await (await fetch('/data/snapshot.json')).json()).sets.find((s: any) => s.id === 'lpo').proposals.find((p: any) => p.id === '4.2').number);
-  expect(posted.url()).toContain(`/issues/${number}/comments`);
-  expect(posted.postDataJSON()).toEqual({ body: "A retained comment.\n" });
-  await expect(dialog).toBeHidden();
+  const dialog = page.getByRole("dialog", { name: "Edit #4.0" });
+  await dialog.getByLabel("Your wording").fill("Edited wording.");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe(`/api/proposal/${p.number}/edit`);
+  expect(sent[0]!.body).toMatchObject({ set: "lpo", expectedRev: p.revision, title: p.title, alternatives: p.alternatives });
+  if (Object.keys(p.blanks).length) expect(sent[0]!.body["blanks"]).toEqual(p.blanks);
+  else expect(sent[0]!.body).not.toHaveProperty("blanks");
+  expect(sent[0]!.body).not.toHaveProperty("parent");
+  expect(sent[0]!.body["sections"]).toEqual(p.body.map((b: any) => ({ heading: b.heading, text: b.text.trim() })));
 });
 
 test("unchanged proposal is rejected without closing", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -141,41 +142,38 @@ test("unchanged proposal is rejected without closing", async ({ page }) => {
   await expect(dialog).toBeVisible();
 });
 
-test("edit writes changed text to the proposal branch", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+test("edit writes the whole changed text of the document, on the base it was written on", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
-  const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo"));
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  await dialog.getByLabel("Your wording").fill("Edited branch wording.");
-  const request = page.waitForRequest(req => req.method() === "PUT" && req.url().includes("/contents/"));
+  await dialog.getByLabel("Your wording").fill("Edited wording.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
-  const put = await request;
-  expect(put.url()).toContain(`/contents/${snap.config.documents[0].file}`);
-  expect(put.postDataJSON().branch).toBe(snap.proposals.find((p: any) => p.id === "4.2").headRef);
-  expect(Buffer.from(put.postDataJSON().content, "base64").toString("utf8")).toContain("Edited branch wording.");
+  await expect.poll(() => sent.length).toBe(1);
+  const [change] = sent[0]!.body["changes"];
+  expect(change.doc).toBe("bylaws");
+  expect(change.text).toContain("Edited wording.");
+  expect(change.baseSha).toMatch(/^[0-9a-f]{64}$/);
   await expect(dialog).toBeHidden();
 });
 
-test("edit title/body patches the proposal PR", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+test("a title change is sent with the edit", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
-  const number = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo").proposals.find((p: any) => p.id === "4.2").number);
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
-  const request = page.waitForRequest(req => req.method() === "PATCH" && req.url().endsWith(`/pulls/${number}`));
-  await dialog.getByRole("button", { name: "Save title/body" }).click();
-  const patch = await request;
-  expect(patch.postDataJSON().title).toMatch(/^#4\.2 /);
-  expect(patch.postDataJSON().body).toContain("4.2");
-  await expect(dialog).toBeHidden();
+  await dialog.getByLabel("Your wording").fill("Edited wording.");
+  await dialog.getByLabel("Title").fill("A clearer title");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["title"]).toBe("A clearer title");
 });
 
-test("new proposal writes the selected document from main", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+test("a new proposal sends the selected document's changed text on the adopted text", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
   await page.goto("/#/lpo/text");
   const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo"));
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
@@ -183,52 +181,47 @@ test("new proposal writes the selected document from main", async ({ page }) => 
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   for (const section of snap.config.template) await expect(dialog.getByLabel(section.heading)).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toBeVisible();
-  await expect(dialog.getByLabel("Id", { exact: true })).toBeVisible();
+  // The Worker gives a proposal its id: there is nothing to type.
+  await expect(dialog.getByLabel("Id", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("Your wording").fill("New proposed quorum wording.");
   await dialog.getByRole("button", { name: "Show full article" }).click();
   await dialog.getByRole("button", { name: "Show full document" }).click();
   await dialog.getByRole("button", { name: "Show affected section" }).click();
   await dialog.getByLabel("Title").fill("Quorum wording");
-  await dialog.getByLabel("Id", { exact: true }).fill("test-id");
-  const prRequest = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/pulls"));
-  const putRequest = page.waitForRequest(req => req.method() === "PUT" && req.url().includes("/contents/"));
+  await dialog.getByLabel("Justification").fill("A smaller quorum.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  const pr = await prRequest;
-  const put = await putRequest;
-  expect(pr.postDataJSON()).toMatchObject({ base: "main", head: "lpo/p/test-id-quorum-wording", title: "#test-id Quorum wording" });
-  expect(put.url()).toContain(`/contents/${snap.config.documents[0].file}`);
-  expect(put.postDataJSON().branch).toBe("lpo/p/test-id-quorum-wording");
-  expect(Buffer.from(put.postDataJSON().content, "base64").toString("utf8")).toContain("New proposed quorum wording.");
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe("/api/propose");
+  expect(sent[0]!.body).not.toHaveProperty("parent");
+  expect(sent[0]!.body["title"]).toBe("Quorum wording");
+  const [change] = sent[0]!.body["changes"];
+  expect(change.baseSha).toBe(snap.documents[0].base.sha);
+  expect(change.text).toContain("New proposed quorum wording.");
   await expect(dialog).toBeHidden();
 });
 
-test("long upstream text fits the 360px reduced-motion editor with reachable footer", async ({ page }) => {
+test("a long refusal and a long draft fit the 360px reduced-motion editor with reachable footer", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await mockApi(page);
-  await join(page);
-  const upstream = "Upstream wording ".repeat(180);
-  await page.route("https://api.github.com/**/contents/**", async route => {
-    if (route.request().method() === "PUT") return route.fulfill({ status: 409, json: {} });
-    return route.fulfill({ json: { content: btoa(upstream) } });
-  });
+  await mockWrites(page, [{ path: /\/edit$/, status: 400, json: { error: "invalid-set", problems: ["A long problem ".repeat(60)] } }]);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).filter({ visible: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").fill("Draft wording ".repeat(160));
+  await dialog.getByLabel("Justification").fill("Why.");
   await dialog.getByRole("button", { name: "Save edit" }).click();
-  await expect(dialog.getByRole("region", { name: "Upstream change" })).toContainText(upstream);
+  await expect(dialog.getByRole("alert")).toContainText("A long problem");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
   await dialog.locator(".body").evaluate(el => { el.scrollTop = el.scrollHeight; });
   await expect(dialog.getByRole("button", { name: "Save edit" })).toBeInViewport();
-  await page.screenshot({ path: "/tmp/slice8-shots/long-upstream-360-reduced.png" });
 });
 
 test("long selected quote wraps inside the 360px editor", async ({ page }) => {
-    await existingSession(page);
+    await signIn(page, MEMBER);
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#/lpo/text");
@@ -248,7 +241,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
 });
 
  test("preview shows context and expands without changing wording", async ({ page }) => {
-    await existingSession(page);
+    await signIn(page, MEMBER);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -267,7 +260,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
   test(`wording grows within viewport at ${viewport.width}px`, async ({ page }) => {
-    await existingSession(page);
+    await signIn(page, MEMBER);
     await page.setViewportSize(viewport);
     await page.goto("/#/lpo/text");
     await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
@@ -287,7 +280,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
 }
 
 test("preview navigation preserves reading position while wording changes", async ({ page }) => {
-    await existingSession(page);
+    await signIn(page, MEMBER);
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Propose a change" }).click();
@@ -315,7 +308,7 @@ test("preview navigation preserves reading position while wording changes", asyn
 
 for (const quote of ["the", "Unmatched selected wording"]) {
   test(`uncertain selection ${quote} shows actual change in full document`, async ({ page }) => {
-    await existingSession(page);
+    await signIn(page, MEMBER);
     await page.goto("/#/lpo/text");
     await page.locator(".doc .line").first().evaluate((el, text) => {
       el.textContent = text;
@@ -332,8 +325,8 @@ for (const quote of ["the", "Unmatched selected wording"]) {
 }
 
 test("empty-quote amendment locates an appended change", async ({ page }) => {
-  await mockApi(page);
-  await join(page);
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
   await page.goto("/#/lpo/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
@@ -346,102 +339,112 @@ test("empty-quote amendment locates an appended change", async ({ page }) => {
   await expect.poll(() => marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
 });
 
-test("selected text returns to its document after sign in", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/#/lpo/text");
-  const wording = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
-  await page.getByText(wording, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
-  await page.getByRole("button", { name: "Sign in to propose" }).click();
-  await page.getByLabel("Your name", { exact: true }).fill("Member");
-  await page.getByLabel("Personal access token", { exact: true }).fill("token");
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page).toHaveURL(/#\/lpo\/text$/);
-  await expect.poll(async () => (await page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording").inputValue()).trim()).toBe(wording);
-});
-
-test("abandoning sign-in cannot replay a previous selection", async ({ page }) => {
-  await mockApi(page);
+test("someone not signed in who selects wording is sent to sign in, not to a dead form", async ({ page }) => {
+  await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
+  let login = 0;
+  await page.route("**/api/login", (route) => { login += 1; return route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }); });
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
   await page.getByRole("button", { name: "Sign in to propose" }).click();
-  await page.goBack();
-  await expect(page).toHaveURL(/#\/lpo\/text$/);
-  await page.goto("/#/lpo/join");
-  await page.getByLabel("Your name", { exact: true }).fill("Member");
-  await page.getByLabel("Personal access token", { exact: true }).fill("token");
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page).toHaveURL(/#\/lpo$/);
-  await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(0);
+  await expect.poll(() => login).toBe(1);
 });
 
-test("sign in returns selected wording to the second document", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/#/lp-national/text/special-rules");
-  const wording = "Nominations for Party officers shall be from the floor.";
-  await page.getByText(wording, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
-  await page.getByRole("button", { name: "Sign in to propose" }).click();
-  await page.getByLabel("Your name", { exact: true }).fill("Member");
-  await page.getByLabel("Personal access token", { exact: true }).fill("token");
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page).toHaveURL(/#\/lp-national\/text\/special-rules$/);
-  await expect.poll(async () => (await page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording").inputValue()).trim()).toBe(wording);
-  await expect(page.getByRole("dialog", { name: "Propose a change" })).toContainText("Convention Special Rules of Order");
-});
-
-test("failed sign-in retains pending text for retry", async ({ page }) => {
-  await mockApi(page);
-  await page.route("https://api.github.com/**", route => route.fulfill({ json: { permissions: { push: false } } }), { times: 1 });
+test("an alternate is not offered a way to propose", async ({ page }) => {
+  await signIn(page, { name: "Alt", roles: { lpo: "alternate" } });
   await page.goto("/#/lpo/text");
   await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
-  await page.getByRole("button", { name: "Sign in to propose" }).click();
-  await page.getByLabel("Your name", { exact: true }).fill("Member");
-  await page.getByLabel("Personal access token", { exact: true }).fill("token");
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page.getByRole("alert")).toContainText("rejected");
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/One-fifth/);
+  await expect(page.getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in to propose" })).toHaveCount(0);
 });
 
-for (const exit of ["reload", "set change"]) {
-  test(`${exit} clears a pending selection`, async ({ page }) => {
-    await mockApi(page);
-    await page.goto("/#/lpo/text");
-    await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
-    await page.getByRole("button", { name: "Sign in to propose" }).click();
-    if (exit === "reload") await page.reload();
-    else { await page.goto("/#/lp-national"); await page.goto("/#/lpo/join"); }
-    await page.getByLabel("Your name", { exact: true }).fill("Member");
-    await page.getByLabel("Personal access token", { exact: true }).fill("token");
-    await page.getByRole("checkbox", { name: /I understand/ }).check();
-    await page.getByRole("button", { name: "Join" }).click();
-    await expect(page).toHaveURL(/#\/lpo$/);
-    await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(0);
-  });
-}
+test("editing a proposal without blanks sends no blanks key at all (the Worker refuses an empty one)", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByLabel("Your wording").fill("Edited wording.");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).not.toHaveProperty("blanks");
+});
 
-test("Combined returns to the selected second document after sign-in", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/#/lp-national/combine?sel=4");
-  const text = page.locator('[data-doc-id="special-rules"] .doc p').filter({hasText: "Nominations for Party officers shall be from the floor."}).first();
-  await text.scrollIntoViewIfNeeded();
-  const quote = await text.evaluate(el => {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    let node: Node | null; while ((node = walker.nextNode()) && !(node.textContent ?? "").includes("Nominations for Party officers")) {}
-    const range = document.createRange(); range.selectNodeContents(node!);
-    const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
-    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); return selection.toString();
-  });
-  await page.getByRole("button", { name: "Sign in to propose" }).click();
-  await page.getByLabel("Your name", { exact: true }).fill("Member");
-  await page.getByLabel("Personal access token", { exact: true }).fill("token");
-  await page.getByRole("checkbox", { name: /I understand/ }).check();
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page).toHaveURL(/#\/lp-national\/combine\?sel=4$/);
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
-  await expect(dialog.getByLabel("Your wording")).toHaveValue(quote);
-  await expect(dialog).toContainText("Convention Special Rules of Order");
+test("committee wording is not written to browser storage on opening, only the person's own typing, and none after a save", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/lpo/p/4.2");
+  const drafts = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")));
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await expect(dialog).toBeVisible();
+  expect(await drafts()).toEqual([]);
+  await dialog.getByLabel("Your wording").fill("My own typing.");
+  await expect.poll(drafts).toHaveLength(1);
+  await dialog.getByLabel("Justification").fill("Why.");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog).toBeHidden();
+  expect(await drafts()).toEqual([]);
+});
+
+test("a draft belongs to the passage it was written for", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/text");
+  const pick = async (text: string) => {
+    await page.getByText(text, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+    await page.getByRole("button", { name: "Propose a change" }).click();
+    return page.getByRole("dialog", { name: "Propose a change" });
+  };
+  const a = await pick("One-fifth of the members of the Executive Committee shall constitute a quorum.");
+  await a.getByLabel("Your wording").fill("Draft for the quorum paragraph.");
+  await a.getByRole("button", { name: "Cancel" }).click();
+  await expect(a).toBeHidden();
+  const other = await page.locator(".doc p, .doc li").nth(3).innerText();
+  const b = await pick(other.trim());
+  await expect(b.getByLabel("Your wording")).not.toHaveValue("Draft for the quorum paragraph.");
+});
+
+test("after a result that cannot be known, Save stays off until the record is checked, so nothing is proposed twice", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: "/api/propose", status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Once only.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("could not be confirmed");
+  await expect(dialog.getByRole("button", { name: "Amend #4.2" })).toBeDisabled();
+  expect(sent).toHaveLength(1);
+  await dialog.getByRole("button", { name: "Check the record" }).click();
+  await expect(dialog.getByRole("button", { name: "Amend #4.2" })).toBeEnabled();
+  await expect(dialog.getByLabel("Your wording")).toHaveValue("Once only.");
+});
+
+test("amending under a parent that is behind is stopped with the reason, before anything is sent", async ({ page }) => {
+  await patch(page, (json) => { Object.assign(proposal(json, "4.2"), { behind: { onto: "adopted", result: "rebased" } }); });
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Under a stale parent.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("#4.2 is behind: update it first");
+  expect(sent).toHaveLength(0);
+});
+
+test("an amendment with no title gets one, and a blank without candidates is explained before sending", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Pay a fee of X dollars.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByLabel("Your wording").selectText();
+  await dialog.getByRole("button", { name: "Insert blank" }).click();
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("at least one candidate");
+  expect(sent).toHaveLength(0);
 });

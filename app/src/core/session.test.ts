@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { ensureWorkerSession, loadSession, session, whoami } from "./session";
+import { ensureWorkerSession, forgetLegacyTokens, loadSession, mayPropose, session, whoami } from "./session";
 
 afterEach(() => session.set(null));
 
@@ -47,4 +47,30 @@ it("in-place worker sign-in loads the session without navigation when already li
   await ensureWorkerSession(fetchImpl);
   expect(whoamiCalls).toBe(1);
   expect(session.get()).toEqual({ name: "Chair", admin: false, roles: { lpo: "chair" } });
+});
+
+it("a caller Access has not signed in goes top-level to /api/login, not to a reload of the open page", async () => {
+  session.set(null);
+  const went: string[] = [];
+  const fetchImpl = (async () => new Response(JSON.stringify({ error: "missing" }), { status: 401 })) as typeof fetch;
+  await ensureWorkerSession(fetchImpl, (url) => went.push(url));
+  expect(went).toEqual(["/api/login"]);
+  expect(session.get()).toBeNull();
+});
+
+it("only a member or a chair may propose", () => {
+  const who = (role: string) => ({ name: "A", admin: false, roles: { lpo: role } });
+  expect(["chair", "member"].map((r) => mayPropose(who(r), "lpo"))).toEqual([true, true]);
+  expect(["alternate", "nonvoting"].map((r) => mayPropose(who(r), "lpo"))).toEqual([false, false]);
+  expect(mayPropose(who("chair"), "other")).toBe(false);
+  expect(mayPropose({ name: "A", admin: true, roles: {} }, "lpo")).toBe(false);
+  expect(mayPropose(null, "lpo")).toBe(false);
+});
+
+it("forgets every remembered personal token and keeps the person's drafts and other keys", () => {
+  const data = new Map([["librecanon/access/lpo", "t1"], ["librecanon/access/other", "t2"], ["librecanon/token", "t3"], ["librecanon/admin-token", "t4"], ["librecanon/draft/lpo/bylaws/new-x", "my words"], ["librecanon/theme", "dark"]]);
+  const store = { get length() { return data.size; }, key: (i: number) => [...data.keys()][i] ?? null, removeItem: (k: string) => void data.delete(k) };
+  forgetLegacyTokens(store);
+  expect([...data.keys()]).toEqual(["librecanon/draft/lpo/bylaws/new-x", "librecanon/theme"]);
+  expect(() => forgetLegacyTokens(undefined)).not.toThrow();
 });

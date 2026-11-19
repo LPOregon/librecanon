@@ -118,7 +118,7 @@ test("rail filter shows above 12 proposals and filters only the unselected rows"
 });
 
 test("a link naming a withdrawn proposal drops it and says so", async ({ page }) => {
-  await patch(page, (json) => Object.assign(proposal(json, "9"), { state: "closed", merged: false, labels: [] }));
+  await patch(page, (json) => Object.assign(proposal(json, "9"), { state: "withdrawn" }));
   await page.goto("/#/lpo/combine?sel=2,9");
   await expect(page.getByText("#9 was withdrawn.").filter({ visible: true })).toBeVisible();
   await expect(page).toHaveURL(/sel=2$/);
@@ -328,8 +328,8 @@ test("an inserted section keeps its heading and its paragraphs", async ({ page }
 });
 
 test("Combined selection passes exact captured rule text to editor", async ({ page }) => {
-  const { existingSession } = await import("./helpers");
-  await existingSession(page);
+  const { signIn } = await import("./helpers");
+  await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/combine?sel=2");
   const quoted = await page.locator(".doc p").first().evaluate(el => {
     const range = document.createRange();

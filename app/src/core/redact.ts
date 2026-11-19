@@ -2,7 +2,7 @@
 // Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
 // snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
-import type { ConsiderationEntry, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, SnapshotD1, StateEvent, StatusEntry } from "./snapshotD1";
+import type { ConsiderationEntry, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry } from "./snapshot";
 
 export const ANONYMOUS = "Committee member";
 
@@ -104,7 +104,7 @@ const set = (s: SetSnapshot): SetSnapshot => ({
   editions: s.editions.map(edition),
 });
 
-export function redactSnapshot(s: SnapshotD1): SnapshotD1 {
+export function redactSnapshot(s: Snapshot): Snapshot {
   return {
     v: s.v,
     revision: s.revision,

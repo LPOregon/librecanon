@@ -6,7 +6,7 @@ import { nextAmendment, nextLetter } from "../src/core/ids";
 import { inputProblems } from "../src/core/merge/blank-lines";
 import { splitlines } from "../src/core/merge/merge";
 import type { D1, D1Statement } from "./d1";
-import { sha256Hex } from "./hash";
+import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
 import { LINE_BREAKS, MAY, bump, byteLength, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 

@@ -19,3 +19,4 @@ dist-scripts/
 
 app/.wrangler/
 app/wrangler.generated.toml
+.e2e-state/

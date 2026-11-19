@@ -1,5 +1,5 @@
 import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult } from "./merge/merge";
-import type { Proposal, SetSnap, StatusDef, StatusEntry } from "./snapshot";
+import type { SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 export type OrderSwap = { doc: string; a: string; b: string };
 
@@ -42,7 +42,7 @@ export function articlesTouched(baseLines: string[], edits: Edit[]): Touched[] {
 
 /** First amendment_rules entry (config order = strictest first) matching any touched article; else default_rule. */
 export function procedureFor(
-  set: SetSnap,
+  set: SetSnapshot,
   docId: string,
   touched: Touched[],
 ): { label: string; detail?: string; exceptional?: boolean } {
@@ -55,7 +55,7 @@ export function procedureFor(
 }
 
 /** Status definition and its latest history entry (the vote), for a status chip. */
-export function statusChipOf(set: SetSnap, p: Proposal): { def: StatusDef | null; entry: StatusEntry | null } {
+export function statusChipOf(set: SetSnapshot, p: SnapProposal): { def: StatusDef | null; entry: StatusEntry | null } {
   return {
     def: set.config.statuses.find((s) => s.id === p.status) ?? null,
     entry: p.statusHistory.filter((h) => h.status === p.status).at(-1) ?? null,
@@ -74,7 +74,7 @@ export function wordDelta(baseText: string, mergedText: string): number {
  * a document alone contribute an empty edit list so order positions hold.
  * `order` swaps its two ids' positions before merging.
  */
-export function combineSet(set: SetSnap, selIds: string[], order?: [string, string]): CombineResult {
+export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, string]): CombineResult {
   const ids = [...selIds];
   if (order) {
     const [x, y] = order;
