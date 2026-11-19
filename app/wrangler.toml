@@ -23,3 +23,18 @@ database_name = "librecanon"
 [vars]
 TEAM_DOMAIN = "https://librecanon.cloudflareaccess.com"
 POLICY_AUD = "cea11d64bbdc5e5da260688406a7f040244dcce78d9511caa7793fce32544bb1"
+# Member sign-in list (SPEC §10): the one reusable Access policy the Worker rewrites; the token is the secret CF_ACCESS_TOKEN.
+CF_ACCOUNT_ID = "ed2b40978e2357a760ec47d73b6d6037"
+CF_ACCESS_POLICY_ID = "a206e06d-b3a6-4fc8-904b-cc22ebbdcc03"
+
+# Dev/test deployment: Worker `librecanon-sandbox` (wrangler appends the env name) with its own D1 database,
+# Access application and FINGERPRINT_KEY. `wrangler deploy --env sandbox`; the deploy workflow's `target` input does this.
+# vars and d1_databases are not inherited, so they are repeated. POLICY_AUD stays unset until the sandbox's Access
+# application exists (`--var POLICY_AUD:<tag>`); unset refuses every /api request.
+[env.sandbox]
+[[env.sandbox.d1_databases]]
+binding = "DB"
+database_name = "librecanon-sandbox"
+
+[env.sandbox.vars]
+TEAM_DOMAIN = "https://librecanon.cloudflareaccess.com"

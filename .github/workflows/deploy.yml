@@ -9,7 +9,13 @@ on:
     types: [opened, edited, synchronize, reopened, closed, labeled, unlabeled]
   issue_comment:
     types: [created]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy main (pushes always deploy production)
+        type: choice
+        options: [production, sandbox]
+        default: production
   repository_dispatch:
     types: [snapshot]
 
@@ -44,7 +50,11 @@ jobs:
         if: github.event.pull_request == null || github.event.pull_request.head.repo.full_name == github.repository
         working-directory: app
         # The Worker bundle is built by wrangler, not Vite, so the engine version is defined here (SPEC §15): it keys the edge cache and /api/version.
-        run: npx wrangler deploy --define "__ENGINE_VERSION__:\"$(git rev-parse HEAD)\""
+        run: |
+          args=()
+          [ "$TARGET" = sandbox ] && args=(--env sandbox)
+          npx wrangler deploy "${args[@]}" --define "__ENGINE_VERSION__:\"$(git rev-parse HEAD)\""
         env:
+          TARGET: ${{ inputs.target }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
