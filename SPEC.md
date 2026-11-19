@@ -605,6 +605,11 @@ Expected results from the current proposals (in `fixtures/lpo-2027/combos.json`)
   to `"· N unchanged sections ·"`).
 ### Conflict view
 
+When hard conflicts remain in Combined, the summary offers one button naming the first
+conflict in reading order, e.g. “Jump to conflict in Article XI”. Use the governing heading,
+or the document title if there is no heading. For multiple conflicts, include the total in
+the same control. Activation scrolls to the conflict and moves keyboard focus there.
+
 Each hard conflict stacks the competing proposals' versions under their `#id`s as inline
 `<del>`/`<ins>` redlines against the shared base passage (DESIGN.md §7), with actions:
 - **Drop #x** from the selection;
@@ -625,6 +630,10 @@ the document's `title`, with **Swap order** offered only when selection order br
 derived from each document's adopted text vs each proposal's `changes_json` with the shared
 pure `core/merge` functions (§6). Every write bumps `data_version`, which keys the cache and
 the snapshot's `revision`, so readers never see a stale build and never wait on one.
+
+The assembler groups rows from its single D1 batch in one pass per result set,
+appending each row to its group in query order. Grouping cost is linear in row count,
+including when one proposal holds most of the comments or events.
 
 - On `private` (or unset/unknown, which fails closed to `private`): requires a valid Access JWT
   plus a current D1 membership lookup, and answers `Cache-Control: private, no-store`.
@@ -828,6 +837,16 @@ atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_ver
 the updated state immediately. There is no background snapshot Action, no rebuild delay, no receipt
 or read-back overlay reconciliation, and no GitHub API rate-limit budget to track.
 
+Initial load and refresh publish through the same revision check. Within one instance,
+a response older than the displayed snapshot leaves that snapshot in place. Callers that
+use the result receive the accepted snapshot, including when requests finish out of order.
+
+The shared browser write client checks version compatibility before sending and distinguishes
+a refusal, an unconfirmed submission, a confirmed save, and a confirmed save whose refresh
+failed. A failed preflight sends nothing. After an unconfirmed submission the recovery action
+reads the record before another attempt. After a confirmed save with a failed refresh it
+retries the read only. Each screen owns its draft, focus and feedback.
+
 - **Concurrency guard (`409`):** Every write is one `db.batch(...)` that begins with guard
   statements: each is a `SELECT CASE WHEN <condition> THEN 1 ELSE abs(-9223372036854775808) END`,
   which raises an error when its condition fails and so rolls the whole batch back (D1 aborts a batch
@@ -944,6 +963,13 @@ possible wording, not votes, recommendations or changes to adopted text. "Combin
 no blocking text conflict, not substantive compatibility or procedural admissibility. Use quiet
 context text, not another warning panel; existing navigation and workflows stay.
 
+On Proposals and Combined, the parsed route owns the active selection. The screen,
+selection tray and navigation count use the same value. One navigation operation updates
+the route and URL together. Opening a shared link, reloading, or using Back or Forward
+restores the selection encoded for that route, including an empty selection. Combined
+links also restore encoded order, blank choices and presentation mode. Other screens
+may remember a selection in memory for the same ruleset only.
+
 1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata), with a
    filter by section or plank.
    Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
@@ -957,8 +983,12 @@ context text, not another warning panel; existing navigation and workflows stay.
    workspace. Selection rail; document in Redline / Clean / Changes-only; conflict panel;
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
    hidden, `n`/`p` jump between changes). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9).
-3. **Proposal** `#/<set>/p/<id>` — metadata, justification/problems/notes, its own redline
-   (**vs parent / vs current text**), blanks and candidates, amendments with their
+3. **Proposal** `#/<set>/p/<id>` — directly below the title and metadata, show **Proposed wording**
+   before justification, problems and notes. Show each affected passage as it would read in
+   the proposal's current revision, with its governing heading. For a deletion with no
+   replacement, identify the passage as removed. An adjacent **Redline** control shows
+   the exact edits, retaining **vs parent / vs current text** where applicable. Both views
+   identify unresolved blanks. The page also includes blanks and candidates, amendments with their
    decisions, alternatives, its `condition` line and minority report if any, comments, and actions:
    Amend, Comment, Record the committee's decision (for `decided` statuses; Set status otherwise), Fold in
    (statuses with `enables_fold`), Reconsider, the chair's Mark under consideration / Return to drafting,
@@ -1322,11 +1352,12 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   updates the sign-in list in the ordered steps above, reporting partial failure rather than
   claiming an atomic change. Writes use the current tables, never a role cached in the browser.
   Records are judged by the role held when they were made: a decision recorded by the chair
-  stays valid after the chair changes, and the revision and status-event history shows who held which role on any
-  date. Removing someone refuses their writes at once and, on a `private` instance, their reads
+  stays valid after the chair changes. Revision and status-event history identify who recorded
+  an act. Reconstructing the full roster on an arbitrary date would require membership history (§20).
+  Removing someone from the instance refuses their writes at once and, on a `private` instance, their reads
   at once (the membership check). The Access session is set to 24 hours as a backstop; an
   admin can also revoke it in the Cloudflare dashboard.
-- **Per-person write limit.** Each member may make at most about 20 writes a minute, counted by
+- **Per-person write limit.** When the binding is configured, target about 20 writes a minute per member, counted by
   Cloudflare's rate-limiting binding keyed on the fingerprint (no storage of the Worker's own),
   so one person or a stuck client cannot spend the instance's write budget (§7). Over the limit is a
   plain refusal; the app never retries a write by itself. Confirm the binding is on the free plan;
@@ -1981,6 +2012,10 @@ and exports belong to that organization.
   Proposals list virtualizes long lists and filters by article; Combined view renders
   collapsed sections lazily. Acceptance includes a synthetic test: a 60-page document with
   200 proposals loads and combines 30 of them in under 2 s on a mid-range laptop.
+  Include a realistic comment and decision history. Record uncached snapshot assembly
+  time, serialized snapshot bytes, and elapsed time from a confirmed write to display of
+  the refreshed snapshot. Use these measurements to decide whether per-ruleset delivery
+  warrants changing the snapshot API.
 - **Records:** decisions and comments live in D1 history; Export › Report adds a
   per-proposal log (decisions with dates and recorders) for committees that must publish one.
 
@@ -2320,8 +2355,7 @@ text (§20).
 
 ## 20. Threat model
 
-This is the **durable security and privacy design contract**, reviewed against the D1
-design on 2026-11-15. Read it when developing or auditing LibreCanon. Requirements below are
+This is the **durable security and privacy design contract**, reviewed against the repository’s Worker, schema, browser and deployment workflow on 2026-11-19. Read it when developing or auditing LibreCanon. Requirements below are
 not claims that controls are implemented or deployed. §5, §7, §10, §11, §15, §18 and §19 define
 the detailed behavior; GitHub Issues track implementation progress.
 
@@ -2329,9 +2363,10 @@ The dated files under `threat-model/` are historical, local-only analysis, not t
 contract or a release approval. The broker-era report is
 `threat-model/2026-11-11-deep-web-2/report.md`; the earlier run predates the broker.
 That report is partial; its selected STRIDE per element and LINDDUN PRO methods did not run.
-This review updates durable design only: no findings were added, closed, re-rated or verified.
-It read the relevant design sections and historical Markdown context, not current implementation,
-instance configuration or live services; it makes no new assurance or regulatory-compliance claim.
+This source review covers the checked-in controls. Live Access coverage, account ownership,
+credential scopes and expiry, MFA, deployed bindings, and independently retained backups
+require operator verification. Publication, decision-history and new-term requirements also
+cover planned functionality (§5, §18, §19).
 
 ### Scope, assets and authority
 
@@ -2342,7 +2377,7 @@ instance configuration or live services; it makes no new assurance or regulatory
   chairs and instance admins; Cloudflare operators; engine maintainers and release
   publishers; outsiders and compromised accounts. Cloudflare and
   the member's email provider are trusted dependencies, not authorities on committee decisions.
-  (An instance has no GitHub repo of its own; engine-repo collaborators cannot touch instance data.)
+  Engine-repository access alone grants no D1 role. Authority to change code that an instance deploys, its workflow, or its deployment credential reaches that instance.
 - **Authority:** LibreCanon records business conducted outside it. A verified recorder is not
   proof of a vote, quorum, consent, eligibility or adoption. The organization's published text,
   not a composite or recorded status, establishes the adopted text (§19).
@@ -2359,20 +2394,23 @@ instance configuration or live services; it makes no new assurance or regulatory
 
 | Crossing | Required invariant |
 |---|---|
-| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store` and carry only the caller's own token claim (§10). |
-| Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. Each write is one atomic `db.batch(...)`; a stale `expectedRev` aborts with `409` and keeps the member's draft. |
+| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the verified email. Login redirects to the fixed site root (§10). |
+| Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. D1 changes for a write commit atomically. Access-policy updates are separate external operations (§10); a stale `expectedRev` aborts with `409` and keeps the member's draft. |
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
-| Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot responses are cached in `caches.default` keyed by `(visibility, data_version)`. |
-| Member browser → local storage/export/link | Drafts are sensitive on shared devices; nothing confirmed is written to browser storage. Exported files and shared URLs must not carry credentials or private state (the admin archive carries the private state by design, and no credentials). A saved copy cannot be revoked. |
+| Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
+| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
 Revalidate authority and the target revision for each state-changing operation; a stale tab,
 concurrent update or changed base must not turn an authorized operation into another one.
-Report conflicting or partially completed writes honestly; do not silently repeat an uncertain write.
+The browser contract (§7) distinguishes an uncertain submission from a confirmed save followed
+by a failed refresh. Recovery reads the record. Overlapping reads within the instance must
+never replace a displayed revision with an older one. Selection belongs to the ruleset in the
+route (§8); a URL or remembered selection conveys no write authority.
 In particular, fold targets an eligible amendment's parent proposal, **never adopted text**.
 
 Formal consideration and substantive decisions bind `bound_rev` plus blank data
@@ -2384,8 +2422,7 @@ overwriting.
 
 ### Personal data and lifecycle
 
-Email addresses pass through the email provider, Access and Worker memory; never persist them
-in D1, in backup files, or in application logs. Cloudflare operational logs, backups and retention are
+Roster email addresses pass through the email provider, Access and Worker memory. Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. Cloudflare operational logs, backups and retention are
 separate provider/operator surfaces to inspect.
 The roster's keyed fingerprints are stable **pseudonyms, not anonymization**: they link records
 even without the key; key compromise enables testing guessed emails. Names, membership, named
@@ -2419,8 +2456,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 ### Spoofing
 
-- A member's identity is their Cloudflare Access sign-in, validated by the Worker on every
-  request (§10). Whoever controls a member's mailbox can sign in as them: the emailed code is
+- A member's identity is their Cloudflare Access sign-in, validated on protected API requests (§10). The Worker checks the RS256 signature with the configured Access issuer’s keys, expected issuer and application audience, expiry, the not-before window when supplied, and an email claim. Whoever controls a member's mailbox can sign in as them: the emailed code is
   the only factor.
 - A name on a record is the name assigned in the D1 members table, attested by the Worker from
   the verified sign-in at write time; there is no markup a member can forge because there is no
@@ -2437,10 +2473,9 @@ the documented bounds; it cannot retract downloaded records or previously public
   through a validated admin restore.
 - **Who can still change data directly:** whoever controls the Cloudflare account (dashboard,
   API tokens, `wrangler`) can read and write D1 and deploy Worker code. D1 keeps no
-  member-visible history of its own, which is why the revision log is append-only in schema
-  (`proposal_revisions` and `status_events` are never updated in place) and why portable
-  archives (§11) matter: an independently retained export is the record the system cannot
-  subsequently alter.
+  member-visible history of its own. Normal proposal and status writes append revision and
+  event rows. Independent archives (§11) preserve a copy outside those operators’ control
+  when held by a separate custodian.
 - **Deploy credentials reach the Worker itself.** Whoever can deploy the site Worker (via
   `wrangler deploy` or `.github/workflows/deploy.yml`, which a `push` to `main` runs for the dev
   instance, using `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
@@ -2449,8 +2484,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   GitHub write access restricted to the operators (or place `CLOUDFLARE_API_TOKEN` in a `main`-only
   GitHub Deployment Environment on a public repo); committee people never get it. The admin's
   configuration change cannot alter secrets, and no API operation selects executable code.
-- A chair can add or remove members of their own set and record decisions; the members history and
-  the status history show each act.
+- A chair can add or remove members of their own set and record decisions; status history records decisions. The membership tables describe current authority. The schema has no membership-change history.
 - Editions freeze their inputs at publish time (§18); normal app operations never rewrite one.
   This is not immutability against privileged operators. Independently retained copies provide
   a record the system cannot subsequently alter.
@@ -2464,48 +2498,59 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 ### Information disclosure
 
-- On a `private` instance the site, the snapshot and the API require Cloudflare Access plus current
-  D1 membership, and the Worker validates the sign-in itself before serving them (§10), so a hostname Access does not cover leaks no records. On a `public` one everything is public by design. `redacted`
-  serves a snapshot with structured names stripped server-side; names in free prose leak (§15).
-- Emails are held in Cloudflare Access and processed transiently by the Worker, never written
-  to D1 or backups. The keyed fingerprint prevents testing guessed addresses without the key, but
-  still links records (§10). Names and roles are public on a `public` instance.
+- On private instances, operators must cover the static site with Access. The Worker
+  independently gates snapshot, version and edition reads on a verified identity and current
+  D1 membership. Static assets bypass that check and must contain no committee records.
+  The Worker refuses `/data/*` fixture requests. Review every serving hostname (§15).
+- Unpublished committee fixtures also live in the private development repository. Worker
+  access checks cannot protect Git history, build artifacts or copies already downloaded.
+  Before public release, replace the fixtures, remove their history and verify the release
+  artifacts as required by §15. A push to main deploys the sandbox; the checked-in workflow
+  selects production only on manual dispatch.
+- Public and redacted visibility open the snapshot, version and edition read routes.
+  Session, writes, roster administration and full export retain their own gates. Redaction
+  projects allowed fields server-side for both snapshots and editions; documents and prose
+  may still identify people. Public attribution does not publish the D1 membership tables.
 - **The admin export (§7) is the one output that ignores visibility**: it holds every table whole,
   including names, rolls, comments and unpublished work, even on a `redacted` instance, so it is admin
-  only, `private, no-store`, and holds fingerprints and never emails. A saved copy cannot be revoked
+  only, `private, no-store`, and carries roster fingerprints; user-authored data may include emails. A saved copy cannot be revoked
   (§10). A restore is a privileged change of identity trust: it replaces `members`, roles and admin flags
   with the archive's, which is why it refuses an archive that leaves its caller without admin.
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser.
 - Errors shown to people never include raw Cloudflare or provider output.
-- The sign-in routes (§10) hold the same line as the write routes except for one decision: they do not apply
-  the `Sec-Fetch-Site` refusal the export download does. They are idempotent, return only the caller's own data
-  (or a fixed redirect to `/`), and another site cannot read the response, so a cross-site request gains nothing.
-  They are not under the per-person write limit; each costs one Worker request and, for `/api/session`, one
-  two-statement D1 batch, which §20's private-read budget accepts.
+- Sign-in routes (§10) accept GET and HEAD, verify Access, and return private, uncached
+  responses. They expose the caller’s own identity or session, or a fixed redirect to
+  `/`. Session additionally requires current membership. These reads have no per-person
+  write limit or Fetch Metadata gate. Session looks up the member and roles in one D1 batch.
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is
   not listed; the onboarding text says so.
 
 ### Denial of service
 
-- Public and redacted snapshot reads come from the edge cache and cost one D1 row read between
-  writes. Private reads are one cheap Worker request each. Writes are single atomic D1
-  transactions; the per-person write limit (§10) stops one client from spending the instance's
-  write budget, and a request over a Cloudflare cap fails closed with a plain message.
-- One unreadable proposal revision is shown as "Exact wording not recorded", never a failed
-  response; a bad configuration or import is refused at save time with the reason, keeping the previous
-  state in place.
+- A public/redacted cache hit or successful conditional read costs one settings-row lookup.
+  Cache misses and private snapshot reads assemble the full snapshot. Private reads also
+  verify identity and current membership. Measure assembly, payload and refresh cost (§15).
+- Write routes enforce method, allowed fields and route-specific body limits. The optional
+  `WRITE_LIMIT` binding applies per fingerprint to writes and admin export. Exhaustion
+  gives 429; limiter failure gives 503. The checked-in Wrangler config declares no such
+  binding. Without it, request-size and authorization checks still apply, but there is no
+  application per-person rate limit. Reads consume a separate workload.
+- The planned decision-history view (§5) must show “Exact wording not recorded” when a
+  historical binding cannot be resolved. A snapshot assembly failure returns an unavailable
+  response. Validate configuration and imports before committing their changes.
 
 ### Elevation of privilege
 
-- Roles are checked by the Worker against the current D1 membership on every request, per set;
+- For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;
   an instance admin has no committee rights without a role in that set (§10).
 - The Worker accepts a write only with a JSON content type and a same-origin `Origin`, so
   another site cannot make a signed-in member's browser write.
   The one GET that needs an admin, the export download, may omit `Origin` (a same-site GET sends none)
-  but is refused when it names another site or the browser reports `Sec-Fetch-Site: cross-site`; its
+  but is refused when it names another origin. Writes and the archive download accept a supplied
+  `Sec-Fetch-Site` only when it is `same-origin` or `none`; the download’s
   response is not readable by another site either way.
 - The renderer is the boundary against script injection: untrusted Markdown must not execute
   script, which could act as the signed-in member through `/api/*`.
@@ -2546,7 +2591,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   Deployment Environment on a public repo), who can already rewrite D1; committee people never get
   it. Deploy credentials cover only the instance's own Workers and expire within a year. Revisit if
   anyone who is not an operator gains write access.
-- **The Cloudflare account carries a phishing-resistant second factor** (passkey or hardware
+- **The operator is required to protect the Cloudflare account with a phishing-resistant second factor** (passkey or hardware
   key): it controls everything, so this is the cheapest real protection here.
 - **The emailed code is the only sign-in factor** (Spoofing, above): accepted, since members are
   volunteers and a stronger method would cost participation.

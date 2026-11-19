@@ -443,8 +443,11 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
   Print, Notice), Present. Under it one summary line: the word-count chip (omitted while any
-  conflict remains: there is no merged text to count), the combined-state chip, and “2 conflicts”
-  as a button (not a link: the app routes on the hash) that scrolls to the first.
+  conflict remains: there is no merged text to count). With hard conflicts, replace the
+  combined-state chip and count with one button, e.g. “Jump to conflict in Article XI” or
+  “3 conflicts · Jump to first in Article XI”. Use the document title when no heading applies.
+  Activation scrolls to and focuses the first conflict, clear of the sticky toolbar.
+  With no conflicts, retain the combined-state chip.
 - Adjacent insertions at the same base line use plain words and the document `title` (“In Bylaws,
   #2 is placed before #9”), show “Swap order” only when selection order governs the tie, and
   toggle back on a second click.
@@ -463,8 +466,11 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   the sans beside the title in `--t-display`, the status chip, then a meta line (proposer · location · procedure · relations).
   A separator is glued to the item after it (`·` then a no-break space), so a wrap never leaves a
   lone “·”.
-- Two columns at ≥ 64rem: main (justification, the redline with its “vs parent / vs current”
-  segmented control, blanks, amendments, alternatives, comments) and a 18rem aside that
+- Directly below the header on phone and desktop, place “Proposed wording” and “Redline”
+  in an adjacent view switch. Default to proposed wording, with each affected passage in
+  serif under its governing heading. Label a wholly deleted passage as removed.
+- Two columns at ≥ 64rem: main (wording or redline, justification/problems/notes, blanks,
+  amendments, alternatives, comments) and a 18rem aside that
   stays in view holding the actions and the status history as a small timeline. Below 64rem
   the aside's actions become a sticky bottom bar with the primary action and a “⋯” for the rest.
 - Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
@@ -474,7 +480,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   take are absent, not disabled.
 - Amendments and alternatives are rows (the same `.row`, as `.no-check`: no check column) with
   their decision chips. A section with nothing in it is absent.
-- The redline here shows the changed passages only (“Changes only”), preceded by each hunk's
+- The redline retains its “vs parent / vs current” comparison where applicable and shows
+  the changed passages only (“Changes only”), preceded by each hunk's
   article/section heading context, omitting self-attribution (`#id` + title of this proposal)
   from its own margin note, and omitting a separate `Blanks` list when every blank already
   renders beside its hunk.
