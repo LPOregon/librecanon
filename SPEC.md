@@ -1955,6 +1955,11 @@ execute` and the first admin row is inserted from `add-member` output made with 
 - **Seeding and scenarios.** Admin › Seed with the seed YAML (§12); `tools/check_seed.py`
   validates the fixtures the dev database loads.
 - **Reset** (to build). Wipe the dev D1 and re-seed from fixtures.
+- **Local real-Worker end-to-end** (`npm --prefix app run e2e:backend`, built). A fresh local D1 and
+  `wrangler dev --local` serve the built app behind a stub Access (`app/e2e/backend/`: a signing key at
+  `/cdn-cgi/access/certs` and a token per email). It runs the real Worker for sign-in refusals, set import
+  and seed, comment, propose, edit, a decision and a backup round trip. It never touches a Cloudflare
+  account: the Access policy variables are blanked, so member changes answer `503 access-not-configured`.
 - **End-to-end verification target** (to build). The dev instance will serve `GET /api/snapshot`
   and `/api/*` writes from its D1 across all 24 seeded proposals in the two sets (including
   amendments behind their parent in all three ways), exercising the real Access sign-in, role checks,
