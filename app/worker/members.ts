@@ -1,0 +1,208 @@
+// POST /api/members {action, ...} (SPEC.md §10, Members and roles; §20): the roster and the Access sign-in list that follows it.
+// Who may do what: an admin anything; a chair, for their own set, add / remove / re-role people as alternate, non-voting or member
+// (never the chair role, the admin flag, another set, or another chair). The person is named by email, which is fingerprinted and
+// then dropped: no address is stored, logged or returned. The write is one db.batch, guards first (the caller's authority and what was
+// read are re-asserted inside it). The Access policy is changed in the order that can only leave an address too many:
+//   add    → policy first, then the tables;   remove → tables first, then the policy;   both then tidy the list (bounded, below).
+import { ROLES, isSafeName } from "../src/core/members";
+import { AccessError, type AccessClient } from "./access";
+import type { D1, D1Statement } from "./d1";
+import { refuse } from "./read";
+import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+
+// No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
+const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
+const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "set"], "set-role": ["email", "set", "role"], "set-admin": ["email", "admin"], tidy: ["confirm"] };
+
+type Req = { action: string; email?: string; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
+type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; failed?: "add" | "remove" | "tidy" };
+
+function parse(b: Record<string, unknown>): Req | undefined {
+  const action = b["action"];
+  if (typeof action !== "string" || !Object.hasOwn(FIELDS, action) || Object.keys(b).some((k) => k !== "action" && !FIELDS[action]!.includes(k))) return undefined;
+  const email = typeof b["email"] === "string" ? b["email"].trim().toLowerCase() : undefined;
+  if (action !== "tidy" && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
+  const set = b["set"];
+  const role = b["role"];
+  if ((set !== undefined && (typeof set !== "string" || !SET_ID.test(set))) || (role !== undefined && !(ROLES as readonly unknown[]).includes(role))) return undefined;
+  if ((b["admin"] !== undefined && typeof b["admin"] !== "boolean") || (b["confirm"] !== undefined && typeof b["confirm"] !== "boolean")) return undefined;
+  if (action === "add" && !isSafeName(b["name"])) return undefined;
+  if ((action === "set-role" || (action === "add" && (set !== undefined || role !== undefined))) && (set === undefined || role === undefined)) return undefined;
+  if (action === "add" && set === undefined && b["admin"] !== true) return undefined; // something to grant
+  if (action === "set-admin" && b["admin"] === undefined) return undefined;
+  return { action, ...(email !== undefined && { email }), ...(typeof b["name"] === "string" && { name: b["name"] }), ...(set !== undefined && { set: set as string }), ...(role !== undefined && { role: role as string }), ...(b["admin"] !== undefined && { admin: b["admin"] as boolean }), ...(b["confirm"] !== undefined && { confirm: b["confirm"] as boolean }) };
+}
+
+/** The tables cannot be trusted as the roster (no member, or no admin): the sign-in list is never tidied by them (SPEC §10). */
+class TablesInvalid extends Error {}
+const has = (emails: string[], email: string) => emails.some((e) => e.trim().toLowerCase() === email);
+
+/** Puts `email` on the policy if it is not there (safe to repeat). Used before an add writes the tables. */
+async function addAddress(access: AccessClient, email: string): Promise<void> {
+  const emails = await access.read();
+  if (!has(emails, email)) await access.write([...emails, email]);
+}
+
+/**
+ * One read and at most one write of the policy, after the tables are changed: removes `explicit` (the person just taken off) and every
+ * address whose fingerprint the tables no longer hold, except that a tidy that would remove more than half the addresses left once
+ * `explicit` is out is held for an admin's confirmation (SPEC §10); and puts `ensure` (the person just added) back if a simultaneous
+ * change to the policy overwrote it. Never runs on doubtful tables.
+ */
+async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held">> {
+  const count = await ctx.db.prepare("SELECT count(*) AS n, coalesce(sum(admin), 0) AS admins FROM members").first<{ n: number; admins: number }>();
+  if (!count || count.n < 1 || count.admins < 1) throw new TablesInvalid();
+  const emails = await access.read();
+  const known = new Set((await ctx.db.prepare("SELECT fingerprint FROM members").all<{ fingerprint: string }>()).results.map((r) => r.fingerprint));
+  const named = explicit === null ? null : await ctx.deps.fingerprint(explicit);
+  const kept: string[] = [];
+  const stale: string[] = [];
+  let removed = false;
+  for (const e of emails) {
+    const print = await ctx.deps.fingerprint(e);
+    if (print === named) removed = true;
+    else if (known.has(print)) kept.push(e);
+    else stale.push(e);
+  }
+  const held = !confirmed && stale.length * 2 > emails.length - (removed ? 1 : 0);
+  const restored = ensure !== null && !has(emails, ensure);
+  const left = [...kept, ...(held ? stale : []), ...(restored ? [ensure] : [])];
+  if (restored || left.length !== emails.length) await access.write(left);
+  return { removed, tidied: held ? 0 : stale.length, held: held ? stale.length : 0 };
+}
+
+export async function members(ctx: Ctx): Promise<Response> {
+  const { db, member, body, now, deps } = ctx;
+  const req = parse(body);
+  if (!req) return refuse(400, "bad-request");
+  const { action, email, set } = req;
+  const forbidden = () => refuse(403, "forbidden");
+  const chairOf = (s: string | undefined) => s !== undefined && member.roles[s] === "chair";
+  const anyChair = Object.values(member.roles).includes("chair");
+
+  // Authority that does not depend on who the person is; what does (a chair touching a chair) is judged after the read. A chair acts
+  // in one set, so an action with no set (set-admin, a removal from the whole instance) is the admin's by `chairOf(undefined)`.
+  if (action === "tidy") {
+    if (!member.admin && (!anyChair || req.confirm === true)) return forbidden();
+  } else if (!member.admin && (!chairOf(set) || req.admin === true || req.role === "chair")) return forbidden();
+
+  const adminOnly = (s: string | undefined, needs: boolean) => needs || s === undefined;
+  /** The caller's authority as a condition, so it is asserted in the transaction and asked again after a conflict. */
+  const may = (s: string | undefined, needsAdmin: boolean): [string, unknown[]] =>
+    adminOnly(s, needsAdmin) ? ["EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", [member.fingerprint]] : ["(EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = 'chair'))", [member.fingerprint, member.fingerprint, s]];
+  const actorGuard = (s: string | undefined, needsAdmin: boolean): D1Statement => {
+    const [sql, params] = may(s, needsAdmin);
+    return guard(db, sql, ...params);
+  };
+  const lost = async (s: string | undefined, needsAdmin: boolean) => {
+    const [sql, params] = may(s, needsAdmin);
+    return (await db.prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`).bind(...params).first<{ ok: number }>())?.ok === 1 ? refuse(409, "conflict") : forbidden();
+  };
+  const signedIn = (): AccessClient | undefined => deps.access?.();
+  const sign = async (work: () => Promise<Partial<SignIn>>, failed: "add" | "remove" | "tidy", base: Partial<SignIn> = {}): Promise<SignIn> => {
+    try {
+      return { added: false, removed: false, tidied: 0, held: 0, ...base, ...(await work()) };
+    } catch {
+      // The tables are already changed: whatever went wrong now is reported, never turned into a failed request (SPEC §20: no silent partial writes).
+      console.error("members: sign-in step failed");
+      return { added: false, removed: false, tidied: 0, held: 0, ...base, failed };
+    }
+  };
+  const done = (signIn: SignIn | null, results?: Array<{ results?: Array<Record<string, unknown>> }>) => created({ ...(signIn && { signIn }), dataVersion: results?.[results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
+
+  if (action === "tidy") {
+    const access = signedIn();
+    if (!access) return refuse(503, "access-not-configured");
+    try {
+      return done({ added: false, ...(await tidy(ctx, access, null, req.confirm === true)) });
+    } catch (e) {
+      if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");
+      if (!(e instanceof AccessError)) throw e;
+      return refuse(502, "sign-in-list-failed");
+    }
+  }
+
+  const print = await deps.fingerprint(email!);
+  const [setRow, targetRow, roleRows] = (await db.batch([
+    db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set ?? ""),
+    db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(print),
+    db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
+  ])) as Array<{ results: Array<Record<string, unknown>> }>;
+  const target = targetRow?.results[0];
+  const roles = Object.fromEntries((roleRows?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])]));
+  const held = roles[set ?? ""];
+  if (set !== undefined && !setRow?.results.length) return refuse(404, "not-found");
+  // A chair may not touch a chair: only an admin changes or removes the one who holds the chair.
+  if (!member.admin && held === "chair" && action !== "add") return forbidden();
+  const needsAdmin = held === "chair" || req.role === "chair" || req.admin === true;
+
+  if (action === "add") {
+    // A second, different role in the same set is a role change (set-role). The same again is a repeat, and a repeat is how a chair puts
+    // an address back on the policy that a simultaneous change overwrote: the policy is always made right, the tables only if they differ.
+    if (held !== undefined && held !== req.role) return refuse(409, "exists");
+    const access = signedIn();
+    if (!access) return refuse(503, "access-not-configured");
+    try {
+      await addAddress(access, email!); // the policy first: a failure here writes nothing to the tables
+    } catch (e) {
+      if (!(e instanceof AccessError)) throw e;
+      return refuse(502, "sign-in-list-failed");
+    }
+    const unchanged = target !== undefined && (set === undefined || held !== undefined) && (req.admin !== true || target["admin"] === 1);
+    const result = unchanged
+      ? null
+      : await commit(db, [
+          actorGuard(set, needsAdmin),
+          ...(set !== undefined ? [guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set)] : []),
+          target ? guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print) : guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print),
+          target
+            ? db.prepare("UPDATE members SET admin = max(admin, ?) WHERE fingerprint = ?").bind(req.admin === true ? 1 : 0, print)
+            : db.prepare("INSERT INTO members (fingerprint, name, admin, created_at) VALUES (?, ?, ?, ?)").bind(print, req.name, req.admin === true ? 1 : 0, now),
+          ...(set !== undefined && held === undefined ? [db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)] : []),
+          bump(db, now),
+          readVersion(db),
+        ]);
+    if (result?.conflict) return lost(set, needsAdmin);
+    return done(await sign(() => tidy(ctx, access, null, false, email!), "tidy", { added: target === undefined }), result?.results);
+  }
+
+  if (!target) return refuse(404, "not-found");
+  if (action === "set-admin") {
+    if (print === member.fingerprint && req.admin === false) return refuse(409, "self"); // the caller is an admin, so this also keeps one
+    if ((target["admin"] === 1) === req.admin) return done(null); // already so: nothing to write
+    if (req.admin === false && Object.keys(roles).length === 0) return refuse(409, "no-roles"); // they would be left with no rights at all: remove them
+    const result = await commit(db, [actorGuard(undefined, true), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print), bump(db, now), readVersion(db)]);
+    return result.conflict ? lost(undefined, true) : done(null, result.results);
+  }
+  if (action === "remove" && print === member.fingerprint) return refuse(409, "self");
+  if (set !== undefined && held === undefined) return refuse(404, "not-found"); // no role in that set
+
+  if (action === "set-role") {
+    const result = await commit(db, [
+      actorGuard(set, needsAdmin),
+      guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held),
+      db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
+      bump(db, now),
+      readVersion(db),
+    ]);
+    return result.conflict ? lost(set, needsAdmin) : done(null, result.results);
+  }
+
+  // remove: from one set, or (an admin) from the instance. A person left with no role and no admin flag leaves the list.
+  const whole = set === undefined;
+  const gone = whole || (target["admin"] === 0 && Object.keys(roles).length === 1);
+  const access = signedIn();
+  if (gone && !access) return refuse(503, "access-not-configured");
+  const result = await commit(db, [
+    actorGuard(set, needsAdmin),
+    guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?)", print, Object.keys(roles).length, print, target["admin"]),
+    ...(whole ? [] : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
+    db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
+    ...(gone ? [db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(print)] : []),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (result.conflict) return lost(set, needsAdmin);
+  // The tables are changed, so writes by this person are already refused; now the policy. A failure is reported, never retried.
+  return done(access ? await sign(() => tidy(ctx, access, gone ? email! : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0 }, result.results);
+}

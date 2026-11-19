@@ -16,12 +16,12 @@ import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, isObj, r
 const MAX_FILE = 1_000_000; // bytes: a D1 row holds at most 2 MB
 
 /** A refusal that lists every problem found, so the admin fixes them in one pass. */
-const problems = (status: number, error: string, list: string[]): Response => new Response(JSON.stringify({ error, problems: list }), { status, headers: refuse(status, error).headers });
+export const problems = (status: number, error: string, list: string[]): Response => new Response(JSON.stringify({ error, problems: list }), { status, headers: refuse(status, error).headers });
 
 const isAdmin = (db: D1, fingerprint: string) => db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ? AND admin = 1").bind(fingerprint).first().then((r) => r !== null);
-const adminGuard = (db: D1, fingerprint: string) => guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", fingerprint);
+export const adminGuard = (db: D1, fingerprint: string) => guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", fingerprint);
 /** After a failed batch: the admin was demoted during the request (403), or someone else changed what it relied on (409). */
-const lost = async (db: D1, fingerprint: string) => ((await isAdmin(db, fingerprint)) ? refuse(409, "conflict") : refuse(403, "forbidden"));
+export const lost = async (db: D1, fingerprint: string) => ((await isAdmin(db, fingerprint)) ? refuse(409, "conflict") : refuse(403, "forbidden"));
 
 const parseYaml = (text: string, failsafe = false): unknown => {
   try {

@@ -112,6 +112,9 @@ export function redactSnapshot(s: SnapshotD1): SnapshotD1 {
     visibility: s.visibility,
     minorityReport: { allowed: s.minorityReport.allowed, minSigners: s.minorityReport.minSigners, ...(s.minorityReport.basis !== undefined && { basis: s.minorityReport.basis }) },
     easterEggs: s.easterEggs,
+    // Organization and branding name the organization, not a person; rebuilt field by field like everything else.
+    ...(s.organization !== undefined && { organization: { ...(s.organization.name !== undefined && { name: s.organization.name }), ...(s.organization.short !== undefined && { short: s.organization.short }), ...(s.organization.url !== undefined && { url: s.organization.url }) } }),
+    ...(s.branding !== undefined && { branding: { ...(s.branding.title !== undefined && { title: s.branding.title }), ...(s.branding.accent !== undefined && { accent: s.branding.accent }), ...(s.branding.logo !== undefined && { logo: s.branding.logo }) } }),
     sets: s.sets.map(set),
   };
 }

@@ -93,7 +93,7 @@ const matches = (header: string | null, etag: string): boolean => (header ?? "")
 type Built = { body: string; revision: number; visibility: Visibility } | Response;
 
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
-function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
+export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (typeof f !== "object" || f === null || typeof f["v"] !== "number" || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   return {

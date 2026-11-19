@@ -120,5 +120,9 @@ export type SnapshotD1 = {
   visibility: Visibility;
   minorityReport: { allowed: boolean; minSigners: number; basis?: string };
   easterEggs: boolean;
+  /** `instance_settings.organization_json`: only what the admin set, only the known fields (SPEC §7, §15). */
+  organization?: { name?: string; short?: string; url?: string };
+  /** `instance_settings.branding_json`: title, accent colour (`#rrggbb`), logo (a path on this origin). */
+  branding?: { title?: string; accent?: string; logo?: string };
   sets: SetSnapshot[];
 };

@@ -5,6 +5,7 @@ import { handle, reply, type Deps } from "./broker";
 import { fingerprint, memberLookup } from "../src/core/members";
 import type { D1 } from "./d1";
 import { gate, handleRead, refuse, uncacheable, type EdgeCache, type ReadDeps } from "./read";
+import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
 import { readMembersFile } from "./githubApp";
 import { postComment, proposal, proposeNew, readWorkerProposal, syncLabels } from "./proposals";
@@ -24,6 +25,10 @@ type Env = {
   GITHUB_REPO?: string;
   /** The instance's D1 database (SPEC §7); without it every read is refused (503). */
   DB: D1;
+  /** Worker secret: a Cloudflare API token limited to Access policies, and the identifiers of the one reusable policy that holds the sign-in list (SPEC §10). Unset means members cannot be added, removed or tidied. */
+  CF_ACCESS_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_ACCESS_POLICY_ID?: string;
   /** Cloudflare's rate-limiting binding for the per-person write limit (SPEC §10); absent means no limit. */
   WRITE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   ASSETS: { fetch: (request: Request) => Promise<Response> };
@@ -120,9 +125,10 @@ export default {
     }
     if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
     const limiter = env.WRITE_LIMIT;
+    const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
     return (
       (await handleRead(request, reads)) ??
-      (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }) })) ??
+      (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }) }) })) ??
       handle(request, deps(env))
     );
   },

@@ -1,0 +1,505 @@
+// GET /api/admin/export and POST /api/admin/restore (SPEC §7, Portable backups): admin only, complete, validated in memory, atomic.
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fingerprint } from "../src/core/members";
+import { sha256Hex as sha } from "./hash";
+import { assembleSnapshot } from "./snapshot";
+import { TABLES } from "./backup";
+import { addComment, addEdition, addMember } from "./seedD1";
+import { KEY, NOW, ORIGIN, afterBatch, json, writeKit } from "./testkit";
+import { openTestDb, type TestDb } from "./testdb";
+import { handleWrite } from "./write";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await openTestDb();
+});
+afterAll(() => t.dispose());
+const ROOT = "root@example.org";
+const PAT = "pat@example.org";
+const CHAIR = "chair@example.org";
+beforeEach(async () => {
+  await t.reset();
+  await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+});
+const { call, deps } = writeKit(() => t.db);
+
+const root = resolve(import.meta.dirname, "../..");
+const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+type Row = Record<string, unknown>;
+type Rows = Row[];
+type Archive = Record<string, unknown>;
+const rowsOf = (a: Archive, k: string) => a[k] as Rows;
+
+const MINI = `v: 2
+id: mini
+name: Mini Committee
+short: MC
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+const TEXT = "# Mini Bylaws\n\nOne.\nTwo.\nThree.\n";
+const SEED = `set: mini
+proposals:
+  - id: "A"
+    title: Change one
+    justification: Because.
+    edits:
+      - { find: "One.", replace: "Uno." }
+  - id: "A.a1"
+    title: Change two on top of one
+    parent: "A"
+    edits:
+      - { find: "Two.", replace: "Zwei." }
+`;
+const importSet = (config: string, files: Record<string, string>) => call("/api/admin/import-set", { config, files }, ROOT);
+const seed = (text: string) => call("/api/admin/seed", { seed: text }, ROOT);
+const folder = (dir: string) => {
+  const config = read(`texts/${dir}/config.yml`);
+  return { config, files: Object.fromEntries([...config.matchAll(/^\s+file:\s*(\S+)/gm)].map((m) => [m[1]!, read(`texts/${dir}/${m[1]}`)])) };
+};
+
+/** A set with every kind of row: roles, a consideration, a decision, a comment with a quote, an edition, and a document replaced so both proposals are behind. */
+async function build(): Promise<void> {
+  expect((await importSet(MINI, { "bylaws.md": TEXT })).status).toBe(201);
+  expect((await seed(SEED)).status).toBe(201);
+  await addMember(t.db, { fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", roles: { mini: "member" } });
+  await addMember(t.db, { fingerprint: await fingerprint(CHAIR, KEY), name: "Chris Chair", roles: { mini: "chair" } });
+  await t.db.batch([
+    t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, created_at) VALUES ('mini', 'A', 'discussing', 'consider', 1, 'Chris Chair', '2026-11-16', 'n')"),
+    t.db.prepare("UPDATE proposals SET lock_state = 'considering' WHERE set_id = 'mini' AND id = 'A'"),
+    t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, tally_json, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 1, 'Chris Chair', '2026-11-17', '{\"yes\":3,\"no\":0,\"abstain\":1}', 'n')"),
+    t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
+  ]);
+  await addComment(t.db, { set: "mini", proposal: "A", body: "Why?\nSecond line.", quote: "One.\nTwo." });
+  await addEdition(t.db, { set: "mini" });
+  expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
+}
+
+const get = (as = ROOT, d = deps(), headers: Record<string, string> = {}) => handleWrite(new Request(`${ORIGIN}/api/admin/export`, { method: "GET", headers: { "x-email": as, ...headers } }), d) as Promise<Response>;
+const exported = async (): Promise<Archive> => JSON.parse(await (await get()).text()) as Archive;
+const restore = (archive: unknown, as = ROOT, d = deps()) => call("/api/admin/restore", archive as Record<string, unknown>, as, d);
+/** An archive with `change` applied to a copy of it. */
+const tampered = (a: Archive, change: (c: Archive) => void): Archive => {
+  const c = structuredClone(a);
+  change(c);
+  return c;
+};
+const find = (a: Archive, table: string, match: Record<string, unknown>) => rowsOf(a, table).find((r) => Object.entries(match).every(([k, v]) => r[k] === v))!;
+/** Everything the database holds, in the archive's own form (without the time of the export). */
+const dump = async () => {
+  const { exportedAt: _, ...rest } = await exported();
+  return rest;
+};
+const listed = async (res: Response) => ((await json(res))["problems"] as string[]).join("\n");
+const snapshot = async () => assembleSnapshot(t.db, { now: () => NOW });
+const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
+
+describe("the archive's columns", () => {
+  it("are every column of every table, so a column added to the schema cannot be left out of a backup", async () => {
+    const columns = async (table: string) => (await t.db.prepare("SELECT name FROM pragma_table_info(?) ORDER BY cid").bind(table).all<{ name: string }>()).results.map((c) => c.name);
+    for (const { sql, cols } of Object.values(TABLES)) expect(Object.keys(cols).sort(), sql).toEqual((await columns(sql)).sort());
+    expect((await columns("instance_settings")).filter((c) => c !== "id").sort()).toEqual(Object.keys((await exported())["instanceSettings"] as object).sort());
+  });
+});
+
+describe("export", () => {
+  it("is a download: the whole instance in eleven tables, uncacheable, named by date", async () => {
+    await build();
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
+    const a = JSON.parse(await res.text()) as Archive;
+    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
+    expect(a["format"]).toBe("librecanon-backup-v1");
+    expect(a["exportedAt"]).toBe(NOW);
+    expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
+    expect(rowsOf(a, "baseTexts")).toHaveLength(2); // the old text stays, so the proposals can be rebased after a restore
+    expect(rowsOf(a, "statusEvents")).toHaveLength(2);
+    expect(find(a, "comments", { proposal_id: "A" })["quote"]).toBe("One.\nTwo.");
+  });
+
+  it("holds fingerprints and never an email address", async () => {
+    await build();
+    const text = await (await get()).text();
+    for (const email of [ROOT, PAT, CHAIR]) expect(text).not.toContain(email);
+    expect(rowsOf(JSON.parse(text) as Archive, "members").map((m) => (m["fingerprint"] as string).length)).toEqual([64, 64, 64]);
+  });
+
+  it.each([
+    ["a member", PAT],
+    ["a chair", CHAIR],
+  ])("refuses %s who is not an admin", async (_, as) => {
+    await build();
+    const res = await get(as);
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain("librecanon-backup-v1");
+  });
+
+  it("is a GET, and a page on another site cannot ask for it", async () => {
+    await build();
+    expect((await handleWrite(new Request(`${ORIGIN}/api/admin/export`, { method: "POST", headers: { "x-email": ROOT, origin: ORIGIN, "content-type": "application/json" }, body: "{}" }), deps()))!.status).toBe(405);
+    expect((await get(ROOT, deps(), { origin: "https://evil.example" })).status).toBe(403);
+    expect((await get(ROOT, deps(), { origin: ORIGIN })).status).toBe(200);
+    expect((await get(ROOT, deps(), { "sec-fetch-site": "cross-site" })).status).toBe(403); // a link from another site sends no Origin
+    expect((await get(ROOT, deps(), { "sec-fetch-site": "same-site" })).status).toBe(403); // a sibling subdomain
+    for (const site of ["same-origin", "none"]) expect((await get(ROOT, deps(), { "sec-fetch-site": site })).status).toBe(200);
+    expect((await get()).headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("refuses a sign-in that is not on the list", async () => {
+    expect((await get("stranger@example.org")).status).toBe(403);
+  });
+});
+
+describe("restore", () => {
+  it("round trip: export, wipe, restore gives the same snapshot (revision aside), a proposal that is behind included", async () => {
+    await build();
+    const before = await snapshot();
+    expect(before.sets[0]!.proposals.map((p) => p.behind?.result)).toEqual(["rebased", "rebased"]);
+    const archive = await exported();
+    await t.reset();
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true }); // the first admin of a fresh instance
+    const res = await restore(archive);
+    expect(res.status).toBe(201);
+    const after = await snapshot();
+    // Revision is the cache key: it moves on, past both the archive's and this database's, so no stale copy is ever served for it.
+    expect(after.revision).toBe(Number((archive["instanceSettings"] as Record<string, unknown>)["data_version"]) + 1);
+    expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
+    expect(after.sets[0]!.proposals.map((p) => [p.behind?.result, p.locked, p.status])).toEqual([["rebased", true, "discussing"], ["rebased", true, "adopted"]]);
+    const again = await exported();
+    expect({ ...again, exportedAt: 0, instanceSettings: 0 }).toEqual({ ...archive, exportedAt: 0, instanceSettings: 0 });
+  });
+
+  it("round trip with the real fixtures: both bylaws sets and both seeds", async () => {
+    for (const dir of ["lp-national", "lpo"]) expect((await importSet(folder(dir).config, folder(dir).files)).status).toBe(201);
+    expect((await seed(read("seed/lp-national-2026-test.yml"))).status).toBe(201);
+    expect((await seed(read("seed/lpo-2027.yml"))).status).toBe(201);
+    const before = await snapshot();
+    const archive = await exported();
+    await t.reset();
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+    expect((await restore(archive)).status).toBe(201);
+    const after = await snapshot();
+    expect(after.sets.reduce((n, s) => n + s.proposals.length, 0)).toBe(21);
+    expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
+  });
+
+  it("replaces what the instance holds: a row only the live database has is gone, and data_version moves past both", async () => {
+    await build();
+    const archive = await exported();
+    await addComment(t.db, { set: "mini", proposal: "A", body: "after the backup" });
+    await t.db.prepare("UPDATE instance_settings SET data_version = 40").run();
+    expect((await restore(archive)).status).toBe(201);
+    expect(await count("comments")).toBe(1);
+    expect(await version()).toBe(41);
+  });
+
+  it("restores the instance settings too, not only the sets", async () => {
+    await build();
+    await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted', easter_eggs = 0, organization_json = '{\"name\":\"Mini\"}', branding_json = '{\"title\":\"T\"}', minority_report_json = '{\"allowed\":false,\"minSigners\":3}'").run();
+    const archive = await exported();
+    await t.db.prepare("UPDATE instance_settings SET visibility = 'private', easter_eggs = 1, organization_json = '{}', branding_json = '{}'").run();
+    expect((await restore({ ...archive, confirmOpen: true })).status).toBe(201); // redacted over private opens the instance: it needs the word
+    const row = (await t.db.prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json FROM instance_settings").first())!;
+    expect(row).toEqual({ visibility: "redacted", easter_eggs: 0, organization_json: '{"name":"Mini"}', branding_json: '{"title":"T"}', minority_report_json: '{"allowed":false,"minSigners":3}' });
+  });
+
+  describe("visibility in an archive", () => {
+    const withVisibility = async (live: string, inArchive: string) => {
+      await build();
+      const archive = tampered(await exported(), (c) => void ((c["instanceSettings"] as Row)["visibility"] = inArchive));
+      await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(live).run();
+      return archive;
+    };
+    it.each([["private", "public"], ["private", "redacted"], ["redacted", "public"]])("opening it (%s to %s) needs confirmOpen, and without it changes nothing", async (live, inArchive) => {
+      const archive = await withVisibility(live, inArchive);
+      const before = await dump();
+      const res = await restore(archive);
+      expect([res.status, await json(res)]).toEqual([409, { error: "confirm-required" }]);
+      expect(await dump()).toEqual(before);
+      expect((await restore({ ...archive, confirmOpen: false })).status).toBe(409);
+      expect((await restore({ ...archive, confirmOpen: true })).status).toBe(201);
+      expect((await t.db.prepare("SELECT visibility FROM instance_settings").first<{ visibility: string }>())!.visibility).toBe(inArchive);
+    });
+    it.each([["public", "private"], ["public", "redacted"], ["private", "private"]])("closing it or leaving it (%s to %s) needs no confirmation", async (live, inArchive) => {
+      expect((await restore(await withVisibility(live, inArchive))).status).toBe(201);
+    });
+  });
+
+  it.each([
+    ["a member", PAT],
+    ["a chair", CHAIR],
+  ])("refuses %s who is not an admin, and changes nothing", async (_, as) => {
+    await build();
+    const archive = await exported();
+    const before = await dump();
+    expect((await restore(archive, as)).status).toBe(403);
+    expect(await dump()).toEqual(before);
+  });
+
+  it("answers a non-admin with 403 before the body is read", async () => {
+    const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/restore`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
+    expect((await post(PAT)).status).toBe(403);
+    expect((await post(ROOT)).status).toBe(400);
+  });
+
+  describe("an archive that would lock the caller out", () => {
+    it.each([
+      ["has no such member", (a: Archive) => void (a["members"] = rowsOf(a, "members").filter((m) => m["name"] !== "Ruth Root"))],
+      ["lists the caller without the admin flag", (a: Archive) => void (find(a, "members", { name: "Ruth Root" })["admin"] = 0)],
+    ])("is refused (409) when it %s, and changes nothing", async (_, change) => {
+      await build();
+      const a = await exported();
+      // The roles of the removed member would be left pointing at nobody: take them out so the refusal is the self-lockout, not a dangling key.
+      const archive = tampered(a, (c) => (change(c), (c["memberRoles"] = rowsOf(c, "memberRoles").filter((r) => (c["members"] as Rows).some((m) => m["fingerprint"] === r["fingerprint"])))));
+      const before = await dump();
+      const res = await restore(archive);
+      expect(res.status).toBe(409);
+      expect(await json(res)).toMatchObject({ error: "no-admin-in-archive" });
+      expect(await dump()).toEqual(before);
+    });
+  });
+
+  describe("an archive that is not what the engine writes", () => {
+    const refused = async (archive: Archive, why: RegExp, status = 400) => {
+      const before = await dump();
+      const res = await restore(archive);
+      expect(res.status).toBe(status);
+      if (status === 400) expect(await listed(res)).toMatch(why);
+      expect(await dump()).toEqual(before);
+    };
+    let a: Archive;
+    beforeEach(async () => {
+      await build();
+      a = await exported();
+    });
+
+    it("must name its format and version", async () => {
+      await refused(tampered(a, (c) => void (c["format"] = "librecanon-backup-v2")), /format/);
+      await refused(tampered(a, (c) => void (c["v"] = 2)), /format/);
+    });
+    it("must hold every table, as a list", async () => {
+      await refused(tampered(a, (c) => void delete c["comments"]), /comments/);
+      await refused(tampered(a, (c) => void (c["proposals"] = {})), /proposals/);
+    });
+    it("takes no field of its own invention", async () => {
+      expect((await restore({ ...a, extra: 1 })).status).toBe(400);
+    });
+    it("must give each row exactly the columns of its table, of the right types", async () => {
+      await refused(tampered(a, (c) => void delete find(c, "comments", { proposal_id: "A" })["body"]), /comments.*body/);
+      await refused(tampered(a, (c) => void (find(c, "comments", { proposal_id: "A" })["secret"] = "x")), /comments.*secret/);
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["number"] = "1")), /proposals.*number/);
+      await refused(tampered(a, (c) => void (find(c, "members", { name: "Pat Member" })["admin"] = null)), /members.*admin/);
+    });
+    it("must hold JSON where a column is JSON", async () => {
+      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A", rev: 1 })["sections_json"] = "{nope")), /sections_json/);
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Record<string, unknown>)["branding_json"] = "{nope")), /branding_json/);
+    });
+    it("must hold a set config the engine reads", async () => {
+      await refused(tampered(a, (c) => void (find(c, "sets", { id: "mini" })["config_json"] = JSON.stringify({ v: 2, id: "mini" }))), /sets.*mini/);
+    });
+    it("must carry each document's own hash", async () => {
+      await refused(tampered(a, (c) => void (find(c, "documents", { id: "bylaws" })["text"] = TEXT)), /documents.*bylaws.*hash/);
+    });
+    it("must carry each base text's own hash", async () => {
+      await refused(tampered(a, (c) => void (rowsOf(c, "baseTexts")[0]!["text"] = "# Other\n")), /baseTexts.*hash/);
+    });
+    it("must keep the current text of each document among its base texts", async () => {
+      const current = (a["documents"] as Rows)[0]!["sha"];
+      await refused(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== current))), /baseTexts.*current/);
+    });
+    it("must keep the base text a revision was written on: without it the proposal could never be rebased", async () => {
+      const old = await sha(TEXT);
+      await refused(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))), /baseSha.*no base text/);
+    });
+    it("takes a base that is an ancestor's revision rather than an adopted text", async () => {
+      // A.a1 is written on A's text, not on any adopted text: dropping every old base text leaves A.a1's base resolved through its parent, and A's through nothing.
+      const old = await sha(TEXT);
+      const res = await restore(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))));
+      const problems = await listed(res);
+      expect(problems).toMatch(/proposal A rev 1/);
+      expect(problems).not.toMatch(/proposal A\.a1/);
+    });
+    it("must keep the status a proposal's recorded events derive", async () => {
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A.a1" })["status_id"] = "pending")), /#2: pending\/decided would read as adopted\/decided/);
+    });
+    it("must keep the lock a proposal's recorded events derive", async () => {
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "draft")), /#1: discussing\/draft would read as discussing\/considering/);
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "decided")), /#1/);
+    });
+    it("must not record a decision the events do not hold", async () => {
+      await refused(tampered(a, (c) => void (c["statusEvents"] = rowsOf(c, "statusEvents").filter((e) => e["proposal_id"] !== "A.a1"))), /#2: adopted\/decided would read as pending\/draft/);
+    });
+    it.each([
+      ["a duplicate proposal id", (c: Archive) => void rowsOf(c, "proposals").push({ ...find(c, "proposals", { id: "A" }), number: 9 }), /proposals.*twice/],
+      ["a duplicate proposal number", (c: Archive) => void (find(c, "proposals", { id: "A.a1" })["number"] = 1), /proposals.*number/],
+      ["a proposal whose parent is not there", (c: Archive) => void (find(c, "proposals", { id: "A.a1" })["parent_id"] = "Z"), /parent/],
+      ["a proposal whose parent comes after it", (c: Archive) => void (find(c, "proposals", { id: "A" })["parent_id"] = "A.a1"), /parent/],
+      ["a proposal whose current revision is missing", (c: Archive) => void (find(c, "proposals", { id: "A" })["current_rev"] = 7), /current_rev/],
+      ["a revision of no proposal", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["proposal_id"] = "Z"), /proposalRevisions.*no proposal/],
+      ["a comment on no proposal", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["proposal_id"] = "Z"), /comments.*no proposal/],
+      ["an event on no proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["proposal_id"] = "Z"), /statusEvents.*no proposal/],
+      ["an event bound to a revision that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["bound_rev"] = 5), /bound_rev/],
+      ["an event reconsidering one that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 99), /reconsiders/],
+      ["a base text of no document", (c: Archive) => void (rowsOf(c, "baseTexts")[0]!["doc_id"] = "ghost"), /baseTexts.*no document/],
+      ["a role in a set that is not there", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["set_id"] = "nowhere"), /memberRoles.*set/],
+      ["a role for nobody", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["fingerprint"] = "f".repeat(64)), /memberRoles.*member/],
+      ["a document in no set", (c: Archive) => void (find(c, "documents", { id: "bylaws" })["set_id"] = "nowhere"), /documents.*set/],
+      ["an edition in no set", (c: Archive) => void (rowsOf(c, "editions")[0]!["set_id"] = "nowhere"), /editions.*set/],
+      ["a member with a fingerprint that is not one", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["fingerprint"] = "pat@example.org"), /members.*fingerprint/],
+      ["a member with a name the roster refuses", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["name"] = "<b>Pat</b>"), /members.*name/],
+    ])("must hold together: %s", async (_, change, why) => {
+      await refused(tampered(a, change), why);
+    });
+
+    it("must hold revisions 1..n with the last current: the next edit writes current_rev + 1", async () => {
+      const second = { ...find(a, "proposalRevisions", { proposal_id: "A", rev: 1 }), rev: 2 };
+      await refused(tampered(a, (c) => void rowsOf(c, "proposalRevisions").push(second)), /current_rev 1, but its revisions are \[1, 2\]/);
+      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A", rev: 1 })["rev"] = 2)), /revisions are \[2\]/);
+    });
+    it.each([
+      ["blanks of null", "proposalRevisions", { proposal_id: "A", rev: 1 }, "blanks_json", "null"],
+      ["sections that are an object", "proposalRevisions", { proposal_id: "A", rev: 1 }, "sections_json", "{}"],
+      ["a minority report with no signers", "proposalRevisions", { proposal_id: "A", rev: 1 }, "minority_report_json", "{}"],
+      ["changes that are not a list", "proposalRevisions", { proposal_id: "A", rev: 1 }, "changes_json", '{"a":1}'],
+      ["a tally of null", "statusEvents", { proposal_id: "A.a1" }, "tally_json", "null"],
+      ["a roll that is an object", "statusEvents", { proposal_id: "A.a1" }, "roll_json", "{}"],
+      ["an edition that is not frozen", "editions", { slug: "draft-1" }, "snapshot_json", "{}"],
+    ])("refuses %s: a column the readers could not take would break every reader", async (_, table, where, column, value) => {
+      await refused(tampered(a, (c) => void (find(c, table, where)[column] = value)), /readers|changes_json|tally|frozen/);
+    });
+    it.each([
+      ["an accent that would reach the stylesheet", "branding_json", '{"accent":"red;}body{background:url(//x)"}'],
+      ["a logo on another origin", "branding_json", '{"logo":"https://evil.example/l.svg"}'],
+      ["a javascript url", "organization_json", '{"url":"javascript:alert(1)"}'],
+      ["a key of its own invention", "organization_json", '{"name":"M","contact":"a@b.org"}'],
+      ["a minority rule of no signers", "minority_report_json", '{"allowed":true,"minSigners":0}'],
+    ])("refuses %s in the settings, as the settings endpoint does", async (_, column, value) => {
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)[column] = value)), new RegExp(`${column} does not pass the settings rules`));
+    });
+    it("refuses settings the readers could not take", async () => {
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)["minority_report_json"] = "null")), /minority_report_json/);
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)["organization_json"] = "[]")), /organization_json/);
+    });
+    it("takes an archive whose rows are in no order: restore sorts what the keys need", async () => {
+      const shuffled = tampered(a, (c) => void ["proposals", "proposalRevisions", "statusEvents", "comments"].forEach((k) => rowsOf(c, k).reverse()));
+      const before = await snapshot();
+      expect((await restore(shuffled)).status).toBe(201);
+      expect(JSON.stringify({ ...(await snapshot()), revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
+    });
+    it.each([
+      ["a later event", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["reconsiders_event_id"] = 2)],
+      ["an event of another proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 1)],
+    ])("must not reconsider %s", async (_, change) => {
+      await refused(tampered(a, change), /reconsiders_event_id/);
+    });
+    it.each([
+      ["an id no route accepts", (c: Archive) => void (find(c, "proposals", { id: "A" })["id"] = "bad id!"), /not an id/],
+      ["number 0", (c: Archive) => void (find(c, "proposals", { id: "A" })["number"] = 0), /no route can reach/],
+      ["a number past ten digits", (c: Archive) => void (find(c, "proposals", { id: "A" })["number"] = 10_000_000_000), /no route can reach/],
+      ["a state its events do not give", (c: Archive) => void (find(c, "proposals", { id: "A" })["state"] = "withdrawn"), /#1: state withdrawn would read as open/],
+      ["an author name the roster refuses", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["author_name"] = "<b>x</b>"), /comments.*author_name/],
+      ["a recorder name the roster refuses", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["recorder_name"] = "a\nb"), /recorder_name/],
+      ["a comment over a database row", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["body"] = "x".repeat(2_100_000)), /over 2 MB/],
+      ["a data_version past exact arithmetic", (c: Archive) => void ((c["instanceSettings"] as Row)["data_version"] = 2 ** 53 - 1), /data_version/],
+      ["a set whose documents are not the config's", (c: Archive) => ((c["documents"] = []), (c["baseTexts"] = [])), /listed by the set's config and missing/],
+    ])("must also hold together: %s", async (_, change, why) => {
+      await refused(tampered(a, change), why);
+    });
+    it("is refused as an amendment more than ten deep", async () => {
+      const chain = tampered(a, (c) => {
+        const base = find(c, "proposals", { id: "A.a1" });
+        const rev = find(c, "proposalRevisions", { proposal_id: "A.a1" });
+        for (let n = 1; n <= 11; n++) {
+          const id = `X${n}`;
+          rowsOf(c, "proposals").push({ ...base, id, number: 10 + n, parent_id: n === 1 ? "A.a1" : `X${n - 1}`, status_id: "pending", lock_state: "draft", current_rev: 1 });
+          rowsOf(c, "proposalRevisions").push({ ...rev, proposal_id: id });
+        }
+      });
+      await refused(chain, /more than 10 deep/);
+    });
+    it("cuts what it echoes of the archive, so a huge id makes no huge refusal", async () => {
+      const res = await restore(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["id"] = "A".repeat(1_000_000))));
+      expect(res.status).toBe(400);
+      expect((await res.text()).length).toBeLessThan(40_000);
+    });
+    it("takes no body over 10 MB (413)", async () => {
+      expect((await restore({ ...a, format: "x".repeat(10_100_000) })).status).toBe(413);
+    });
+
+    it.each([
+      ["a proposer name the roster refuses", (c: Archive) => void (find(c, "proposals", { id: "A" })["proposer_name"] = "<i>"), /proposer_name/],
+      ["an editor name the roster refuses", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["editor_name"] = "<i>"), /editor_name/],
+      ["an edition publisher the roster refuses", (c: Archive) => void (rowsOf(c, "editions")[0]!["published_by_name"] = "<i>"), /published_by_name/],
+      ["a document the set's config does not list", (c: Archive) => (rowsOf(c, "documents").push({ ...find(c, "documents", { id: "bylaws" }), id: "extra" }), rowsOf(c, "baseTexts").push({ ...find(c, "baseTexts", { sha: find(c, "documents", { id: "bylaws" })["sha"] }), doc_id: "extra" })), /extra is not listed by the set's config/],
+    ])("must also hold together: %s", async (_, change, why) => {
+      await refused(tampered(a, change), why);
+    });
+    it("refuses a document over a million bytes, even with its own hash", async () => {
+      const text = `# Mini Bylaws\n\n${"a".repeat(1_000_001)}\n`;
+      const hash = await sha(text);
+      await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /longer than 1000000 bytes/);
+    });
+    describe("a reconsideration", () => {
+      /** Event 3 reconsiders the decision (event 2) on A.a1, which returns it to its default. */
+      const reconsidered = (c: Archive) => {
+        const decided = find(c, "statusEvents", { proposal_id: "A.a1" });
+        rowsOf(c, "statusEvents").push({ ...decided, id: 3, reconsiders_event_id: 2, tally_json: null, bound_rev: 1 });
+        Object.assign(find(c, "proposals", { id: "A.a1" }), { status_id: "pending", lock_state: "draft" });
+      };
+      it("is taken, and restored in id order whatever the order of the rows", async () => {
+        expect((await restore(tampered(a, (c) => (reconsidered(c), rowsOf(c, "statusEvents").reverse())))).status).toBe(201);
+        expect(await count("status_events")).toBe(3);
+      });
+      it("must name an earlier event: one that comes later is refused", async () => {
+        await refused(tampered(a, (c) => (reconsidered(c), Object.assign(find(c, "statusEvents", { id: 2 }), { reconsiders_event_id: 3 }), Object.assign(find(c, "statusEvents", { id: 3 }), { reconsiders_event_id: null }))), /reconsiders_event_id 3 is no earlier event/);
+      });
+    });
+
+    it("is refused whole when the database finds a rule the checks did not: nothing is written, and the old data stays", async () => {
+      // A state the schema's CHECK rejects and the in-memory checks do not look at.
+      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A" })["reason"] = "vanished")), /schema/);
+      expect(await count("proposals")).toBe(2);
+    });
+
+    it("counts every problem it finds, so the admin fixes them in one pass", async () => {
+      const res = await restore(tampered(a, (c) => ((find(c, "proposals", { id: "A" })["status_id"] = "adopted"), (find(c, "documents", { id: "bylaws" })["text"] = TEXT))));
+      expect(res.status).toBe(400);
+      expect(await listed(res)).toMatch(/documents[\s\S]*#1|#1[\s\S]*documents/);
+    });
+  });
+
+  describe("a request that loses a race", () => {
+    it("an admin demoted after the checks is refused (403) and nothing is written", async () => {
+      await build();
+      const archive = await exported();
+      const before = await dump();
+      const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
+      expect((await restore(archive, ROOT, deps({ db: raced }))).status).toBe(403);
+      await t.db.prepare("UPDATE members SET admin = 1 WHERE name = 'Ruth Root'").run();
+      expect(await dump()).toEqual(before);
+    });
+
+    it("a write landing after the checks is a conflict (409), and the write survives", async () => {
+      await build();
+      const archive = await exported();
+      const late = () => call("/api/comment", { set: "mini", number: 1, body: "written while the restore ran" }, PAT);
+      const res = await restore(archive, ROOT, deps({ db: afterBatch(t.db, 2, late) }));
+      expect(res.status).toBe(409);
+      expect((await t.db.prepare("SELECT body FROM comments ORDER BY id DESC LIMIT 1").first<{ body: string }>())!.body).toBe("written while the restore ran");
+      expect(await count("comments")).toBe(2);
+    });
+  });
+});

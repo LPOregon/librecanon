@@ -41,4 +41,17 @@ export function writeKit(getDb: () => D1) {
   return { deps, call, afterRead };
 }
 
+/** A D1 that runs `action` right after its `n`th batch: the 1st is handleWrite's sign-in lookup, the 2nd the handler's reads. Something lands between a check and its commit. */
+export const afterBatch = (db: D1, n: number, action: () => Promise<unknown>): D1 => {
+  let seen = 0;
+  return {
+    prepare: (sql) => db.prepare(sql),
+    batch: async (s) => {
+      const r = await db.batch(s);
+      if (++seen === n) await action();
+      return r;
+    },
+  };
+};
+
 export const json = async (res: Response) => JSON.parse(await res.text()) as Record<string, unknown>;

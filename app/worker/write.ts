@@ -1,5 +1,5 @@
-// The write endpoints of the Worker (SPEC.md §7, §10). Every write is one POST with a JSON body, run in this order, and each
-// step refuses before the next does any work: method, same-origin, Access sign-in, member lookup in D1, per-person limit,
+// The write endpoints of the Worker (SPEC.md §7, §10). Every write is one POST with a JSON body (the admin export is a GET), run in this order, and each
+// step refuses before the next does any work: method, same-origin (Origin and Sec-Fetch-Site), Access sign-in, member lookup in D1, per-person limit,
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
@@ -7,6 +7,9 @@ import { isSafeName } from "../src/core/members";
 import { refuse } from "./read";
 import { MAY, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
 import { importSet, seed } from "./admin";
+import { exportArchive, restore } from "./backup";
+import { members } from "./members";
+import { settings } from "./settings";
 import { propose, edit } from "./propose";
 import { withdraw } from "./lifecycle";
 import { fold } from "./fold";
@@ -83,6 +86,13 @@ const ROUTES: Route[] = [
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
   { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
+  // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
+  { path: /^\/api\/members$/, keys: ["action", "email", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
+  { path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
+  { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
+  // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
+  // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
+  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */
@@ -95,9 +105,13 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
     return m !== null;
   });
   if (!route) return null;
-  if (request.method !== "POST") return refuse(405, "method-not-allowed", { allow: "POST" });
-  // Same-origin only: a page on another site cannot make a signed-in member's browser write.
-  if (request.headers.get("origin") !== url.origin) return refuse(403, "bad-origin");
+  const method = route.method ?? "POST";
+  if (request.method !== method) return refuse(405, "method-not-allowed", { allow: method });
+  // Same-origin only: a page on another site cannot make a signed-in member's browser write. A GET sends no Origin when it is same-site, so it may omit it but not name another.
+  const origin = request.headers.get("origin");
+  // Browsers also say where the request came from: only this origin (or the address bar, `none`) may ask, so a link on another site, a sibling subdomain included, is refused even without an Origin.
+  const site = request.headers.get("sec-fetch-site");
+  if ((origin !== url.origin && !(method === "GET" && origin === null)) || (site !== null && site !== "same-origin" && site !== "none")) return refuse(403, "bad-origin");
 
   const who = await deps.verify(request);
   if (who instanceof Response) return who.headers.get("cache-control") === "private, no-store" ? who : refuse(who.status, "refused");
@@ -136,7 +150,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   // An admin route is for admins: anyone else is refused before the body is read, so they cannot make the Worker buffer or parse it.
   if (route.admin && !member.admin) return refuse(403, "forbidden");
 
-  const body = await readJson(request, route.keys, route.maxBytes);
+  const body = method === "GET" ? {} : await readJson(request, route.keys, route.maxBytes);
   if (body instanceof Response) return body;
   try {
     return await route.run({ deps, db: deps.db, member, body, now: deps.now?.() ?? new Date().toISOString() }, params);

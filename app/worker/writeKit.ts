@@ -1,15 +1,18 @@
 // Shared by the write endpoints (SPEC.md §7, §10): the request context, guards, the one-transaction commit, and field checks.
 import type { D1, D1Statement } from "./d1";
+import type { AccessClient } from "./access";
 import type { ReadDeps } from "./read";
 
 export type WriteDeps = ReadDeps & {
   /** The per-person write limit (SPEC §10): true when the person may write. Keyed by fingerprint, never email. */
   limit?(key: string): Promise<boolean>;
+  /** The Access policy editor (SPEC §10), made per request; absent when the Cloudflare settings are not set. */
+  access?(): AccessClient;
 };
 export type Member = { fingerprint: string; name: string; admin: boolean; roles: Record<string, string> };
 export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
-/** `admin`: only an admin may call it; the request is refused before its body is read. */
-export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
+/** `admin`: only an admin may call it; the request is refused before its body is read. `method`: POST unless it says GET (a download: no body, and no Origin header to require, since a same-site GET carries none). */
+export type Route = { path: RegExp; method?: "GET"; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */

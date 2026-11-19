@@ -4,11 +4,10 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Edit } from "../src/core/merge/difflib";
 import { fingerprint } from "../src/core/members";
-import type { D1 } from "./d1";
 import { sha256Hex as sha } from "./hash";
 import { assembleSnapshot } from "./snapshot";
 import { addMember, addSet } from "./seedD1";
-import { KEY, ORIGIN, json, writeKit } from "./testkit";
+import { KEY, ORIGIN, afterBatch, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
 import { handleWrite } from "./write";
 
@@ -39,18 +38,7 @@ const files = (dir: string, doc: Record<string, string> = {}) => {
 };
 const importSet = (body: Record<string, unknown>, as = ROOT) => call("/api/admin/import-set", body, as);
 const seed = (text: string, as = ROOT, d = deps()) => call("/api/admin/seed", { seed: text }, as, d);
-/** A D1 that runs `action` right after the handler's reads (the 2nd batch; the 1st is the sign-in lookup): something lands between the checks and the commit. */
-const afterReads = (action: () => Promise<unknown>): D1 => {
-  let n = 0;
-  return {
-    prepare: (sql) => t.db.prepare(sql),
-    batch: async (s) => {
-      const r = await t.db.batch(s);
-      if (++n === 2) await action();
-      return r;
-    },
-  };
-};
+const afterReads = (action: () => Promise<unknown>) => afterBatch(t.db, 2, action);
 /** The problems a refusal lists, one per line. */
 const listed = async (res: Response) => ((await json(res))["problems"] as string[]).join("\n");
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;

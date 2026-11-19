@@ -1,6 +1,7 @@
 // Builds the Snapshot (SPEC.md §7) from D1. Every table is read in ONE db.batch, which D1 runs as a
 // single transaction, so a concurrent write can never leave a proposal pointing at a revision the read missed.
 import { rebaseProposal } from "../src/core/compute";
+import { branding as parseBranding, organization as parseOrganization } from "../src/core/instanceSettings";
 import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import { SNAPSHOT_FORMAT_V } from "../src/core/snapshotD1";
@@ -14,7 +15,7 @@ const opt = <T>(v: unknown, f: (x: string) => T): T | undefined => (v === null |
 const json = (v: unknown): unknown => JSON.parse(s(v));
 
 const QUERIES = [
-  "SELECT visibility, easter_eggs, minority_report_json, data_version FROM instance_settings WHERE id = 1",
+  "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
   "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY p.number",
@@ -59,12 +60,20 @@ function stateEvent(r: Row): StateEvent {
   return { event: s(r["event_kind"]) as StateEvent["event"], by: s(r["recorder_name"]), date: when(r), ...(r["note"] != null && { note: s(r["note"]) }) };
 }
 
+/** A settings object (organization, branding) as the settings endpoint's own validator reads it: one that does not pass is not served, however it got into the column. Undefined when empty. */
+const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefined): T | undefined => {
+  const v = check(json(raw));
+  return v && Object.keys(v).length ? v : undefined;
+};
+
 export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<SnapshotD1> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
   const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
   const cfg = settings[0];
   if (!cfg) throw new Error("instance_settings row is missing"); // the schema inserts it; without it nothing can be trusted
 
+  const organization = known(cfg["organization_json"], parseOrganization);
+  const branding = known(cfg["branding_json"], parseBranding);
   const docsBySet = group(documents, (r) => s(r["set_id"]));
   const proposalsBySet = group(proposals, (r) => s(r["set_id"]));
   const commentsBy = group(comments, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
@@ -193,6 +202,8 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
     visibility: s(cfg["visibility"]) as Visibility,
     minorityReport: json(cfg["minority_report_json"]) as SnapshotD1["minorityReport"],
     easterEggs: cfg["easter_eggs"] === 1,
+    ...(organization && { organization }),
+    ...(branding && { branding }),
     sets: setSnapshots,
   };
 }

@@ -654,8 +654,8 @@ type Snapshot = {
   visibility: "private" | "public" | "redacted";
   minorityReport: { allowed: boolean; minSigners: number; basis?: string };   // instance settings; allowed true and 1 when unset (§5)
   easterEggs: boolean;
-  organization?: { name?: string; short?: string; url?: string };
-  branding?: { title?: string; accent?: string; logo?: string };
+  organization?: { name?: string; short?: string; url?: string };   // only when set, only these fields (instance_settings.organization_json; §15)
+  branding?: { title?: string; accent?: string; logo?: string };    // likewise; `redacted` keeps both (they name an organization, not a person)
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
@@ -839,19 +839,47 @@ or read-back overlay reconciliation, and no GitHub API rate-limit budget to trac
   by the unique keys; a collision looks again.
 - **No committee text in browser storage:** Confirmed changes come directly from the Worker's D1
   response; nothing confirmed is written to `localStorage` (§20).
-- **1-click portable backups (`librecanon-backup-v1`):** `GET /api/admin/export` streams a complete,
-  self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", exportedAt,
+- **1-click portable backups (`librecanon-backup-v1`):** `GET /api/admin/export` (admin only; a download:
+  no body; no `Origin` is required, but one that names another site, or a `Sec-Fetch-Site` other than
+  `same-origin` or `none`, is refused; the per-person limit applies) returns a complete,
+  self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", v, exportedAt,
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
-  comments, statusEvents, editions }`, with `Cache-Control: private, no-store`). `POST /api/admin/restore`
-  validates the uploaded archive's schema, SHA-256 document hashes and foreign keys completely in
-  memory, refuses any revision whose `baseSha` resolves to no `baseTexts` or `documents` entry and no
-  ancestor revision (a rebase could not be computed for it, §5), re-derives each proposal's status
-  and lock under §5 and refuses a mismatch with the stored values, verifies that the calling admin's fingerprint remains an admin in the restored `members`
-  table (refusing admin self-lockout), and replaces the instance state atomically in one
-  `db.batch(...)`.
-- **Parity check:** For any seed file (`seed/lpo-2027.yml`, `seed/lp-national-2026-test.yml`), the
-  `edits` and `behind` states computed by `/api/snapshot` from D1 must match those produced by
-  `tools/check_seed.py` / `tools/build_snapshot_local.py` (§13).
+  comments, statusEvents, editions }`, with `Cache-Control: private, no-store` and
+  `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
+  one `db.batch`, so the file is one moment of the instance. `instanceSettings` is the one row, the other
+  tables are lists of rows, and each row has exactly the table's columns under their own names (a test
+  keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
+  `POST /api/admin/restore` takes the archive itself as its JSON body (at most 10 MB; the Worker holds the
+  body several times over while it checks it) and
+  validates it in memory before writing anything: each row's columns and types and size (under a database row's
+  2 MB); that each `*_json` column parses **and has the shape its readers take for granted** (sections, blanks,
+  alternatives, minority report, tally, roll, instance settings, and each edition as the edition route opens it),
+  because a column the snapshot assembler or redaction cannot read would break every reader; SHA-256 hashes
+  of every document and every `baseTexts` entry; that each document's current text is among its `baseTexts`
+  and that a set holds exactly the documents its config lists; the keys between tables (a proposal's parent is
+  an earlier proposal, at most 10 deep; a proposal's revisions are exactly `1..n` with `current_rev = n`, which the
+  writers' `current_rev + 1` needs; a revision, comment or event belongs to a proposal; an event's `bound_rev`
+  and `reconsiders_event_id` name real ones, the latter an earlier event of the same proposal); ids and
+  numbers the routes can reach; every attested name as `isSafeName`; and that each revision's `baseSha`
+  resolves to a `baseTexts` or `documents` entry or an ancestor revision (a rebase could not be computed for it, §5).
+  It re-derives each proposal's status and lock under §5, and its `state` from its withdraw, restore, fold and
+  cycle-closed events, and refuses a mismatch with the stored values. It verifies that the **calling admin's**
+  fingerprint is an admin in the archive's `members` (`409 no-admin-in-archive`: no admin self-lockout; this also
+  refuses an archive made under another `FINGERPRINT_KEY`). A refusal is `400 invalid-archive` listing up to 50
+  problems, each cut to 300 characters. A rule the checks do not look at (an enum or a range) is caught by the schema's own
+  constraints, which roll the batch back and give the same `400` without the database's message. The instance state is
+  then replaced atomically in one `db.batch(...)`, guarded by the caller still being an admin and by `data_version`
+  being what it was when the request read it (a write that landed in between is a `409`, never silently replaced).
+  The restored `data_version` is the larger of this database's and the archive's, plus one: it keys the edge
+  cache, so it only ever moves forward, and a restored snapshot equals the exported one except for its `revision`. The
+  settings in it must pass the settings endpoint's rules (§15), and an archive that **opens** the instance (its `visibility`
+  more open than the current one) needs `confirmOpen: true` in the body, else `409 confirm-required`, as the settings endpoint does.
+- **A restore does not touch the Cloudflare Access policy** (§10). The archive holds fingerprints, not
+  emails, so it cannot rebuild the policy: a restored member whose address is not in the policy cannot sign in until the
+  chair re-adds it, and "Check sign-in list" (§10) after a restore removes policy addresses the restored roster lacks. An archive is
+  portable only between instances that share `FINGERPRINT_KEY`. An old archive brings back members, roles and admins
+  removed since it was made, and the provenance it asserts (recorders, names, fingerprints) is the archive's, not a
+  Worker check: restore only an archive the organization trusts.
 ## 8. Screens
 
 Hash routes, updating `document.title` per route and set (`"<Page or #id Title> · <Set> — LibreCanon"`;
@@ -950,7 +978,7 @@ context text, not another warning panel; existing navigation and workflows stay.
 7. **Admin** `#/<set>/admin` — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
-   rule), import a document (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
+   rule; opening visibility asks the admin to confirm, §15), import a document (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
    term (`POST /api/admin/new-term`), and 1-click portable `.json` backup export
    (`GET /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
@@ -1220,30 +1248,60 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     the entry and its fingerprint to the tables.
   - **Remove:** the Worker deletes the entry from the tables (writes are refused from that
     moment), then removes the address from the policy.
-  - **Tidy, on every change:** the Worker reads the policy's addresses, fingerprints each (lower-cased,
+  - **Tidy, after an add or a removal:** the Worker reads the policy's addresses, fingerprints each (lower-cased,
     as for the tables) and removes every address whose fingerprint is not in the tables. The Admin screen's
     "Check sign-in list" runs the same step on demand and reports how many addresses it removed,
     never the addresses. The addresses are held in the Worker's memory for the request only, never
     logged or returned.
   - A table entry with no matching address (the policy was changed in the dashboard) cannot be
-    repaired without the email: the check lists those names, and the chair re-enters the address.
+    repaired without the email: the chair re-enters the address, and an `add` of the same person puts it back (the
+    check that lists those names is not built yet; tracked in #4).
   - Everyone who signs in must be in the tables, admins included: tidying removes any other address
     (the first admin is written to both at setup, §15 Instance setup).
   - **Tidying never runs on doubtful tables.** It runs only when the membership reads and validates
     (empty tables, or tables with no admin, are invalid), and only in a request whose caller was
     found in those same tables by fingerprint. That proves the Worker's key matches the data, so a
     wrong or rotated key cannot pass this check and wipe the list. The caller's own address
-    always stays. A tidy that would remove more than half the policy's addresses is not applied:
-    the Worker reports the count, and an admin confirms it in the Admin screen before it runs.
+    stays because the caller was found in those tables. A tidy that would remove more than half the addresses left
+    once a just-removed person's own address is out is not applied: the Worker reports the count, and an admin
+    confirms it (`confirm`) before it runs. The same check runs before the tidy that follows an add or a removal.
   - A failed step is reported ("Saved, but the sign-in list was not updated: run Check sign-in
     list"), never retried silently. A leftover address can still pass Access sign-in, but the
     membership check refuses writes immediately and private reads at once.
-
   Cloudflare offers no token scoped to a single policy, so this token
   could change any Access policy in its Cloudflare account (§20). An Access rule that asks the
   Worker at sign-in (External Evaluation) would need no token but was not chosen: the
   documentation does not say how it combines with emailed codes, and a person who signs in uses
   one of the plan's seats even when refused.
+
+  - **`POST /api/members {action, ...}`** is the one endpoint (chair or admin; what the request alone decides is refused before anything is
+    written, and an add that loses a race after its policy step leaves an address too many). The person is named by `email`, which is lower-cased, fingerprinted and dropped: no address is stored, logged or
+    returned, and fingerprints never leave the Worker. Actions: `add {email, name, set?, role?, admin?}`, `remove {email, set?}`,
+    `set-role {email, set, role}`, `set-admin {email, admin}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
+    `alternate`, `nonvoting` and `member`; the chair role, the admin flag, a removal from the whole instance, another set and
+    another chair are the **admin's**. `add` always makes sure the address is on the policy, so repeating an add is how an address
+    is put back; a person already on the list gains a role in another set (their name is kept, whatever name is sent), the same
+    role again changes nothing in the tables (`201`, no `dataVersion`), and a different role in the same set is `409 exists`
+    (use `set-role`). Afterwards the add checks that a simultaneous change to the policy did not overwrite the address. `remove` takes the role from one set; a person left with no role
+    and no admin flag leaves the tables and the policy. Refused: removing the caller (`409 self`, which with "the caller is an
+    admin" also means the instance always keeps one), and an admin removing their own admin flag; `set-admin false` on an admin with no role is `409 no-roles` (remove
+    them instead), and `set-admin` to the value already held writes nothing. `tidy` on tables with no member or no admin is
+    `409 tables-invalid`. The write is one `db.batch`
+    that re-asserts the caller's authority and what was read (`409`, or `403` if the authority is gone). Responses report
+    `signIn: { added, removed, tidied, held, failed? }`: counts only, `failed` names the step (`add`, `remove`, `tidy`) that left the
+    policy as it was; a failed policy step before an add writes anything is `502 sign-in-list-failed`; any failure after the tables
+    changed (including one that is not Cloudflare's) is a `201` with `failed` set, never a failed request. A request that needs the policy when the settings are not there is `503 access-not-configured`.
+  - **The policy** is one reusable Access policy (Worker settings `CF_ACCOUNT_ID`, `CF_ACCESS_POLICY_ID`, secret `CF_ACCESS_TOKEN`,
+    token limited to Access policies): the Worker reads it, replaces only its email rules and writes the whole policy back
+    (`/accounts/{id}/access/policies/{policy_id}`), keeping its non-email rules and every setting it was sent except the
+    read-only ones (so a setting the Worker has never heard of is kept, never dropped, which would loosen the policy); a policy
+    with no rule is never written; a call that does not answer in 10 seconds fails. The read-modify-write is not atomic: two
+    simultaneous changes can lose one, and a tidy only removes addresses, so a lost add is put back by the add's own check
+    afterwards or by repeating the add. Not yet verified against a live policy: whether a PUT accepts everything a GET returns
+    (a refusal is a safe `502`, and the field belongs in the client's read-only list).
+  - An address is accepted as lower-cased text without a space, quote, bracket or control or invisible character. Whether
+    Access compares non-ASCII addresses the way `toLowerCase` does is not verified. A chair's `add` shows (`signIn.added`) whether an
+    address already belongs to anyone on the instance; accepted, since the chair is trusted with the roster of their set.
 - **Changes during a term.** Membership and roles change whenever the committee does: a new
   chair, a resignation, an alternate promoted to member. Each change is one action by the chair
   (for their set) or an admin in the Admin screen; the Worker writes the new membership in the
@@ -1652,6 +1710,24 @@ reason and keeps the previous state. An admin's change never touches secrets or 
 - `organization`: name, short name, public URL (e.g. Libertarian Party of Oregon, LPO).
 - `branding` (optional): title, accent colour, logo — so another organization changes them in
   one place and nowhere else.
+- **`POST /api/admin/settings`** (admin only; a non-admin gets `403` before the body is read) takes any
+  subset of `{ visibility, confirmOpen, easterEggs, organization, branding, minorityReport }` (at least
+  one; any other key is `400`) and validates every field sent before writing: `organization` is
+  `{ name ≤ 100, short ≤ 20, url }` and `branding` is `{ title ≤ 100, accent: "#rrggbb", logo }`, and `minorityReport` is
+  `{ allowed, minSigners 1–100, basis? ≤ 200 }`. Text fields are plain lines (trimmed; no control, invisible or bidi character,
+  no `<` or `>`); `url` is an `http(s)` URL of printable ASCII (an internationalized domain is given as punycode) without
+  credentials, ≤ 300 characters, stored in the normalized form a browser would navigate to; the accent reaches a stylesheet, so
+  it is nothing but a colour; the logo is a path on this origin (the CSP allows images from `'self'` only) and not under `/api/`.
+  One shared validator (`core/instanceSettings.ts`) serves this endpoint, restore (§7) and the snapshot: a stored value that fails
+  it is not served, however it got into D1. A refusal is `400 invalid-settings` naming the field. An object is replaced whole (`{}` clears it); a field not sent keeps its value.
+  The update is one statement that also adds one to `data_version`, guarded inside the transaction by the caller
+  still being an admin (`403` if demoted) and, when `visibility` is sent, by the visibility the check was made
+  against (`409`). **Making the instance more open** (`private` → `redacted` → `public`) is refused with
+  `409 confirm-required` unless the body carries `confirmOpen: true`. Opening can be undone, but data already exposed stays
+  exposed (mirrors, search caches, copies; Visibility, below), so the admin says so first. Closing or leaving it needs no
+  confirmation (`confirmOpen: true` beside such a change is ignored), and `confirmOpen` without `visibility` is `400`. A restore (§7)
+  follows the same rule for the archive's visibility. The response is
+  `{ ok, settings, dataVersion }` with the stored values.
 - `visibility`: `private` (default) | `public` | `redacted` — who can read proposals and the
   site (Visibility, below).
 - `easter_eggs`: on by default; `false` turns them off (§8).
@@ -2253,12 +2329,12 @@ instance configuration or live services; it makes no new assurance or regulatory
 |---|---|
 | Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. |
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. Each write is one atomic `db.batch(...)`; a stale `expectedRev` aborts with `409` and keeps the member's draft. |
-| D1 members ↔ Access policy | The members tables govern authority. Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. |
-| D1 records → snapshot → browser | Provenance comes from role-checked Worker writes; safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
-| Backup file → admin restore | Validate schema, hashes and foreign keys completely in memory before writing anything; refuse a restore that would leave no admin (no self-lockout); replace state atomically. |
-| Instance records → site/publications/downloads | Apply visibility to every derived artifact, not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot responses are cached in `caches.default` keyed by `(visibility, data_version)`. |
-| Member browser → local storage/export/link | Drafts are sensitive on shared devices; nothing confirmed is written to browser storage. Exported files and shared URLs must not carry credentials or private state. A saved copy cannot be revoked. |
-| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. |
+| D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. |
+| D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
+| Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
+| Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot responses are cached in `caches.default` keyed by `(visibility, data_version)`. |
+| Member browser → local storage/export/link | Drafts are sensitive on shared devices; nothing confirmed is written to browser storage. Exported files and shared URLs must not carry credentials or private state (the admin archive carries the private state by design, and no credentials). A saved copy cannot be revoked. |
+| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -2362,6 +2438,11 @@ the documented bounds; it cannot retract downloaded records or previously public
 - Emails are held in Cloudflare Access and processed transiently by the Worker, never written
   to D1 or backups. The keyed fingerprint prevents testing guessed addresses without the key, but
   still links records (§10). Names and roles are public on a `public` instance.
+- **The admin export (§7) is the one output that ignores visibility**: it holds every table whole,
+  including names, rolls, comments and unpublished work, even on a `redacted` instance, so it is admin
+  only, `private, no-store`, and holds fingerprints and never emails. A saved copy cannot be revoked
+  (§10). A restore is a privileged change of identity trust: it replaces `members`, roles and admin flags
+  with the archive's, which is why it refuses an archive that leaves its caller without admin.
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser.
 - Errors shown to people never include raw Cloudflare or provider output.
@@ -2386,6 +2467,9 @@ the documented bounds; it cannot retract downloaded records or previously public
   an instance admin has no committee rights without a role in that set (§10).
 - The Worker accepts a write only with a JSON content type and a same-origin `Origin`, so
   another site cannot make a signed-in member's browser write.
+  The one GET that needs an admin, the export download, may omit `Origin` (a same-site GET sends none)
+  but is refused when it names another site or the browser reports `Sec-Fetch-Site: cross-site`; its
+  response is not readable by another site either way.
 - The renderer is the boundary against script injection: untrusted Markdown must not execute
   script, which could act as the signed-in member through `/api/*`.
   - One Markdown component owns the no-raw-HTML rule: no `{@html}`; `html` nodes render as
