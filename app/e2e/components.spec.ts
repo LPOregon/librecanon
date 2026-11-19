@@ -63,7 +63,7 @@ test("an unconfirmed comment keeps its draft, is not sent again, and is not conf
   await expect(page.getByRole("button", { name: "Post comment" })).toBeDisabled();
   expect(sent).toHaveLength(1);
   // Refreshing shows the record; it never decides for the person that their send landed.
-  await page.getByRole("button", { name: "Refresh" }).click();
+  await page.getByRole("button", { name: "Check the record" }).click();
   await expect(page.getByLabel("Add a comment")).toHaveValue("Same words.");
   await expect(page.getByRole("button", { name: "Post comment" })).toBeEnabled();
   expect(sent).toHaveLength(1);

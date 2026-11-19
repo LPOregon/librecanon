@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
   import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
   import { splitlines, type Edit } from "../core/merge/merge";
@@ -569,6 +570,7 @@
 
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
+  <RecoveryBar />
   <EditPopover enabled={!$session || mayPropose($session, set.id)} signedIn={!!$session} onPropose={(quote, docId) => { if (!$session) { void ensureWorkerSession(); return; } editDocId = docId ?? quoteDoc(set, quote)?.id ?? set.documents[0]!.id; edit = { quote }; }} />
   {#if edit}
     {@const first = set.documents.find((d) => d.id === editDocId) ?? set.documents[0]!}

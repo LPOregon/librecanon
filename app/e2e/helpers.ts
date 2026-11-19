@@ -57,3 +57,9 @@ export async function patch(page: Page, fn: (json: any) => void) {
 }
 export const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
 export const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);
+
+/** Make the next `times` snapshot reads fail (a network error), then let them through. Arm it after the page has loaded. */
+export async function failSnapshot(page: Page, times = 1) {
+  let left = times;
+  await page.route("**/api/snapshot", (route) => (left-- > 0 ? route.abort() : route.fallback()));
+}

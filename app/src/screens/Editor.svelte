@@ -7,10 +7,11 @@
 
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import { ensureFresh, refusalText, send, WriteUncertain } from "../core/client";
+  import { recoveryFocus } from "../recoveryFocus";
+  import { refusalText, saveWrite, send, type Outcome } from "../core/client";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { refreshSnapshot } from "../core/state";
+  import { refreshSnapshot, writeRecovery } from "../core/state";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -68,12 +69,37 @@
   let blanks = $state<Blank[]>(untrack(() => Object.entries(proposal?.blanks ?? {}).map(([name, b]) => ({ name, label: b.label, candidates: b.candidates.join(", ") }))));
   let busy = $state(false);
   // After a result that could not be known the Save stays off until the record has been read again: a second click could write twice.
-  let uncertain = $state(false);
+  const blocked = $derived($writeRecovery !== null);
+  const uncertain = $derived($writeRecovery === "uncertain");
+  // The write was confirmed but the snapshot read failed: `after` is what closing does once a read succeeds. Save stays off.
+  const refreshFailed = $derived($writeRecovery === "refresh");
+  let after = $state<{ goTo?: string } | null>(null);
+  let recoverBtn: HTMLButtonElement | undefined = $state();
+  let saveBtn: HTMLButtonElement | undefined = $state();
+  // When a recovery appears its button takes focus: the control that was just clicked is now disabled.
+  const focusRecovery = recoveryFocus(untrack(() => $writeRecovery));
+  $effect(() => focusRecovery($writeRecovery, recoverBtn, busy));
+  // The message that explains a recovery goes when the recovery does, even if another screen's read cleared it.
+  let recoveryNote = $state(false);
+  $effect(() => {
+    if ($writeRecovery === null && recoveryNote) {
+      recoveryNote = false;
+      error = null;
+    }
+  });
   let error = $state<string | null>(null);
   let sheetOpen = $state(true);
   let paragraph: HTMLTextAreaElement = $state()!;
   const uid = $props.id();
-  $effect(() => { if (!sheetOpen) onClose(); });
+  // Cancel after a confirmed save still goes where the save leads.
+  $effect(() => {
+    if (sheetOpen) return;
+    // Read before closing: closing unmounts this editor. Only a read: the new proposal is not in the snapshot yet, so go there once
+    // it can be shown; if it cannot, the recovery stays and the screen underneath says so.
+    const goTo = after?.goTo;
+    onClose();
+    if (goTo) void refreshSnapshot().then(() => { if ($writeRecovery === null) window.location.hash = goTo; }, () => {});
+  });
 
   // Only the person's own typing is kept: the passage the editor opened on is already in the record (SPEC §20: nothing confirmed goes to
   // browser storage), and once a save is accepted nothing more is written, whatever the new snapshot does to the key.
@@ -135,11 +161,18 @@
     set.config.template.filter((t) => t.required && !sections.find((s) => s.heading === t.heading)?.text.trim()),
   );
 
+  /** Close the sheet, then go to the proposal just made. Read before closing: closing unmounts this editor and its props. */
+  const finish = (goTo?: string) => {
+    onClose();
+    if (goTo) window.location.hash = goTo;
+  };
+
   const save = async () => {
     error = null;
     busy = true;
-    try {
-      await ensureFresh();
+    const key = draftKey; // the draft this save submits, whatever the snapshot does to the key later
+    // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
+    const request = async (): Promise<Outcome> => {
       const text = buildFileText(baseText, built.lines);
       rejectNoOp(splitlines(baseText), built.lines);
       const behindTarget = proposal ? proposal.behind : parent?.behind;
@@ -161,8 +194,8 @@
       }
       const name = title.trim() || (proposal ? proposal.title : parent ? `Amendment to #${parent.id}` : open.quote.split("\n")[0]!.slice(0, 80) || "Proposed change");
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
-      const out = proposal
-        ? await send(`/api/proposal/${proposal.number}/edit`, {
+      return proposal
+        ? send(`/api/proposal/${proposal.number}/edit`, {
             set: set.id,
             expectedRev: proposal.revision,
             title: name,
@@ -172,7 +205,7 @@
             ...(proposal.condition !== undefined && { condition: proposal.condition }),
             changes: await editChanges(set, proposal, { doc: docId, text }),
           })
-        : await send("/api/propose", {
+        : send("/api/propose", {
             set: set.id,
             ...(parent && { parent: parent.number }),
             title: name,
@@ -180,41 +213,63 @@
             ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
             changes: await newChanges(set, parent, { doc: docId, text }),
           });
-      if (!out.ok) {
-        if (out.refusal.error === "signed-out") session.set(null);
-        throw new Error(`${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`);
+    };
+    let goTo: string | undefined;
+    try {
+      const out = await saveWrite(request, (data) => {
+        // Before the refresh can change the snapshot (and so the draft key): stop persisting and drop only this draft.
+        accepted = true;
+        try {
+          localStorage.removeItem(key);
+        } catch {
+          /* ignore */
+        }
+        const saved = typeof data["id"] === "string" ? data["id"] : undefined;
+        goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
+      });
+      switch (out.kind) {
+        case "preflight-failed":
+          error = out.message;
+          break;
+        case "refused":
+          if (out.refusal.error === "signed-out") session.set(null);
+          error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
+          break;
+        case "uncertain":
+          recoveryNote = true;
+          error = "The result could not be confirmed. Check the record before trying again.";
+          break;
+        case "saved-refresh-failed":
+          after = { goTo };
+          recoveryNote = true;
+          error = "Saved, but the page could not refresh.";
+          break;
+        case "saved":
+          finish(goTo);
+          break;
       }
-      accepted = true;
-      try {
-        localStorage.removeItem(draftKey);
-      } catch {
-        /* ignore */
-      }
-      const saved = typeof out.data["id"] === "string" ? out.data["id"] : undefined;
-      try {
-        await refreshSnapshot();
-      } catch {
-        /* the write is done; the next load shows it */
-      }
-      // Read before closing: closing unmounts this editor, and its props belong to a parent that has just let go of them.
-      const goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
-      onClose();
-      if (goTo) window.location.hash = goTo;
     } catch (e) {
-      if (e instanceof WriteUncertain) uncertain = true;
       error = e instanceof Error ? e.message : "Save failed.";
     } finally {
       busy = false;
     }
   };
 
-  /** Read the record again: the person looks for their change, and only then is Save offered once more. */
+  /** Read the record again, never write: after an unknown result the person looks for their change; after a saved one the sheet closes. */
   const checkRecord = async () => {
     busy = true;
     try {
       await refreshSnapshot();
-      uncertain = false;
+      if ($writeRecovery !== null) {
+        error = "The record could not be read yet. Try again.";
+        return;
+      }
       error = null;
+      if (after) finish(after.goTo);
+      else {
+        await tick();
+        saveBtn?.focus();
+      }
     } catch {
       error = "Couldn't read the record. Try again.";
     } finally {
@@ -231,7 +286,7 @@
     <p>Comments and proposals are part of the permanent record.</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => (sheetOpen = false)}>Cancel</button>
-      <button class="btn is-primary" type="button" disabled={busy || uncertain || !mayWrite} onclick={save}>{saveLabel}</button>
+      <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite} onclick={save}>{saveLabel}</button>
     </div>
   </div>
 {/snippet}
@@ -242,7 +297,8 @@
   {#if !$session}<p><button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to save. Your wording is kept.</p>
   {:else if !mayWrite}<p>Your role on this committee can comment but not propose.</p>{/if}
   {#if error}<p role="alert">{error}</p>{/if}
-  {#if uncertain}<p><button type="button" class="btn is-plain" disabled={busy} onclick={checkRecord}>Check the record</button> to see whether it was saved. Your wording is kept.</p>{/if}
+  {#if uncertain}<p><button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Check the record</button> to see whether it was saved. Your wording is kept.</p>{/if}
+  {#if refreshFailed}<p><button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Retry refresh</button> to show what was saved.</p>{/if}
   {#if missingRequired.length}
     <p>Missing required: {#each missingRequired as item, i}<a href={`#${uid}-section-${set.config.template.indexOf(item)}`} onclick={(e) => { e.preventDefault(); document.getElementById(`${uid}-section-${set.config.template.indexOf(item)}`)?.focus(); }}>{item.heading}</a>{i < missingRequired.length - 1 ? ", " : ""}{/each}</p>
   {/if}

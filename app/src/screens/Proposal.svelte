@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
-  import { ensureFresh, refusalText, send, WriteUncertain, type Outcome } from "../core/client";
-  import { getCommentForm, refreshSnapshot, snapshot, type CommentFormState } from "../core/state";
+  import { recoveryFocus } from "../recoveryFocus";
+  import { refusalText, saveWrite, send, type Outcome } from "../core/client";
+  import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { effectiveText, ownParent } from "../core/edit/draft";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
@@ -26,18 +28,42 @@
   let picks = $state<Record<string, string>>({});
   let edit = $state<{ docId: string; mode: "amend" | "edit" } | null>(null);
   // The comment draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so they survive this
-  // screen's remount on every proposal navigation and never leak onto another proposal. This effect only restores on navigation;
-  // typing writes the store from oninput, never from rendering.
+  // screen's remount on every proposal navigation and never leak onto another proposal. The effect below copies the stored text in on
+  // navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never from rendering.
   let commentBody = $state("");
-  let commentMode: CommentFormState["mode"] = $state("idle");
+  // Mode and pending-refresh are read from the store on every change, so a screen mounted after a send began still sees its outcome.
+  const commentMode = $derived.by(() => {
+    void $commentRev;
+    return p ? getCommentForm(set.id, p.number).mode : "idle";
+  });
+  const commentRefreshPending = $derived.by(() => {
+    void $commentRev;
+    return p ? getCommentForm(set.id, p.number).refreshPending : false;
+  });
   $effect(() => {
+    void $commentRev;
     const n = p?.number;
     if (n === undefined) return;
-    const form = getCommentForm(set.id, n);
-    commentBody = form.body;
-    commentMode = form.mode;
+    const body = getCommentForm(set.id, n).body;
+    // Untracked: typing must not re-run this before oninput has stored the new text.
+    untrack(() => {
+      if (commentBody !== body) commentBody = body;
+    });
   });
   let commentField: HTMLTextAreaElement | undefined = $state();
+  let primaryBtn: HTMLButtonElement | undefined = $state();
+  let recoverBtn: HTMLButtonElement | undefined = $state();
+  // The message that explains a recovery goes when the recovery does, even if another screen's read cleared it.
+  let recoveryNote = $state(false);
+  $effect(() => {
+    if ($writeRecovery === null && recoveryNote) {
+      recoveryNote = false;
+      error = null;
+    }
+  });
+  // When a recovery appears its button takes focus: the control that was just clicked is now disabled.
+  const focusRecovery = recoveryFocus(untrack(() => $writeRecovery));
+  $effect(() => focusRecovery($writeRecovery, recoverBtn, busy));
   let stId = $state<string | null>(null);
   let stNote = $state("");
   let stDate = $state("");
@@ -48,7 +74,10 @@
   let relNote = $state("");
   let busy = $state(false);
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
-  let uncertain = $state(false);
+  const blocked = $derived($writeRecovery !== null);
+  const uncertain = $derived($writeRecovery === "uncertain");
+  // A confirmed save whose snapshot read failed: nothing to write again, only the read to retry.
+  const refreshFailed = $derived($writeRecovery === "refresh");
   let error = $state<string | null>(null);
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
@@ -139,29 +168,35 @@
   const STATE_WORDS: Record<StateEvent["event"], string> = { withdraw: "Withdrawn", restore: "Restored", fold: "Folded into its parent", "cycle-closed": "Closed with the cycle" };
 
   /**
-   * Every write: the stale-tab guard, the request, then the snapshot read again (it is read-after-write consistent). A refusal keeps
-   * whatever the person typed and says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
+   * Every write goes through `saveWrite` (stale-tab guard, one POST, one snapshot read). A refusal keeps whatever the person typed and
+   * says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
    */
   const act = async (label: string, request: () => Promise<Outcome>): Promise<boolean> => {
     error = null;
     busy = true;
     try {
-      await ensureFresh();
-      const out = await request();
-      if (!out.ok) {
-        error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
-        if (out.refusal.error === "signed-out") session.set(null);
-        return false;
+      const out = await saveWrite(request);
+      switch (out.kind) {
+        case "preflight-failed":
+          error = out.message;
+          return false;
+        case "refused":
+          error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
+          if (out.refusal.error === "signed-out") session.set(null);
+          return false;
+        case "uncertain":
+          recoveryNote = true;
+          error = "The result could not be confirmed. Check the record before trying again.";
+          return false;
+        default:
+          if (out.kind === "saved-refresh-failed") {
+            recoveryNote = true;
+            error = "Saved, but the page could not refresh.";
+          }
+          toaster?.show(label);
+          return true;
       }
-      try {
-        await refreshSnapshot();
-      } catch {
-        error = "Saved, but the page could not refresh. Reload to see it.";
-      }
-      toaster?.show(label);
-      return true;
     } catch (e) {
-      if (e instanceof WriteUncertain) uncertain = true;
       error = e instanceof Error ? e.message : "Save failed.";
       return false;
     } finally {
@@ -169,12 +204,19 @@
     }
   };
 
+  /** Recovery for an uncertain or a saved-but-unread action: only the snapshot read, never a second write. */
   const checkRecord = async () => {
     busy = true;
     try {
+      const fromComment = commentMode === "uncertain" || commentRefreshPending;
       await refreshSnapshot();
-      uncertain = false;
+      if ($writeRecovery !== null) {
+        error = "The record could not be read yet. Try again.";
+        return;
+      }
       error = null;
+      await tick();
+      (fromComment ? commentField : (primaryBtn ?? commentField))?.focus();
     } catch {
       error = "Couldn't read the record. Try again.";
     } finally {
@@ -210,46 +252,25 @@
   };
 
   async function submitComment(number: number) {
-    const form = getCommentForm(set.id, number);
     error = null;
     busy = true;
-    form.mode = commentMode = "sending";
+    patchCommentForm(set.id, number, { mode: "sending", refreshPending: false });
+    // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
+    const body = commentBody.trim();
     try {
-      await ensureFresh();
-      const out = await send("/api/comment", { set: set.id, number, body: commentBody.trim() });
-      if (!out.ok) {
+      const out = await saveWrite(() => send("/api/comment", { set: set.id, number, body }), () => {
+        const form = getCommentForm(set.id, number);
+        if (form.body.trim() === body) form.body = commentBody = "";
+      });
+      patchCommentForm(set.id, number, { mode: out.kind === "uncertain" ? "uncertain" : "idle", refreshPending: out.kind === "saved-refresh-failed" });
+      if (out.kind === "preflight-failed") error = out.message;
+      else if (out.kind === "refused") {
         error = refusalText(out.refusal);
         if (out.refusal.error === "signed-out") session.set(null);
-        form.mode = commentMode = "idle"; // refused, so nothing was saved: the draft stays
-        return;
-      }
-      form.body = commentBody = "";
-      form.mode = commentMode = "idle";
-      try {
-        await refreshSnapshot();
-      } catch {
-        error = "Saved, but the page could not refresh. Reload to see it.";
       }
     } catch (e) {
-      if (e instanceof WriteUncertain) form.mode = commentMode = "uncertain";
-      else {
-        form.mode = commentMode = "idle";
-        error = e instanceof Error ? e.message : "Comment failed.";
-      }
-    } finally {
-      busy = false;
-    }
-  }
-
-  async function refreshAfterUncertain(number: number) {
-    busy = true;
-    try {
-      await refreshSnapshot();
-      // A send whose result was unknown is never resolved by matching text: the person reads the record and decides.
-      const form = getCommentForm(set.id, number);
-      form.mode = commentMode = "idle";
-    } catch {
-      error = "Couldn't refresh the record.";
+      patchCommentForm(set.id, number, { mode: "idle" });
+      error = e instanceof Error ? e.message : "Comment failed.";
     } finally {
       busy = false;
     }
@@ -293,7 +314,8 @@
       </p>
     </div>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
-    {#if uncertain}<p><button type="button" class="btn" disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
+    {#if uncertain}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
+    {#if refreshFailed}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Retry refresh</button> to show what was saved.</p>{/if}
     <div class="proposal">
       <div>
         {#each proposal.body as s (s.heading)}
@@ -403,13 +425,15 @@
                 ></textarea>
                 <span class="help">Comments are part of the permanent record.</span>
               </label>
-              <button type="button" class="btn" disabled={busy || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
+              <button type="button" class="btn" disabled={busy || blocked || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
                 Post comment
               </button>
               <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
               {#if commentMode === "uncertain"}
-                <p class="notice" role="alert">The result could not be confirmed. Refresh and check the record before trying again.</p>
-                <button class="btn" type="button" disabled={busy} onclick={() => void refreshAfterUncertain(proposal.number)}>Refresh</button>
+                <p class="notice" role="alert">The result could not be confirmed. Check the record above before trying again.</p>
+              {/if}
+              {#if commentRefreshPending}
+                <p class="notice" role="status">Your comment was saved, but the page could not refresh.</p>
               {/if}
             </div>
           {/if}
@@ -419,7 +443,7 @@
         <div class="actions">
           {#if inCommittee}
             {#each actions as a (a.label)}
-              <button type="button" class="btn" class:is-primary={a.primary} class:is-danger={a.danger} disabled={busy || uncertain} onclick={a.run}>
+              <button type="button" class="btn" class:is-primary={a.primary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
                 {a.label}
               </button>
             {/each}
@@ -458,7 +482,7 @@
     <div class="tray action-bar">
       {#if inCommittee}
         {#if primary}
-          <button type="button" class="btn is-primary" disabled={busy || uncertain} onclick={primary.run}>{primary.label}</button>
+          <button type="button" class="btn is-primary" bind:this={primaryBtn} disabled={busy || blocked} onclick={primary.run}>{primary.label}</button>
         {/if}
         {#if rest.length > 0}
           <button type="button" class="btn is-plain is-icon" popovertarget="proposal-actions" aria-label="More actions">
@@ -466,7 +490,7 @@
           </button>
           <Popover id="proposal-actions">
             {#each rest as a (a.label)}
-              <button type="button" popovertarget="proposal-actions" popovertargetaction="hide" disabled={busy || uncertain} onclick={a.run}>{a.label}</button>
+              <button type="button" popovertarget="proposal-actions" popovertargetaction="hide" disabled={busy || blocked} onclick={a.run}>{a.label}</button>
             {/each}
           </Popover>
         {/if}
@@ -508,7 +532,7 @@
     </Sheet>
     {#snippet statusFooter()}
       <button type="button" class="btn is-plain" onclick={() => (statusOpen = false)}>Cancel</button>
-      <button type="button" class="btn" disabled={busy} onclick={() => submitStatus(proposal)}>Set status</button>
+      <button type="button" class="btn" disabled={busy || blocked} onclick={() => submitStatus(proposal)}>Set status</button>
     {/snippet}
     <Sheet bind:open={withdrawOpen} title="Withdraw #{proposal.id}?" footer={withdrawFooter}>
       <p>It stays in the record, marked withdrawn, and its amendments go with it.</p>
@@ -518,7 +542,7 @@
       <button
         type="button"
         class="btn is-danger"
-        disabled={busy}
+        disabled={busy || blocked}
         onclick={() => {
           withdrawOpen = false;
           void act("Withdrawn.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "withdraw", expectedRev: proposal.revision }));
@@ -535,7 +559,7 @@
     </Sheet>
     {#snippet releaseFooter()}
       <button type="button" class="btn is-plain" onclick={() => (releaseOpen = false)}>Cancel</button>
-      <button type="button" class="btn" disabled={busy || !relNote.trim()} onclick={() => submitRelease(proposal)}>Return to drafting</button>
+      <button type="button" class="btn" disabled={busy || blocked || !relNote.trim()} onclick={() => submitRelease(proposal)}>Return to drafting</button>
     {/snippet}
     {#if edit}
       {@const docId = edit!.docId}

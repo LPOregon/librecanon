@@ -1,11 +1,13 @@
 // The browser's one way to write to the Worker (SPEC.md §7, §10): `POST /api/*` with a JSON body, same origin, the Access session
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
-// repeated for the caller (SPEC §20): it throws `WriteUncertain`, and the screen tells the person to refresh before trying again.
+// repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
+// tells the person to check the record before trying again.
 import { checkVersion, loadVersion } from "./snapshot";
+import { refreshSnapshot, writeRecovery } from "./state";
 
 export class WriteUncertain extends Error {
   constructor() {
-    super("The result could not be confirmed. Refresh before trying again.");
+    super("The result could not be confirmed. Check the record before trying again.");
   }
 }
 
@@ -26,7 +28,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 export async function send(path: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<Outcome> {
   let response: Response;
   try {
-    response = await fetchImpl(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    response = await fetchImpl(path, { method: "POST", signal: AbortSignal.timeout(30_000), headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch {
     throw new WriteUncertain();
   }
@@ -91,7 +93,7 @@ const WORDS: Record<string, string> = {
 export const refusalText = (r: Refusal): string => WORDS[r.error] ?? `The change was refused (${r.status}).`;
 
 /** Stale-tab guard (SPEC §15): read `/api/version` before a write and refuse when this page is not the deployed engine and formats. */
-export async function ensureFresh(): Promise<void> {
+async function ensureFresh(): Promise<void> {
   let version;
   try {
     version = await loadVersion();
@@ -100,4 +102,58 @@ export async function ensureFresh(): Promise<void> {
   }
   if (!version) throw new Error("Couldn't check the current version. Try again.");
   if (!checkVersion(version)) throw new Error("A newer version of this site is available — reload before saving.");
+}
+
+/** What one browser save came to (SPEC §7, §15). Screens map it to feedback; recovery after `uncertain` or `saved-refresh-failed` only reads the record. */
+type SaveOutcome =
+  | { kind: "preflight-failed"; message: string }
+  | { kind: "refused"; refusal: Refusal }
+  | { kind: "uncertain" }
+  | { kind: "saved"; data: Record<string, unknown> }
+  | { kind: "saved-refresh-failed"; data: Record<string, unknown> };
+
+/**
+ * The one write path: version check (no POST if it fails), one POST, then one snapshot read after a confirmed save.
+ * `onConfirmed` runs once, before the refresh, so a screen can clear its draft before the snapshot changes under it.
+ * Errors from `request` other than `WriteUncertain` (a screen's own preparation) propagate to the caller.
+ * `writeRecovery` is `pending` for the whole span, app-wide, so no screen can start a second write while one is in flight.
+ */
+export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (data: Record<string, unknown>) => void): Promise<SaveOutcome> {
+  // One write at a time, app-wide: a recovery or a write in flight forbids another (the screens disable their controls too).
+  if (writeRecovery.get() !== null) return { kind: "preflight-failed", message: "Wait for the last change to finish, or check the record, before trying again." };
+  writeRecovery.set("pending");
+  try {
+    await ensureFresh();
+  } catch (e) {
+    writeRecovery.set(null);
+    return { kind: "preflight-failed", message: e instanceof Error ? e.message : "Couldn't check the current version. Try again." };
+  }
+  let out: Outcome;
+  try {
+    out = await request();
+  } catch (e) {
+    if (e instanceof WriteUncertain) {
+      writeRecovery.set("uncertain");
+      return { kind: "uncertain" };
+    }
+    writeRecovery.set(null);
+    throw e;
+  }
+  if (!out.ok) {
+    writeRecovery.set(null);
+    return { kind: "refused", refusal: out.refusal };
+  }
+  try {
+    onConfirmed?.(out.data);
+  } catch {
+    /* the write is confirmed whatever the screen's callback does */
+  }
+  try {
+    await refreshSnapshot();
+  } catch {
+    writeRecovery.set("refresh");
+    return { kind: "saved-refresh-failed", data: out.data };
+  }
+  writeRecovery.set(null);
+  return { kind: "saved", data: out.data };
 }

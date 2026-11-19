@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
@@ -131,6 +132,7 @@
 {/snippet}
 
 <main>
+  <RecoveryBar />
   <EditPopover enabled={!$session || mayPropose($session, set.id)} signedIn={!!$session} onPropose={(quote) => { if ($session) edit = { quote }; else void ensureWorkerSession(); }} />
   {#if edit}
     <Editor {set} docId={cur.id} baseText={cur.base.text} open={edit} onClose={() => { edit = null; }} />

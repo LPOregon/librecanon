@@ -1,9 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
-  import { ensureFresh, refusalText, send, WriteUncertain, type Outcome } from "../core/client";
+  import { refusalText, saveWrite, send, type Outcome } from "../core/client";
   import { ensureWorkerSession, session } from "../core/session";
-  import { refreshSnapshot, snapshot } from "../core/state";
+  import { recoveryFocus } from "../recoveryFocus";
+  import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import type { SetSnapshot } from "../core/snapshot";
 
   const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "cycle", "convention", "report_order", "minority_report", "documents", "statuses", "template", "committee_rules"];
@@ -18,15 +19,34 @@
 
   let busy = $state(false);
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
-  let uncertain = $state(false);
+  // App-wide, so leaving this screen and coming back never re-enables a write before the record has been read.
+  const blocked = $derived($writeRecovery !== null);
+  const uncertain = $derived($writeRecovery === "uncertain");
+  const refreshFailed = $derived($writeRecovery === "refresh");
+  let recoverBtn: HTMLButtonElement | undefined = $state();
+  // The message that explains a recovery goes when the recovery does, even if another screen's read cleared it.
+  // The form to refill when a recovery clears: the area of the write that caused it, or (after a remount, when that is lost) the
+  // form as it was filled from a snapshot that predates a confirmed save, which must never be saved back over it.
+  let recoveryArea = "";
+  const staleForm = untrack(() => $writeRecovery !== null);
+  let recoveryNote = $state(false);
+  $effect(() => {
+    if ($writeRecovery === null && recoveryNote) {
+      recoveryNote = false;
+      error = null;
+    }
+  });
+  // When a recovery appears its button takes focus: the control that was just clicked is now disabled.
+  const focusRecovery = recoveryFocus(untrack(() => $writeRecovery));
+  $effect(() => focusRecovery($writeRecovery, recoverBtn, busy));
   let error = $state<string | null>(null);
   let notice = $state<string | null>(null);
   let problems = $state<string[]>([]);
   let area = $state("");
 
   /**
-   * Every action: the stale-tab guard, the request, the snapshot read again. A refusal says why and lists what the Worker listed; an
-   * answer that cannot be known is never repeated for the person. Returns the Worker's answer when it accepted the request.
+   * Every action goes through `saveWrite` (stale-tab guard, one POST, one snapshot read). A refusal says why and lists what the Worker
+   * listed; an answer that cannot be known is never repeated for the person. Returns the Worker's answer when it accepted the request.
    */
   const run = async (where: string, label: string, request: () => Promise<Outcome>): Promise<Record<string, unknown> | null> => {
     area = where;
@@ -35,25 +55,29 @@
     problems = [];
     busy = true;
     try {
-      await ensureFresh();
-      const out = await request();
-      if (!out.ok) {
-        error = refusalText(out.refusal);
-        problems = out.refusal.problems ?? [];
-        if (out.refusal.error === "signed-out") session.set(null);
-        return null;
+      const out = await saveWrite(request);
+      switch (out.kind) {
+        case "preflight-failed":
+          error = out.message;
+          return null;
+        case "refused":
+          error = refusalText(out.refusal);
+          problems = out.refusal.problems ?? [];
+          if (out.refusal.error === "signed-out") session.set(null);
+          return null;
+        case "uncertain":
+          recoveryNote = true;
+          recoveryArea = where;
+          error = "The result could not be confirmed. Check the record before trying again.";
+          return null;
+        default:
+          notice = label;
+          if (out.kind === "saved-refresh-failed") recoveryArea = where;
+          // The form shows what the record says now: a restore or a save must not leave old values to be saved back over it.
+          if (out.kind === "saved" && (where === "settings" || where === "backup")) fillSettings();
+          return out.data;
       }
-      notice = label;
-      try {
-        await refreshSnapshot();
-        // The form shows what the record says now: a restore or a save must not leave old values to be saved back over it.
-        if (where === "settings" || where === "backup") fillSettings();
-      } catch {
-        notice = `${label} The page could not refresh: reload to see it.`;
-      }
-      return out.data;
     } catch (e) {
-      if (e instanceof WriteUncertain) uncertain = true;
       error = e instanceof Error ? e.message : "That failed.";
       return null;
     } finally {
@@ -61,12 +85,18 @@
     }
   };
 
+  /** Recovery after an uncertain or saved-but-unread action: only the snapshot read, never a second write. */
   const checkRecord = async () => {
     busy = true;
     try {
       await refreshSnapshot();
-      fillSettings();
-      uncertain = false;
+      if ($writeRecovery !== null) {
+        error = "The record could not be read yet. Try again.";
+        return;
+      }
+      // Only a settings or backup action (or a form left stale by a remount) follows the record: other recoveries keep unsaved edits.
+      if (staleForm || recoveryArea === "settings" || recoveryArea === "backup") fillSettings();
+      recoveryArea = "";
       error = null;
     } catch {
       error = "Couldn't read the record. Try again.";
@@ -250,8 +280,13 @@
 
 <main class="admin">
   <h1>Admin</h1>
+  {#if refreshFailed}
+    <p role="alert">The change was saved, but the page could not refresh.</p>
+    <p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Retry refresh</button></p>
+  {/if}
   {#if uncertain}
-    <p role="alert">The last change may or may not have been saved. <button type="button" class="btn" disabled={busy} onclick={() => void checkRecord()}>Check the record</button> before trying again.</p>
+    <p role="alert">The last change may or may not have been saved. Check the record before trying again.</p>
+    <p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button></p>
   {/if}
   {#if !$session}
     <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
@@ -272,18 +307,18 @@
         {#if isAdmin}<label class="field"><span><input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin (when adding)</span></label>{/if}
       </div>
       <div class="actions">
-        <button class="btn" disabled={busy || uncertain || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add</button>
-        <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void changeRole()}>Change role</button>
-        <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void removePerson(false)}>Remove from this set</button>
+        <button class="btn" disabled={busy || blocked || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add</button>
+        <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void changeRole()}>Change role</button>
+        <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void removePerson(false)}>Remove from this set</button>
         {#if isAdmin}
-          <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void removePerson(true)}>Remove entirely</button>
-          <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void setAdmin(true)}>Make admin</button>
-          <button class="btn is-plain" disabled={busy || uncertain || !email.trim()} onclick={() => void setAdmin(false)}>Remove admin</button>
+          <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void removePerson(true)}>Remove entirely</button>
+          <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void setAdmin(true)}>Make admin</button>
+          <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void setAdmin(false)}>Remove admin</button>
         {/if}
       </div>
       {#if isAdmin}
         <div class="actions">
-          <button class="btn is-plain" disabled={busy || uncertain} onclick={() => void tidy()}>Check sign-in list</button>
+          <button class="btn is-plain" disabled={busy || blocked} onclick={() => void tidy()}>Check sign-in list</button>
           <label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>
         </div>
       {/if}
@@ -314,7 +349,7 @@
         <label class="field">Signers needed <input class="input" inputmode="numeric" size={3} value={minSigners} oninput={(e) => (minSigners = e.currentTarget.value)} /></label>
         <label class="field">Basis (where the rule comes from) <input class="input" value={minBasis} oninput={(e) => (minBasis = e.currentTarget.value)} /></label>
       </div>
-      <div class="actions"><button class="btn" disabled={busy || uncertain || (opening && !confirmOpen)} onclick={() => void saveSettings()}>Save settings</button></div>
+      <div class="actions"><button class="btn" disabled={busy || blocked || (opening && !confirmOpen)} onclick={() => void saveSettings()}>Save settings</button></div>
       {@render report("settings")}
     </section>
 
@@ -324,7 +359,7 @@
       <div class="fields">
         <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
       </div>
-      <div class="actions"><button class="btn" disabled={busy || uncertain || !configName} onclick={() => void importSet()}>Check and import</button></div>
+      <div class="actions"><button class="btn" disabled={busy || blocked || !configName} onclick={() => void importSet()}>Check and import</button></div>
       {@render report("import")}
     </section>
 
@@ -336,20 +371,20 @@
         </label>
         <label class="field">…or choose a file <input class="input" type="file" accept=".yml,.yaml" onchange={(e) => void e.currentTarget.files?.[0]?.text().then((t) => (seedYaml = t))} /></label>
       </div>
-      <div class="actions"><button class="btn" disabled={busy || uncertain || !seedYaml.trim()} onclick={() => void seedSet()}>Check and seed</button></div>
+      <div class="actions"><button class="btn" disabled={busy || blocked || !seedYaml.trim()} onclick={() => void seedSet()}>Check and seed</button></div>
       {@render report("seed")}
     </section>
 
     <section>
       <h2>Backup</h2>
       <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key.</p>
-      <div class="actions"><button class="btn" disabled={busy || uncertain} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
+      <div class="actions"><button class="btn" disabled={busy} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
       <div class="fields">
         <label class="field">Restore from a backup <input class="input" type="file" accept=".json,application/json" onchange={(e) => (restoreFile = e.currentTarget.files?.[0] ?? null)} /></label>
         <label class="field"><span><input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand this replaces the whole instance's record with the file's.</span></label>
         <label class="field"><span><input type="checkbox" checked={restoreOpen} onchange={(e) => (restoreOpen = e.currentTarget.checked)} /> If the backup is more open than now, I confirm opening it.</span></label>
       </div>
-      <div class="actions"><button class="btn is-danger" disabled={busy || uncertain || !restoreFile || !restoreSure} onclick={() => void restore()}>Restore</button></div>
+      <div class="actions"><button class="btn is-danger" disabled={busy || blocked || !restoreFile || !restoreSure} onclick={() => void restore()}>Restore</button></div>
       {@render report("backup")}
     </section>
   {/if}

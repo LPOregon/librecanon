@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { lpo, mockWrites, patch, proposal, signIn } from "./helpers";
+import { failSnapshot, lpo, mockWrites, patch, proposal, signIn } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Seed import";
@@ -375,4 +375,95 @@ test("after a result that cannot be known every action is off until the record i
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Check the record" }).click();
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+});
+
+test("an uncertain action is written once: a failed check keeps it off until a read succeeds", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+  await failSnapshot(page, 1);
+  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("could not be confirmed");
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("Couldn't read the record");
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  expect(sent).toHaveLength(1);
+});
+
+test("a confirmed action whose refresh fails keeps actions off and offers only Retry refresh", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
+  await failSnapshot(page, 2);
+  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("Saved, but the page could not refresh");
+  await expect(page.getByText("Withdrawn.")).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("Couldn't read the record");
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  expect(sent).toHaveLength(1);
+});
+
+test("leaving the proposal and coming back never re-enables actions before the record is read", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
+  await expect(page.getByRole("button", { name: "Check the record" })).toBeFocused();
+  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/lpo/p/4.2");
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
+  expect(sent).toHaveLength(1);
+});
+
+test("an uncertain comment keeps its draft across navigation until the record is checked, and is posted once", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: "/api/comment", status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByLabel("Add a comment").fill("Maybe saved.");
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByRole("alert")).toContainText("could not be confirmed");
+  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/lpo/p/4.2");
+  await expect(page.getByLabel("Add a comment")).toHaveValue("Maybe saved.");
+  await expect(page.getByRole("button", { name: "Post comment" })).toBeDisabled();
+  await failSnapshot(page, 1);
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("Couldn't read the record");
+  await expect(page.getByRole("button", { name: "Post comment" })).toBeDisabled();
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByRole("button", { name: "Post comment" })).toBeEnabled();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("Maybe saved.");
+  expect(sent).toHaveLength(1);
+});
+
+test("a confirmed comment whose refresh fails is cleared, reported saved, and offers Retry refresh", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByLabel("Add a comment").fill("Saved comment.");
+  await failSnapshot(page, 2);
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
+  await expect(page.getByRole("status").filter({ hasText: "comment was saved" })).toBeVisible();
+  await page.getByLabel("Add a comment").fill("A new thought.");
+  await expect(page.getByRole("button", { name: "Post comment" })).toBeDisabled();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(page.getByRole("alert").first()).toContainText("Couldn't read the record");
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
+  await expect(page.getByLabel("Add a comment")).toHaveValue("A new thought.");
+  expect(sent).toHaveLength(1);
 });

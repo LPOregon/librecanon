@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockWrites, patch, proposal, signIn } from "./helpers";
+import { failSnapshot, mockWrites, patch, proposal, signIn } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
 const AUTHOR = "Seed import";
@@ -447,4 +447,101 @@ test("an amendment with no title gets one, and a blank without candidates is exp
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect(dialog.getByRole("alert")).toContainText("at least one candidate");
   expect(sent).toHaveLength(0);
+});
+
+test("a confirmed save whose refresh fails keeps the sheet open with Retry refresh, then closes once the record is read", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Saved once.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  const drafts = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")));
+  await expect.poll(drafts).toHaveLength(1);
+  await failSnapshot(page, 2);
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Saved, but the page could not refresh");
+  await expect(dialog.getByRole("button", { name: "Amend #4.2" })).toBeDisabled();
+  expect(await drafts()).toHaveLength(0);
+  await expect(dialog.getByRole("button", { name: "Retry refresh" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn't read the record");
+  await dialog.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/lpo\/p\/A$/);
+  expect(sent).toHaveLength(1);
+});
+
+test("an uncertain save whose first check fails keeps the draft and sends nothing more", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: "/api/propose", status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Once only.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  await failSnapshot(page, 1);
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("could not be confirmed");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBe(1);
+  await dialog.getByRole("button", { name: "Check the record" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn't read the record");
+  await expect(dialog.getByRole("button", { name: "Amend #4.2" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Check the record" }).click();
+  await expect(dialog.getByRole("button", { name: "Amend #4.2" })).toBeEnabled();
+  await expect(dialog.getByLabel("Your wording")).toHaveValue("Once only.");
+  expect(sent).toHaveLength(1);
+});
+
+test("Cancel after an uncertain save does not re-enable Save on reopening until the record is read", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: "/api/propose", status: 503, json: { error: "unavailable" } }]);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Once only.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("could not be confirmed");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("button", { name: "Check the record" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Amend", exact: true }).first()).toBeDisabled();
+  expect(sent).toHaveLength(1);
+});
+
+test("a confirmed edit of an existing proposal whose refresh fails closes after the record is read", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
+  await dialog.getByLabel("Title").fill("Retitled");
+  await dialog.getByLabel("Your wording").fill("Edited wording.");
+  await failSnapshot(page, 1);
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Saved, but the page could not refresh");
+  await expect(dialog.getByRole("button", { name: "Save edit" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/lpo\/p\/4\.2$/);
+  expect(sent).toHaveLength(1);
+});
+
+test("Cancel after a confirmed new proposal whose refresh fails reads the record, then goes to it", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await dialog.getByLabel("Your wording").fill("Saved once.");
+  await dialog.getByLabel("Justification").fill("Because.");
+  await failSnapshot(page, 1);
+  await dialog.getByRole("button", { name: "Amend #4.2" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Saved, but the page could not refresh");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/#\/lpo\/p\/A$/);
+  expect(sent).toHaveLength(1);
 });

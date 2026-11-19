@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockWrites, patch, signIn } from "./helpers";
+import { failSnapshot, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
 
@@ -151,4 +151,61 @@ test("a backup file cannot confirm opening the instance on the admin's behalf", 
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).not.toHaveProperty("confirmOpen");
+});
+
+test("a saved setting whose read fails offers only Retry refresh, then shows the record", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const save = page.getByRole("button", { name: "Save settings" });
+  await expect(save).toBeVisible();
+  await failSnapshot(page, 2);
+  await page.getByLabel("Organization name").fill("Typed");
+  await save.click();
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(page.getByText("Couldn't read the record")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(save).toBeEnabled();
+  await expect(page.getByLabel("Organization name")).toHaveValue("");
+  expect(sent).toHaveLength(1);
+});
+
+test("an uncertain admin write is not repeated, and a failed check leaves it off", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page, [{ path: "/api/admin/settings", status: 503, json: { error: "unavailable" } }]);
+  await page.goto("/#/lpo/admin");
+  const save = page.getByRole("button", { name: "Save settings" });
+  await expect(save).toBeVisible();
+  await failSnapshot(page, 1);
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(page.getByText("Couldn't read the record")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Check the record" }).click();
+  await expect(save).toBeEnabled();
+  expect(sent).toHaveLength(1);
+});
+
+test("leaving Admin after a saved setting whose read failed, then retrying, shows the record before Save is possible again", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const save = page.getByRole("button", { name: "Save settings" });
+  await expect(save).toBeVisible();
+  await failSnapshot(page, 1);
+  await page.getByLabel("Organization name").fill("Typed");
+  await save.click();
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
+  await page.goto("/#/lpo");
+  await page.goto("/#/lpo/admin");
+  await expect(save).toBeDisabled();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(save).toBeEnabled();
+  await expect(page.getByLabel("Organization name")).toHaveValue("");
+  expect(sent).toHaveLength(1);
 });

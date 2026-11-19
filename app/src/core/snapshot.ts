@@ -177,9 +177,10 @@ export function checkVersion(deployed: VersionInfo): boolean {
  * non-JSON answer falls back to its `./data/snapshot.json`; a refusal or a failure of the Worker never does (that file is fixture data).
  */
 async function published(api: string, fixture: string): Promise<Response> {
-  const res = await fetch(api, { cache: "no-store" });
+  // A read that never answers must not hold the whole app's writes off (SPEC §7 recovery): time out as a failed read.
+  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
   const json = (res.headers.get("content-type") ?? "").includes("json");
-  return res.status === 404 || (res.ok && !json) ? fetch(fixture, { cache: "no-store" }) : res;
+  return res.status === 404 || (res.ok && !json) ? fetch(fixture, { cache: "no-store", signal: AbortSignal.timeout(20_000) }) : res;
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {

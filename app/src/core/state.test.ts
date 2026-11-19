@@ -124,3 +124,48 @@ describe("snapshot reads", () => {
     expect(window.location.hash).toBe("#/");
   });
 });
+
+describe("write recovery", () => {
+  const snap = (revision: number) => ({ revision }) as unknown as Snapshot;
+  it("is cleared by an accepted snapshot read and by nothing else", async () => {
+    const { refreshSnapshot, writeRecovery, getCommentForm, patchCommentForm, commentRev } = await import("./state");
+    patchCommentForm("lpo", 1, { mode: "uncertain", refreshPending: true });
+    patchCommentForm("lpo", 2, { mode: "sending" });
+    writeRecovery.set("uncertain");
+    await expect(refreshSnapshot(async () => { throw new Error("down"); })).rejects.toThrow("down");
+    expect(writeRecovery.get()).toBe("uncertain");
+    const rev = commentRev.get();
+    await refreshSnapshot(async () => snap(1));
+    expect(writeRecovery.get()).toBeNull();
+    expect(getCommentForm("lpo", 1)).toMatchObject({ mode: "idle", refreshPending: false });
+    expect(getCommentForm("lpo", 2).mode).toBe("sending");
+    expect(commentRev.get()).toBe(rev + 1);
+    await refreshSnapshot(async () => snap(1));
+    expect(commentRev.get()).toBe(rev + 1); // nothing changed: no bump
+  });
+  it("is not cleared by a stale read, a write in flight, or a recovery that changed while the read was out", async () => {
+    const { refreshSnapshot, writeRecovery } = await import("./state");
+    await refreshSnapshot(async () => snap(5));
+    writeRecovery.set("uncertain");
+    await refreshSnapshot(async () => snap(4));
+    expect(writeRecovery.get()).toBe("uncertain");
+    writeRecovery.set("pending");
+    await refreshSnapshot(async () => snap(6));
+    expect(writeRecovery.get()).toBe("pending");
+    writeRecovery.set(null);
+    await refreshSnapshot(async () => { writeRecovery.set("uncertain"); return snap(7); });
+    expect(writeRecovery.get()).toBe("uncertain");
+  });
+  it("clears a refresh recovery, but not one a write set again while the read was out, nor a pending one that ends mid-read", async () => {
+    const { refreshSnapshot, writeRecovery } = await import("./state");
+    writeRecovery.set("refresh");
+    await refreshSnapshot(async () => snap(1));
+    expect(writeRecovery.get()).toBeNull();
+    writeRecovery.set("pending");
+    await refreshSnapshot(async () => { writeRecovery.set(null); return snap(2); });
+    expect(writeRecovery.get()).toBeNull(); // the write itself ended it; the read never cleared anything
+    writeRecovery.set("refresh");
+    await refreshSnapshot(async () => { writeRecovery.set("uncertain"); return snap(3); });
+    expect(writeRecovery.get()).toBe("uncertain");
+  });
+});
