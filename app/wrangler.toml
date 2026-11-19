@@ -28,9 +28,11 @@ CF_ACCOUNT_ID = "ed2b40978e2357a760ec47d73b6d6037"
 CF_ACCESS_POLICY_ID = "a206e06d-b3a6-4fc8-904b-cc22ebbdcc03"
 
 # Dev/test deployment: Worker `librecanon-sandbox` (wrangler appends the env name) with its own D1 database,
-# Access application and FINGERPRINT_KEY. `wrangler deploy --env sandbox`; the deploy workflow's `target` input does this.
-# vars and d1_databases are not inherited, so they are repeated. POLICY_AUD stays unset until the sandbox's Access
-# application exists (`--var POLICY_AUD:<tag>`); unset refuses every /api request.
+# Access application and FINGERPRINT_KEY. Every push to main deploys it (`wrangler deploy --env sandbox`); the top-level
+# Worker above is production and deploys only from a manual workflow run with target `production`.
+# First bring-up: the first deploy creates the D1 database; then apply worker/schema.sql
+# (`wrangler d1 execute librecanon-sandbox --remote --env sandbox --file worker/schema.sql`) and insert the first admin row.
+# vars and d1_databases are not inherited, so they are repeated; POLICY_AUD is the sandbox Access application's own tag.
 [env.sandbox]
 [[env.sandbox.d1_databases]]
 binding = "DB"
@@ -38,3 +40,4 @@ database_name = "librecanon-sandbox"
 
 [env.sandbox.vars]
 TEAM_DOMAIN = "https://librecanon.cloudflareaccess.com"
+POLICY_AUD = "a19e4d99139de75c2b7100384ec81a66f19352b7c2c0dcec712df398cd2601bb"
