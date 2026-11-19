@@ -254,7 +254,7 @@ phone (< 48rem)
   shaped like the screen that is coming (`.skeleton` lines and rows), never the word
   “Loading…” alone and never a spinner. No layout shift when data arrives.
 - **Failure**: an `.empty` block in the screen area: a serif sentence saying what happened in
-  plain words, one line of what to do, a quiet Retry button. Offline and rate-limit states use
+  plain words, one line of what to do, a quiet Retry button. The offline state uses
   the same block. Never a bare paragraph, never a blank screen.
 - **Freshness:** a write is followed by reading the snapshot again, which the Worker answers
   read-after-write, so there is no "awaiting update" state. A save that was accepted but whose

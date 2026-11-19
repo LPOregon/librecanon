@@ -90,3 +90,48 @@ test("comment drafts stay with their proposal", async ({ page }) => {
   await page.goto("/#/lpo/p/1");
   await expect(page.getByLabel("Add a comment")).toHaveValue("About one.");
 });
+
+test("an unreadable snapshot shows the failure block, and Retry reads again", async ({ page }) => {
+  let fail = true;
+  await page.route("**/api/snapshot", (route) => (fail ? route.fulfill({ status: 500, json: { error: "boom" } }) : route.fallback()));
+  await page.goto("/#/lpo");
+  const block = page.getByRole("alert");
+  await expect(block).toContainText("Couldn’t read the record.");
+  await expect(block).not.toContainText("offline");
+  fail = false;
+  await block.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+});
+
+test("an offline load says so", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+  await page.route("**/api/snapshot", (route) => route.abort());
+  await page.goto("/#/lpo");
+  await expect(page.getByRole("alert")).toContainText("You’re offline.");
+  // Retry itself is exercised by the failure test above.
+  await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("older data formats on the current engine ask for a migration, not a reload", async ({ page }) => {
+  const real = await (await page.request.get("/data/version.json")).json();
+  const old = { engine: real.engine, formats: { snapshot: 1, config: 1, backup: 1, edition: 1 } };
+  await page.route(/\/(data\/version\.json|api\/version)$/, (route) => route.fulfill({ json: old }));
+  await page.goto("/#/lpo");
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("This data requires migration before saving.")).toBeVisible();
+});
+
+test("the Access return trip restores where the person was", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("librecanon/return", "#/lpo/p/1"));
+  await page.goto("/");
+  await expect(page).toHaveURL(/#\/lpo\/p\/1$/);
+  expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBeNull();
+});
+
+test("the Access return trip never overwrites a fragment that survived", async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem("librecanon/return", "#/lpo/p/1"));
+  await page.goto("/#/lpo/text");
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/lpo\/text$/);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtDate } from "./format";
+import { fmtDate, fmtDateTime, fmtRelative } from "./format";
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {
@@ -12,4 +12,38 @@ describe("fmtDate", () => {
     expect(fmtDate("after the convention")).toBe("after the convention");
     expect(fmtDate("")).toBe("");
   });
+});
+
+describe("fmtDateTime", () => {
+  it("adds the UTC time", () => expect(fmtDateTime("2026-11-09T14:02:00Z")).toBe("9 Nov 2026, 14:02 UTC"));
+  it("passes through junk and empty", () => {
+    expect(fmtDateTime("soon")).toBe("soon");
+    expect(fmtDateTime("")).toBe("");
+  });
+});
+
+describe("fmtRelative", () => {
+  const now = Date.parse("2026-11-19T12:00:00Z");
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  const MIN = 60_000;
+  const HOUR = 60 * MIN;
+  const DAY = 24 * HOUR;
+  it("counts up from minutes to days, switching at the exact boundaries", () => {
+    expect(fmtRelative(ago(30_000), now)).toBe("just now");
+    expect(fmtRelative(ago(MIN), now)).toBe("1 minute ago");
+    expect(fmtRelative(ago(59 * MIN), now)).toBe("59 minutes ago");
+    expect(fmtRelative(ago(60 * MIN), now)).toBe("1 hour ago");
+    expect(fmtRelative(ago(23 * HOUR), now)).toBe("23 hours ago");
+    expect(fmtRelative(ago(24 * HOUR), now)).toBe("1 day ago");
+    expect(fmtRelative(ago(2 * DAY), now)).toBe("2 days ago");
+  });
+  it("shows relative text for the last week only (DESIGN §10)", () => {
+    expect(fmtRelative(ago(7 * DAY - MIN), now)).toBe("6 days ago");
+    expect(fmtRelative(ago(7 * DAY), now)).toBe(fmtDate(ago(7 * DAY)));
+  });
+  it("tolerates a client clock a little behind the server", () => {
+    expect(fmtRelative(new Date(now + 30_000).toISOString(), now)).toBe("just now");
+    expect(fmtRelative(new Date(now + 6 * MIN).toISOString(), now)).toBe(fmtDate(new Date(now + 6 * MIN).toISOString()));
+  });
+  it("passes unparseable text through", () => expect(fmtRelative("later", now)).toBe("later"));
 });

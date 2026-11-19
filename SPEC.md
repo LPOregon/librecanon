@@ -954,7 +954,8 @@ Decisions of 2026-11-12:
 - **Perceived speed** matters more than looks on a bad connection.
   - Paint the app shell immediately, with a skeleton for snapshot loading.
   - Make no layout shift when data arrives.
-  - Show clear offline and rate-limit states, never a blank screen.
+  - Show clear offline and failure states, never a blank screen.
+    A rate-limited write is reported inline on the write.
 
 **Text context** (decided 2026-11-14): reading surfaces explicitly identify **Adopted text**,
 **Proposal**, **What-if combination**, or **Committee report — [edition]**, as applicable.

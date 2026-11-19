@@ -1,3 +1,8 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["pyyaml"]
+# ///
 import os
 import subprocess
 import sys
@@ -5,8 +10,27 @@ import tempfile
 import traceback
 import unittest
 
+import yaml
+
 import check_seed
 import build_snapshot_local
+
+
+class FrontMatterTests(unittest.TestCase):
+    def test_bylaws2md_front_matter_is_valid_yaml(self):
+        title = 'Bylaws: "Draft" – 2026'
+        source = "https://example.org/a?b: c"
+        adopted = "2025-10-15"  # a bare date would load as a datetime.date; the quotes keep it a string
+        with tempfile.TemporaryDirectory() as directory:
+            raw = os.path.join(directory, "raw.txt")
+            with open(raw, "w", encoding="utf-8") as f:
+                f.write("ARTICLE I\n")
+            out = subprocess.run(
+                [sys.executable, os.path.join(os.path.dirname(__file__), "bylaws2md.py"), raw, "--title", title, "--source", source, "--adopted", adopted],
+                capture_output=True, text=True, check=True, encoding="utf-8",
+            ).stdout
+        meta = yaml.safe_load(out.removeprefix("---\n").split("\n---\n")[0])
+        self.assertEqual(meta, {"title": title, "source": source, "adopted": adopted})
 
 
 class ConfigVersionTests(unittest.TestCase):

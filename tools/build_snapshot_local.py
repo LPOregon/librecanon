@@ -74,7 +74,8 @@ def default_status(config):
 
 
 def build_set(seed_path, set_dir, redact_authors=False):
-    seed = yaml.safe_load(open(seed_path, encoding="utf-8"))
+    with open(seed_path, encoding="utf-8") as f:
+        seed = yaml.safe_load(f)
     path = os.path.join(set_dir, "config.yml")
     with open(path, encoding="utf-8") as f:
         text = f.read()

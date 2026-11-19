@@ -173,6 +173,74 @@ test("set status from the sheet", async ({ page }) => {
   expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, note: "After discussion." });
 });
 
+test("the status sheet starts from the current status each time it opens", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  const open = () => aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Set status" });
+  const fields = ["Date", "Note", "Ballot", "Yes", "No", "Abstain"];
+  await open();
+  const initial = await dlg.getByLabel("Status").inputValue();
+  const empty = async () => {
+    await expect(dlg.getByLabel("Status")).toHaveValue(initial);
+    for (const f of fields) await expect(dlg.getByLabel(f, { exact: true })).toHaveValue("");
+  };
+  const fill = async () => {
+    await dlg.getByLabel("Status").selectOption("recommended");
+    for (const f of fields) await dlg.getByLabel(f, { exact: true }).fill("1");
+  };
+  await fill();
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await open();
+  await empty();
+  await fill();
+  await dlg.getByRole("button", { name: "Set status" }).click();
+  await expect(page.getByRole("status")).toContainText("Status recorded.");
+  await open();
+  await empty();
+});
+
+test("a refused status keeps what was typed for the next open", async ({ page }) => {
+  await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" } }]);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  const dlg = page.getByRole("dialog", { name: "Set status" });
+  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await dlg.getByLabel("Note").fill("Still here.");
+  await dlg.getByRole("button", { name: "Set status" }).click();
+  await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
+  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  await expect(dlg.getByLabel("Note")).toHaveValue("Still here.");
+});
+
+test("the busy guard refuses a second write while one is in flight", async ({ page }) => {
+  const sent: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/**", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(new URL(route.request().url()).pathname);
+    await held;
+    return route.fulfill({ status: 201, json: { ok: true, id: "A", number: 99, revision: 1, dataVersion: 2 } });
+  });
+  await signIn(page); // a chair
+  await page.goto("/#/lpo/p/4.2");
+  const mark = aside(page).getByRole("button", { name: "Mark under consideration", exact: true });
+  await mark.click();
+  await expect(mark).toBeDisabled();
+  // The attribute is not the guard: lift it and click again, as a fast double click could before the re-render.
+  await mark.evaluate((b: HTMLButtonElement) => {
+    b.disabled = false;
+    b.click();
+  });
+  await expect(page.getByRole("alert")).toContainText("Wait for the last change to finish");
+  release();
+  await expect(page.getByRole("status")).toContainText("Marked under consideration.");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+});
+
 test("a write whose result cannot be known says so and is not repeated", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
@@ -228,11 +296,14 @@ test("discussion shows who, when, the quote and the body", async ({ page }) => {
       { by: "Maya Chen", createdAt: "2026-11-09T14:02:00Z", quote: "registered in attendance", body: "Thirty is workable for us." },
     ];
   });
+  await page.clock.setFixedTime("2026-11-09T16:02:00Z");
   await page.goto("/#/lpo/p/4.2");
   const c = page.locator(".comment");
   await expect(c).toHaveCount(1);
   await expect(c).toContainText("Maya Chen");
-  await expect(c.locator("time")).toHaveText("9 Nov 2026");
+  // Relative text on the page, the full date and time on hover (DESIGN §7).
+  await expect(c.locator("time")).toHaveText("2 hours ago");
+  await expect(c.locator("time")).toHaveAttribute("title", "9 Nov 2026, 14:02 UTC");
   await expect(c.locator("blockquote")).toContainText("registered in attendance");
   await expect(c).toContainText("Thirty is workable for us.");
   await expect(page.getByText("No comments yet.")).toHaveCount(0);

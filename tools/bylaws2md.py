@@ -11,6 +11,7 @@ Heuristic, not magic: every import must be reviewed against the source.
 Usage: bylaws2md.py raw.txt --title "..." [--source URL] [--adopted "..."] > bylaws.md
 """
 import argparse
+import json
 import re
 import sys
 
@@ -38,7 +39,7 @@ def blocks(lines):
         line = raw.replace("\f", "").rstrip()
         if END_MARK.match(line):
             break
-        if PAGENUM.match(line) and line.strip():
+        if PAGENUM.match(line):
             continue  # page footer; may sit mid-paragraph
         text = line.strip()
         if not text:
@@ -116,10 +117,11 @@ if __name__ == "__main__":
     a = ap.parse_args()
     with open(a.raw, encoding="utf-8") as f:
         body = convert(f.read().splitlines(), a.title)
-    fm = ["---", f"title: {a.title}"]
+    # json.dumps yields a double-quoted ASCII string (non-ASCII and control characters escaped), which is valid YAML.
+    fm = ["---", f"title: {json.dumps(a.title)}"]
     if a.source:
-        fm.append(f"source: {a.source}")
+        fm.append(f"source: {json.dumps(a.source)}")
     if a.adopted:
-        fm.append(f"adopted: {a.adopted}")
+        fm.append(f"adopted: {json.dumps(a.adopted)}")
     fm.append("---")
     sys.stdout.write("\n".join(fm) + "\n\n" + body)

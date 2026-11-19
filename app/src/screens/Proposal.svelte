@@ -7,7 +7,7 @@
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { effectiveText, ownParent } from "../core/edit/draft";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { fmtDate } from "../core/format";
+  import { fmtDate, fmtDateTime, fmtRelative } from "../core/format";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
@@ -73,6 +73,21 @@
   let stAbs = $state("");
   let relNote = $state("");
   let busy = $state(false);
+  // Reset on open, not on close: the submit closes the sheet before its write reads these fields.
+  // A refusal keeps the draft for the next open, as the rest of this screen does.
+  let keepStatusDraft = false;
+  const openStatus = () => {
+    if (!keepStatusDraft) {
+      stId = null;
+      stNote = stDate = stBallot = stYes = stNo = stAbs = "";
+    }
+    keepStatusDraft = false;
+    statusOpen = true;
+  };
+  const openRelease = () => {
+    relNote = "";
+    releaseOpen = true;
+  };
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
   const blocked = $derived($writeRecovery !== null);
   const uncertain = $derived($writeRecovery === "uncertain");
@@ -139,9 +154,9 @@
     const list: Action[] = [{ label: "Comment", primary: true, run: focusComment }];
     if (proposing && open) list.push({ label: "Amend", run: () => (edit = { docId: first, mode: "amend" }) });
     if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", run: () => (edit = { docId: first, mode: "edit" }) });
-    if (proposing && open) list.push({ label: "Set status", run: () => (statusOpen = true) });
+    if (proposing && open) list.push({ label: "Set status", run: openStatus });
     if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
-    if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", run: () => (releaseOpen = true) });
+    if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", run: openRelease });
     // A child cannot be updated while its parent is behind: the parent comes first (SPEC §5).
     if ((isAuthor || isChair) && open && !proposal.locked && proposal.behind?.result === "rebased" && !parentBehind) {
       list.push({ label: "Update to the current text", run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) });
@@ -192,7 +207,7 @@
           if (out.kind === "saved-refresh-failed") {
             recoveryNote = true;
             error = "Saved, but the page could not refresh.";
-          }
+          } else error = null; // a refused second click while this write was in flight left its alert behind
           toaster?.show(label);
           return true;
       }
@@ -243,7 +258,7 @@
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...(tally && { tally }),
       }),
-    );
+    ).then((saved) => { keepStatusDraft = !saved; });
   };
 
   const submitRelease = (proposal: { number: number }) => {
@@ -393,7 +408,7 @@
               <article class="comment">
                 <header>
                   <span class="name">{c.by}</span>
-                  <time datetime={c.createdAt}>{fmtDate(c.createdAt)}</time>
+                  <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
                 </header>
                 {#if c.quote}
                   <blockquote>
