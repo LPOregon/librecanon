@@ -1,10 +1,12 @@
-// Read routes of the Worker: GET /api/snapshot and GET /api/version (SPEC §7, §10), and the one sign-in gate
-// that also guards static data files. Everything here fails closed: no refusal says why beyond a short code, and
+// Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
+// (/api/whoami, /api/session, /api/login), and the one sign-in gate that also guards static data files. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
+import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
 import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type VersionInfo, type Visibility } from "../src/core/snapshotD1";
 import type { D1 } from "./d1";
 import { assembleSnapshot } from "./snapshot";
+import { memberOf, type Member } from "./writeKit";
 
 /** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
 export type EdgeCache = { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> };
@@ -34,7 +36,7 @@ export function uncacheable(response: Response): Response {
 }
 
 /** A refusal handed to us by the sign-in check: uncacheable, and JSON (a string body defaults to text/plain). */
-function privately(response: Response): Response {
+export function privately(response: Response): Response {
   const out = uncacheable(response);
   if (!(out.headers.get("content-type") ?? "").includes("json")) out.headers.set("content-type", "application/json");
   return out;
@@ -171,8 +173,41 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
   return reply(built.body, stable ? tag : undefined);
 }
 
+/**
+ * The sign-in routes (SPEC §8, §10): `whoami` says who Access verified, `session` what the roster says about them, `login` is
+ * the Access-gated address the app navigates to so an open instance can reach the Access login and come back. They work on
+ * every visibility and answer only the caller, so nothing here is ever cached or tagged.
+ */
+async function signIn(path: string, request: Request, deps: ReadDeps): Promise<Response> {
+  const who = await deps.verify(request);
+  if (who instanceof Response) return privately(who);
+  const ok = (body: Record<string, unknown>) => new Response(JSON.stringify(body), { headers: PRIVATE });
+  if (path === "/api/whoami") return ok({ email: who.email });
+  if (path === "/api/login") return new Response(null, { status: 303, headers: { location: "/", "cache-control": "private, no-store" } });
+  let print: string;
+  try {
+    print = await deps.fingerprint(who.email);
+  } catch {
+    return refuse(500, "not-configured");
+  }
+  let member: Member | undefined;
+  try {
+    member = await memberOf(deps.db, print);
+  } catch {
+    return unavailable("members");
+  }
+  if (!member) return refuse(403, "not-on-list");
+  // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
+  if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
+  return ok({ name: member.name, admin: member.admin, roles: member.roles });
+}
+
 async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
   const path = new URL(request.url).pathname;
+  if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {
+    if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
+    return signIn(path, request, deps);
+  }
   const parts = path.startsWith("/api/editions/") ? path.slice("/api/editions/".length).split("/") : undefined;
   if (path !== "/api/snapshot" && path !== "/api/version" && !parts) return null;
   if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
@@ -205,7 +240,7 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
   });
 }
 
-/** The response for `/api/snapshot`, `/api/version` or `/api/editions/<set>/<slug>`, or null for any other path. HEAD is GET without the body. */
+/** The response for `/api/snapshot`, `/api/version`, `/api/editions/<set>/<slug>` or a sign-in route (`/api/whoami`, `/api/session`, `/api/login`), or null for any other path. HEAD is GET without the body. */
 export async function handleRead(request: Request, deps: ReadDeps): Promise<Response | null> {
   const res = await respond(request, deps);
   return res && request.method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;

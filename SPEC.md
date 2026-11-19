@@ -1202,11 +1202,23 @@ portable Admin exports outside Cloudflare so its record does not depend on one a
 
 Proved on the deployed site (2026-11-11): the `Cf-Access-Jwt-Assertion` header reaches a
 static-assets Worker's script on the `workers.dev` hostname, and `GET /api/whoami`
-(`app/worker/index.ts`) returned the signed-in member's verified email. From outside, a request
+(now in `app/worker/read.ts`) returned the signed-in member's verified email. From outside, a request
 with no sign-in, with a forged header or with a forged cookie is redirected to the Access login
 before it reaches the Worker. Not proved: that no other hostname reaches the Worker (preview
 URLs are off in `wrangler.toml`, and the validator refuses any token not issued for this
 application's audience tag either way).
+
+**Sign-in routes** (`app/worker/read.ts`; `GET`/`HEAD` only, `405` with `Allow: GET, HEAD` otherwise). They work
+on every visibility, need only a verified Access token, and answer the caller alone, so every answer is
+`Cache-Control: private, no-store` with no `ETag`. `/api/whoami` returns `{ email }` for any verified caller,
+listed or not. `/api/session` looks the caller up by fingerprint in `members` and `member_roles`, fresh on
+every request, and returns `{ name, admin, roles }`; or `403 not-on-list`, `500 not-configured` (no fingerprint
+key), `500 bad-member-name` (a stored name that fails `isSafeName`) or `503 unavailable` (D1 failed, never with
+SQL). `/api/login` returns `303` to `/` for a verified caller; it exists so the app can send the browser
+through the Access login on an open instance, where `/` itself is not gated (§8 Sign-in). An unverified caller
+gets the validator's own refusal (`401` with its reason, `500 not-configured`, `503 signing-keys-unavailable`),
+on write routes too. Every other `/api/*` path the Worker does not serve is `404 not-found`.
+
 ### Members and roles
 
 The D1 `members` table lists each person: a display `name`, a fingerprint (the primary key),
@@ -2341,7 +2353,7 @@ instance configuration or live services; it makes no new assurance or regulatory
 
 | Crossing | Required invariant |
 |---|---|
-| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. |
+| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store` and carry only the caller's own token claim (§10). |
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. Each write is one atomic `db.batch(...)`; a stale `expectedRev` aborts with `409` and keeps the member's draft. |
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
@@ -2460,6 +2472,11 @@ the documented bounds; it cannot retract downloaded records or previously public
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser.
 - Errors shown to people never include raw Cloudflare or provider output.
+- The sign-in routes (§10) hold the same line as the write routes except for one decision: they do not apply
+  the `Sec-Fetch-Site` refusal the export download does. They are idempotent, return only the caller's own data
+  (or a fixed redirect to `/`), and another site cannot read the response, so a cross-site request gains nothing.
+  They are not under the per-person write limit; each costs one Worker request and, for `/api/session`, one
+  two-statement D1 batch, which §20's private-read budget accepts.
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is
   not listed; the onboarding text says so.

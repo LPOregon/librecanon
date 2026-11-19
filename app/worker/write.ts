@@ -4,8 +4,8 @@
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
 import { isSafeName } from "../src/core/members";
-import { refuse } from "./read";
-import { MAY, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
+import { privately, refuse } from "./read";
+import { MAY, memberOf, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
 import { importSet, seed } from "./admin";
 import { exportArchive, restore } from "./backup";
 import { members } from "./members";
@@ -114,7 +114,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   if ((origin !== url.origin && !(method === "GET" && origin === null)) || (site !== null && site !== "same-origin" && site !== "none")) return refuse(403, "bad-origin");
 
   const who = await deps.verify(request);
-  if (who instanceof Response) return who.headers.get("cache-control") === "private, no-store" ? who : refuse(who.status, "refused");
+  if (who instanceof Response) return privately(who);
   let print: string;
   try {
     print = await deps.fingerprint(who.email);
@@ -123,12 +123,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   }
   let member: Member | undefined;
   try {
-    const [row, roles] = (await deps.db.batch([
-      deps.db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(print),
-      deps.db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
-    ])) as Array<{ results: Array<Record<string, unknown>> }>;
-    const m = row?.results[0];
-    if (m) member = { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) };
+    member = await memberOf(deps.db, print);
   } catch {
     console.error("write: members unavailable");
     return refuse(503, "unavailable");

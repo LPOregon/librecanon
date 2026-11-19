@@ -4,7 +4,7 @@ import { fingerprint } from "../src/core/members";
 import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshotD1";
 import type { D1, D1Statement } from "./d1";
 import { gate, handleRead, type ReadDeps } from "./read";
-import { addComment, addEdition, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
+import { addComment, addEdition, addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { openTestDb, type TestDb } from "./testdb";
 
 let t: TestDb;
@@ -562,5 +562,113 @@ describe("gate, which also guards static data files", () => {
     expect(await statusOf(gate(get("/data/snapshot.json", ME), deps(), ["public"]))).toBe(403);
     await join();
     expect(await gate(get("/data/snapshot.json", ME), deps(), ["public"])).toMatchObject({ open: false, visibility: "private" });
+  });
+});
+
+describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => {
+  it("whoami names the verified caller, even one who is not on the list, and only privately", async () => {
+    const res = await handleRead(get("/api/whoami", ME), deps());
+    expect(res?.status).toBe(200);
+    expect(await body(res!)).toEqual({ email: ME });
+    expectPrivate(res!);
+  });
+
+  it("whoami, session and login refuse an unverified caller with the sign-in's own refusal, privately", async () => {
+    for (const path of ["/api/whoami", "/api/session", "/api/login"]) {
+      const res = await handleRead(get(path), deps());
+      expect(res?.status, path).toBe(401);
+      expectPrivate(res!);
+    }
+  });
+
+  it("whoami, session and login work on every visibility, because the sign-in is what they are for", async () => {
+    await join();
+    for (const v of ["private", "redacted", "public"]) {
+      await setVisibility(v);
+      for (const path of ["/api/whoami", "/api/session"]) expect((await handleRead(get(path, ME), deps()))?.status, `${v} ${path}`).toBe(200);
+      expect((await handleRead(get("/api/login", ME), deps()))?.status, `${v} login`).toBe(303);
+    }
+  });
+
+  it("session returns the member's name, admin flag and roles by fingerprint", async () => {
+    await addSet(t.db, "lpo");
+    await addSet(t.db, "other");
+    await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" } });
+    const res = await handleRead(get("/api/session", ME), deps());
+    expect(res?.status).toBe(200);
+    expect(await body(res!)).toEqual({ name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" } });
+    expectPrivate(res!);
+  });
+
+  it("session says admin false and no roles for a plain member", async () => {
+    await join();
+    expect(await body((await handleRead(get("/api/session", ME), deps()))!)).toEqual({ name: "Pat Member", admin: false, roles: {} });
+  });
+
+  it("session refuses a caller who is not on the list, and reads the list fresh each time", async () => {
+    const before = await handleRead(get("/api/session", ME), deps());
+    expect(before?.status).toBe(403);
+    expect(await body(before!)).toEqual({ error: "not-on-list" });
+    await join();
+    expect((await handleRead(get("/api/session", ME), deps()))?.status).toBe(200);
+    await t.db.prepare("DELETE FROM members").run();
+    expect((await handleRead(get("/api/session", ME), deps()))?.status).toBe(403);
+  });
+
+  it("session never hands out a stored name that could break rendering", async () => {
+    await t.db.prepare("INSERT INTO members (fingerprint, name, created_at) VALUES (?, ?, ?)").bind(await fingerprint(ME, KEY), "<b>Pat</b>", now).run();
+    const res = await handleRead(get("/api/session", ME), deps());
+    expect(res?.status).toBe(500);
+    expect(await body(res!)).toEqual({ error: "bad-member-name" });
+  });
+
+  it("session answers 500 not-configured without a fingerprint key, and 503 with no SQL when D1 fails", async () => {
+    const noKey = await handleRead(get("/api/session", ME), deps({ fingerprint: () => Promise.reject(new Error("no key")) }));
+    expect(noKey?.status).toBe(500);
+    expect(await body(noKey!)).toEqual({ error: "not-configured" });
+    const down = await handleRead(get("/api/session", ME), deps({ db: failing("batch") }));
+    expect(down?.status).toBe(503);
+    expectPrivate(down!);
+    const text = await down!.text();
+    expect(text).not.toContain("secret-sql");
+    expect(text).toBe(JSON.stringify({ error: "unavailable" }));
+  });
+
+  it("login sends a verified caller back to the app with a 303, privately, whether or not they are on the list, for GET and HEAD", async () => {
+    for (const listed of [false, true]) {
+      if (listed) await join();
+      for (const method of ["GET", "HEAD"]) {
+        const res = await handleRead(get("/api/login", ME, { method }), deps());
+        expect(res?.status, `${method} listed=${listed}`).toBe(303);
+        expect(res?.headers.get("location")).toBe("/");
+        expect(res?.headers.get("cache-control")).toBe("private, no-store");
+      }
+    }
+  });
+
+  it("verifies the caller before it looks at anything else: an unverified caller with no fingerprint key is refused 401, not 500", async () => {
+    const res = await handleRead(get("/api/session"), deps({ fingerprint: () => Promise.reject(new Error("no key")) }));
+    expect(res?.status).toBe(401);
+  });
+
+  it("answers GET and HEAD only, naming what it allows", async () => {
+    for (const path of ["/api/whoami", "/api/session", "/api/login"]) {
+      const res = await handleRead(get(path, ME, { method: "POST" }), deps());
+      expect(res?.status, path).toBe(405);
+      expect(res?.headers.get("allow")).toBe("GET, HEAD");
+    }
+    const head = (await handleRead(get("/api/whoami", ME, { method: "HEAD" }), deps()))!;
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+    expectPrivate(head);
+  });
+
+  it("never lets a stored copy of the answer be replayed to someone else: no ETag, no public caching", async () => {
+    await join();
+    for (const path of ["/api/whoami", "/api/session", "/api/login"]) {
+      const res = (await handleRead(get(path, ME), deps()))!;
+      expect(res.headers.get("etag"), path).toBeNull();
+      expect(res.headers.get("cache-control"), path).toBe("private, no-store");
+    }
   });
 });

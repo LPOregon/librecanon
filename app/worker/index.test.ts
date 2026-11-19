@@ -217,6 +217,46 @@ describe("writes behind the sign-in", () => {
   });
 });
 
+describe("sign-in routes", () => {
+  it("answer from D1 through the real Access check, never from GitHub", async () => {
+    await join();
+    const token = await sign();
+    expect((await worker.fetch(request("/api/whoami", token), env())).status).toBe(200);
+    const session = await worker.fetch(request("/api/session", token), env());
+    expect(await session.json()).toEqual({ name: "Pat Member", admin: false, roles: {} });
+    const login = await worker.fetch(request("/api/login", token), env());
+    expect(login.status).toBe(303);
+    expect(login.headers.get("location")).toBe("/");
+    expect((await worker.fetch(request("/api/session"), env())).status).toBe(401);
+  });
+
+  it("refuse a missing or forged token with the validator's own code, privately, on all three", async () => {
+    for (const path of ["/api/whoami", "/api/session", "/api/login"]) {
+      for (const token of [undefined, "x.y.z"]) {
+        const res = await worker.fetch(request(path, token), env());
+        expect(res.status, `${path} ${token}`).toBe(401);
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+        expect(await res.json()).toEqual({ error: token ? "malformed" : "missing" });
+      }
+    }
+  });
+
+  it("refuse a write route's bad token the same way, privately", async () => {
+    const res = await worker.fetch(request("/api/comment", "x.y.z", { method: "POST", headers: { origin: "https://example.org", "content-type": "application/json" }, body: "{}" }), env());
+    expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("content-type")).toContain("application/json");
+  });
+});
+
+describe("unknown api paths", () => {
+  it("are a plain 404, with nothing left of the GitHub broker behind them", async () => {
+    const res = await worker.fetch(request("/api/proposal/1", await sign()), env());
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "not-found" });
+  });
+});
+
 describe("everything else", () => {
   it("is static: other paths go straight to assets", async () => {
     const res = await worker.fetch(request("/index.html"), env());

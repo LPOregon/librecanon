@@ -10,6 +10,16 @@ export type WriteDeps = ReadDeps & {
   access?(): AccessClient;
 };
 export type Member = { fingerprint: string; name: string; admin: boolean; roles: Record<string, string> };
+
+/** The member with this fingerprint, with their roles, read fresh from D1; undefined when they are not on the list. Throws when D1 fails. */
+export async function memberOf(db: D1, print: string): Promise<Member | undefined> {
+  const [row, roles] = (await db.batch([
+    db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(print),
+    db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
+  ])) as Array<{ results: Array<Record<string, unknown>> }>;
+  const m = row?.results[0];
+  return m ? { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) } : undefined;
+}
 export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
 /** `admin`: only an admin may call it; the request is refused before its body is read. `method`: POST unless it says GET (a download: no body, and no Origin header to require, since a same-site GET carries none). */
 export type Route = { path: RegExp; method?: "GET"; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
