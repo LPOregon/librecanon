@@ -235,8 +235,12 @@ phone (< 48rem)
   one document), Reports (when built), Admin (only when the person's role allows). Sans 500,
   `--ink-2`; the current item is `--ink` with a 2 px gold rule beneath (desktop) or a gold bar
   above the icon (phone). Use `aria-current="page"`.
-- The Combined nav item shows the selection count as a badge when it is not empty, and carries
-  the current `sel` so the selection follows the person between screens.
+- On Proposals and Combined, rows, tray and navigation badge reflect the selection in the
+  current route. Hide the badge for an empty selection. Shared links, reload and Back/Forward
+  restore the encoded state, including Combined order, blank choices and presentation mode.
+  Off these screens, carry a remembered selection only within its own ruleset (SPEC §8, #7).
+- Planned contextual help (#14): a quiet “?” button named “Help” opens the current task’s
+  guide inside the app. Combined and Reports include the publishing guide.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
   popover with name, role, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Leave; when signed out, a quiet
@@ -257,7 +261,10 @@ phone (< 48rem)
   re-read failed says “Saved, but the page could not refresh. Reload to see it.”, never another
   submission. A write with unknown outcome says it could not be confirmed, turns every action off,
   and offers “Check the record”; only after the record has been read again are actions offered
-  once more. Do not imply other readers' open pages have refreshed. No polling is added.
+  once more. A refused save keeps the draft and explains the refusal. A failed version check
+  keeps the draft and sends nothing. Initial load and refresh keep the newest displayed
+  revision if responses arrive out of order. Recovery reads the record without resubmitting
+  the change (SPEC §7, #17, #18). Keep refresh local to this reader; no polling.
 - **Set picker** (`#/` with several sets): the display title “Choose a body of rules”, then
   one large row per set: name in `--t-title`, a line of counts (documents, open proposals).
 
@@ -390,10 +397,9 @@ that one is about room in a list row, not the phone layout, and is deliberately 
 **Empty `.empty`**: a serif sentence in `--t-title` `--ink-2`, one sans line, optionally one
 button. Left-aligned at the top of the content area, not centred on the screen, no illustration.
 
-**Comment**: name in sans 600, role chip if any, relative time in `--ink-3` (with the full
+**Comment**: author as supplied by the snapshot in sans 600, relative time in `--ink-3` (with the full
 date in `title`), then the body in the sans at `--t-body`, measure 60ch; a quoted passage is
-serif italic with a 2 px `--line-strong` left rule. Unverified authors get the plain chip
-“unverified”. Comments are separated by space, not lines.
+serif italic with a 2 px `--line-strong` left rule. Separate comments with space.
 
 ## 8. Screens
 
@@ -425,7 +431,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 ≥ 78rem viewport (document container ≥ 52rem)
 ┌ rail 18rem ───────┬ document ─────────────────────────────┬ margin 15rem ┐
 │ SELECTION      3  │ [Redline|Clean|Changes]    Share Export│              │
-│ ☑ #2  Title…      │ −312 words 🦔  ·  Combined cleanly     │              │
+│ ☑ #2  Title…      │ Jump to conflict in Article V          │              │
 │ ☑ #4.2 Title…     │                                        │              │
 │ ☐ #7  Title… ⚠    │ Article V                              │              │
 │ …                 │ §2  Text text ~~old~~ __new__ text…    │ #4.2 Raise…  │
@@ -469,6 +475,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - Directly below the header on phone and desktop, place “Proposed wording” and “Redline”
   in an adjacent view switch. Default to proposed wording, with each affected passage in
   serif under its governing heading. Label a wholly deleted passage as removed.
+  Keep unresolved blanks visible in both views.
 - Two columns at ≥ 64rem: main (wording or redline, justification/problems/notes, blanks,
   amendments, alternatives, comments) and a 18rem aside that
   stays in view holding the actions and the status history as a small timeline. Below 64rem
@@ -538,8 +545,8 @@ the current heading marked with the gold bar as you scroll, by scroll position a
 landing line a jump uses, not `IntersectionObserver`), the `.doc`, and in the margin beside each
 section the ids of the open proposals that touch it (withdrawn and closed ones do not count).
 Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
-the title; no switch for one. Selecting text shows the highlight-to-edit popover (“Propose a
-change”, “Comment”).
+the title; no switch for one. Selecting text offers “Propose a change” to eligible members
+or “Sign in to propose” to a signed-out reader. Quoted comments belong to a specific proposal.
 This screen must be the most restful: no toolbar beyond the document switch. There is no
 find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
 Find works. Consecutive source sentences flow as normal `<p>` paragraphs with `data-line` spans
@@ -580,6 +587,17 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §10, §15).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
+
+**Reports and exports** (planned, SPEC §18, #12–13). Identify each frozen edition by
+designation and date. Readers can open the Report and Notice, compare editions, and open
+the optional Composite. Label the Composite as an illustration and show its choices.
+When omitted, show the recorded reason in place of its download. The Notice shows committed
+wording, unresolved blanks and candidate lists regardless of the reader’s what-if choices.
+
+“Interim record” in Combined’s Export menu and in Reports downloads the current reader’s
+snapshot, report and manifest. Label that report “Interim and unofficial”. Show attribution
+as supplied by the authorized record. On a redacted instance, free prose can still name
+people. Keep the full instance backup in Admin.
 
 **Not found** — the David Nolan tribute, as his chart (decided 2026-11-12). An `.empty` block:
 the lead “You’re
