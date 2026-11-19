@@ -1683,19 +1683,23 @@ writes chooses the engine version.
   `wrangler.toml` turns off). The Worker also checks the sign-in itself before serving the
   snapshot or any API response (§7, §10), so a hostname Access misses exposes the app's code but
   not the committee's records. The operator deploys a verified engine release build (`wrangler deploy`
-  from the terminal, or automated via `.github/workflows/deploy.yml` on `push` to `main` using a
-  scoped `CLOUDFLARE_API_TOKEN`; §20).
+  from the terminal, or `.github/workflows/deploy.yml` using a scoped `CLOUDFLARE_API_TOKEN`; §20).
+  In this repository a `push` to `main` deploys the **dev instance** (the `sandbox` wrangler
+  environment, Dev/test instance below) and the production Worker deploys only from a manual
+  `workflow_dispatch` run with `target: production`.
 - There is no cron worker, no dispatch trigger, and no PR-event or comment-event GitHub Actions
   workflow: reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
   in-app (§18), and backups are 1-click Admin downloads (§11). The only GitHub Actions workflow is
   `.github/workflows/deploy.yml` (`push` to `main` and `workflow_dispatch` to run checks and deploy
-  the Worker).
+  a Worker; the `target` input picks `sandbox` (the default) or `production`).
 
 Provisioning (all in the Cloudflare dashboard, none in git): a Cloudflare account used for
 nothing else (§20); the D1 database (`wrangler d1 create` plus `app/worker/schema.sql`); the
 site Worker's secrets (§10: `FINGERPRINT_KEY`, Access JWT settings); one Cloudflare Access
 application and committee policy per instance, which the Worker keeps in step with the D1 members
-tables; and a deploy credential (`CLOUDFLARE_API_TOKEN` for `wrangler deploy` / `deploy.yml` on
+tables (the Worker rewrites the whole email list of its policy, so a policy belongs to exactly one
+instance that has the Access settings: two instances syncing one policy overwrite each other's
+lists); and a deploy credential (`CLOUDFLARE_API_TOKEN` for `wrangler deploy` / `deploy.yml` on
 `push` to `main`).
 There is no template repository: `SETUP.md` plus a release build give an organization everything
 (Instance setup, below).
@@ -1919,6 +1923,16 @@ The steps:
 shared dev site): the seeds hold unpublished committee work, and the site sits behind Cloudflare
 Access. Data: an `lpo` set seeded from `seed/lpo-2027.yml` and an `lp-national` set from the
 national fixture. A dev database holds fixture data only, never a real committee's proposals.
+
+**Deployment.** The shared dev site is the `sandbox` environment in `app/wrangler.toml`: Worker
+`librecanon-sandbox`, with its own D1 database, Access application (its own audience tag in
+`POLICY_AUD`) and `FINGERPRINT_KEY`. Every push to `main` deploys it; production is a separate
+Worker that deploys only from a manual run (Hosting, above). The two never share a fingerprint key
+or a D1 database. While the dev site shares an Access policy with another instance,
+its Worker is left without `CF_ACCOUNT_ID`, `CF_ACCESS_POLICY_ID` and `CF_ACCESS_TOKEN`, so member
+changes there answer `503 access-not-configured` instead of rewriting that policy. First bring-up:
+the first deploy creates the database, then `worker/schema.sql` is applied with `wrangler d1
+execute` and the first admin row is inserted from `add-member` output made with the dev key.
 
 **Dev-only allowances.**
 
@@ -2410,8 +2424,8 @@ the documented bounds; it cannot retract downloaded records or previously public
   archives (§11) matter: an independently retained export is the record the system cannot
   subsequently alter.
 - **Deploy credentials reach the Worker itself.** Whoever can deploy the site Worker (via
-  `wrangler deploy` or `.github/workflows/deploy.yml` on `push` to `main` using
-  `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
+  `wrangler deploy` or `.github/workflows/deploy.yml`, which a `push` to `main` runs for the dev
+  instance, using `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
   fingerprint key and the Access-policies token. Scope `CLOUDFLARE_API_TOKEN` to the instance's own
   Workers with an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep Cloudflare and
   GitHub write access restricted to the operators (or place `CLOUDFLARE_API_TOKEN` in a `main`-only
