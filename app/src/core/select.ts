@@ -17,20 +17,49 @@ export function visibleProposals(proposals: SnapProposal[], filter: string): Sna
   return proposals.filter((p) => p.status === filter && !isWithdrawn(p));
 }
 
-/** Combine selection: withdrawn cannot be selected; the caller notices `dropped`. */
-export function dropWithdrawn(
-  byId: Map<string, SnapProposal>,
-  ids: string[],
-): { ids: string[]; dropped: string[] } {
-  const dropped = ids.filter((id) => {
-    const p = byId.get(id);
-    return p !== undefined && isWithdrawn(p);
-  });
-  return { ids: ids.filter((id) => !dropped.includes(id)), dropped };
+/** Reject selections whose lineage includes a withdrawn proposal. */
+export function dropWithdrawn(byId: Map<string, SnapProposal>, ids: string[]): { ids: string[]; dropped: string[] } {
+  const eligible = (id: string) => {
+    const seen = new Set<string>();
+    let cur: string | undefined = id;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const proposal = byId.get(cur);
+      if (proposal && isWithdrawn(proposal)) return false;
+      cur = proposal?.parentId;
+    }
+    return true;
+  };
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  for (const id of ids) (eligible(id) ? kept : dropped).push(id);
+  return { ids: kept, dropped };
 }
+
+function isAncestor(byId: Map<string, SnapProposal>, id: string, other: string): boolean {
+  const seen = new Set<string>();
+  let cur = byId.get(other)?.parentId;
+  while (cur && !seen.has(cur)) {
+    if (cur === id) return true;
+    seen.add(cur);
+    cur = byId.get(cur)?.parentId;
+  }
+  return false;
+}
+
+export function selectedDescendant(byId: Map<string, SnapProposal>, ids: string[], ancestor: string): string | undefined {
+  return ids.find((id) => isAncestor(byId, ancestor, id));
+}
+
+export function selectionForMerge(byId: Map<string, SnapProposal>, ids: string[]): string[] {
+  const eligible = dropWithdrawn(byId, ids).ids;
+  return eligible.filter((id) => !eligible.some((other) => other !== id && isAncestor(byId, id, other)));
+}
+
 // SPEC.md §6: a selected child pulls in its ancestors; an ancestor selected
 // alongside its own descendant is redundant, so only the child stays.
 export function closeSelection(byId: Map<string, SnapProposal>, ids: string[]): string[] {
+  const eligible = dropWithdrawn(byId, ids).ids;
   const ordered: string[] = [];
   const seen = new Set<string>();
   const emitWithAncestors = (id: string) => {
@@ -45,20 +74,11 @@ export function closeSelection(byId: Map<string, SnapProposal>, ids: string[]): 
       ordered.push(c);
     }
   };
-  for (const id of ids) emitWithAncestors(id);
-  const explicit = new Set(ids);
-  const isAncestorOfAnother = (id: string) =>
-    ordered.some((other) => {
-      let cur = byId.get(other)?.parentId;
-      while (cur) {
-        if (cur === id) return true;
-        cur = byId.get(cur)?.parentId;
-      }
-      return false;
-    });
+  for (const id of eligible) emitWithAncestors(id);
+  const explicit = new Set(eligible);
   // Pulled-in ancestors stay ("included via #x"); only an explicitly selected
   // ancestor redundant with its own selected descendant drops out.
-  return ordered.filter((id) => !explicit.has(id) || !isAncestorOfAnother(id));
+  return ordered.filter((id) => !explicit.has(id) || !ordered.some((other) => isAncestor(byId, id, other)));
 }
 
 /** URL-sync notice: a link naming withdrawn proposals names them; a clean link clears the notice. */

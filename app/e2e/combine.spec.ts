@@ -343,3 +343,87 @@ test("Combined selection passes exact captured rule text to editor", async ({ pa
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(quoted);
 });
+
+for (const mobile of [false, true]) {
+  test(`conflict export controls ${mobile ? "mobile" : "desktop"}`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/#/lpo/combine?sel=4.0,4.2");
+    const menu = () => page.getByRole("button", { name: mobile ? "More actions" : "Export", exact: true }).click();
+    await menu();
+    await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Print", exact: true })).toBeEnabled();
+    await menu();
+    await page.locator(".doc .conflict").getByRole("button", { name: "Drop #4.2 from the selection" }).click();
+    await menu();
+    await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeEnabled();
+  });
+}
+
+test("child selection merges cumulative edits once", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "4.2").parentId = "4.0";
+  });
+  await page.goto("/#/lpo/combine?sel=4.2");
+  await expect(page.locator(".doc .conflict")).toHaveCount(0);
+  await expect(page.getByText("Combining: #4.0 (included via #4.2), #4.2").first()).toBeVisible();
+  await expect(page.locator(".doc")).toContainText("forty-five days");
+});
+
+test("withdrawn ancestor excludes descendants", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "4.2").parentId = "4.0";
+    proposal(json, "4.0").state = "withdrawn";
+  });
+  await page.goto("/#/lpo/combine?sel=4.2");
+  await expect(page.getByText("#4.2 has a withdrawn ancestor.").filter({ visible: true })).toBeVisible();
+  await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeDisabled();
+});
+
+test("proposal picks remain independent across documents and Notice", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = lpo(json);
+    set.documents = [
+      { id: "bylaws", base: { sha: "a", text: "# First\nBase [[X]]\nold A\n" } },
+      { id: "second", base: { sha: "b", text: "# Second\nBase [[X]]\nold B\n" } },
+    ];
+    set.config.documents = [
+      { id: "bylaws", file: "bylaws.md", title: "First" },
+      { id: "second", file: "second.md", title: "Second" },
+    ];
+    const a = proposal(json, "2");
+    const b = proposal(json, "3");
+    a.status = "recommended";
+    a.blanks = { X: { label: "Choice A", candidates: ["10", "11"] } };
+    b.blanks = { X: { label: "Choice B", candidates: ["20", "21"] } };
+    a.edits = { bylaws: [[2, 3, ["A [[X]]"]]] };
+    b.edits = { second: [[2, 3, ["B [[X]]"]]] };
+  });
+  await page.goto("/#/lpo/combine?sel=2,3&blank.2.X=10");
+  await page.getByRole("combobox", { name: "Choice B" }).selectOption("20");
+  await expect(page).toHaveURL(/blank\.2\.X=10.*blank\.3\.X=20/);
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("Base [[X]]");
+  await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("A 10");
+  await expect(page.locator('[data-doc-id="second"] .doc')).toContainText("B 20");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  const download = await downloadPromise;
+  const text = await (await download.createReadStream()).toArray();
+  const markdown = Buffer.concat(text).toString();
+  expect(markdown).toContain("Base [[X]]");
+  expect(markdown).toContain("A 10");
+  expect(markdown).toContain("B 20");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Notice", exact: true }).click();
+  const notice = page.locator("#notice");
+  await expect(notice).toContainText("A [[X]]");
+  await expect(notice).toContainText("10 / 11");
+  await expect(notice.getByRole("combobox")).toHaveCount(0);
+  await expect(notice).not.toContainText("picked:");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("button", { name: "Hide notice", exact: true }).click();
+  await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("A 10");
+});

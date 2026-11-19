@@ -17,24 +17,40 @@ export const articleToken = (heading: string): string => {
   return rest.split(/[\s–—-]+/)[0] ?? rest;
 };
 
-/** Nearest preceding `## ` (article) and `### ` (section) headings above each edit's i1. */
+/** Context and headings consumed by each edit, in encounter order. */
 export function articlesTouched(baseLines: string[], edits: Edit[]): Touched[] {
   const out: Touched[] = [];
   const seen = new Set<string>();
-  for (const [i1] of edits) {
+  for (const [i1, i2] of edits) {
+    const start = Math.max(0, Math.min(i1, baseLines.length));
+    const end = Math.max(start, Math.min(i2, baseLines.length));
     let aIdx = -1;
-    for (let n = i1 - 1; n >= 0; n--) {
+    for (let n = start - 1; n >= 0; n--) {
       if (baseLines[n]!.startsWith("## ")) { aIdx = n; break; }
     }
     let section = "";
-    for (let n = i1 - 1; n > aIdx; n--) {
+    for (let n = start - 1; n > aIdx; n--) {
       if (baseLines[n]!.startsWith("### ")) { section = baseLines[n]!.slice(4); break; }
     }
-    const article = aIdx >= 0 ? articleToken(baseLines[aIdx]!) : "";
-    const key = `${article}|${section}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push({ article, section });
+    let article = aIdx >= 0 ? articleToken(baseLines[aIdx]!) : "";
+    const emit = () => {
+      const key = `${article}|${section}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ article, section });
+      }
+    };
+    emit();
+    for (let n = start; n < end; n++) {
+      const line = baseLines[n]!;
+      if (line.startsWith("## ")) {
+        article = articleToken(line);
+        section = "";
+        emit();
+      } else if (line.startsWith("### ")) {
+        section = line.slice(4);
+        emit();
+      }
     }
   }
   return out;

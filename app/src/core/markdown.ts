@@ -1,16 +1,16 @@
-// Markdown link helpers (framework-neutral): the single URL policy used by Markdown.svelte.
-// SPEC.md §20: unsafe schemes render as text.
-// NOTE: protocol-relative URLs (//host/path) are treated as relative links
-// and render without noopener by design; widening this must stay deliberate.
+// Shared URL policy for Markdown links.
+// Match URL parsing, which removes tabs and newlines and trims ASCII controls.
+const normalize = (href: string | undefined) => (href ?? "").replace(/[\t\n\r]/g, "").replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "");
+const http = /^https?:\/\//i;
+const networkPath = (href: string) => /^[\\/]{2}/.test(href);
 export function isExternalHref(href: string | undefined): boolean {
-  return /^https?:\/\//i.test(href ?? "");
+  const value = normalize(href);
+  return networkPath(value) || http.test(value);
 }
 
 export function isSafeHref(href: string | undefined): boolean {
-  if (!href) return true;
-  // WHATWG URL parsing strips ASCII tabs/newlines and trims surrounding
-  // whitespace before scheme dispatch; match that so obfuscated schemes fail.
-  const normalized = href.replace(/[\t\n\r]/g, "").trim();
-  if (isExternalHref(normalized)) return true;
-  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized);
+  const value = normalize(href);
+  if (networkPath(value)) return false;
+  if (http.test(value)) return true;
+  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value);
 }

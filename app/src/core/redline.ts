@@ -1,6 +1,7 @@
 // Pure redline helpers (framework-neutral): blank substitution and hunk
-// grouping. The Redline component stays in redline.tsx and imports these.
+// grouping for the Redline component.
 import { diffWordsWithSpace } from "diff";
+import type { Selection } from "./select";
 import type { Segment } from "./merge/merge";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
@@ -16,7 +17,33 @@ export const BLANK_SRC = "\\[\\[([^\\[\\]]+)\\]\\]";
 /** Substitute picked blank values; unpicked `[[name]]` markers pass through. */
 export function fillBlanks(lines: string[], picks: Record<string, string>): string[] {
   const re = new RegExp(BLANK_SRC, "g");
-  return lines.map((line) => line.replace(re, (m, name: string) => (name in picks ? picks[name]! : m)));
+  return lines.map((line) => line.replace(re, (m, name: string) => (Object.hasOwn(picks, name) ? picks[name]! : m)));
+}
+
+/** Resolve a marker only when every owner declaring it has the same pick. */
+export function mergedBlankValue(name: string, owners: string[], picks: Selection["blanks"], blanks: Record<string, Record<string, BlankDef>>): string | undefined {
+  const declaring = owners.filter((id) => Object.hasOwn(blanks, id) && Object.hasOwn(blanks[id]!, name));
+  if (!declaring.length || declaring.some((id) => !Object.hasOwn(picks, id) || !Object.hasOwn(picks[id]!, name))) return undefined;
+  const value = picks[declaring[0]!]![name]!;
+  return declaring.every((id) => picks[id]![name] === value) ? value : undefined;
+}
+
+/** Render merged segments, or null while a conflict remains. */
+export function fillMergedBlanks(
+  base: string[],
+  segments: Segment[],
+  picks: Selection["blanks"],
+  blanks: Record<string, Record<string, BlankDef>>,
+): string[] | null {
+  const marker = new RegExp(BLANK_SRC, "g");
+  const out: string[] = [];
+  for (const segment of segments) {
+    if (segment.kind === "conflict") return null;
+    if (segment.kind === "base") out.push(...base.slice(...segment.base));
+    else out.push(...segment.lines.map((line) => line.replace(marker,
+      (match, name: string) => mergedBlankValue(name, segment.from, picks, blanks) ?? match)));
+  }
+  return out;
 }
 
 /** Index of the first line after a leading `---` ... `---` front-matter block, else 0. */
@@ -26,7 +53,7 @@ export const bodyStart = (lines: string[]): number => {
 };
 
 /** Group runs of consecutive changed (edit/conflict) segments into hunks. */
-export function groupHunks(_base: string[], segments: Segment[]): Hunk[] {
+export function groupHunks(segments: Segment[]): Hunk[] {
   const hunks: Hunk[] = [];
   for (const s of segments) {
     if (s.kind === "base") continue;

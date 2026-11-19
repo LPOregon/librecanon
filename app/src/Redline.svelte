@@ -3,6 +3,7 @@
     diffWithBlanks,
     bodyStart,
     groupHunks,
+    mergedBlankValue,
     lineParts,
     passageBlocks,
     type BlankDef,
@@ -19,28 +20,36 @@
     base,
     segments,
     mode,
-    blanks,
-    picks,
-    onPick,
+    blanks = {},
+    picks = {},
+    onPick = undefined,
     onDrop,
     titles,
     linkFor = undefined,
     idPrefix = undefined,
     visibleRanges = undefined,
     focusBaseLine = undefined,
+    scopedBlanks = undefined,
+    scopedPicks = undefined,
+    onScopedPick = undefined,
+    literalBlanks = false,
   }: {
     base: string[];
     segments: Segment[];
     mode: RedlineMode;
-    blanks: Record<string, BlankDef>;
-    picks: Record<string, string>;
-    onPick: (name: string, candidate: string) => void;
+    blanks?: Record<string, BlankDef>;
+    picks?: Record<string, string>;
+    onPick?: (name: string, candidate: string) => void;
     onDrop?: (id: string) => void;
     titles: Record<string, string>;
     linkFor?: (id: string) => string;
     idPrefix?: string;
     visibleRanges?: Array<[number, number]>;
     focusBaseLine?: number;
+    scopedBlanks?: Record<string, Record<string, BlankDef>>;
+    scopedPicks?: Record<string, Record<string, string>>;
+    onScopedPick?: (id: string, name: string, candidate: string) => void;
+    literalBlanks?: boolean;
   } = $props();
 
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
@@ -71,7 +80,7 @@
 
   /** Changed runs (via tested `groupHunks`) with the base runs between them. */
   const pieces = $derived.by(() => {
-    const hunks = groupHunks(base, segments);
+    const hunks = groupHunks(segments);
     const out: Piece[] = [];
     let pos = 0;
     hunks.forEach((hunk, index) => {
@@ -93,39 +102,60 @@
   const hunkIds = (h: Hunk): string[] => [
     ...new Set(h.segments.flatMap((s) => (s.kind === "conflict" ? s.sides.map((side) => side.id) : s.from))),
   ];
-  const hunkBlanks = (h: Hunk): string[] => [
-    ...new Set(h.segments.flatMap((s) => namesIn(s.kind === "conflict" ? s.sides.flatMap((side) => side.lines) : s.lines))),
-  ];
+  const hunkBlanks = (h: Hunk): Array<{ id: string; name: string }> => {
+    if (!scopedBlanks) {
+      const names = h.segments.flatMap((s) => namesIn(s.kind === "conflict" ? s.sides.flatMap((side) => side.lines) : s.lines));
+      return [...new Set(names)].map((name) => ({ id: "", name }));
+    }
+    const pairs = h.segments.flatMap((s) => s.kind === "conflict"
+      ? s.sides.flatMap((side) => namesIn(side.lines).map((name) => ({ id: side.id, name })))
+      : s.from.flatMap((id) => namesIn(s.lines).map((name) => ({ id, name }))));
+    const seen = new Set<string>();
+    return pairs.filter((pair) => {
+      const key = JSON.stringify([pair.id, pair.name]);
+      if (!Object.hasOwn(scopedBlanks?.[pair.id] ?? {}, pair.name) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  const valueFor = (name: string, owners: string[]) => scopedBlanks && scopedPicks
+    ? mergedBlankValue(name, owners, scopedPicks, scopedBlanks)
+    : Object.hasOwn(picks, name) ? picks[name] || undefined : undefined;
 </script>
 
-{#snippet marks(parts: BlankPart[])}
+{#snippet marks(parts: BlankPart[], owners: string[] = [])}
   {#each parts as t, i (i)}
     {#if "blank" in t}
-      {#if picks[t.blank]}<span class="blank">{picks[t.blank]}</span>{:else}<span class="blank is-empty">{t.blank}</span>{/if}
+      {@const value = valueFor(t.blank, owners)}
+      {#if literalBlanks || (scopedBlanks && owners.length === 0)}{`[[${t.blank}]]`}
+      {:else if value !== undefined}<span class="blank">{value}</span>
+      {:else}<span class="blank is-empty">{t.blank}</span>{/if}
     {:else}{t.text}{/if}
   {/each}
 {/snippet}
 
-{#snippet baseLine(l: string, conflict = false, focus = false)}
+{#snippet baseLine(l: string, conflict = false, focus = false, owners: string[] = [])}
   {@const h = headingOf(l)}
   {#if h?.level === 2}
-    <h2 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text))}</h2>
+    <h2 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text), owners)}</h2>
   {:else if h?.level === 3}
-    <h3 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text))}</h3>
+    <h3 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text), owners)}</h3>
   {:else if l.trim() !== "" || conflict}
-    <p class:text={conflict} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(l))}</p>
+    <p class:text={conflict} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(l), owners)}</p>
   {/if}
 {/snippet}
 
-{#snippet blankChip(name: string)}
-  {@const b = blanks[name]}
-  {@const value = picks[name] ?? ""}
+{#snippet blankChip(id: string, name: string)}
+  {@const defs = scopedBlanks && Object.hasOwn(scopedBlanks, id) ? scopedBlanks[id]! : scopedBlanks ? {} : blanks}
+  {@const values = scopedPicks && Object.hasOwn(scopedPicks, id) ? scopedPicks[id]! : scopedPicks ? {} : picks}
+  {@const b = Object.hasOwn(defs, name) ? defs[name] : undefined}
+  {@const value = Object.hasOwn(values, name) ? values[name]! : ""}
   {@const options = (() => {
     const o = [...(b?.candidates ?? [])];
     if (value && !o.includes(value)) o.unshift(value);
     return o;
   })()}
-  <select class="input blank-pick" aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => onPick(name, e.currentTarget.value)}>
+  <select class="input blank-pick" aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => scopedBlanks ? onScopedPick?.(id, name, e.currentTarget.value) : onPick?.(name, e.currentTarget.value)}>
     <option value="" disabled>{`[[${b?.label ?? name}]]`}</option>
     {#each options as c (c)}
       <option value={c}>{c}</option>
@@ -133,25 +163,25 @@
   </select>
 {/snippet}
 
-{#snippet note(ids: string[], names: string[])}
+{#snippet note(ids: string[], names: Array<{ id: string; name: string }>)}
   {#if ids.length > 0 || names.length > 0}
     <div class="note">
       {#each ids as id (id)}
         {#if linkFor}<a class="id" href={linkFor(id)}>#{id}</a>{:else}<span class="id">#{id}</span>{/if}
         <span>{titles[id] ?? id}</span>
       {/each}
-      {#each names as name (name)}
-        {@render blankChip(name)}
+      {#each names as pair (JSON.stringify([pair.id, pair.name]))}
+        {#if !literalBlanks && (onPick || onScopedPick)}{@render blankChip(pair.id, pair.name)}{/if}
       {/each}
     </div>
   {/if}
 {/snippet}
 
-{#snippet diffParts(parts: DiffPart[])}
+{#snippet diffParts(parts: DiffPart[], owners: string[])}
   {#each parts as p, i (i)}
-    {#if p.change === "ins"}<ins>{@render marks(p.tokens)}</ins>
-    {:else if p.change === "del"}<del>{@render marks(p.tokens)}</del>
-    {:else}{@render marks(p.tokens)}{/if}
+    {#if p.change === "ins"}<ins>{@render marks(p.tokens, owners)}</ins>
+    {:else if p.change === "del"}<del>{@render marks(p.tokens, [])}</del>
+    {:else}{@render marks(p.tokens, owners)}{/if}
   {/each}
 {/snippet}
 
@@ -160,12 +190,12 @@
   {@const blocks = passageBlocks(old, s.lines)}
   {#if blocks}
     {#each blocks as b, i (i)}
-      {#if b.level === 2}<h2>{@render diffParts(b.parts)}</h2>
-      {:else if b.level === 3}<h3>{@render diffParts(b.parts)}</h3>
-      {:else}<p>{@render diffParts(b.parts)}</p>{/if}
+      {#if b.level === 2}<h2>{@render diffParts(b.parts, s.from)}</h2>
+      {:else if b.level === 3}<h3>{@render diffParts(b.parts, s.from)}</h3>
+      {:else}<p>{@render diffParts(b.parts, s.from)}</p>{/if}
     {/each}
   {:else}
-    <p>{@render diffParts(diffWithBlanks(old, s.lines))}</p>
+    <p>{@render diffParts(diffWithBlanks(old, s.lines), s.from)}</p>
   {/if}
 {/snippet}
 
@@ -176,7 +206,7 @@
       <div class="version">
         {#if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
         {#each side.lines as l, k (k)}
-          {@render baseLine(l, true)}
+          {@render baseLine(l, true, false, [side.id])}
         {/each}
         {#if onDrop}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
@@ -196,16 +226,15 @@
 <div class="doc">
   {#if mode === "clean"}
     {@const lines = (() => {
-      const out: string[] = [];
+      const out: Array<{ line: string; owners: string[] }> = [];
       for (const s of segments) {
-        if (s.kind === "base") out.push(...shown(s.base[0], s.base[1]));
-        else if (s.kind === "edit") out.push(...s.lines);
-        else out.push(...shown(s.base[0], s.base[1]));
+        if (s.kind === "edit") out.push(...s.lines.map((line) => ({ line, owners: s.from })));
+        else out.push(...shown(s.base[0], s.base[1]).map((line) => ({ line, owners: [] })));
       }
       return out;
     })()}
-    {#each lines as l, i (i)}
-      {@render baseLine(l)}
+    {#each lines as item, i (i)}
+      {@render baseLine(item.line, false, false, item.owners)}
     {/each}
   {:else if mode === "changes-only"}
     {#each pieces as piece, i (piece.kind + ":" + i)}

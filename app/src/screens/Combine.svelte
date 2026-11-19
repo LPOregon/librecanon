@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
   import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
-  import { mergedLines, splitlines, type Edit } from "../core/merge/merge";
+  import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
-  import { fillBlanks, groupHunks, type RedlineMode } from "../core/redline";
-  import { closeSelection, dropWithdrawn, isWithdrawn, type Selection, withdrawnNoteFor } from "../core/select";
+  import { fillMergedBlanks, groupHunks, type RedlineMode } from "../core/redline";
+  import { closeSelection, dropWithdrawn, isWithdrawn, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { selection, snapshot } from "../core/state";
   import { hashFor } from "../core/route";
@@ -80,34 +80,27 @@
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusLabel = $derived(new Map(set.config.statuses.map((s) => [s.id, s.label])));
 
-  // Withdrawn PRs never merge and never surface conflicts: excluded before closeSelection.
-  const effIds = $derived(closeSelection(byId, dropWithdrawn(byId, cur.ids).ids));
+  // Display includes eligible ancestors; only explicit candidates merge.
+  const effIds = $derived(closeSelection(byId, cur.ids));
   // Conflict-behind proposals are excluded from Combine (SPEC.md §5); their stored edits are empty.
-  const conflictedIds = $derived(effIds.filter((id) => behindOf(byId.get(id))?.result === "conflict"));
-  const mergeIds = $derived(effIds.filter((id) => behindOf(byId.get(id))?.result !== "conflict"));
+  const mergeCandidates = $derived(selectionForMerge(byId, cur.ids));
+  const conflictedIds = $derived(mergeCandidates.filter((id) => behindOf(byId.get(id))?.result === "conflict"));
+  const mergeIds = $derived(mergeCandidates.filter((id) => behindOf(byId.get(id))?.result !== "conflict"));
 
+  const displaySelection = $derived(effIds.map((id) => {
+    const descendant = cur.ids.includes(id) ? undefined : selectedDescendant(byId, mergeCandidates, id);
+    return descendant ? `#${id} (included via #${descendant})` : `#${id}`;
+  }).join(", "));
   const combined = $derived(combineSet(set, mergeIds, cur.order));
   const altWarnings = $derived(combined.warnings.filter((w) => w.startsWith("Declared alternatives")));
 
-  const blanks = $derived.by(() => {
-    const out: Record<string, { label: string; candidates: string[] }> = {};
-    for (const id of mergeIds) Object.assign(out, byId.get(id)?.blanks ?? {});
-    return out;
-  });
-  const picks = $derived.by(() => {
-    const out: Record<string, string> = {};
-    for (const id of mergeIds) Object.assign(out, cur.blanks[id] ?? {});
-    return out;
-  });
-
-  const pick = (name: string, candidate: string) => {
-    const owner = mergeIds.find((id) => byId.get(id)?.blanks[name]) ?? mergeIds[0];
-    if (!owner) return;
+  const blanks = $derived(Object.fromEntries(mergeIds.map((id) => [id, byId.get(id)?.blanks ?? {}])));
+  const pick = (owner: string, name: string, candidate: string) => {
     write({ ...cur, blanks: { ...cur.blanks, [owner]: { ...cur.blanks[owner], [name]: candidate } } });
   };
   const toggle = (id: string) => {
     const target = byId.get(id);
-    if (target && isWithdrawn(target)) return;
+    if (target && dropWithdrawn(byId, [id]).dropped.length) return;
     const next = cur.ids.includes(id) ? cur.ids.filter((x) => x !== id) : [...cur.ids, id];
     const ordered = set.proposals.map((p) => p.id).filter((pid) => next.includes(pid));
     write({ ...cur, ids: ordered });
@@ -138,7 +131,7 @@
     set.documents.map((d) => {
       const base = splitlines(d.base.text);
       const r = combined.perDoc[d.id]!;
-      const merged = mergedLines(base, r);
+      const merged = fillMergedBlanks(base, r.segments, cur.blanks, blanks);
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
       const touched = articlesTouched(base, edits);
       return { def: d, base, result: r, merged, touched, proc: procedureFor(set, d.id, touched) };
@@ -152,7 +145,7 @@
   const worst = $derived(docs.map((d) => d.proc).sort((a, b) => ruleIndex(a.label) - ruleIndex(b.label))[0]);
   const baseAll = $derived(docs.map((d) => d.def.base.text).join("\n"));
   const mergedAll = $derived(
-    docs.every((d) => d.merged) ? docs.map((d) => fillBlanks(d.merged!, picks).join("\n")).join("\n") : null,
+    docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null,
   );
   const delta = $derived(mergedAll === null ? null : wordDelta(baseAll, mergedAll));
 
@@ -183,7 +176,7 @@
   const hunkIds = $derived.by(() => {
     const out: string[] = [];
     for (const d of docs) {
-      const hunks = groupHunks(d.base, d.result.segments);
+      const hunks = groupHunks(d.result.segments);
       hunks.forEach((_, i) => out.push(`hunk-${d.def.id}-${i}`));
       if (hunks.length === 0) out.push(`doc-${d.def.id}`);
     }
@@ -290,13 +283,14 @@
     docs
       .map((d) => {
         const head = `# ${docTitle(set, d.def.id)}`;
-        const body = d.merged ? fillBlanks(d.merged, picks).join("\n") : "(conflict — resolve first)";
+        const body = d.merged ? d.merged.join("\n") : "(conflict — resolve first)";
         return `${head}\n\n${body}`;
       })
       .join("\n\n");
   const markdown = () =>
     `# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}\n`;
   const downloadMd = () => {
+    if (nConflicts > 0) return;
     const url = URL.createObjectURL(new Blob([markdown()], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
@@ -313,7 +307,10 @@
     }
   };
   const share = () => copy(window.location.href, "Link copied", "Couldn’t copy the link");
-  const copyText = () => copy(cleanText(), "Text copied", "Couldn’t copy the text");
+  const copyText = () => {
+    if (nConflicts > 0) return;
+    void copy(cleanText(), "Text copied", "Couldn’t copy the text");
+  };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
   const toggleNotice = async () => {
     notice = !notice;
@@ -348,8 +345,9 @@
 {/snippet}
 
 {#snippet railRow(p: SnapProposal)}
-  {@const w = isWithdrawn(p)}
+  {@const w = dropWithdrawn(byId, [p.id]).dropped.length > 0}
   {@const b = behindOf(p)}
+  {@const rowStatus = isWithdrawn(p) ? "Withdrawn" : w ? "Withdrawn ancestor" : (statusLabel.get(p.status) ?? p.status)}
   <li class="row is-compact" class:is-withdrawn={w}>
     <label class="check-cell">
       <input
@@ -364,13 +362,16 @@
     </label>
     <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
     <span class="title" title={p.title}>{p.title}</span>
-    <span class="meta">{w ? "Withdrawn" : (statusLabel.get(p.status) ?? p.status)}{#if b} <BehindBadge short onto={b.onto} result={b.result} />{/if}</span>
+    <span class="meta">{rowStatus}{#if b} <BehindBadge short onto={b.onto} result={b.result} />{/if}</span>
   </li>
 {/snippet}
 
 {#snippet warnings()}
   {#if withdrawnNote.length > 0}
-    <p class="meta">{withdrawnNote.map((id) => `#${id} was withdrawn`).join("; ")}.</p>
+    <p class="meta">{withdrawnNote.map((id) => {
+      const proposal = byId.get(id);
+      return proposal && isWithdrawn(proposal) ? `#${id} was withdrawn` : `#${id} has a withdrawn ancestor`;
+    }).join("; ")}.</p>
   {/if}
   {#if conflictedIds.length > 0}
     <p class="notice">{`Left out of the combination (behind the current text and in conflict with it): ${conflictedIds.map((id) => `#${id}`).join(", ")}. Update before combining.`}</p>
@@ -405,7 +406,7 @@
           <p><ProcBadge label={worst.label} detail={worst.detail} warn={!!worst.exceptional} /></p>
           {#if worst.detail}<p class="meta">{worst.detail}</p>{/if}
         {/if}
-        {#if effIds.length > 0}<p class="meta">Combining: {effIds.map((id) => `#${id}`).join(", ")}</p>{/if}
+        {#if effIds.length > 0}<p class="meta">Combining: {displaySelection}</p>{/if}
         {@render warnings()}
       </div>
     {/if}
@@ -443,8 +444,8 @@
 {/snippet}
 
 {#snippet exportItems(menu: string)}
-  <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={downloadMd}>Markdown</button>
-  <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={copyText}>Copy as plain text</button>
+  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={downloadMd}>Markdown</button>
+  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={copyText}>Copy as plain text</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => window.print()}>Print</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={toggleNotice}>{notice ? "Hide notice" : "Notice"}</button>
 {/snippet}
@@ -456,32 +457,16 @@
       {#if d.proc.label}
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
       {/if}
-      {#if present}
-        {@const hunks = groupHunks(d.base, d.result.segments)}
-        {#if hunks.length === 0}
-          <p>(no changes)</p>
-        {:else}
-          <Redline
-            base={d.base}
-            segments={d.result.segments}
-            mode="changes-only"
-            blanks={blanks}
-            picks={picks}
-            onPick={pick}
-            onDrop={drop}
-            titles={titles}
-            linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
-            idPrefix={`hunk-${d.def.id}`}
-          />
-        {/if}
+      {#if present && groupHunks(d.result.segments).length === 0}
+        <p>(no changes)</p>
       {:else}
         <Redline
           base={d.base}
           segments={d.result.segments}
-          mode={mode}
-          blanks={blanks}
-          picks={picks}
-          onPick={pick}
+          mode={present ? "changes-only" : mode}
+          scopedBlanks={blanks}
+          scopedPicks={cur.blanks}
+          onScopedPick={pick}
           onDrop={drop}
           titles={titles}
           linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
@@ -556,13 +541,7 @@
                     base={b}
                     segments={r.segments}
                     mode="redline"
-                    blanks={p.blanks}
-                    picks={cur.blanks[p.id] ?? {}}
-                    onPick={(name, cand) =>
-                      write({
-                        ...cur,
-                        blanks: { ...cur.blanks, [p.id]: { ...cur.blanks[p.id], [name]: cand } },
-                      })}
+                    literalBlanks={true}
                     titles={titles}
                     linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
                   />
@@ -577,7 +556,6 @@
                 {#each Object.entries(p.blanks) as [bname, b] (bname)}
                   <li>
                     {bname} ({b.label}): every candidate: {b.candidates.join(" / ") || "(none)"}
-                    {cur.blanks[p.id]?.[bname] ? ` — picked: ${cur.blanks[p.id]![bname]}` : ""}
                   </li>
                 {/each}
               </ul>

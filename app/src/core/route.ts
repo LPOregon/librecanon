@@ -21,8 +21,10 @@ function safeDecode(s: string): string {
   }
 }
 
+const RESERVED_BLANK_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function parseQuery(q: string): Selection {
-  const sel: Selection = { ids: [], blanks: {} };
+  const sel: Selection = { ids: [], blanks: Object.create(null) };
   if (!q) return sel;
   for (const part of q.split("&")) {
     const eq = part.indexOf("=");
@@ -40,7 +42,8 @@ function parseQuery(q: string): Selection {
       const rest = key.slice("blank.".length).split(".");
       const name = rest.pop()!;
       const pid = rest.join(".");
-      (sel.blanks[pid] ??= {})[name] = value;
+      if (!pid || !name || rest.some((component) => !component) || RESERVED_BLANK_KEYS.has(pid) || RESERVED_BLANK_KEYS.has(name)) continue;
+      (sel.blanks[pid] ??= Object.create(null))[name] = value;
     }
   }
   return sel;

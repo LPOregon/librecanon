@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { articlesTouched, combineSet, procedureFor, statusChipOf, wordDelta } from "./compute";
+import { articlesTouched, combineSet, procedureFor, rebaseProposal, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -107,4 +107,25 @@ describe("combine computation", () => {
   it("wordDelta counts words", () => {
     expect(wordDelta("a b c", "a b c d e")).toBe(2);
   });
+});
+
+it("reports headings consumed by edits while preserving insertion boundaries", () => {
+  const base = ["## Article I", "text", "## Article II", "### Section 1", "text"];
+  const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+  for (const replacement of [["replacement"], []]) {
+    const touched = articlesTouched(base, [[1, 4, replacement]]);
+    expect(touched).toEqual([{ article: "I", section: "" }, { article: "II", section: "" }, { article: "II", section: "Section 1" }]);
+    expect(procedureFor(set, "bylaws", touched).exceptional).toBe(true);
+    expect(procedureFor(set, "bylaws", touched).label).toBe("Exceptional procedure");
+  }
+  expect(articlesTouched(base, [[1, 2, []], [2, 2, ["x"]]])).toEqual([{ article: "I", section: "" }]);
+});
+
+it("preserves terminal newline when rebasing", () => {
+  expect(rebaseProposal("a\nb", "A\nb", "a\nB\n").text).toBe("A\nB\n");
+  expect(rebaseProposal("a\nb", "A\nb", "a\nB").text).toBe("A\nB");
+});
+
+it("handles edit ranges beyond the current base", () => {
+  expect(articlesTouched(["## Article I", "text"], [[1, 9, []], [8, 9, []]])).toEqual([{ article: "I", section: "" }]);
 });

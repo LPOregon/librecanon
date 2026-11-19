@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyStart, diffWithBlanks, fillBlanks, groupHunks, passageBlocks, type DiffPart } from "./redline";
+import { bodyStart, diffWithBlanks, fillBlanks, fillMergedBlanks, groupHunks, passageBlocks, type DiffPart } from "./redline";
 import type { Segment } from "./merge/merge";
 
 describe("fillBlanks", () => {
@@ -17,7 +17,6 @@ describe("fillBlanks", () => {
 });
 
 describe("groupHunks", () => {
-  const base = ["a", "b", "c", "d", "e"];
   const b = (s: number, e: number): Segment => ({ kind: "base", base: [s, e] });
   const ed = (s: number, e: number, id: string): Segment => ({
     kind: "edit",
@@ -27,7 +26,7 @@ describe("groupHunks", () => {
   });
 
   it("groups consecutive changed lines into one hunk", () => {
-    const hunks = groupHunks(base, [b(0, 2), ed(2, 3, "1"), ed(3, 4, "2"), b(4, 5)]);
+    const hunks = groupHunks([b(0, 2), ed(2, 3, "1"), ed(3, 4, "2"), b(4, 5)]);
     expect(hunks).toHaveLength(1);
     expect(hunks[0]!.segments).toHaveLength(2);
     expect(hunks[0]!.baseStart).toBe(2);
@@ -35,7 +34,7 @@ describe("groupHunks", () => {
   });
 
   it("splits separated edits into two hunks", () => {
-    const hunks = groupHunks(base, [b(0, 1), ed(1, 2, "1"), b(2, 4), ed(4, 5, "2")]);
+    const hunks = groupHunks([b(0, 1), ed(1, 2, "1"), b(2, 4), ed(4, 5, "2")]);
     expect(hunks).toHaveLength(2);
   });
 });
@@ -167,4 +166,22 @@ describe("passageBlocks", () => {
     expect(blocks[1]!.parts.flatMap((p) => p.tokens).some((t) => "blank" in t && t.blank === "X")).toBe(true);
     expect(side(blocks[1]!.parts, "del")).toBe("Needs [[X]] members now.");
   });
+});
+
+it("ignores inherited picks", () => {
+  expect(fillBlanks(["[[toString]]", "[[constructor]]"], {})).toEqual(["[[toString]]", "[[constructor]]"]);
+});
+
+it("resolves markers by edit ownership", () => {
+  const segments: Segment[] = [
+    { kind: "base", base: [0, 1] },
+    { kind: "edit", base: [1, 1], lines: ["[[X]]"], from: ["a"] },
+    { kind: "edit", base: [1, 1], lines: ["[[X]]"], from: ["b"] },
+    { kind: "edit", base: [1, 1], lines: ["[[X]]"], from: ["a", "b"] },
+  ];
+  expect(fillMergedBlanks([], [{ kind: "conflict", base: [0, 1], sides: [] }], {}, {})).toBeNull();
+  const defs = { a: { X: { label: "A", candidates: [] } }, b: { X: { label: "B", candidates: [] } } };
+  expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" }, b: { X: "20" } }, defs)).toEqual(["[[X]]", "10", "20", "[[X]]"]);
+  expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" } }, defs)).toEqual(["[[X]]", "10", "[[X]]", "[[X]]"]);
+  expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" }, b: { X: "10" } }, defs)!.at(-1)).toBe("10");
 });
