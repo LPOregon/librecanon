@@ -29,10 +29,10 @@ export function init(): Promise<void> {
   started = true;
   route.set(parseHash(window.location.hash || "#/"));
   window.addEventListener("hashchange", () => setRoute(parseHash(window.location.hash || "#/")));
-  return loadSnapshot().then((snap) => {
-    snapshot.set(snap);
+  return refreshSnapshot().then(() => {
     // `#/` with a single set goes straight to that set.
-    const only = snap.sets.length === 1 ? snap.sets[0] : undefined;
+    const sets = snapshot.get()?.sets ?? [];
+    const only = sets.length === 1 ? sets[0] : undefined;
     if (only && route.get().kind === "picker") {
       window.location.hash = `#/${only.id}`;
     }
@@ -42,6 +42,8 @@ export function init(): Promise<void> {
 /** Read the snapshot again, after a write or on demand. `/api/snapshot` is read-after-write consistent and never cached for a private instance. */
 export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnapshot): Promise<Snapshot> {
   const fresh = await loader();
+  const accepted = snapshot.get();
+  if (accepted && fresh.revision < accepted.revision) return accepted;
   snapshot.set(fresh);
   return fresh;
 }
