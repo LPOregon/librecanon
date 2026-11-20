@@ -1146,9 +1146,10 @@ is reported as such, not as a reason to discard a saved revision.
 ### Highlight to edit
 
 - Selecting text in any document view opens a small popover:
-  - in the **Bylaws** view, or on unchanged text elsewhere: **Propose a change** only. A comment
-    belongs to a proposal (`comments.proposal_id`), so text no proposal has changed has nothing to
-    comment on (corrected 2026-11-19; #9);
+  - in the **Bylaws** view, or on unchanged text elsewhere: **Propose a change**, and **Comment on
+    #x** for each open proposal whose changes overlap the selected lines (a choice when several do),
+    quoting the adopted wording. A comment belongs to a proposal (`comments.proposal_id`), so
+    text no open proposal touches offers Propose a change only (decided 2026-11-19; #9);
   - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
     **Comment**.
   The action decides what is created: a new proposal (based on the adopted text) or an amendment (based on

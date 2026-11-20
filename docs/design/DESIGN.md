@@ -553,7 +553,9 @@ landing line a jump uses, not `IntersectionObserver`), the `.doc`, and in the ma
 section the ids of the open proposals that touch it (withdrawn and closed ones do not count).
 Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
 the title; no switch for one. Selecting text offers “Propose a change” to eligible members
-or “Sign in to propose” to a signed-out reader. Quoted comments belong to a specific proposal.
+or “Sign in to propose” to a signed-out reader, and “Comment on #x” when the selection overlaps an
+open proposal's changes (a choice when several do). Quoted comments belong to a specific proposal,
+so text no open proposal touches offers no Comment.
 This screen must be the most restful: no toolbar beyond the document switch. There is no
 find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
 Find works. Consecutive source sentences flow as normal `<p>` paragraphs with `data-line` spans
