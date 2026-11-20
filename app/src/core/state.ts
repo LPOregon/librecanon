@@ -1,34 +1,65 @@
 // Framework-neutral app state: nanostores atoms, read through `$atom` in Svelte. This module never imports Svelte.
 // The snapshot is the Worker's `GET /api/snapshot`; a write is followed by `refreshSnapshot()`, never by patching it by hand.
 import { atom } from "nanostores";
-import { parseHash, type Route } from "./route";
+import { hashFor, parseHash, type Route } from "./route";
 import type { Selection } from "./select";
 import { loadSnapshot, type Snapshot } from "./snapshot";
 
 export const route = atom<Route>({ kind: "picker" });
 export const snapshot = atom<Snapshot | null>(null);
-export const selection = atom<Selection>({ ids: [], blanks: {} });
+/** Each ruleset's last accepted Proposals/Combined selection, so other screens (Text, Proposal) can carry it; the route owns the live value (SPEC §8). */
+export const remembered = atom<Record<string, Selection>>({});
 
 let started = false;
+/** The URL the route was last asked to follow, synchronously (the route atom itself updates inside a view transition). */
+let followed = "";
 
-/** Set the route inside a same-document view transition when the browser
- *  supports it; otherwise a plain set. Reduced motion is handled in CSS
+function accept(next: Route): void {
+  if (next.kind === "set" || next.kind === "combine") remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
+  followed = hashFor(next);
+  route.set(next);
+}
+
+/** Accept a parsed route inside a same-document view transition when the browser
+ *  supports it; otherwise at once. Reduced motion is handled in CSS
  *  (ui.css disables view-transition animation), so no JS check is needed.
  *  No tick() here: core never imports Svelte; the transition captures the
  *  microtask-flushed DOM update on its next frame. */
 export function setRoute(next: Route): void {
   type Doc = Document & { startViewTransition?: (cb: () => void) => void };
   const d = globalThis.document as Doc | undefined;
-  if (typeof d?.startViewTransition === "function") d.startViewTransition(() => route.set(next));
-  else route.set(next);
+  if (typeof d?.startViewTransition === "function") d.startViewTransition(() => accept(next));
+  else accept(next);
+}
+
+/** The one in-app navigation: URL and route change together. A selection edit on the same screen uses "replace"; no transition. */
+export function navigate(next: Route, mode: "push" | "replace" = "push"): void {
+  // A late "replace" from a screen already being left (a snapshot refresh mid-transition) must not overwrite the URL that screen was left for.
+  if (mode === "replace" && followed) {
+    const cur = parseHash(followed);
+    if (cur.kind !== next.kind || ("set" in cur && "set" in next && cur.set !== next.set)) return;
+  }
+  const url = hashFor(next);
+  // Compare canonical forms: the browser percent-encodes characters such as `>` in the fragment.
+  if (hashFor(parseHash(window.location.hash || "#/")) !== url) window.history[mode === "push" ? "pushState" : "replaceState"](null, "", url);
+  accept(next);
 }
 
 /** Boot the app once: route tracking and snapshot load. */
 export function init(): Promise<void> {
   if (started) return Promise.resolve();
   started = true;
-  route.set(parseHash(window.location.hash || "#/"));
-  window.addEventListener("hashchange", () => setRoute(parseHash(window.location.hash || "#/")));
+  accept(parseHash(window.location.hash || "#/"));
+  // hashchange and popstate both fire on most traversals; the second finds the route already current and does nothing.
+  const follow = () => {
+    const next = parseHash(window.location.hash || "#/");
+    const url = hashFor(next);
+    if (url === followed) return; // the route is set inside a view transition, so it can lag the event that asked for it
+    followed = url;
+    setRoute(next);
+  };
+  window.addEventListener("hashchange", follow);
+  window.addEventListener("popstate", follow);
   return refreshSnapshot().then(() => {
     // `#/` with a single set goes straight to that set.
     const sets = snapshot.get()?.sets ?? [];

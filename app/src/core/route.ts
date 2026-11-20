@@ -5,7 +5,7 @@ import type { Selection } from "./select";
 
 export type Route =
   | { kind: "picker" }
-  | { kind: "set"; set: string }
+  | { kind: "set"; set: string; sel?: Selection }
   | { kind: "combine"; set: string; sel: Selection }
   | { kind: "proposal"; set: string; id: string }
   | { kind: "text"; set: string; doc?: string }
@@ -62,22 +62,32 @@ export function parseHash(hash: string): Route {
   if (page === "p" && arg !== undefined) return { kind: "proposal", set, id: arg };
   if (page === "text") return arg === undefined ? { kind: "text", set } : { kind: "text", set, doc: arg };
   if (page === "admin") return { kind: "admin", set };
-  return { kind: "set", set };
+  return { kind: "set", set, sel: parseQuery(query) };
 }
 
 export function hashFor(route: Route): string {
   if (route.kind === "picker") return "#/";
-  if (route.kind === "set") return `#/${route.set}`;
+  if (route.kind === "set") {
+    const sel = route.sel;
+    const parts = sel && sel.ids.length > 0 ? [`sel=${sel.ids.join(",")}`, ...extraParts(sel)] : [];
+    return parts.length > 0 ? `#/${route.set}?${parts.join("&")}` : `#/${route.set}`;
+  }
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
   if (route.kind === "text") return route.doc === undefined ? `#/${route.set}/text` : `#/${route.set}/text/${route.doc}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
-  const parts = [`sel=${route.sel.ids.join(",")}`];
-  if (route.sel.order) parts.push(`order=${route.sel.order[0]}>${route.sel.order[1]}`);
-  for (const [pid, names] of Object.entries(route.sel.blanks)) {
+  const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
+  return `#/${route.set}/combine?${parts.join("&")}`;
+}
+
+/** order, blanks and presentation mode: shared by the Proposals and Combined links so a selection round-trips through either. */
+function extraParts(sel: Selection): string[] {
+  const parts: string[] = [];
+  if (sel.order) parts.push(`order=${sel.order[0]}>${sel.order[1]}`);
+  for (const [pid, names] of Object.entries(sel.blanks)) {
     for (const [name, value] of Object.entries(names)) {
       parts.push(`blank.${pid}.${name}=${encodeURIComponent(value)}`);
     }
   }
-  if (route.sel.present) parts.push("present=1");
-  return `#/${route.set}/combine?${parts.join("&")}`;
+  if (sel.present) parts.push("present=1");
+  return parts;
 }

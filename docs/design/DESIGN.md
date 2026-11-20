@@ -386,8 +386,11 @@ button, Esc closes, focus returns to the opener.
 the person menu, Export menu and the highlight-to-edit bubble. Anchor positioning is
 progressive enhancement; without it the popover centres at the bottom on phones and sits
 under its button on desktop (position it in JS from the button's rect, 10 lines, no library).
-The highlight-to-edit bubble sits above the selection on desktop (or below the full selection
-box when near the top bar) so it never covers the continuation of the sentence being read.
+The highlight-to-edit bubble sits below the selection with a mouse and above it on touch (the other
+side when there is no room), so it never covers the continuation of the sentence being read.
+The bubble is the one exception to the phone bottom-centre rule: at every width it is anchored to the
+selection (above it first on touch, below it first with a mouse). Check it on a real phone against the
+browser's own copy bar; if they collide, restore bottom-centre on phones.
 Phone here is < 48rem, the same breakpoint as the sheet. (The chip's vote hides at 40rem, §3:
 that one is about room in a list row, not the phone layout, and is deliberately different.)
 

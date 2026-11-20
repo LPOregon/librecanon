@@ -4,15 +4,27 @@
   import Bylaws from "./screens/Bylaws.svelte";
   import Icon from "./Icon.svelte";
   import Popover from "./Popover.svelte";
+  import Seg from "./Seg.svelte";
   import Combine from "./screens/Combine.svelte";
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
-  import { route, selection, snapshot } from "./core/state";
+  import { remembered, route, snapshot } from "./core/state";
   import { init } from "./core/state";
   import { hashFor } from "./core/route";
+  import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
   import { ensureWorkerSession, forgetLegacyTokens, loadSession, session } from "./core/session";
+  const themeOptions: { value: Theme; label: string }[] = [
+    { value: "system", label: "System" },
+    { value: "light", label: "Light" },
+    { value: "dark", label: "Dark" },
+  ];
+  // main.ts already applied the stored choice before first paint; this keeps the control and the document in step.
+  let theme = $state<Theme>(readTheme(safeStorage()));
+  $effect(() => applyTheme(theme, document.documentElement, safeStorage()));
+  // A choice made in another tab applies here too.
+  const onStorage = (e: StorageEvent) => { if (e.key === THEME_KEY || e.key === null) theme = readTheme(safeStorage()); };
   let failed = $state(false);
   let online = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
   let versionNotice = $state("");
@@ -30,14 +42,25 @@
   const tab = $derived(
     r.kind === "combine" ? "combine" : r.kind === "text" ? "text" : r.kind === "admin" ? "admin" : "proposals",
   );
-  // Combined keeps the selection while moving between screens.
-  const selForNav = $derived(r.kind === "combine" ? r.sel : $selection);
+  // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
+  const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
   // Document-kind label for the Text tab (SPEC §8, DESIGN §6).
   const textLabel = $derived(
     set && set.config.documents.length === 1 && set.config.documents[0].kind
       ? set.config.documents[0].kind!
       : "Text",
   );
+  // One title per route: "<page> · <ruleset> — LibreCanon" (picker: just LibreCanon).
+  $effect(() => {
+    if (!set) { document.title = "LibreCanon"; return; }
+    const page =
+      r.kind === "combine" ? "Combined"
+      : r.kind === "text" ? textLabel
+      : r.kind === "admin" ? "Admin"
+      : r.kind === "proposal" ? (() => { const p = set.proposals.find((x) => x.id === r.id); return p ? `#${p.id} ${p.title}` : `#${r.id}`; })()
+      : "Proposals";
+    document.title = `${page} · ${set.config.name} — LibreCanon`;
+  });
   // Roles come from the Worker's `/api/session`; until it answers, nothing role-gated is shown.
   const storedName = $derived($session?.name ?? null);
   const canAdmin = $derived($session?.admin === true || (!!set && $session?.roles[set.id] === "chair"));
@@ -79,7 +102,7 @@
   });
 </script>
 
-<svelte:window ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
+<svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
   <header class="app-bar">
     <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
@@ -90,7 +113,7 @@
         <span class="set-name">{set.config.name}</span>
       {/if}
       <nav class="nav" aria-label="Main">
-        <a href={`#/${set.id}`} aria-current={tab === "proposals" ? "page" : undefined}>
+        <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>
           <Icon name="proposals" />
           Proposals
         </a>
@@ -122,10 +145,18 @@
         </button>
         <Popover id="person-menu">
           <span class="meta">{storedName}</span>
+          <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
         </Popover>
       {:else}
         <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
       {/if}
+    {/if}
+    {#if !set || !storedName}
+      <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
+      <button type="button" class="btn is-plain" class:theme-end={!set} popovertarget="theme-menu">Theme</button>
+      <Popover id="theme-menu">
+        <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
+      </Popover>
     {/if}
   </header>
   <div id="content" tabindex="-1">
@@ -177,7 +208,7 @@
       <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
       {#key set.id}
         {#if r.kind === "set"}
-          <Proposals {set} />
+          <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} />
         {:else if r.kind === "combine"}
           <Combine {set} sel={r.sel} />
         {:else if r.kind === "proposal"}
@@ -188,8 +219,6 @@
           <Bylaws {set} doc={r.doc} />
         {:else if r.kind === "admin"}
           <Admin {set} />
-        {:else}
-          <Proposals {set} />
         {/if}
       {/key}
     {/if}

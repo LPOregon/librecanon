@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseHash } from "./route";
+import { hashFor, parseHash } from "./route";
 
 describe("parseHash", () => {
   it("fails closed on malformed percent sequences", () => {
@@ -21,4 +21,20 @@ it("rejects reserved and empty blank keys with null-prototype dictionaries", () 
   expect(Object.getPrototypeOf(route.sel.blanks["4.1"])).toBeNull();
   expect(route.sel.blanks["4.1"]!.X).toBe("10");
   expect(route.sel.blanks["4.2"]!.X).toBe("20");
+});
+
+describe("Proposals route owns its selection", () => {
+  it("parses ?sel= on the set route, empty when absent", () => {
+    expect(parseHash("#/lpo?sel=2,3")).toEqual({ kind: "set", set: "lpo", sel: { ids: ["2", "3"], blanks: {} } });
+    expect(parseHash("#/lpo")).toEqual({ kind: "set", set: "lpo", sel: { ids: [], blanks: {} } });
+  });
+  it("round-trips order, blanks and present through the set route", () => {
+    const h = "#/lpo?sel=2,3&order=2>3&blank.2.X=10&present=1";
+    expect(hashFor(parseHash(h))).toBe(h);
+  });
+  it("writes no query for an empty selection and keeps the bare combine form", () => {
+    expect(hashFor({ kind: "set", set: "lpo", sel: { ids: [], blanks: {} } })).toBe("#/lpo");
+    expect(hashFor({ kind: "set", set: "lpo" })).toBe("#/lpo");
+    expect(hashFor({ kind: "combine", set: "lpo", sel: { ids: [], blanks: {} } })).toBe("#/lpo/combine?sel=");
+  });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { id }: { id: string } = $props();
+  let { id, href }: { id: string; href?: string } = $props();
 </script>
 
-<span class="id">#{id}</span>
+{#if href}<a class="id" {href}>#{id}</a>{:else}<span class="id">#{id}</span>{/if}

@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { splitlines } from "../core/merge/merge";
-  import { articlesTouched, articleToken, procedureFor, statusChipOf, type Touched } from "../core/compute";
-  import { hashFor, parseHash } from "../core/route";
-  import { selection } from "../core/state";
-  import { isWithdrawn, visibleProposals } from "../core/select";
+  import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
+  import { hashFor } from "../core/route";
+  import { navigate } from "../core/state";
+  import { dropWithdrawn, isWithdrawn, restrictTo, visibleProposals, type Selection } from "../core/select";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
@@ -25,16 +24,8 @@
     return out;
   }
 
-  /** Selection survives in the `sel` URL param (same format Task 6 reads). */
-  function selFromUrl(setId: string): string[] {
-    const h = window.location.hash;
-    const qi = h.indexOf("?");
-    if (qi < 0) return [];
-    const route = parseHash(`#/${setId}/combine${h.slice(qi)}`);
-    return route.kind === "combine" ? route.sel.ids : [];
-  }
-
-  let { set }: { set: SetSnapshot } = $props();
+  // The accepted Proposals route owns the selection (SPEC §8); every change goes through navigate().
+  let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
 
   const linesByDoc = $derived.by(() => {
     const m = new Map<string, string[]>();
@@ -44,42 +35,30 @@
   let filter = $state("all");
   let query = $state("");
   let section = $state("");
-  let ids = $state<string[]>(untrack(() => selFromUrl(set.id)));
+  const ids = $derived(sel.ids);
 
   const packageStatuses = $derived.by(
     () => new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id)),
   );
   const proposalStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal")));
 
-  // Mirror the selection into the shared atom so the nav's Combined count works here; keep blanks for ids still selected.
-  const publish = (next: string[]) => {
-    const blanks = Object.fromEntries(Object.entries(selection.get().blanks).filter(([id]) => next.includes(id)));
-    selection.set({ ids: next, blanks });
-  };
-  if (ids.length > 0) publish(ids); // a page loaded with ?sel=
-
+  const pick = (next: string[]) => navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next) }, "replace");
+  // A shared link naming a withdrawn proposal drops it and cleans the URL in place (SPEC §5); Combined says so in words.
+  $effect(() => {
+    const { ids: kept, dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
+    if (dropped.length > 0) pick(kept);
+  });
   const toggle = (id: string) => {
     if (set.proposals.some((p) => p.id === id && isWithdrawn(p))) return;
     const next = new Set(ids);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    const ordered = set.proposals.map((p) => p.id).filter((pid) => next.has(pid));
-    ids = ordered;
-    publish(ordered);
-    const qs = ordered.length > 0 ? `?sel=${ordered.join(",")}` : "";
-    window.history.replaceState(null, "", `#/${set.id}${qs}`);
+    pick(set.proposals.map((p) => p.id).filter((pid) => next.has(pid)));
   };
-  const selectPackage = () => {
-    const ordered = set.proposals.filter((p) => packageStatuses.has(p.status) && !isWithdrawn(p)).map((p) => p.id);
-    ids = ordered;
-    publish(ordered);
-    window.history.replaceState(null, "", `#/${set.id}?sel=${ordered.join(",")}`);
-  };
-  const clearSelection = () => {
-    ids = [];
-    publish([]);
-    window.history.replaceState(null, "", `#/${set.id}`);
-  };
+  const selectPackage = () => pick(set.proposals.filter((p) => packageStatuses.has(p.status) && p.state === "open" && !isWithdrawn(p)).map((p) => p.id));
+  const clearSelection = () => pick([]);
+  const noPackage = "No open proposals are in a package status.";
+  const hasPackage = $derived(set.proposals.some((p) => packageStatuses.has(p.status) && p.state === "open" && !isWithdrawn(p)));
   const clearFilters = () => {
     filter = "all";
     query = "";
@@ -160,7 +139,7 @@
   });
 
   const checked = $derived(new Set(ids));
-  const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel: { ids, blanks: {} } }));
+  const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel }));
 </script>
 
 {#snippet row(p: SnapProposal, child: boolean)}
@@ -169,7 +148,7 @@
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
   {@const { def, entry } = statusChipOf(set, p)}
   {@const withdrawn = isWithdrawn(p)}
-  {@const touchedText = docs.flatMap((d) => d.touched.map((t) => (t.section ? `${t.article} ${t.section}` : t.article))).join("; ")}
+  {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
   {@const location = touchedText || (p.behind ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
   {@const nComments = p.comments.length}
@@ -182,7 +161,7 @@
       <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={withdrawn} onchange={() => toggle(p.id)} />
       <span class="visually-hidden">Select #{p.id}</span>
     </label>
-    <IdChip id={p.id} />
+    <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
     <a class="title" href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
     <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} /></span>
     {#if words}
@@ -241,7 +220,7 @@
         <option value={key}>{sectionLabel(key)}</option>
       {/each}
     </select>
-    <button type="button" class="btn" onclick={selectPackage}>Select package</button>
+    <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : noPackage}>Select package{#if !hasPackage}<span class="visually-hidden">: {noPackage}</span>{/if}</button>
   </div>
 
   {#if shown.length === 0}
@@ -271,7 +250,7 @@
     <div class="tray" role="region" aria-label="Selection">
       <span class="summary"><strong>{ids.length} selected</strong> · {ids.map((id) => `#${id}`).join(" ")}</span>
       <button type="button" class="btn is-plain" onclick={clearSelection}>Clear</button>
-      <a class="btn is-primary" href={combineHref}>Combine {ids.length} {ids.length === 1 ? "proposal" : "proposals"}</a>
+      <a class="btn is-primary" href={combineHref}>{ids.length === 1 ? "Read in context" : `Combine ${ids.length} proposals`}</a>
     </div>
   {/if}
 </main>
@@ -287,6 +266,12 @@
   .toolbar select.input {
     flex: 0 1 auto;
     width: auto;
+  }
+  /* Phone: the article filter and Select package share the second row. */
+  @media (width < 48rem) {
+    .toolbar select.input {
+      flex: 1 1 0;
+    }
   }
   /* The longest article title would otherwise push "Select package" to a second row; the open list still shows full titles. */
   @media (width >= 48rem) {

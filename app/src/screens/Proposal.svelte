@@ -3,7 +3,7 @@
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
   import { refusalText, saveWrite, send, type Outcome } from "../core/client";
-  import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
+  import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { effectiveText, ownParent } from "../core/edit/draft";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
@@ -30,6 +30,8 @@
   // The comment draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so they survive this
   // screen's remount on every proposal navigation and never leak onto another proposal. The effect below copies the stored text in on
   // navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never from rendering.
+  // Back to the list keeps the ruleset's remembered selection (SPEC §8).
+  const backHref = $derived(hashFor({ kind: "set", set: set.id, sel: $remembered[set.id] }));
   let commentBody = $state("");
   // Mode and pending-refresh are read from the store on every change, so a screen mounted after a send began still sees its outcome.
   const commentMode = $derived.by(() => {
@@ -170,6 +172,10 @@
     }
     return list;
   });
+  // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
+  const dialogOpen = $derived(statusOpen || withdrawOpen || releaseOpen || edit !== null);
+  const typing = $derived(commentBody.trim() !== "");
+  const pagePrimary = $derived(!dialogOpen && !typing);
   const primary = $derived(actions.find((a) => a.primary) ?? actions[0]);
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
 
@@ -303,13 +309,13 @@
     <div class="empty">
       <p class="lead">No such proposal.</p>
       <p>It may have been renumbered or removed.</p>
-      <p><a class="btn" href={hashFor({ kind: "set", set: set.id })}>Go to proposals</a></p>
+      <p><a class="btn" href={backHref}>Go to proposals</a></p>
     </div>
   </main>
 {:else}
   {@const proposal = p}
   <main>
-    <p><a class="meta" href={hashFor({ kind: "set", set: set.id })}>← Proposals</a></p>
+    <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
       <p class="meta">
@@ -440,7 +446,7 @@
                 ></textarea>
                 <span class="help">Comments are part of the permanent record.</span>
               </label>
-              <button type="button" class="btn" disabled={busy || blocked || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
+              <button type="button" class="btn" class:is-primary={!dialogOpen && typing} disabled={busy || blocked || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
                 Post comment
               </button>
               <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
@@ -458,7 +464,7 @@
         <div class="actions">
           {#if inCommittee}
             {#each actions as a (a.label)}
-              <button type="button" class="btn" class:is-primary={a.primary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
+              <button type="button" class="btn" class:is-primary={a.primary && pagePrimary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
                 {a.label}
               </button>
             {/each}
@@ -497,7 +503,7 @@
     <div class="tray action-bar">
       {#if inCommittee}
         {#if primary}
-          <button type="button" class="btn is-primary" bind:this={primaryBtn} disabled={busy || blocked} onclick={primary.run}>{primary.label}</button>
+          <button type="button" class="btn" class:is-primary={pagePrimary} bind:this={primaryBtn} disabled={busy || blocked} onclick={primary.run}>{primary.label}</button>
         {/if}
         {#if rest.length > 0}
           <button type="button" class="btn is-plain is-icon" popovertarget="proposal-actions" aria-label="More actions">
@@ -547,7 +553,7 @@
     </Sheet>
     {#snippet statusFooter()}
       <button type="button" class="btn is-plain" onclick={() => (statusOpen = false)}>Cancel</button>
-      <button type="button" class="btn" disabled={busy || blocked} onclick={() => submitStatus(proposal)}>Set status</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitStatus(proposal)}>Set status</button>
     {/snippet}
     <Sheet bind:open={withdrawOpen} title="Withdraw #{proposal.id}?" footer={withdrawFooter}>
       <p>It stays in the record, marked withdrawn, and its amendments go with it.</p>
@@ -574,7 +580,7 @@
     </Sheet>
     {#snippet releaseFooter()}
       <button type="button" class="btn is-plain" onclick={() => (releaseOpen = false)}>Cancel</button>
-      <button type="button" class="btn" disabled={busy || blocked || !relNote.trim()} onclick={() => submitRelease(proposal)}>Return to drafting</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !relNote.trim()} onclick={() => submitRelease(proposal)}>Return to drafting</button>
     {/snippet}
     {#if edit}
       {@const docId = edit!.docId}

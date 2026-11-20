@@ -9,7 +9,7 @@ test("shell has skip link, wordmark and nav with current page marked", async ({ 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Proposals" })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link", { name: "Combined" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Text" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Bylaws" })).toBeVisible();
 });
 
 test("combined nav carries the selection and badges its count", async ({ page }) => {
@@ -54,4 +54,40 @@ test("skip link focuses content without changing the route", async ({ page }) =>
   await page.keyboard.press("Enter");
   await expect(page.locator("#content")).toBeFocused();
   await expect(page).toHaveURL(/#\/lpo$/);
+});
+
+test("theme: Dark and System switch the attribute, persist, and survive a reload", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await page.getByRole("button", { name: "Theme" }).click();
+  await page.locator("label", { hasText: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await page.evaluate(() => localStorage.getItem("librecanon/theme"))).toBe("dark");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Theme" }).click();
+  await page.locator("label", { hasText: "System" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
+  expect(await page.evaluate(() => localStorage.getItem("librecanon/theme"))).toBeNull();
+});
+
+test("a theme chosen in another tab applies here", async ({ page, context }) => {
+  await page.goto("/#/lpo");
+  const other = await context.newPage();
+  await other.goto("/#/lpo");
+  await other.getByRole("button", { name: "Theme" }).click();
+  await other.locator("label", { hasText: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("the document title follows the route", async ({ page }) => {
+  await page.goto("/#/");
+  await expect(page).toHaveTitle("LibreCanon");
+  await page.goto("/#/lpo");
+  await expect(page).toHaveTitle("Proposals · Libertarian Party of Oregon — LibreCanon");
+  await page.goto("/#/lpo/combine");
+  await expect(page).toHaveTitle(/^Combined · /);
+  await page.goto("/#/lpo/text");
+  await expect(page).toHaveTitle(/^Bylaws · /);
+  await page.goto("/#/lpo/p/4.2");
+  await expect(page).toHaveTitle(/^#4\.2 .+ · Libertarian Party of Oregon — LibreCanon$/);
 });

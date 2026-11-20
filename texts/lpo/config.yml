@@ -13,6 +13,7 @@ documents:
   - id: bylaws
     file: bylaws.md        # current adopted text; edited only by merging adopted packages
     title: Libertarian Party of Oregon Bylaws
+    kind: Bylaws
     # Badges shown on proposals whose diff touches these articles (computed from the diff,
     # not from proposal metadata). Text paraphrases Article XVIII of the 2025 bylaws.
     amendment_rules:

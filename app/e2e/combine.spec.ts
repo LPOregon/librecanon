@@ -7,11 +7,32 @@ test("hard conflict names the conflict", async ({ page }) => {
   await expect(page.getByText("These proposals change the same text")).toBeVisible();
 });
 
-test("soft conflict swaps order", async ({ page }) => {
+// #2 and #6 are made to insert after the same line, which selection order alone breaks.
+const tie = (page: Page) => patch(page, (json) => { proposal(json, "6").edits = { bylaws: [[156, 156, ["Another sentence."]]] }; });
+
+test("a soft conflict is explained in plain words; plain text before a heading block has no swap", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2,3,4.2,6,7,8,9");
-  await expect(page.getByText(/Soft conflict in/)).toBeVisible();
+  await expect(page.getByText(/Changes #2 and #9 both add text after the same line of Libertarian Party of Oregon Bylaws; #2 comes first\./).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Swap order|Restore order/ })).toHaveCount(0);
+});
+
+test("swap order, then restore it: the URL and the text return", async ({ page }) => {
+  await tie(page);
+  await page.goto("/#/lpo/combine?sel=2,6");
+  const doc = page.locator("#doc-bylaws");
+  const before = await doc.innerText();
   await page.getByRole("button", { name: "Swap order" }).first().click();
   await expect(page).toHaveURL(/order=/);
+  expect(await doc.innerText()).not.toBe(before);
+  await page.getByRole("button", { name: "Restore order" }).first().click();
+  await expect(page).not.toHaveURL(/order=/);
+  expect(await doc.innerText()).toBe(before);
+});
+
+test("a single-document set shows no per-document procedure badge", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=8");
+  await expect(page.locator("#doc-bylaws .chip", { hasText: "Exceptional procedure" })).toHaveCount(0);
+  await expect(rail(page).getByText("Exceptional procedure")).toBeVisible();
 });
 
 test("blank pick fills the clean view", async ({ page }) => {
@@ -181,6 +202,7 @@ test("easter_eggs false turns off the porcupine, the exchange wording and tansta
 
 test("typing tanstaafl shows the free-lunch toast", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2");
+  await expect(rail(page)).toBeVisible(); // typed keys before the screen mounts are lost
   await page.keyboard.type("tanstaafl");
   await expect(page.getByRole("status")).toContainText("free lunch");
 });
@@ -426,4 +448,23 @@ test("proposal picks remain independent across documents and Notice", async ({ p
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("button", { name: "Hide notice", exact: true }).click();
   await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("A 10");
+});
+
+test("order and present survive a reload on Combined", async ({ page }) => {
+  await tie(page);
+  await page.goto("/#/lpo/combine?sel=2,6");
+  await page.getByRole("button", { name: "Swap order" }).first().click();
+  await expect(page).toHaveURL(/order=/);
+  const url = page.url();
+  await page.reload();
+  expect(page.url()).toBe(url);
+  await page.goto("/#/lpo/combine?sel=2&present=1");
+  await page.reload();
+  expect(page.url()).toContain("present=1");
+});
+
+test("the jumper buttons carry their key hints", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await expect(page.getByRole("button", { name: "Previous change" })).toHaveAttribute("title", "Previous change (p)");
+  await expect(page.getByRole("button", { name: "Next change" })).toHaveAttribute("title", "Next change (n)");
 });

@@ -1,13 +1,13 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
-  import { articlesTouched, combineSet, procedureFor, wordDelta } from "../core/compute";
+  import { articlesTouched, combineSet, procedureFor, softText, wordDelta } from "../core/compute";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { fillMergedBlanks, groupHunks, type RedlineMode } from "../core/redline";
-  import { closeSelection, dropWithdrawn, isWithdrawn, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
+  import { closeSelection, dropWithdrawn, isWithdrawn, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { selection, snapshot } from "../core/state";
+  import { navigate, snapshot } from "../core/state";
   import { hashFor } from "../core/route";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
@@ -41,7 +41,8 @@
   ];
 
   let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
-  const cur = $derived($selection);
+  // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
+  const cur = $derived(sel);
   let mode = $state<RedlineMode>("redline");
   let notice = $state(false);
   let withdrawnNote = $state<string[]>([]);
@@ -55,27 +56,22 @@
   /** Easter eggs are on unless the instance says `easter_eggs: false` (absent means on). */
   const eggs = $derived(($snapshot?.easterEggs ?? true) !== false);
 
-  // Back/forward navigation re-parses the URL (source of truth); pick it up.
-  // Withdrawn PRs cannot be selected (SPEC.md §5): a shared link naming one
-  // drops it with a "#x was withdrawn" notice.
+  const write = (next: Selection) => navigate({ kind: "combine", set: set.id, sel: next }, "replace");
+
+  // Withdrawn PRs cannot be selected (SPEC.md §5): a shared link naming one drops it, cleans the URL
+  // in place and keeps a "#x was withdrawn" notice until the reader moves to any other selection.
+  let cleanedTo = "";
   $effect(() => {
-    const bySel = new Map(set.proposals.map((p) => [p.id, p]));
-    const { ids: kept, dropped } = dropWithdrawn(bySel, sel.ids);
-    withdrawnNote = withdrawnNoteFor(dropped);
+    const { ids: kept, dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
     if (dropped.length > 0) {
-      const cleaned = { ...sel, ids: kept };
-      selection.set(cleaned);
-      window.history.replaceState(null, "", hashFor({ kind: "combine", set: set.id, sel: cleaned }));
-    } else {
-      const c = selection.get();
-      if (JSON.stringify(c) !== JSON.stringify(sel)) selection.set(sel);
+      withdrawnNote = withdrawnNoteFor(dropped);
+      const cleaned = restrictTo(sel, kept);
+      cleanedTo = JSON.stringify(cleaned);
+      write(cleaned);
+    } else if (JSON.stringify(sel) !== cleanedTo) {
+      withdrawnNote = [];
     }
   });
-
-  const write = (next: Selection) => {
-    selection.set(next);
-    window.history.replaceState(null, "", hashFor({ kind: "combine", set: set.id, sel: next }));
-  };
 
   const byId = $derived(new Map(set.proposals.map((p) => [p.id, p])));
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
@@ -429,9 +425,12 @@
 
 {#snippet orderNotes()}
   {#each combined.orderSwaps as s, i (i)}
+    {@const swapped = !!cur.order && cur.order.includes(s.a) && cur.order.includes(s.b)}
     <p class="meta">
-      Soft conflict in {s.doc}: #{s.a} auto-ordered before #{s.b}.
-      <button type="button" class="btn is-plain no-print" onclick={() => write({ ...cur, order: [s.a, s.b] })}>Swap order</button>
+      {softText(docTitle(set, s.doc), s.a, s.b)}
+      {#if s.swappable}
+        <button type="button" class="btn is-plain no-print" onclick={() => write({ ...cur, order: swapped ? undefined : [s.a, s.b] })}>{swapped ? "Restore order" : "Swap order"}</button>
+      {/if}
     </p>
   {/each}
 {/snippet}
@@ -455,7 +454,7 @@
   {#each docs as d (d.def.id)}
     <section id={`doc-${d.def.id}`} data-doc-id={d.def.id}>
       <h2 class="doc-title">{docTitle(set, d.def.id)}</h2>
-      {#if d.proc.label}
+      {#if d.proc.label && set.documents.length > 1}
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
       {/if}
       {#if present && groupHunks(d.result.segments).length === 0}
@@ -641,11 +640,11 @@
 
     {#if jumpable}
       <div class="jumper no-print" role="group" aria-label="Changes">
-        <button type="button" class="btn is-plain is-icon" aria-label="Previous change" onclick={() => jump(-1)}>
+        <button type="button" class="btn is-plain is-icon" aria-label="Previous change" title="Previous change (p)" onclick={() => jump(-1)}>
           <Icon name="up" />
         </button>
         <span>{current < 0 ? "–" : current + 1} / {changeIds.length}</span>
-        <button type="button" class="btn is-plain is-icon" aria-label="Next change" onclick={() => jump(1)}>
+        <button type="button" class="btn is-plain is-icon" aria-label="Next change" title="Next change (n)" onclick={() => jump(1)}>
           <Icon name="down" />
         </button>
       </div>

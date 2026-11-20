@@ -973,7 +973,9 @@ may remember a selection in memory for the same ruleset only.
 
 1. **Proposals** `#/<set>` — grouped by article (computed from the diff, not metadata), with a
    filter by section or plank.
-   Row: checkbox, `#id`, title, status, proposer, parent / alternative chips,
+   Row: checkbox, `#id` (a link to the proposal), title, status, the touched location as a short
+   citation (`Art. VII §4`; a numbered rule heading keeps its own token, `Rule 8 §1`; a heading with
+   no number stays whole), proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
    selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`; disabled with an explanation when none apply).
    A visible, quiet **New proposal** action starts drafting without selecting text (§9), including

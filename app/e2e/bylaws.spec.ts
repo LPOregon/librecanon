@@ -143,7 +143,7 @@ test("document switch: a select for five documents", async ({ page }) => {
 
 test("contents: choosing an article lands its heading under the bar and marks it", async ({ page }) => {
   await page.goto("/#/lpo/text");
-  await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toHaveCount(0);
+  await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toBeHidden();
   const entry = toc(page).getByRole("button", { name: "Article VII – Executive Committee", exact: true });
   await entry.click();
   const h = page.getByRole("heading", { level: 2, name: "Article VII – Executive Committee", exact: true });
@@ -158,7 +158,22 @@ test("contents: scrolling marks the section you are reading", async ({ page }) =
   await page.getByRole("heading", { level: 3, name: "Sec. 5. Meetings", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toHaveAttribute("aria-current", "location");
   await expect(toc(page).getByRole("button", { name: "Article VII – Executive Committee", exact: true })).not.toHaveAttribute("aria-current", "location");
-  await expect(toc(page).getByRole("button", { name: "Sec. 9. Assistant Treasurer", exact: true })).toHaveCount(0);
+  await expect(toc(page).getByRole("button", { name: "Sec. 9. Assistant Treasurer", exact: true })).toBeHidden();
+});
+
+test("contents: the current article's details are open, another opens by hand and stays open, a section is one click", async ({ page }) => {
+  await page.goto("/#/lpo/text");
+  await page.getByRole("heading", { level: 3, name: "Sec. 5. Meetings", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  const art7 = toc(page).locator("li", { has: page.getByRole("button", { name: "Article VII – Executive Committee", exact: true }) }).locator("details").first();
+  await expect(art7).toHaveAttribute("open", "");
+  const other = toc(page).locator("details").filter({ hasNot: page.getByRole("button", { name: "Sec. 5. Meetings", exact: true }) }).first();
+  await other.locator("summary").click();
+  await expect(other).toHaveAttribute("open", "");
+  await page.evaluate(() => window.scrollBy(0, 10));
+  await expect(other).toHaveAttribute("open", "");
+  const section = art7.getByRole("button", { name: "Sec. 5. Meetings", exact: true });
+  await section.click();
+  await expect(page.getByRole("heading", { level: 3, name: "Sec. 5. Meetings", exact: true })).toBeFocused();
 });
 
 test.describe("short window", () => {

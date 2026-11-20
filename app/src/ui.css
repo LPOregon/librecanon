@@ -95,6 +95,21 @@ button:not([class]) {
   padding-left: var(--s-5);
   border-left: 1px solid var(--line);
 }
+/* Quiet links: underline only when hovered or focused. */
+a.set-name,
+a.meta {
+  text-decoration: none;
+}
+a.set-name:hover,
+a.set-name:focus-visible,
+a.meta:hover,
+a.meta:focus-visible {
+  text-decoration: underline;
+}
+
+.theme-end {
+  margin-inline-start: auto; /* no .nav to push it right on the picker */
+}
 
 .nav {
   display: flex;
@@ -145,6 +160,7 @@ button:not([class]) {
        nav inside it must paint above the positioned rows that follow it. */
     position: relative;
     justify-content: space-between;
+    gap: var(--s-3); /* the signed-out Theme and Sign in controls must fit 360px */
   }
   .set-name {
     border: 0;
@@ -189,6 +205,10 @@ button:not([class]) {
   }
   body {
     padding-bottom: var(--nav-h);
+  }
+  /* The last lines clear the floating selection button and jumper (both sit above the nav). */
+  body main {
+    padding-bottom: calc(var(--control-h) + var(--s-6));
   }
 }
 
@@ -468,9 +488,47 @@ label.chip:has(:checked) {
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+  /* Room for focus rings (overflow clips them) and for focused items to scroll clear of the edge fade. */
+  padding: var(--s-1);
+  margin: calc(var(--s-1) * -1);
+  scroll-padding-inline: var(--s-5);
 }
 .scroll-x > * {
   flex: none;
+}
+/* Edge cue: a fade appears on each side only while there is more to scroll that way (no overflow, no fade). */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade {
+  0% {
+    --fade-start: 0px;
+    --fade-end: var(--s-5);
+  }
+  10% {
+    --fade-start: var(--s-5);
+  }
+  90% {
+    --fade-end: var(--s-5);
+  }
+  100% {
+    --fade-start: var(--s-5);
+    --fade-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  .scroll-x {
+    animation: scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+    mask-image: linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent);
+  }
 }
 
 /* ---- Proposal rows ---- */
@@ -1325,6 +1383,43 @@ dialog.sheet > .body {
   text-align: left;
   cursor: pointer;
 }
+.toc li {
+  position: relative;
+}
+/* The article's own button jumps; the summary is only the disclosure chevron, at the row's end. */
+.toc li:has(> details) > button {
+  padding-right: calc(var(--control-h) + var(--s-1));
+}
+.toc summary {
+  position: absolute;
+  inset: 0 0 auto auto;
+  display: flex;
+  align-items: center;
+  min-width: var(--control-h);
+  min-height: var(--control-h);
+  justify-content: center;
+  list-style: none;
+  cursor: pointer;
+}
+.toc summary::-webkit-details-marker {
+  display: none;
+}
+.toc summary::after {
+  content: "";
+  width: var(--s-2);
+  height: var(--s-2);
+  border: solid var(--ink-2);
+  border-width: 0 1.5px 1.5px 0;
+  rotate: -45deg;
+  transition: rotate var(--d-1) var(--ease);
+}
+.toc details[open] > summary::after {
+  rotate: 45deg;
+}
+.toc summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 .toc button:hover {
   color: var(--ink);
   text-decoration: underline;
@@ -1424,9 +1519,8 @@ dialog.sheet > .body {
 .editor-footer .editor-actions { justify-content: flex-end; }
 @media (width >= 56rem) { .editor-grid { grid-template-columns: 1fr 1fr; } }
 @media (width < 48rem) { dialog.sheet:has(.editor) { height: 100dvh; max-height: 100dvh; } }
-@media (width >= 48rem) {
-  [popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); }
-}
+/* Anchored to the selection at every width (placed by EditPopover); phones no longer use the bottom-centre menu position for it. */
+[popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); translate: none; }
 @media (width < 48rem) {
   .selection-menu > button { min-height: 44px; }
 }

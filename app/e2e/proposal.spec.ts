@@ -538,3 +538,29 @@ test("a confirmed comment whose refresh fails is cleared, reported saved, and of
   await expect(page.getByLabel("Add a comment")).toHaveValue("A new thought.");
   expect(sent).toHaveLength(1);
 });
+
+test("one gold button per layer: Comment, then Post comment, then the dialog's submit", async ({ page }) => {
+  await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  const gold = page.locator(".btn.is-primary").filter({ visible: true });
+  await expect(gold).toHaveCount(1);
+  await expect(gold).toHaveText("Comment");
+  await page.getByLabel("Add a comment").fill("A thought.");
+  await expect(gold).toHaveCount(1);
+  await expect(gold).toHaveText("Post comment");
+  await page.getByLabel("Add a comment").fill("");
+  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Set status" });
+  await expect(dlg.locator(".btn.is-primary")).toHaveCount(1);
+  await expect(gold).toHaveCount(1);
+  // Nothing gold on the page layer behind it.
+  const behind = () => page.evaluate(() => [...document.querySelectorAll(".btn.is-primary")].filter((b) => !b.closest("dialog") && b.getClientRects().length > 0).length);
+  expect(await behind()).toBe(0);
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  expect(await behind()).toBe(1);
+  // The editor sheet owns the gold while it is open.
+  await aside(page).getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Edit #4.2" })).toBeVisible();
+  expect(await behind()).toBe(0);
+});

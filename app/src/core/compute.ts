@@ -1,7 +1,12 @@
 import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
-export type OrderSwap = { doc: string; a: string; b: string };
+/** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
+export type OrderSwap = { doc: string; a: string; b: string; swappable: boolean };
+
+/** Plain wording for a soft conflict; `a` comes first. */
+export const softText = (title: string, a: string, b: string): string =>
+  `Changes #${a} and #${b} both add text after the same line of ${title}; #${a} comes first.`;
 
 export type CombineResult = {
   perDoc: Record<string, MergeResult>;
@@ -12,9 +17,26 @@ export type CombineResult = {
 
 export type Touched = { article: string; section: string };
 
+/** "VII" for "## Article VII – …", "Rule 8" for "## Rule 8 – …", else the heading text up to its first dash. */
 export const articleToken = (heading: string): string => {
-  const rest = heading.startsWith("## Article ") ? heading.slice("## Article ".length) : heading.slice(3);
-  return rest.split(/[\s–—-]+/)[0] ?? rest;
+  if (heading.startsWith("## Article ")) {
+    const rest = heading.slice("## Article ".length);
+    return rest.split(/[\s–—-]+/)[0] ?? rest;
+  }
+  const numbered = /^##\s+(\S+\s+(?:\d+|[IVXLC]+))\b/.exec(heading);
+  if (numbered) return numbered[1]!;
+  const rest = heading.slice(3);
+  return rest.split(/\s+[–—-]\s+/)[0]!.trim() || rest;
+};
+
+/** "Art. VII §4", "Rule 8 §1"; the article alone when no section was touched. */
+export const shortCite = (t: Touched): string => {
+  const art = /^(?:[IVXLC]+|\d+)$/.test(t.article) ? `Art. ${t.article}` : t.article;
+  // The "Sec." / "Section" label only when a number follows ("Secretary" is a word, not a label).
+  const bare = t.section.replace(/^(?:Section|Sec\.?)(?=[\s\d])\s*/i, "");
+  // "5. Meetings" -> "5", "4.1 Quorum" -> "4.1", "12(a) Votes" -> "12(a)", "1: Name" -> "1"; any other heading stays whole up to a dash.
+  const sec = /^(?:\d+|[IVXLC]+|[A-Z])(?:\.[\dA-Za-z]+)*(?:\([\dA-Za-z]+\))*(?=[.:)]?(?:\s|$))/.exec(bare)?.[0] ?? bare.split(/\s+[–—-]\s+/)[0]!.trim();
+  return sec ? `${art} §${sec}` : art;
 };
 
 /** Context and headings consumed by each edit, in encounter order. */
@@ -100,13 +122,9 @@ export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, 
   }
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   const perDoc: Record<string, MergeResult> = {};
-  for (const doc of set.documents) {
-    const baseLines = splitlines(doc.base.text);
-    perDoc[doc.id] = mergeEdits(
-      baseLines,
-      ids.map((id) => [id, ((byId.get(id)?.edits[doc.id] ?? []) as unknown as Edit[])]),
-    );
-  }
+  const mergeDoc = (docId: string, text: string, order: string[]) =>
+    mergeEdits(splitlines(text), order.map((id) => [id, ((byId.get(id)?.edits[docId] ?? []) as unknown as Edit[])]));
+  for (const doc of set.documents) perDoc[doc.id] = mergeDoc(doc.id, doc.base.text, ids);
   const warnings: string[] = [];
   const orderSwaps: OrderSwap[] = [];
   const seenAlts = new Set<string>();
@@ -123,11 +141,17 @@ export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, 
     }
   }
   for (const [docId, r] of Object.entries(perDoc)) {
+    const title = set.config.documents.find((d) => d.id === docId)?.title ?? docId;
+    const base = set.documents.find((d) => d.id === docId)!.base.text;
     for (const s of r.soft) {
-      warnings.push(
-        `Soft conflict in ${docId}: #${s.a} auto-ordered before #${s.b} (base line ${s.base_line})`,
-      );
-      orderSwaps.push({ doc: docId, a: s.a, b: s.b });
+      warnings.push(softText(title, s.a, s.b));
+      // Re-merge with the pair's positions exchanged: if nothing moves, order cannot break this tie.
+      const alt = [...ids];
+      const ai = alt.indexOf(s.a);
+      const bi = alt.indexOf(s.b);
+      [alt[ai], alt[bi]] = [alt[bi]!, alt[ai]!];
+      const swappable = JSON.stringify(mergeDoc(docId, base, alt).segments) !== JSON.stringify(r.segments);
+      orderSwaps.push({ doc: docId, a: s.a, b: s.b, swappable });
     }
   }
   return { perDoc, status: combinedStatus(Object.values(perDoc)), warnings, orderSwaps };

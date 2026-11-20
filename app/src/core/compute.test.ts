@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { articlesTouched, combineSet, procedureFor, rebaseProposal, statusChipOf, wordDelta } from "./compute";
+import { articlesTouched, articleToken, combineSet, shortCite, softText, procedureFor, rebaseProposal, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -80,9 +80,12 @@ describe("combine computation", () => {
     expect(swapped.perDoc.bylaws!.soft.map((s) => [s.a, s.b])).toEqual([[a, b]]);
     for (const got of [plain, swapped]) {
       expect(got.orderSwaps).toEqual(
-        Object.entries(got.perDoc).flatMap(([doc, r]) => r.soft.map((s) => ({ doc, a: s.a, b: s.b }))),
+        Object.entries(got.perDoc).flatMap(([doc, r]) => r.soft.map((s) => ({ doc, a: s.a, b: s.b, swappable: expect.any(Boolean) }))),
       );
     }
+    // Plain text before a heading block is fixed: the explanation stays, the button goes.
+    expect(plain.orderSwaps.map((o) => o.swappable)).toEqual([false]);
+    expect(plain.warnings).toContain(softText("Libertarian Party of Oregon Bylaws", a, b));
     // Same-kind inserts tie-break on selection order, so the swap flips them.
     const prop = (id: string, rep: string[]): SnapProposal => ({
       id, title: id, number: 1, state: "open", author: "t",
@@ -101,7 +104,7 @@ describe("combine computation", () => {
     expect(combineSet(tiny, ["a", "b"]).perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["a", "b"]]);
     const flipped = combineSet(tiny, ["a", "b"], ["b", "a"]);
     expect(flipped.perDoc.d!.soft.map((s) => [s.a, s.b])).toEqual([["b", "a"]]);
-    expect(flipped.orderSwaps).toEqual([{ doc: "d", a: "b", b: "a" }]);
+    expect(flipped.orderSwaps).toEqual([{ doc: "d", a: "b", b: "a", swappable: true }]);
   });
 
   it("wordDelta counts words", () => {
@@ -128,4 +131,23 @@ it("preserves terminal newline when rebasing", () => {
 
 it("handles edit ranges beyond the current base", () => {
   expect(articlesTouched(["## Article I", "text"], [[1, 9, []], [8, 9, []]])).toEqual([{ article: "I", section: "" }]);
+});
+
+it("articleToken and shortCite handle articles, numbered rules and bare headings", () => {
+  expect(articleToken("## Article VII – Executive Committee")).toBe("VII");
+  expect(articleToken("## Rule 8 – Voting")).toBe("Rule 8");
+  expect(articleToken("## Preamble")).toBe("Preamble");
+  expect(shortCite({ article: "VII", section: "Sec. 4" })).toBe("Art. VII §4");
+  expect(shortCite({ article: "Rule 8", section: "1" })).toBe("Rule 8 §1");
+  expect(shortCite({ article: "VII", section: "" })).toBe("Art. VII");
+  expect(shortCite({ article: "VII", section: "Sec. 5. Meetings" })).toBe("Art. VII §5");
+  expect(shortCite({ article: "VII", section: "Section 1" })).toBe("Art. VII §1");
+  expect(shortCite({ article: "15", section: "Sec. 1. Scope" })).toBe("Art. 15 §1");
+  expect(shortCite({ article: "VII", section: "Quorum – how many" })).toBe("Art. VII §Quorum");
+  expect(shortCite({ article: "VII", section: "Secretary" })).toBe("Art. VII §Secretary");
+  expect(shortCite({ article: "VII", section: "Second Vice-Chair" })).toBe("Art. VII §Second Vice-Chair");
+  expect(shortCite({ article: "VII", section: "Officers and Duties" })).toBe("Art. VII §Officers and Duties");
+  expect(shortCite({ article: "VII", section: "Section 1: Name" })).toBe("Art. VII §1");
+  expect(shortCite({ article: "VII", section: "Section 12(a) Votes" })).toBe("Art. VII §12(a)");
+  expect(shortCite({ article: "VII", section: "4.1 Quorum" })).toBe("Art. VII §4.1");
 });

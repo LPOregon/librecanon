@@ -169,3 +169,80 @@ describe("write recovery", () => {
     expect(writeRecovery.get()).toBe("uncertain");
   });
 });
+
+describe("route-owned, ruleset-scoped selection", () => {
+  const stubWindow = () => {
+    const calls: string[] = [];
+    const location = { hash: "#/" };
+    vi.stubGlobal("window", {
+      location,
+      addEventListener: vi.fn(),
+      history: {
+        pushState: (_s: unknown, _t: string, url: string) => { calls.push(`push ${url}`); location.hash = url; },
+        replaceState: (_s: unknown, _t: string, url: string) => { calls.push(`replace ${url}`); location.hash = url; },
+      },
+    });
+    return calls;
+  };
+  const sel = (...ids: string[]) => ({ ids, blanks: {} });
+
+  it("navigate updates the URL and the route together, with the chosen history mode", async () => {
+    const calls = stubWindow();
+    const { navigate, route } = await import("./state");
+    navigate({ kind: "set", set: "lpo", sel: sel("2") }, "replace");
+    navigate({ kind: "combine", set: "lpo", sel: sel("2", "3") });
+    expect(calls).toEqual(["replace #/lpo?sel=2", "push #/lpo/combine?sel=2,3"]);
+    expect(route.get()).toEqual({ kind: "combine", set: "lpo", sel: sel("2", "3") });
+  });
+
+  it("navigating to the route already in the URL writes no history entry, even when the browser encoded `>`", async () => {
+    const calls = stubWindow();
+    const { navigate } = await import("./state");
+    window.location.hash = "#/lpo?sel=2,3&order=2%3E3";
+    navigate({ kind: "set", set: "lpo", sel: { ids: ["2", "3"], order: ["2", "3"], blanks: {} } }, "replace");
+    expect(calls).toEqual([]);
+  });
+
+  it("a late replace from a screen already left does not overwrite the new URL", async () => {
+    const calls = stubWindow();
+    const { navigate, route } = await import("./state");
+    navigate({ kind: "set", set: "lpo", sel: sel("2") });
+    navigate({ kind: "proposal", set: "lpo", id: "2" });
+    navigate({ kind: "set", set: "lpo", sel: sel() }, "replace"); // the list's effect, too late
+    expect(calls).toEqual(["push #/lpo?sel=2", "push #/lpo/p/2"]);
+    expect(route.get()).toEqual({ kind: "proposal", set: "lpo", id: "2" });
+  });
+
+  it("remembers a selection per set, so proposal #2 in two rulesets never mixes", async () => {
+    stubWindow();
+    const { navigate, remembered } = await import("./state");
+    navigate({ kind: "set", set: "lpo", sel: sel("2") }, "replace");
+    navigate({ kind: "set", set: "lp-national", sel: sel("2", "4") });
+    expect(remembered.get()).toEqual({ lpo: sel("2"), "lp-national": sel("2", "4") });
+  });
+
+  it("an empty link after a populated one clears that set's selection; other routes leave it alone", async () => {
+    stubWindow();
+    const { navigate, remembered } = await import("./state");
+    navigate({ kind: "set", set: "lpo", sel: sel("2") }, "replace");
+    navigate({ kind: "text", set: "lpo" });
+    expect(remembered.get().lpo).toEqual(sel("2"));
+    navigate({ kind: "set", set: "lpo", sel: sel() });
+    expect(remembered.get().lpo).toEqual(sel());
+  });
+
+  it("a hashchange (shared link, Back, Forward) is accepted as the route's selection", async () => {
+    stubWindow();
+    const state = await import("./state");
+    const handlers: Array<() => void> = [];
+    (window.addEventListener as ReturnType<typeof vi.fn>).mockImplementation((_n: string, h: () => void) => handlers.push(h));
+    loadSnapshot.mockResolvedValue(fixture(1, "a"));
+    await state.init();
+    window.location.hash = "#/lpo/combine?sel=2,3&order=2>3";
+    handlers[0]!();
+    expect(state.remembered.get().lpo).toEqual({ ids: ["2", "3"], order: ["2", "3"], blanks: {} });
+    window.location.hash = "#/lpo";
+    handlers[0]!();
+    expect(state.remembered.get().lpo).toEqual(sel());
+  });
+});

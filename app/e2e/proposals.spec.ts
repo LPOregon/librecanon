@@ -19,10 +19,10 @@ test("filter and select", async ({ page }) => {
   const discussing = page.getByRole("button", { name: /^Discussing \d+$/ });
   await discussing.click();
   await expect(discussing).toHaveAttribute("aria-pressed", "true");
-  const row = page.locator("li", { has: page.locator('a[href="#/lpo/p/4.2"]') });
+  const row = page.locator("li", { has: page.locator('a.title[href="#/lpo/p/4.2"]') });
   await expect(row).toBeVisible();
   await row.getByRole("checkbox", { name: "Select #4.2" }).check();
-  await expect(page.getByRole("link", { name: "Combine 1 proposal" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read in context" })).toBeVisible();
 });
 
 // A proposal that is behind its base must say so in the list: a conflict is not "no changes" (SPEC.md §5, §8).
@@ -42,7 +42,7 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
   await expect(row("7")).toContainText("Behind");               // was "Shown rebased onto current main"
-  await expect(row("7")).toContainText("VII Sec. 5"); // its changes are still listed
+  await expect(row("7")).toContainText(/Art\. VII §5(?!\.| Meetings)/); // its changes are still listed
   await expect(row("4.0")).not.toContainText("main"); // an ordinary row stays quiet
   await expect(row("4.2").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
   await expect(row("7").locator(".chip.is-warn", { hasText: "Behind" })).toHaveCount(1);
@@ -54,13 +54,13 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
 // Going straight from one set to another reuses the screen, so nothing may be computed once from `set`.
 test("switching sets in place shows the other set's data", async ({ page }) => {
   await page.goto("/#/lpo");
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
   await page.evaluate(() => { window.location.hash = "#/lp-national"; });
-  await expect(page.locator('a[href="#/lp-national/p/4"]')).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lp-national/p/4"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
   // The checkbox state must belong to the new set: selecting there builds a link for that set.
-  await page.locator("li", { has: page.locator('a[href="#/lp-national/p/4"]') }).getByRole("checkbox").check();
-  await expect(page.getByRole("link", { name: "Combine 1 proposal" })).toHaveAttribute("href", /lp-national\/combine/);
+  await page.locator("li", { has: page.locator('a.title[href="#/lp-national/p/4"]') }).getByRole("checkbox").check();
+  await expect(page.getByRole("link", { name: "Read in context" })).toHaveAttribute("href", /lp-national\/combine/);
 });
 
 test("switching sets in place on a proposal page shows the other set's proposal", async ({ page }) => {
@@ -96,7 +96,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
   // Clicking the active status chip again returns to All.
   const discussing = page.getByRole("button", { name: "Discussing 15", exact: true });
   await discussing.click();
@@ -109,11 +109,11 @@ test("withdrawn rows are listed only under Withdrawn and cannot be selected", as
     Object.assign(set.proposals.find((p) => p.id === "9")!, { state: "withdrawn" });
   });
   await page.goto("/#/lpo");
-  await expect(page.locator('a[href="#/lpo/p/9"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/9"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "All 14", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
-  await expect(page.locator('a[href="#/lpo/p/9"]')).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/9"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
   const box = page.getByRole("checkbox", { name: "Select #9" });
   await expect(box).toBeDisabled();
   await expect(rowOf(page, "9").locator(".chip", { hasText: "Withdrawn" })).toHaveCount(1);
@@ -123,15 +123,15 @@ test("search finds by title, id and proposer", async ({ page }) => {
   await page.goto("/#/lpo");
   const search = page.getByRole("searchbox", { name: "Find a proposal" });
   await search.fill("Morey");
-  await expect(page.locator('a[href="#/lpo/p/8"]')).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/8"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
   await search.fill("#4.2");
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/4.0"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/4.0"]')).toHaveCount(0);
   await search.fill("  SEASONING ");
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/1b"]')).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/1b"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/lpo/p/2"]')).toHaveCount(0);
   await search.fill("zzzz");
   await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
 });
@@ -145,7 +145,7 @@ test("article filter shows one group; group heads are headings with counts", asy
   await expect(page.getByRole("heading", { level: 2, name: /^Article XII · Elections\s*2$/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Candidate membership, with seasoning requirement" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Allow non-Libertarian candidates only when a Libertarian is not available" })).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
 });
 
 test("nav Combined count follows the selection made on the list", async ({ page }) => {
@@ -165,7 +165,7 @@ test("tray: appears on selection, syncs the URL, survives reload, clears", async
   await expect(tray).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select #4.2" }).check();
   await expect(tray).toContainText("1 selected");
-  await expect(tray.getByRole("link", { name: "Combine 1 proposal" })).toBeVisible();
+  await expect(tray.getByRole("link", { name: "Read in context" })).toBeVisible();
   await page.getByRole("checkbox", { name: "Select #2", exact: true }).check();
   await expect(tray).toContainText("2 selected · #2 #4.2"); // set order, not click order
   await expect(tray.getByRole("link", { name: "Combine 2 proposals" })).toHaveAttribute("href", /combine\?sel=2,4\.2/);
@@ -183,7 +183,7 @@ test("selection survives a filter", async ({ page }) => {
   await page.goto("/#/lpo");
   await page.getByRole("checkbox", { name: "Select #4.2" }).check();
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("Morey");
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #4.2");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("");
   await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
@@ -215,7 +215,7 @@ test("row meta: location, proposer, relations, exceptional procedure only", asyn
   await expect(rowOf(page, "4.0")).not.toContainText("procedure"); // ordinary is not drawn
   await expect(rowOf(page, "4.0")).toContainText("alternative to #4.1");
   await expect(rowOf(page, "4.0").getByRole("link", { name: "#4.1" })).toHaveAttribute("href", "#/lpo/p/4.1");
-  await expect(rowOf(page, "7")).toContainText("VII Sec. 5");
+  await expect(rowOf(page, "7")).toContainText(/Art\. VII §5(?!\.| Meetings)/);
 });
 
 test("blanks and comments are indicators, as words on phones", async ({ page }) => {
@@ -252,4 +252,57 @@ test("an empty set shows its empty state", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
   await expect(page.getByText("Nothing has been proposed yet.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
+});
+
+// The route owns the selection (SPEC §8): a link restores it, an empty link clears it, history steps through it.
+test("a shared link restores rows and the badge; an empty link then clears them", async ({ page }) => {
+  const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
+  await page.goto("/#/lpo?sel=2,4.2");
+  await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
+  await expect(combined).toHaveText(/Combined\s*2/);
+  await page.evaluate(() => { window.location.hash = "#/lpo"; });
+  await expect(page.getByRole("checkbox", { name: "Select #4.2" })).not.toBeChecked();
+  await expect(page.getByRole("region", { name: "Selection" })).toHaveCount(0);
+  await expect(combined).toHaveText(/^\s*Combined\s*$/);
+});
+
+test("Back and Forward restore each entry's own selection, including empty", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await page.evaluate(() => { window.location.hash = "#/lpo/combine?sel=4.2"; });
+  await page.evaluate(() => { window.location.hash = "#/lpo?sel=2"; });
+  await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
+  await page.goBack();
+  await expect(page).toHaveURL(/combine\?sel=4\.2/);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Selection" })).toHaveCount(0);
+  await page.goForward();
+  await page.goForward();
+  await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
+});
+
+test("two rulesets keep separate selections for the same proposal id", async ({ page }) => {
+  await page.goto("/#/lpo?sel=2");
+  await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
+  await page.evaluate(() => { window.location.hash = "#/lp-national?sel=4"; });
+  await expect(page.getByRole("checkbox", { name: "Select #4", exact: true })).toBeChecked();
+  await page.evaluate(() => { window.location.hash = "#/lp-national"; });
+  await expect(page.getByRole("checkbox", { name: "Select #4", exact: true })).not.toBeChecked();
+  await page.evaluate(() => { window.location.hash = "#/lpo"; });
+  await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).not.toBeChecked();
+});
+
+test("the #id chip links to the proposal", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await rowOf(page, "4.2").getByRole("link", { name: "#4.2", exact: true }).click();
+  await expect(page).toHaveURL(/#\/lpo\/p\/4\.2$/);
+});
+
+test("Select package is disabled, with its reason, when no open proposal is in a package status", async ({ page }) => {
+  await patchLpo(page, (set) => { for (const p of set.proposals) p.status = "discussing"; });
+  await page.goto("/#/lpo");
+  const btn = page.getByRole("button", { name: /^Select package/ });
+  await expect(btn).toBeDisabled();
+  await expect(btn).toHaveAttribute("title", "No open proposals are in a package status.");
+  await expect(btn).toContainText("No open proposals are in a package status.");
 });

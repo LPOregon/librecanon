@@ -85,3 +85,10 @@ export function closeSelection(byId: Map<string, SnapProposal>, ids: string[]): 
 export function withdrawnNoteFor(dropped: string[]): string[] {
   return [...dropped];
 }
+
+/** The selection narrowed to `ids`: blanks only for kept ids, `order` only while both its ids stay. */
+export function restrictTo(sel: Selection, ids: string[]): Selection {
+  const blanks = Object.fromEntries(Object.entries(sel.blanks).filter(([id]) => ids.includes(id)));
+  const order = sel.order && sel.order.every((id) => ids.includes(id)) ? sel.order : undefined;
+  return { ...sel, ids, blanks, order };
+}
