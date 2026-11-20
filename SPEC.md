@@ -176,6 +176,7 @@ hand-edit without re-running the comparison.
 | Alternatives (#4.0 / #4.1, #5 / #5-alt) | Substitutes. |
 | Blank with candidate values (#4.1's X) | Filling blanks: any number of values can be considered without hitting the two-level limit. |
 | "Friendly amendment" | Not a RONR concept. An amendment takes effect only by **committee decision** (below); the proposer cannot fold one in alone. |
+| An amendment is any set of edits to the proposal's wording | RONR's forms of amendment (insert or add, strike out, strike out and insert, substitute) are not enforced: scattered edits in one amendment would formally be a substitute or several amendments. Accepted for committee drafting (decided 2026-11-19), like the third-level warning above; what goes to the convention is the full proposed change. |
 | No seconding anywhere | RONR committee / small-board rules: motions need no second; informal discussion allowed. |
 
 ### Proposal and revision records
@@ -795,7 +796,8 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven 
    based on, by hash: a rebase needs the document text at the revision's `baseSha` (§6), and `documents`
    keeps only the current text. Importing or replacing a document adds its text here; rows are never
    deleted except by a restore (§7, Portable backups). Same sensitivity as `documents.text`.
-5. **`members`**: `fingerprint TEXT PRIMARY KEY` (64-char hex HMAC-SHA-256 of lower-cased email under
+5. **`members`**: `fingerprint TEXT PRIMARY KEY` (to become `UNIQUE` beside a new
+   `id INTEGER PRIMARY KEY AUTOINCREMENT`, #22; 64-char hex HMAC-SHA-256 of lower-cased email under
    `env.FINGERPRINT_KEY`; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
    §10), `admin` (`0 | 1`), `created_at`.
 6. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
@@ -985,7 +987,7 @@ may remember a selection in memory for the same ruleset only.
 2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the main
    workspace. Selection rail; document in Redline / Clean / Changes-only; conflict panel;
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
-   hidden, `n`/`p` jump between changes). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9).
+   hidden, `n`/`p` jump between changes). Combined is the **what-if workspace** (decided 2026-11-19; #23): it works from the reader's own selection and Export covers only that combination, saying why when conflicts disable merged text; official outputs that ignore the selection (Report, Notice, interim record, editions) live in Reports. It has the same contents list as Text for long documents, its empty state offers **Load recommended package** (the "Select package" rule), and its summary is headed **Convention adoption** and leads with the configured rule `detail`, the configured `label` second (both are organization data, never engine text). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9).
 3. **Proposal** `#/<set>/p/<id>` — directly below the title and metadata, show **Proposed wording**
    before justification, problems and notes. Show each affected passage as it would read in
    the proposal's current revision, with its governing heading. For a deletion with no
@@ -996,6 +998,15 @@ may remember a selection in memory for the same ruleset only.
    Amend, Comment, Record the committee's decision (for `decided` statuses; Set status otherwise), Fold in
    (statuses with `enables_fold`), Reconsider, the chair's Mark under consideration / Return to drafting,
    and for the author Edit and Withdraw only on an unlocked draft, Restore after a withdrawal (§5).
+   The actions sit in **two zones** (decided 2026-11-19; #10). **Stage and decision** states the
+   current stage in plain words taken from the configured status and the lock state (a draft the
+   author may still revise; wording frozen under consideration, changed only by amendment; a
+   recorded decision with its tally and **View decided wording**) and holds the next
+   lifecycle step the person may record, and nothing else: Mark under consideration and Return to
+   drafting (chair), Record the committee's decision or Set status (anyone whose role may record
+   it, §10), Reconsider, and Fold in. **Take part and read** holds **Read in context** (opens Combined
+   with this proposal selected, or **Add to combination** when a selection is active), Amend,
+   Comment, the author's Edit, and Withdraw and Restore for the author or the chair.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
@@ -1006,34 +1017,59 @@ may remember a selection in memory for the same ruleset only.
    Cloudflare Access (including on `public` or `redacted` instances where `/` is open), it navigates
    top-level to Access-gated `GET /api/login` (`303` back to `/`, restoring the route hash) rather
    than reloading ungated `/`. Write surfaces carry the §10 permanent-record notice inline.
+   Decided 2026-11-19 (#21): a person who passes Access but is not in the tables (`403 not-on-list`)
+   sees a standing banner saying the address is not on the committee's list, with **Sign out**;
+   Sign in is never a control that does nothing, and the address is never stored or shown. The
+   person menu shows the roster name, the role in the active set with one line on what it permits
+   (plain labels, not the role tokens; the admin flag is named separately, and on the set picker,
+   where no set is active, only the name and the admin flag show), Theme, and **Sign out**. Sign out removes the browser's
+   unsaved wording (`librecanon/draft/*`) and the stored return route, then navigates top-level to
+   Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Not yet
+   verified on a live instance: whether that also ends the team-domain session, so that signing in
+   again asks for an address, and whether it is honoured when Access covers only `/api/*`. #21
+   checks both on the sandbox and, if needed, adds a top-level redirect through the team-domain logout.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
-   `#/<set>/reports/latest` the newest.
+   `#/<set>/reports/latest` the newest. Reports is the **official-package hub** and is always in
+   the navigation, including before the first edition (decided 2026-11-19; #26, then #13): with no edition
+   it shows the live draft preview of the `in_package` Report and Notice, the interim record
+   download (#12) and, once editions can be published (#13), the chair's **Publish edition…**; the
+   Report preview is minimal until #13 adds the Interactions appendix. The Notice view lives here, not in
+   Combined's Export.
 7. **Admin** `#/<set>/admin` — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
-   rule; opening visibility asks the admin to confirm, §15), import a document (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
+   rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
    term (`POST /api/admin/new-term`), and 1-click portable `.json` backup export
    (`GET /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
+   Decided 2026-11-19 (#22, #24): the screen has two parts by role. **Committee** holds the
+   people of the set as a **roster table** (name, plain role label and what it permits; change
+   role, rename and remove act on a row, removal behind a confirmation; an email is typed only to
+   add a person, §10) and the **committee settings** form (§15). **Instance** holds instance
+   settings, import, seed, backup and restore and New term. The configuration check and **Check
+   sign-in list** stay in Committee, where a chair sees them today. Visibility is
+   chosen from plain-worded choices that state what `redacted` hides and keeps (§15 Visibility).
 
 The Report and formal Notice, with an optional Composite, are published as **editions** (§18);
-the Export menu links to the latest edition and to "Publish an edition".
+the Reports screen links to the latest edition and, for the chair, to **Publish edition…**.
 
-**Export** offers: Markdown; print stylesheet (PDF via browser); "Copy as plain text" (for
-the Google Doc) — Markdown download and plain-text copy are disabled whenever `nConflicts > 0` (§6);
-and **Notice** — a committed-text document of the committee's package (`in_package` statuses) for the
+**Export** (in Combined) offers the reader's combination only: Markdown; print stylesheet (PDF via browser); "Copy as plain text" (for
+the Google Doc). Markdown download and plain-text copy are disabled whenever `nConflicts > 0` (§6),
+with the reason shown in the menu.
+
+**Notice** (in Reports, decided 2026-11-19; it leaves Combined's Export in #26) is a committed-text document of the committee's package (`in_package` statuses) for the
 convention call: per proposal its id, title, procedure (ordinary / exceptional / delayed effect),
 current text, proposed text, redline, and raw `[[blank]]` placeholders with every candidate value
 (never substituting interactive Combined URL picks, §6). Its header notes that under RONR, floor
 amendments to a noticed bylaw amendment cannot exceed the scope of the notice, so ranges and
 alternatives the committee wants available on the floor must be in it.
 
-**Interim record** (any member, any time): Export also offers the record of everything the
+**Interim record** (any member, any time): Reports also offers the record of everything the
 committee has approved so far, as one downloaded zip that a member can keep (§18, Interim
 record). Unlike an edition it is not published and not frozen in D1.
 
-**Committed text only.** Notice and Report are the published record, so they refuse a package
+**Committed text only.** Notice and Report (both in Reports) are the published record, so they refuse a package
 containing a proposal that is behind (rebased only in memory) and offer "Update all in
 package" (§5). The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
@@ -1079,6 +1115,16 @@ returns to proposal creation for the same set after sign-in, subject to the pers
 Highlight-to-edit remains a shortcut, not the only way to discover drafting. This adds no second
 editor, editing format or permanent route.
 
+**The editor asks for wording, never for file syntax** (decided 2026-11-19; #9). A new section
+is entered as a **Section heading** and **Section wording**; the editor writes the heading line.
+**Make a blank** works at the cursor or on a selection, names the blank itself (the stored
+`[[name]]` form is unchanged and never typed), and asks what is being chosen and for the options
+as separate entries, so an option may contain a comma. Required fields are marked from the start
+but their errors appear on Save, not on first open. Whether wording is edited in place in the
+rendered document, replacing the separate wording field, is open (§16; #25). Whatever the
+surface, wording that is under consideration or decided is never edited directly: selecting it
+offers **Amend**, as below (§5 locks).
+
 ### Coordinated changes
 
 **Add another change** (decided 2026-11-14) chooses another passage in the same document or a
@@ -1100,7 +1146,9 @@ is reported as such, not as a reason to discard a saved revision.
 ### Highlight to edit
 
 - Selecting text in any document view opens a small popover:
-  - in the **Bylaws** view, or on unchanged text elsewhere: **Propose a change**, **Comment**;
+  - in the **Bylaws** view, or on unchanged text elsewhere: **Propose a change** only. A comment
+    belongs to a proposal (`comments.proposal_id`), so text no proposal has changed has nothing to
+    comment on (corrected 2026-11-19; #9);
   - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
     **Comment**.
   The action decides what is created: a new proposal (based on the adopted text) or an amendment (based on
@@ -1110,7 +1158,8 @@ is reported as such, not as a reason to discard a saved revision.
   enclosing paragraph or intersected paragraphs, including multi-paragraph selections) rather
   than matching quoted text by first-occurrence substring or visible line breaks. Consecutive
   source sentences therefore render as flowing paragraphs (§4) across Text, Combined and Proposal.
-  The selected sentence(s) become editable in place, with a live redline as they type. "Add a new
+  The selected passage opens in the editor's wording field with a live redline as they type; whether
+  that field opens over the passage in the document is decided by #25 (§16). "Add a new
   section after this one" is available at section ends.
 - **Progressive disclosure** (decided 2026-11-14): initially show current wording, editable wording,
   live redline, title and every explanation field required by the set's template. Optional
@@ -1118,8 +1167,8 @@ is reported as such, not as a reason to discard a saved revision.
   not a wizard. All configured sections remain available and their content is preserved.
   Open optional sections containing existing content, and blank controls when the draft uses
   blanks; validation opens any section containing an error. Required fields are never hidden.
-  Working ids stay automatic (§5). "Insert blank" turns the selected word into `[[X]]` and asks
-  for a label and candidate values.
+  Working ids stay automatic (§5). **Make a blank** (Start a proposal, above) creates the blank; the
+  stored form is `[[name]]`.
 - **Save** re-splits each changed paragraph into sentence lines and normalizes blank lines (§4),
   rejects an unchanged proposal, then `POST /api/propose`: one atomic transaction that verifies
   each base SHA, appends revision 1 with the complete `changes_json`, title, sections, blanks and
@@ -1277,7 +1326,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   |---|---|
   | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member |
   | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, sign a minority report, and be listed in a roll call |
-  | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove and change the role of people in this set (alternate, nonvoting, member) |
+  | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
   | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
 
   There is no reader role. On a `public` instance anyone views without signing in; on a
@@ -1301,7 +1350,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     logged or returned.
   - A table entry with no matching address (the policy was changed in the dashboard) cannot be
     repaired without the email: the chair re-enters the address, and an `add` of the same person puts it back (the
-    check that lists those names is not built yet; tracked in #4).
+    check that lists those names is not built yet; tracked in #27).
   - Everyone who signs in must be in the tables, admins included: tidying removes any other address
     (the first admin is written to both at setup, §15 Instance setup).
   - **Tidying never runs on doubtful tables.** It runs only when the membership reads and validates
@@ -1321,7 +1370,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   one of the plan's seats even when refused.
 
   - **`POST /api/members {action, ...}`** is the one endpoint (chair or admin; what the request alone decides is refused before anything is
-    written, and an add that loses a race after its policy step leaves an address too many). The person is named by `email`, which is lower-cased, fingerprinted and dropped: no address is stored, logged or
+    written, and an add that loses a race after its policy step leaves an address too many). The person is named by `email` (id-addressed actions and `rename` come with the roster, below; #22), which is lower-cased, fingerprinted and dropped: no address is stored, logged or
     returned, and fingerprints never leave the Worker. Actions: `add {email, name, set?, role?, admin?}`, `remove {email, set?}`,
     `set-role {email, set, role}`, `set-admin {email, admin}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
     `alternate`, `nonvoting` and `member`; the chair role, the admin flag, a removal from the whole instance, another set and
@@ -1348,6 +1397,23 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   - An address is accepted as lower-cased text without a space, quote, bracket or control or invisible character. Whether
     Access compares non-ASCII addresses the way `toLowerCase` does is not verified. A chair's `add` shows (`signIn.added`) whether an
     address already belongs to anyone on the instance; accepted, since the chair is trusted with the roster of their set.
+- **Roster by member id (decided 2026-11-19; to build in #22; the text above describes what is
+  built today).** `members` gains `id INTEGER PRIMARY KEY AUTOINCREMENT`, so an id is never given to another
+  person and a stale roster page cannot act on someone new; the backup carries it like every
+  column (§7); the fingerprint stays unique
+  and stays the key `member_roles` joins on. The id is the only handle the browser gets:
+  fingerprints and emails still never leave the Worker. **`GET /api/members?set=<id>`** (the chair
+  of that set, or an admin) returns `{ id, name, admin, role }` for the set's people (an admin may also list people with
+  no role in the set), served as a read like the sign-in routes, `private,
+  no-store`, never edge-cached and never in the snapshot, refused for everyone else whatever the
+  visibility (§20). `set-role`, `set-admin` and `remove` accept `id` in place of `email`, and a
+  new `rename {id, name}` (`isSafeName`) joins them, all under the authority rules above. A name is
+  instance-wide, so a chair may rename only a person whose only role is in the chair's set and who
+  is not an admin; anyone else is renamed by an admin. `add` still takes the email. A removal by id cannot name the policy address, so it deletes the rows
+  and relies on the tidy step, with the same "more than half" hold; confirming a held removal is the
+  admin's, and a chair is told an admin must confirm. A rename changes the
+  roster and later records only; earlier records keep the name they were written with (Identity
+  and attribution, below), and the rename control says so.
 - **Changes during a term.** Membership and roles change whenever the committee does: a new
   chair, a resignation, an alternate promoted to member. Each change is one action by the chair
   (for their set) or an admin in the Admin screen; the Worker writes the new membership in the
@@ -1377,8 +1443,8 @@ permanent-record notice inline (acknowledged on the session's first write, or sh
 above the submit action): "Your name, proposals and comments are permanent and visible to
 everyone who can read this committee's proposals. Comments can be removed on request by an
 admin; names in the change history cannot." The wording holds for every `visibility` value.
-A person who is signed in but not in the tables sees "You are not on this committee's list; ask
-the chair", never a Cloudflare error.
+A person who is signed in but not in the tables sees the standing not-on-list banner with **Sign out**
+(§8, Sign-in; #21), never a Cloudflare error.
 
 ### Identity and attribution
 
@@ -1653,7 +1719,7 @@ a chair cannot change another set, assign
      admin import or a new term, or to touch another set, is refused, and an `alternate` can
      comment but not propose.
   7. Selecting #4.1 shows the blank; choosing "10" fills it in the Clean view and Export.
-  8. Print of the Redline view is legible in black and white; Notice export lists blanks and
+  8. Print of the Redline view is legible in black and white; the Notice in Reports lists blanks and
      alternatives.
   9. Publish "Draft 1"; revise #4.2; publish "Draft 2". Report history lists both with the
      changelog line "#4.2 revised", the edition comparison shows only #4.2's change, and every
@@ -1677,6 +1743,15 @@ a chair cannot change another set, assign
       can change nothing.
   16. New term produces an archive whose contents match the list in §11.
   17. The docs clips re-record from a reset dev instance without manual steps.
+
+**Added 2026-11-19, to build with their issues:** the roster read's gating by role, set and
+visibility, with no fingerprint or email in any response; id-addressed role, admin, rename and
+remove actions under every existing authority rule, the chair's cross-set rename refusal, ids
+never reused, and the tidy hold on a removal by id (#22); roster entries with no sign-in address
+reported by id and name only (#27); the not-on-list banner and sign-out clearing only the draft
+and return keys (#21); the committee settings endpoint's role gate, field allowlist, required
+`basis` and stale-read `409`, and config-only import keeping texts and report order (#24);
+Reports reachable with no edition, and Combined's Export without Notice (#26).
 
 ## 14. Not in v1
 
@@ -1788,6 +1863,24 @@ reason and keeps the previous state. An admin's change never touches secrets or 
 - Per set (`sets`): id, name, `cycle`, convention name and date, `statuses`, `template`,
   `committee_rules`, and `documents` (each with id, title, `kind`, `structure`,
   `amendment_rules`, `default_rule`).
+- **Committee settings form (decided 2026-11-19; to build in #24).** The cycle, the convention
+  name and date, and the committee quorum and recommendation guidance (`committee_rules`) are
+  edited in a form on Admin through a validated endpoint that changes only those fields of
+  `sets.config_json`, guarded by the config it was read against (`409`), with the one validator
+  import and restore use. `statuses` are shown there with their meaning but changed only by
+  import, because a change mid-cycle affects proposals that already carry them; `import-set`
+  accepts the config alone when it lists the same document ids and files: the stored texts are
+  kept and the config's own metadata (titles, kinds, rules) updates; adding or dropping a document
+  needs the files. An import keeps the stored `report_order` and report numbers unless the
+  uploaded config sets `report_order`, so re-importing an offline `config.yml` does not erase the
+  order the chair set in the app; the chair's `POST /api/report-order` (§5; #10) writes through
+  the same validator and stale-read guard. **Admin only** (decided
+  2026-11-19), as in the §10 role table; a chair sees the form read-only with a line saying an
+  admin can change it. The form records the governing rule and does not set it: quorum and
+  recommendation guidance cannot be saved without its governing-rule basis, by the form, an import
+  or a restore alike (the shared validator requires `basis` on each `committee_rules` rule) (§5, Voting and quorum
+  guidance), since a committee's quorum comes from the bylaws or the parent body, not from the
+  chair or the admin.
 
 The snapshot carries the instance's `revision` (`data_version`); the app never hardcodes
 instance values.
@@ -1856,7 +1949,7 @@ one-time jobs of setup: the account, the Access application and the secrets.
   Add `parliamentary_authority: RONR` (default) and `max_amendment_depth: 2` so an
   organization with different rules can change the warning.
 - **Cycle:** config `cycle` is free text ("2027", "2026-27"); some bodies amend every year.
-- **Import without local tools:** Admin › Import accepts pasted text or a `.md`/`.txt` file for one document of the set,
+- **Import without local tools (not built: removed in #4, to rebuild in #15):** Admin › Import accepts pasted text or a `.md`/`.txt` file for one document of the set,
   runs the same heading and sentence rules in the browser, and shows a word-count check
   against the pasted source before committing. PDF import in the browser (pdf.js) is v2;
   `tools/bylaws2md.py` remains for CLI `pdftotext` imports (§4).
@@ -2019,7 +2112,7 @@ and exports belong to that organization.
   time, serialized snapshot bytes, and elapsed time from a confirmed write to display of
   the refreshed snapshot. Use these measurements to decide whether per-ruleset delivery
   warrants changing the snapshot API.
-- **Records:** decisions and comments live in D1 history; Export › Report adds a
+- **Records:** decisions and comments live in D1 history; Reports › Report adds a
   per-proposal log (decisions with dates and recorders) for committees that must publish one.
 
 ### Order of work
@@ -2045,7 +2138,10 @@ the setup and operator checks below. This changes adoption timing, not the appli
    changes (§9), decision/consideration records and locks, roll calls and minority reports (§5).
    This milestone list is scope, not a claim those workflows all passed.
    Acceptance 3–6, 12, 13 and 15.
-3. **Interim record** (§18): needs only the snapshot, so it comes before editions.
+3. **Interim record** (§18): needs only the snapshot, so it comes before editions. It is offered
+   from the Reports shell (#26), which lands in M2 with the live Report and Notice preview so the
+   Combined / Reports split ships whole (decided 2026-11-19); editions, compare and publishing
+   stay in M3.
 4. **M3, publishing.** Editions frozen in D1; Report and Notice with an optional Composite;
    history and compare. Acceptance 9 and 10.
 5. **M4, a new term** (§19). Import the official text as the new adopted text; outcomes; carry
@@ -2062,6 +2158,11 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
 ## 16. Open questions
 
 - Who holds the instance admin flag at handover; document it in the handover page (§11).
+- Whether wording is edited in place in the rendered document instead of in a separate wording
+  field: to decide from a prototype against line-range addressing, plain-text-only input,
+  accessibility and mobile. The first candidate is a plain text field opened over the selected
+  passage with the redline beside it; a fully editable document is built only if that still
+  reads as a separate editor (§9; #25).
 - Whether a D1-backed snapshot + write request fits Cloudflare's free plan (10 ms of compute,
   50 subrequests, 5M row reads / 100K row writes per day): to measure on the dev instance
   once the first write endpoints exist (§7).
@@ -2242,7 +2343,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   never live proposals, so later edits cannot change a published edition. Refuses while any
   package proposal is behind (§5, committed text only).
 - **Frozen record.** `editions.snapshot_json` is `{ v, notes?, package, composite, documents, proposals }`
-  (`EditionDoc` in `core/snapshotD1.ts`): `package` the proposal ids in report order; `composite`
+  (`EditionDoc` in `core/snapshot.ts`): `package` the proposal ids in report order; `composite`
   `{ included: true, choices? }` or `{ included: false, reason }`; `documents` each `{ id, sha }` (the
   text is `base_texts` by that hash); `proposals` each package proposal's number, title, author, status
   record, blanks, body sections, `revision`, `minorityReport`, `condition`, `origin` and `edits` at publish time.
@@ -2262,7 +2363,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - **Every PDF page** has a footer: "<organization> <body> Report <cycle> — <edition> —
   <date> — page x of y". Drafts also carry "DRAFT — not for adoption" in the header.
 - **Interim record.** The record of everything approved so far, available to any member at any
-  time from the Reports screen and the Export menu, built in the browser from the snapshot the page
+  time from the Reports screen, built in the browser from the snapshot the page
   already holds (no publishing step), so it works at a meeting and still
   works if the site is unreachable the next hour. A member keeps the file; nothing about the
   committee's work then depends on the system staying up or staying honest. It is a zip:
@@ -2298,7 +2399,9 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - `docs/` in the engine: task pages written for non-technical members — viewing and
   presenting; signing in; proposing; amending; commenting; setting status and recording votes;
   publishing an edition; keeping an interim record; managing the committee's list; and an admin
-  set: instance setup (§15) and starting a new term. Each screen's "?" opens its page.
+  set: instance setup (§15) and starting a new term. Each screen's "?" opens its page. The pages lead
+  with what the interface cannot show and carry interface how-to only where observation shows it
+  is needed (below).
 - Publishing help is `docs/publishing.md`. It explains a clean package with all outputs, alternatives
   illustrated by a printed choice or left without a Composite, and overlapping recommendations
   published separately without a Composite. It states that the illustration is not a committee
@@ -2309,6 +2412,12 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - **Every task page says where the task happens** (decided 2026-11-14): what is done in the app,
   and what happens out of band, in the committee's meetings (debate, the vote itself, rulings),
   with the app only recording the result.
+- **Help is available but should not be needed to operate the interface** (decided 2026-11-19;
+  #14). Each screen, control, disabled state and stage explains itself in place; the "?" pages
+  stay on every screen and lead with what the interface cannot show: the meeting and convention
+  boundary above, scope-of-notice limits and publishing choices. Interface how-to is written
+  last, after watching a first-time committee member use the dev instance: a place they stall is
+  fixed in the interface where it can be, and documented only where it cannot.
 - **Videos:** one task per clip, 30–90 s, 1280×720. Each is a Playwright script
   (`docs/videos/<task>.spec.ts`) run against a freshly reset dev instance (§15) with
   `recordVideo`; every step declares caption text, and the runner writes timestamps into a
@@ -2403,8 +2512,8 @@ cover planned functionality (§5, §18, §19).
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
-| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
-| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. |
+| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts (#21). Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
+| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -2519,6 +2628,12 @@ the documented bounds; it cannot retract downloaded records or previously public
   only, `private, no-store`, and carries roster fingerprints; user-authored data may include emails. A saved copy cannot be revoked
   (§10). A restore is a privileged change of identity trust: it replaces `members`, roles and admin flags
   with the archive's, which is why it refuses an archive that leaves its caller without admin.
+- **The roster read (decided 2026-11-19; to build in #22)** is a new disclosure surface: names,
+  roles and admin flags of one set, to that set's chair or an admin only, by a member id that is
+  not the fingerprint, uncached and outside the snapshot, closed on every visibility.
+- **Sign out clears the browser's unsaved wording (decided 2026-11-19; to build in #21).** This is
+  a privacy measure for a shared device, not a defence against a hostile user of the same browser
+  profile, and it cannot retract a copy already saved or exported.
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser.
 - Errors shown to people never include raw Cloudflare or provider output.
@@ -2536,7 +2651,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   Cache misses and private snapshot reads assemble the full snapshot. Private reads also
   verify identity and current membership. Measure assembly, payload and refresh cost (§15).
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
-  `WRITE_LIMIT` binding applies per fingerprint to writes and admin export. Exhaustion
+  `WRITE_LIMIT` binding applies per fingerprint to writes and admin export; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
   gives 429; limiter failure gives 503. The checked-in Wrangler config declares no such
   binding. Without it, request-size and authorization checks still apply, but there is no
   application per-person rate limit. Reads consume a separate workload.

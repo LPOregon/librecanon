@@ -232,7 +232,7 @@ phone (< 48rem)
   resting underline on any viewport (`--ink` on hover), so only `aria-current="page"` carries a
   gold rule in the header.
 - **Nav items**: Proposals, Combined, Text (labelled by the document `kind` when the set has
-  one document), Reports (when built), Admin (only when the person's role allows). Sans 500,
+  one document), Reports (always present, including before the first edition; SPEC §8), Admin (only when the person's role allows). Sans 500,
   `--ink-2`; the current item is `--ink` with a 2 px gold rule beneath (desktop) or a gold bar
   above the icon (phone). Use `aria-current="page"`.
 - On Proposals and Combined, rows, tray and navigation badge reflect the selection in the
@@ -243,7 +243,7 @@ phone (< 48rem)
   guide inside the app. Combined and Reports include the publishing guide.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
   popover with name, role, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
-  and applied via `document.documentElement.dataset.theme`) and Leave; when signed out, a quiet
+  and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8); when signed out, a quiet
   theme control sits beside “Sign in”.
 - **Document title**: `document.title` updates with the route and set (`“#4.1 Heightened… · LPO — LibreCanon”`,
   `“Bylaws · LPO — LibreCanon”`), keeping hash routing unchanged.
@@ -451,7 +451,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
-  Print, Notice), Present. Under it one summary line: the word-count chip (omitted while any
+  Print; a disabled item states its reason; Notice moves to Reports in #26), Present. Under it one summary line: the word-count chip (omitted while any
   conflict remains: there is no merged text to count). With hard conflicts, replace the
   combined-state chip and count with one button, e.g. “Jump to conflict in Article XI” or
   “3 conflicts · Jump to first in Article XI”. Use the document title when no heading applies.
@@ -525,6 +525,10 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   or if the committee reconsiders it.” The chair then has “Reconsider” as a plain button.
   A withdrawn proposal shows “Restore” to its author and the chair; restoration does not bypass a
   remaining lock. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
+- **Aside in two zones** (SPEC §8, decided 2026-11-19; #10). First “Stage and decision”: the current
+  stage in plain words and the next lifecycle step the person may record, nothing else. Then “Take
+  part and read”: Read in context (or Add to combination), Amend, Comment, the author's Edit, and
+  Withdraw or Restore.
 - **Origin line.** A carried-over proposal shows its `origin` (“Proposal 10, 2024 report”)
   as the first item of its meta line, on its page and in its row.
 - **Condition line.** A proposal with a `condition` shows it directly under the title, in
@@ -563,7 +567,10 @@ The quoted passage in serif on `--surface`; the edit area is a serif textarea at
 (people are writing rule text); a live redline preview beside it at ≥ 56rem and under it
 below; then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),
 with the permanent-record line in `--ink-2` above them. Validation errors appear at the field
-and are summarized at the top with links.
+and are summarized at the top with links. They appear on Save, not on first open; required fields
+are marked quietly from the start. A new section is entered as a heading field and a wording field,
+and “Make a blank” opens an inline card asking what is being chosen and for the options as separate
+entries: no file syntax is typed (SPEC §9, decided 2026-11-19; #9).
 “Add another change” reuses the document/section chooser for another passage or document in the
 same set. Keep one title and explanation; review all changed passages grouped under document
 headings before saving. Each document has one shared draft, including when a passage is revisited.
@@ -574,14 +581,17 @@ not a separate wizard. Open existing optional content and controls for blanks us
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
 
-**Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, with sections
+**Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
+2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and
+**Instance** (the rest), each shown only to those whose role allows it, with sections
 separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
 §10); there is no separate Join or token-entry screen. Sections cover:
-- **Members & sign-in list check:** rows with name, role chip (`chair`, `member`, `alternate`,
-  `nonvoting`, plus instance `admin`), and plain action buttons, synchronized with the Cloudflare Access sign-in list;
+- **Members & sign-in list check:** rows with name, a plain-worded role label and what it permits (never the
+  bare `chair` / `member` / `alternate` / `nonvoting` tokens; instance admin named separately), and plain action buttons
+  on the row (change role, rename, remove behind a confirmation; an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
   at < 40rem the table becomes stacked rows.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
-  `texts/*.md` documents (`SPEC.md` §4, §15).
+  `texts/*.md` documents (`SPEC.md` §4, §15). The config alone is accepted when the documents are unchanged (#24).
 - **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §17) with inline validation
   errors before anything is written.
 - **New term:** build the finished cycle's portable archive, import the organization's officially
@@ -597,7 +607,7 @@ the optional Composite. Label the Composite as an illustration and show its choi
 When omitted, show the recorded reason in place of its download. The Notice shows committed
 wording, unresolved blanks and candidate lists regardless of the reader’s what-if choices.
 
-“Interim record” in Combined’s Export menu and in Reports downloads the current reader’s
+“Interim record” in Reports downloads the current reader’s
 snapshot, report and manifest. Label that report “Interim and unofficial”. Show attribution
 as supplied by the authorized record. On a redacted instance, free prose can still name
 people. Keep the full instance backup in Admin.
