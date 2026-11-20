@@ -1,7 +1,8 @@
 // POST /api/members {action, ...} (SPEC.md §10, Members and roles; §20): the roster and the Access sign-in list that follows it.
-// Who may do what: an admin anything; a chair, for their own set, add / remove / re-role people as alternate, non-voting or member
-// (never the chair role, the admin flag, another set, or another chair). The person is named by email, which is fingerprinted and
-// then dropped: no address is stored, logged or returned. The write is one db.batch, guards first (the caller's authority and what was
+// Who may do what: an admin anything; a chair, for their own set, add / remove / re-role / rename people as alternate, non-voting or member
+// (never the chair role, the admin flag, another set, or another chair). A new person is named by email, which is fingerprinted and
+// then dropped: no address is stored, logged or returned; a person already on the roster is named by that email or by the roster's `id`
+// (GET /api/members, read.ts), the only handle the browser holds. The write is one db.batch, guards first (the caller's authority and what was
 // read are re-asserted inside it). The Access policy is changed in the order that can only leave an address too many:
 //   add    → policy first, then the tables;   remove → tables first, then the policy;   both then tidy the list (bounded, below).
 import { ROLES, isSafeName } from "../src/core/members";
@@ -12,25 +13,29 @@ import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } fr
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
-const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "set"], "set-role": ["email", "set", "role"], "set-admin": ["email", "admin"], tidy: ["confirm"] };
+const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"] };
 
-type Req = { action: string; email?: string; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
+type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
 type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; failed?: "add" | "remove" | "tidy" };
 
 function parse(b: Record<string, unknown>): Req | undefined {
   const action = b["action"];
   if (typeof action !== "string" || !Object.hasOwn(FIELDS, action) || Object.keys(b).some((k) => k !== "action" && !FIELDS[action]!.includes(k))) return undefined;
   const email = typeof b["email"] === "string" ? b["email"].trim().toLowerCase() : undefined;
-  if (action !== "tidy" && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
+  const id = b["id"];
+  if (b["email"] !== undefined && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
+  if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) return undefined;
+  // A new person is named by email; one on the roster by exactly one of email and id; a rename by id.
+  if (action === "add" ? email === undefined : action === "rename" ? id === undefined : action !== "tidy" && (email === undefined) === (id === undefined)) return undefined;
   const set = b["set"];
   const role = b["role"];
   if ((set !== undefined && (typeof set !== "string" || !SET_ID.test(set))) || (role !== undefined && !(ROLES as readonly unknown[]).includes(role))) return undefined;
   if ((b["admin"] !== undefined && typeof b["admin"] !== "boolean") || (b["confirm"] !== undefined && typeof b["confirm"] !== "boolean")) return undefined;
-  if (action === "add" && !isSafeName(b["name"])) return undefined;
+  if ((action === "add" || action === "rename") && !isSafeName(b["name"])) return undefined;
   if ((action === "set-role" || (action === "add" && (set !== undefined || role !== undefined))) && (set === undefined || role === undefined)) return undefined;
   if (action === "add" && set === undefined && b["admin"] !== true) return undefined; // something to grant
   if (action === "set-admin" && b["admin"] === undefined) return undefined;
-  return { action, ...(email !== undefined && { email }), ...(typeof b["name"] === "string" && { name: b["name"] }), ...(set !== undefined && { set: set as string }), ...(role !== undefined && { role: role as string }), ...(b["admin"] !== undefined && { admin: b["admin"] as boolean }), ...(b["confirm"] !== undefined && { confirm: b["confirm"] as boolean }) };
+  return { action, ...(email !== undefined && { email }), ...(id !== undefined && { id: id as number }), ...(typeof b["name"] === "string" && { name: b["name"] }), ...(set !== undefined && { set: set as string }), ...(role !== undefined && { role: role as string }), ...(b["admin"] !== undefined && { admin: b["admin"] as boolean }), ...(b["confirm"] !== undefined && { confirm: b["confirm"] as boolean }) };
 }
 
 /** The tables cannot be trusted as the roster (no member, or no admin): the sign-in list is never tidied by them (SPEC §10). */
@@ -49,12 +54,12 @@ async function addAddress(access: AccessClient, email: string): Promise<void> {
  * `explicit` is out is held for an admin's confirmation (SPEC §10); and puts `ensure` (the person just added) back if a simultaneous
  * change to the policy overwrote it. Never runs on doubtful tables.
  */
-async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held">> {
+async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a fingerprint */, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held">> {
   const count = await ctx.db.prepare("SELECT count(*) AS n, coalesce(sum(admin), 0) AS admins FROM members").first<{ n: number; admins: number }>();
   if (!count || count.n < 1 || count.admins < 1) throw new TablesInvalid();
   const emails = await access.read();
   const known = new Set((await ctx.db.prepare("SELECT fingerprint FROM members").all<{ fingerprint: string }>()).results.map((r) => r.fingerprint));
-  const named = explicit === null ? null : await ctx.deps.fingerprint(explicit);
+  const named = explicit;
   const kept: string[] = [];
   const stale: string[] = [];
   let removed = false;
@@ -84,6 +89,8 @@ export async function members(ctx: Ctx): Promise<Response> {
   // in one set, so an action with no set (set-admin, a removal from the whole instance) is the admin's by `chairOf(undefined)`.
   if (action === "tidy") {
     if (!member.admin && (!anyChair || req.confirm === true)) return forbidden();
+  } else if (action === "rename") {
+    if (!member.admin && !anyChair) return forbidden(); // which person is decided after the read
   } else if (!member.admin && (!chairOf(set) || req.admin === true || req.role === "chair")) return forbidden();
 
   const adminOnly = (s: string | undefined, needs: boolean) => needs || s === undefined;
@@ -122,16 +129,35 @@ export async function members(ctx: Ctx): Promise<Response> {
     }
   }
 
-  const print = await deps.fingerprint(email!);
+  // The person is found by id or by the address's fingerprint, in the same read as their roles; an id that is on no one is a 404.
+  const byId = req.id !== undefined;
+  const key = byId ? req.id : await deps.fingerprint(email!);
+  const person = byId ? "id = ?" : "fingerprint = ?";
   const [setRow, targetRow, roleRows] = (await db.batch([
     db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set ?? ""),
-    db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(print),
-    db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
+    db.prepare(`SELECT fingerprint, name, admin FROM members WHERE ${person}`).bind(key),
+    db.prepare(`SELECT set_id, role FROM member_roles WHERE fingerprint = (SELECT fingerprint FROM members WHERE ${person})`).bind(key),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const target = targetRow?.results[0];
+  const print = target ? String(target["fingerprint"]) : (key as string);
   const roles = Object.fromEntries((roleRows?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])]));
   const held = roles[set ?? ""];
+  // The id that was read still names the person the fingerprint was found for: an address removed and added back meanwhile has a new id.
+  const sameId = (): D1Statement[] => (byId ? [guard(db, "EXISTS (SELECT 1 FROM members WHERE id = ? AND fingerprint = ?)", req.id, print)] : []);
   if (set !== undefined && !setRow?.results.length) return refuse(404, "not-found");
+  if (action === "rename") {
+    if (!target) return refuse(404, "not-found");
+    // A name is instance-wide, so a chair renames only a non-admin whose every role is a non-chair role in a set they chair.
+    const scope = `EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR (EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 0) AND EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?) AND NOT EXISTS (SELECT 1 FROM member_roles r WHERE r.fingerprint = ? AND (r.role = 'chair' OR NOT EXISTS (SELECT 1 FROM member_roles c WHERE c.fingerprint = ? AND c.set_id = r.set_id AND c.role = 'chair'))))`;
+    const scoped = [member.fingerprint, print, print, print, member.fingerprint];
+    if (!member.admin && !(target["admin"] === 0 && Object.keys(roles).length > 0 && Object.entries(roles).every(([s, r]) => r !== "chair" && chairOf(s)))) return forbidden();
+    if (target["name"] === req.name) return done(null); // already so: nothing to write
+    const result = await commit(db, [guard(db, scope, ...scoped), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), ...sameId(), db.prepare("UPDATE members SET name = ? WHERE fingerprint = ?").bind(req.name, print), bump(db, now), readVersion(db)]);
+    if (!result.conflict) return done(null, result.results);
+    // A person who is gone is a conflict (Reload), not a lost authority; the reach is judged only while they are there.
+    const still = await db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ?) THEN CASE WHEN ${scope} THEN 1 ELSE 0 END ELSE 1 END AS ok`).bind(print, ...scoped).first<{ ok: number }>();
+    return still?.ok === 1 ? refuse(409, "conflict") : forbidden();
+  }
   // A chair may not touch a chair: only an admin changes or removes the one who holds the chair.
   if (!member.admin && held === "chair" && action !== "add") return forbidden();
   const needsAdmin = held === "chair" || req.role === "chair" || req.admin === true;
@@ -171,7 +197,7 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (print === member.fingerprint && req.admin === false) return refuse(409, "self"); // the caller is an admin, so this also keeps one
     if ((target["admin"] === 1) === req.admin) return done(null); // already so: nothing to write
     if (req.admin === false && Object.keys(roles).length === 0) return refuse(409, "no-roles"); // they would be left with no rights at all: remove them
-    const result = await commit(db, [actorGuard(undefined, true), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print), bump(db, now), readVersion(db)]);
+    const result = await commit(db, [actorGuard(undefined, true), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), ...sameId(), db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print), bump(db, now), readVersion(db)]);
     return result.conflict ? lost(undefined, true) : done(null, result.results);
   }
   if (action === "remove" && print === member.fingerprint) return refuse(409, "self");
@@ -180,6 +206,7 @@ export async function members(ctx: Ctx): Promise<Response> {
   if (action === "set-role") {
     const result = await commit(db, [
       actorGuard(set, needsAdmin),
+      ...sameId(),
       guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held),
       db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
       bump(db, now),
@@ -195,6 +222,7 @@ export async function members(ctx: Ctx): Promise<Response> {
   if (gone && !access) return refuse(503, "access-not-configured");
   const result = await commit(db, [
     actorGuard(set, needsAdmin),
+    ...sameId(),
     guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?)", print, Object.keys(roles).length, print, target["admin"]),
     ...(whole ? [] : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
     db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
@@ -204,5 +232,6 @@ export async function members(ctx: Ctx): Promise<Response> {
   ]);
   if (result.conflict) return lost(set, needsAdmin);
   // The tables are changed, so writes by this person are already refused; now the policy. A failure is reported, never retried.
-  return done(access ? await sign(() => tidy(ctx, access, gone ? email! : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0 }, result.results);
+  // The removed person's entry is named by fingerprint, so it goes whether they were named by email or by id, and never counts toward the hold.
+  return done(access ? await sign(() => tidy(ctx, access, gone ? print : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0 }, result.results);
 }

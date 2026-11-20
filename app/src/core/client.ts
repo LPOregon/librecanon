@@ -54,6 +54,36 @@ export async function send(path: string, body: Record<string, unknown>, fetchImp
   return { ok: false, refusal: { status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused", ...(problems && { problems }) } };
 }
 
+/** One person on the roster (GET /api/members): the id is the only handle the browser holds; role is null for a person with no role in the set (an admin's view). */
+export type Person = { id: number; name: string; admin: boolean; role: string | null };
+export type Roster = { ok: true; people: Person[] } | { ok: false; refusal: Refusal | null };
+
+/**
+ * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin. A read, so a failure is shown and the screen stays as it
+ * was; it is never a write that might have happened. `refusal` is null when the answer could not be had at all.
+ */
+export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): Promise<Roster> {
+  let response: Response;
+  try {
+    response = await fetchImpl(`/api/members?set=${encodeURIComponent(set)}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+  } catch {
+    return { ok: false, refusal: null };
+  }
+  if (response.status === 401 || response.redirected) return { ok: false, refusal: { status: 401, error: "signed-out" } };
+  let data: unknown;
+  try {
+    data = (response.headers.get("content-type") ?? "").includes("json") ? await response.json() : null;
+  } catch {
+    return { ok: false, refusal: null };
+  }
+  if (!isObj(data)) return { ok: false, refusal: null };
+  if (!response.ok) return { ok: false, refusal: { status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused" } };
+  const list = data["people"];
+  if (!Array.isArray(list)) return { ok: false, refusal: null };
+  const people = list.filter((p): p is Person => isObj(p) && Number.isSafeInteger(p["id"]) && typeof p["name"] === "string" && typeof p["admin"] === "boolean" && (p["role"] === null || typeof p["role"] === "string"));
+  return { ok: true, people };
+}
+
 /** What a refusal says to a person, by its code. Unknown codes get the generic line; the code itself is never shown as text from the server. */
 const WORDS: Record<string, string> = {
   "stale-revision": "Someone changed this since you opened it. Your text is kept: reload, then apply it again.",

@@ -55,8 +55,8 @@ test("changing the committee's list says plainly when the instance has no Access
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/lpo/admin");
   await page.getByLabel("Email").fill(MEMBER_EMAIL);
-  await page.getByLabel("Name (for a new person)").fill("E2E Member");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("E2E Member");
+  await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("alert")).toContainText("not set up on this instance");
   // Nothing was written: the person is still not on the list.
   const session = await page.request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(page.request, MEMBER_EMAIL) } });
@@ -151,4 +151,43 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await page.goto("/#/lpo/p/1.a1");
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
   await expect(page.locator(".timeline")).toContainText("Adopted");
+});
+
+test("a chair renames and re-roles a person from the roster without typing an email; a member cannot read the roster", async ({ page, request }) => {
+  const CHAIR_EMAIL = "chair@e2e.example";
+  const RAVI = "ravi@e2e.example";
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'Cleo Chair', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(RAVI)}', 'Ravi Roster', 0, '2026-11-19T00:00:00Z')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'lpo', 'chair'), ('${fingerprint(RAVI)}', 'lpo', 'member')`);
+
+  // The roster is the chair's (or an admin's): a member is refused by the Worker, and nothing in it is an address or a fingerprint.
+  const asMember = await request.get("/api/members?set=lpo", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
+  expect(asMember.status()).toBe(403);
+  const asChair = await request.get("/api/members?set=lpo", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR_EMAIL) } });
+  expect(asChair.status()).toBe(200);
+  const text = await asChair.text();
+  for (const secret of [RAVI, CHAIR_EMAIL, fingerprint(RAVI), fingerprint(CHAIR_EMAIL)]) expect(text).not.toContain(secret);
+
+  await as(page, CHAIR_EMAIL);
+  await page.goto("/#/lpo/admin");
+  const row = (name: string) => page.getByRole("table").getByRole("row", { name: new RegExp(name) });
+  await expect(row("Ravi Roster")).toContainText("Member");
+  await page.getByRole("button", { name: "Rename Ravi Roster" }).click();
+  await page.getByLabel("New name").fill("Ravi Renamed");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Renamed.");
+  await expect(row("Ravi Renamed")).toBeVisible();
+  await page.getByRole("button", { name: "Change role of Ravi Renamed" }).click();
+  await page.getByLabel("Role for Ravi Renamed").selectOption("alternate");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Role changed.");
+  await page.reload();
+  await expect(row("Ravi Renamed")).toContainText("Alternate");
+  await expect(page.getByLabel("Email")).toHaveValue("");
+
+  // Removing the last role takes the address off the sign-in list, which this local run cannot reach: said plainly, and nothing was removed.
+  await page.getByRole("button", { name: "Remove Ravi Renamed" }).click();
+  await page.getByRole("dialog", { name: "Remove Ravi Renamed?" }).getByRole("button", { name: "Remove from this set" }).click();
+  await expect(page.getByRole("alert")).toContainText("not set up on this instance");
+  await page.reload();
+  await expect(row("Ravi Renamed")).toBeVisible();
 });

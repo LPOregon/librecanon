@@ -35,7 +35,7 @@ export const TABLES: Record<string, Table> = {
   sets: { sql: "sets", pk: ["id"], cols: { id: "t", sort_order: "i", config_json: "t", updated_at: "t" } },
   documents: { sql: "documents", pk: ["set_id", "id"], cols: { set_id: "t", id: "t", sort_order: "i", title: "t", kind: "t?", source: "t?", adopted: "t?", amendment_rules_json: "t", default_rule_json: "t?", text: "t", sha: "t" } },
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
-  members: { sql: "members", pk: ["fingerprint"], cols: { fingerprint: "t", name: "t", admin: "i", created_at: "t" } },
+  members: { sql: "members", pk: ["fingerprint"], order: ["id"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t" } },
   memberRoles: { sql: "member_roles", pk: ["fingerprint", "set_id"], cols: { fingerprint: "t", set_id: "t", role: "t" } },
   proposals: { sql: "proposals", pk: ["set_id", "id"], order: ["number"], cols: { set_id: "t", id: "t", number: "i", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", created_at: "t", updated_at: "t" } },
   proposalRevisions: {
@@ -191,8 +191,13 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   for (const [id, d] of documents) baseKeys.has(`${id}/${str(d, "sha")}`) || bad(`baseTexts: ${id} has no entry for its current text`);
 
   const fingerprints = new Set<string>();
+  const memberIds = new Set<unknown>();
   for (const [i, m] of R("members").entries()) {
     if (!HEX64.test(str(m, "fingerprint"))) bad(`members[${i}]: fingerprint is not 64 hex digits`);
+    // The id is the handle the roster hands the browser: a positive whole number, never shared by two people.
+    if (!Number.isSafeInteger(m["id"]) || (m["id"] as number) < 1 || (m["id"] as number) > MAX_VERSION) bad(`members[${i}]: id is not a positive whole number the roster can count past`);
+    if (memberIds.has(m["id"])) bad(`members[${i}]: id ${str(m, "id")} is used twice`);
+    memberIds.add(m["id"]);
     named(`members[${i}]: name`, m["name"]);
     fingerprints.add(str(m, "fingerprint"));
   }

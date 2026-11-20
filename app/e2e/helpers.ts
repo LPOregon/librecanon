@@ -12,6 +12,7 @@ export async function signIn(page: Page, who: Who = {}) {
   const { name = "E2E Member", admin = false, roles = { lpo: "chair" }, email = "e2e@example.org" } = who;
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles } }));
+  await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
 }
 
 /** Signed in at Access but not on the list: `/api/session` says 403. */
@@ -40,6 +41,11 @@ export async function mockWrites(page: Page, answers: Array<{ path: string | Reg
     return route.fulfill({ status: 201, json: { ok: true, id: "A", number: 99, revision: 1, dataVersion: 2 } });
   });
   return sent;
+}
+
+/** Answer `GET /api/members?set=…` (the roster read) with these people; writes fall through to `mockWrites`. */
+export async function mockRoster(page: Page, people: Array<{ id: number; name: string; role: string | null; admin?: boolean }>) {
+  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: people.map((p) => ({ admin: false, ...p })) } }) : route.fallback()));
 }
 
 /** Rewrite the snapshot in flight; `fn` receives the whole parsed snapshot. */

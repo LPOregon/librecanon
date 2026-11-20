@@ -111,6 +111,16 @@ describe("schema.sql", () => {
       await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'reader')", fp));
       await run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'chair')", fp);
     });
+    it("gives each member an id that is never given to another, and keeps the fingerprint unique", async () => {
+      const add = (fp: string) => run("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat', ?)", fp, now);
+      await add("a".repeat(64));
+      await add("b".repeat(64));
+      await rejects(add("b".repeat(64)));
+      expect((await t.db.prepare("SELECT id FROM members ORDER BY id").all<{ id: number }>()).results.map((r) => r.id)).toEqual([1, 2]);
+      await run("DELETE FROM members WHERE id = 2");
+      await add("c".repeat(64));
+      expect((await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind("c".repeat(64)).first<{ id: number }>())!.id).toBe(3);
+    });
     it("requires a 64-character hex fingerprint, so an email cannot be stored there", async () => {
       await rejects(run("INSERT INTO members (fingerprint, name, created_at) VALUES ('pat@example.com', 'Pat', ?)", now));
     });

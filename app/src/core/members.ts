@@ -9,6 +9,14 @@ export const isSafeName = (s: unknown): s is string => typeof s === "string" && 
 
 export const ROLES = ["alternate", "nonvoting", "member", "chair"] as const;
 
+/** What a role is called and what it permits, in words for a person (SPEC §10 role table): never the bare tokens, and nothing organization-specific. */
+export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits: string }> = {
+  chair: { label: "Chair", permits: "Runs the committee: records consideration and decisions, publishes editions, and manages the people in this set." },
+  member: { label: "Member", permits: "Proposes and amends wording, sets statuses, and is counted in a vote." },
+  alternate: { label: "Alternate", permits: "Reads and comments." },
+  nonvoting: { label: "Non-voting", permits: "Reads and comments." },
+};
+
 /** HMAC-SHA-256 of the lower-cased email under the Worker's key, as 64 hex characters. */
 export async function fingerprint(email: string, key: string): Promise<string> {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

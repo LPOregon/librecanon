@@ -359,6 +359,9 @@ describe("restore", () => {
       ["a document in no set", (c: Archive) => void (find(c, "documents", { id: "bylaws" })["set_id"] = "nowhere"), /documents.*set/],
       ["an edition in no set", (c: Archive) => void (rowsOf(c, "editions")[0]!["set_id"] = "nowhere"), /editions.*set/],
       ["a member with a fingerprint that is not one", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["fingerprint"] = "pat@example.org"), /members.*fingerprint/],
+      ["a member with no usable id", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = 0), /members.*id/],
+      ["a member id too large to count past", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = Number.MAX_SAFE_INTEGER), /members.*id/],
+      ["two members with one id", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = find(c, "members", { name: "Chris Chair" })["id"]), /members.*id.*twice/],
       ["a member with a name the roster refuses", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["name"] = "<b>Pat</b>"), /members.*name/],
     ])("must hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
@@ -501,5 +504,28 @@ describe("restore", () => {
       expect((await t.db.prepare("SELECT body FROM comments ORDER BY id DESC LIMIT 1").first<{ body: string }>())!.body).toBe("written while the restore ran");
       expect(await count("comments")).toBe(2);
     });
+  });
+});
+
+describe("member ids in a backup", () => {
+  it("round-trips: the ids come back as they were, and a person added afterwards never takes one a removed person held", async () => {
+    await build();
+    const before = rowsOf(await exported(), "members").map((m) => [m["id"], m["name"]]);
+    expect(before.length).toBe(3);
+    expect(new Set(before.map(([id]) => id)).size).toBe(3);
+    const a = await exported();
+    expect((await restore(a)).status).toBe(201);
+    expect(rowsOf(await exported(), "members").map((m) => [m["id"], m["name"]])).toEqual(before);
+    await addMember(t.db, { fingerprint: await fingerprint("new@example.org", KEY), name: "Nina New" });
+    const top = Math.max(...before.map(([id]) => id as number));
+    expect((await t.db.prepare("SELECT id FROM members WHERE name = 'Nina New'").first<{ id: number }>())!.id).toBeGreaterThan(top);
+  });
+
+  it("is a restore of ids chosen by the archive, so a later person is still given a higher one", async () => {
+    await build();
+    const a = tampered(await exported(), (c) => void (find(c, "members", { name: "Pat Member" })["id"] = 500));
+    expect((await restore(a)).status).toBe(201);
+    await addMember(t.db, { fingerprint: await fingerprint("new@example.org", KEY), name: "Nina New" });
+    expect((await t.db.prepare("SELECT id FROM members WHERE name = 'Nina New'").first<{ id: number }>())!.id).toBeGreaterThan(500);
   });
 });

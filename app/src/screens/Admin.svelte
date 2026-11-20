@@ -1,7 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
-  import { refusalText, saveWrite, send, type Outcome } from "../core/client";
+  import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
+  import { ROLE_WORDS, ROLES } from "../core/members";
+  import Sheet from "../Sheet.svelte";
   import { ensureWorkerSession, session } from "../core/session";
   import { recoveryFocus } from "../recoveryFocus";
   import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
@@ -105,17 +107,51 @@
     }
   };
 
-  // People (SPEC §10): a person is named by email, which the Worker fingerprints and drops. Nothing here remembers an address.
+  // People (SPEC §10, Roster by member id): the table lists the set's people, and every action acts on a row by its id. An email is typed
+  // only to add a person: the Worker fingerprints it and drops it, and nothing here remembers an address.
   let email = $state("");
   let name = $state("");
-  let role = $state<"member" | "alternate" | "nonvoting" | "chair">("member");
+  let role = $state<(typeof ROLES)[number]>("member");
   let makeAdmin = $state(false);
   const roles = $derived(isAdmin ? (["chair", "member", "alternate", "nonvoting"] as const) : (["member", "alternate", "nonvoting"] as const));
+  const words = (r: string | null) => (r !== null && r in ROLE_WORDS ? ROLE_WORDS[r as keyof typeof ROLE_WORDS] : null);
+
+  let roster = $state<Person[] | null>(null);
+  let rosterNote = $state<string | null>(null);
+  let rosterRead = 0;
+  const loadPeople = async () => {
+    const mine = ++rosterRead;
+    const out = await loadRoster(set.id);
+    if (mine !== rosterRead) return; // a newer read (another set, a newer record) is the one to show
+    if (out.ok) {
+      roster = out.people;
+      rosterNote = null;
+    } else {
+      rosterNote = out.refusal?.error === "signed-out" ? "You are signed out. Sign in again to see the people." : "The list of people could not be loaded. Reload to try again.";
+    }
+  };
+  // Every confirmed write refreshes the snapshot, so its revision moving is the cue to read the roster again.
+  $effect(() => {
+    void set.id;
+    void snap?.revision;
+    if (!(isAdmin || isChair)) {
+      rosterRead++;
+      roster = null;
+      return;
+    }
+    void untrack(loadPeople);
+  });
+
   const people = (action: string, body: Record<string, unknown>, label: string) => run("people", label, () => send("/api/members", { action, ...body }));
+  let held = $state(0);
+  let confirmTidy = $state(false);
+  /** The sign-in list's part of an answer: a failed step is told, a held tidy is counted and waits for an admin (SPEC §10). */
   const signInNote = (data: Record<string, unknown> | null): string => {
     const s = data?.["signIn"] as { failed?: string; held?: number } | undefined;
+    held = s?.held ?? 0;
+    if (!held) confirmTidy = false; // the box is only shown while something is held: a tick left behind must not travel on
     if (s?.failed) return ` The sign-in list could not be updated (${s.failed}); run "Check sign-in list".`;
-    if (s?.held) return ` ${s.held} sign-in address(es) are held until an admin confirms the tidy.`;
+    if (s?.held) return isAdmin ? ` ${s.held} sign-in address(es) are held: tick "Confirm a large removal" and check the list again to remove them.` : ` ${s.held} sign-in address(es) are held until an admin confirms the removal.`;
     return "";
   };
   const addPerson = async () => {
@@ -126,26 +162,47 @@
       makeAdmin = false;
     }
   };
+
+  // One row is edited at a time: its role, or its name.
+  let editing = $state<{ id: number; kind: "role" | "name" } | null>(null);
+  let draft = $state("");
+  const edit = (p: Person, kind: "role" | "name") => {
+    editing = { id: p.id, kind };
+    draft = kind === "name" ? p.name : (p.role ?? "member");
+  };
+  const saveEdit = async (p: Person) => {
+    const kind = editing?.kind;
+    const data = kind === "role" ? await people("set-role", { id: p.id, set: set.id, role: draft }, "Role changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
+    if (data) editing = null;
+    // A name is instance-wide: the Worker refuses a chair who renames someone who also sits in another committee, which the roster cannot show.
+    else if (kind === "name" && error === refusalText({ status: 403, error: "forbidden" })) error = "Only an admin can rename someone who also sits on another committee.";
+  };
+  const setAdmin = (p: Person, admin: boolean) => people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
+
+  // Removal is behind a confirmation that says what it does.
+  let removing = $state<Person | null>(null);
+  let removeOpen = $state(false);
+  const askRemove = (p: Person) => {
+    removing = p;
+    removeOpen = true;
+  };
   const removePerson = async (whole: boolean) => {
-    const data = await people("remove", { email, ...(!whole && { set: set.id }) }, whole ? "Removed from every set." : "Removed from this set.");
-    if (data) {
-      notice = `${notice}${signInNote(data)}`;
-      email = "";
-    }
+    const p = removing;
+    if (!p) return;
+    removeOpen = false;
+    const data = await people("remove", { id: p.id, ...(!whole && { set: set.id }) }, whole ? `${p.name} removed from every set.` : `${p.name} removed from this set.`);
+    if (data) notice = `${notice}${signInNote(data)}`;
   };
-  const changeRole = async () => {
-    const data = await people("set-role", { email, set: set.id, role }, "Role changed.");
-    if (data) email = "";
-  };
-  const setAdmin = async (admin: boolean) => {
-    const data = await people("set-admin", { email, admin }, admin ? "Made an admin." : "No longer an admin.");
-    if (data) email = "";
-  };
-  let confirmTidy = $state(false);
+  /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
+  const mayAct = (p: Person) => isAdmin || (p.role !== null && p.role !== "chair" && !p.admin);
   const tidy = async () => {
-    const data = await people("tidy", { confirm: confirmTidy }, "Sign-in list checked.");
+    const data = await people("tidy", { confirm: held > 0 && confirmTidy }, "Sign-in list checked.");
     const s = data?.["signIn"] as { tidied?: number; held?: number } | undefined;
-    if (data) notice = `Sign-in list checked: ${s?.tidied ?? 0} address(es) removed${s?.held ? `; ${s.held} held, tick the box and check again to remove them` : ""}.`;
+    if (data) {
+      held = s?.held ?? 0;
+      if (!held) confirmTidy = false;
+      notice = `Sign-in list checked: ${s?.tidied ?? 0} address(es) removed${s?.held ? `; ${s.held} held, tick the box and check again to remove them` : ""}.`;
+    }
   };
 
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
@@ -295,34 +352,78 @@
   {#if isAdmin || isChair}
     <section>
       <h2>People</h2>
-      <p class="help">Name a person by email. The address is used once to find them and is never stored. Added and removed people follow on the sign-in list.</p>
+      <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
+      {#if rosterNote}<p role="alert">{rosterNote}</p>{/if}
+      {#if roster === null && !rosterNote}<p class="help">Loading the people…</p>{/if}
+      {#if roster}
+        <table class="roster">
+          <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+            {#each roster.filter((p) => p.role !== null || isAdmin) as p (p.id)}
+              <tr>
+                <th scope="row" data-label="Name">
+                  {#if editing?.id === p.id && editing.kind === "name"}
+                    <label class="field">New name <input class="input" value={draft} oninput={(e) => (draft = e.currentTarget.value)} /></label>
+                    <span class="help">Earlier records keep the name they were written with.</span>
+                  {:else}
+                    {p.name}{#if p.admin}<span class="chip">Instance admin</span>{/if}
+                  {/if}
+                </th>
+                <td data-label="Role">
+                  {#if editing?.id === p.id && editing.kind === "role"}
+                    <label class="field">Role for {p.name}
+                      <select class="input" value={draft} onchange={(e) => (draft = e.currentTarget.value)}>
+                        {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
+                      </select>
+                    </label>
+                  {:else if words(p.role)}
+                    <strong>{words(p.role)!.label}</strong>
+                    <span class="help">{words(p.role)!.permits}</span>
+                  {:else}
+                    <span class="help">No role in {set.config.name}.</span>
+                  {/if}
+                </td>
+                <td data-label="Actions" class="actions">
+                  {#if editing?.id === p.id}
+                    <button class="btn" disabled={busy || blocked || (editing.kind === "name" && !draft.trim())} onclick={() => void saveEdit(p)}>Save</button>
+                    <button class="btn is-plain" disabled={busy} onclick={() => (editing = null)}>Cancel</button>
+                  {:else if mayAct(p)}
+                    {#if p.role !== null}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Change role of ${p.name}`} onclick={() => edit(p, "role")}>Change role</button>{/if}
+                    <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>Rename</button>
+                    {#if isAdmin}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`} onclick={() => void setAdmin(p, !p.admin)}>{p.admin ? "Remove admin" : "Make admin"}</button>{/if}
+                    <button class="btn is-plain is-danger" disabled={busy || blocked} aria-label={`Remove ${p.name}`} onclick={() => askRemove(p)}>Remove…</button>
+                  {/if}
+                </td>
+              </tr>
+            {:else}
+              <tr><td colspan="3"><span class="help">Nobody has a role in {set.config.name} yet. Add the first person below.</span></td></tr>
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+      {@render report("people")}
+
+      <h3>Add person</h3>
+      <p class="help">Name a new person by email. The address is used once to put them on the sign-in list and is never stored.</p>
       <div class="fields">
         <label class="field">Email <input class="input" type="email" autocomplete="off" value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
-        <label class="field">Name (for a new person) <input class="input" value={name} oninput={(e) => (name = e.currentTarget.value)} /></label>
+        <label class="field">Name <input class="input" value={name} oninput={(e) => (name = e.currentTarget.value)} /></label>
         <label class="field">Role in {set.config.name}
           <select class="input" value={role} onchange={(e) => (role = e.currentTarget.value as typeof role)}>
-            {#each roles as r (r)}<option value={r}>{r}</option>{/each}
+            {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
           </select>
         </label>
-        {#if isAdmin}<label class="field"><span><input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin (when adding)</span></label>{/if}
+        {#if isAdmin}<label class="field"><span><input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin</span></label>{/if}
       </div>
       <div class="actions">
-        <button class="btn" disabled={busy || blocked || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add</button>
-        <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void changeRole()}>Change role</button>
-        <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void removePerson(false)}>Remove from this set</button>
-        {#if isAdmin}
-          <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void removePerson(true)}>Remove entirely</button>
-          <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void setAdmin(true)}>Make admin</button>
-          <button class="btn is-plain" disabled={busy || blocked || !email.trim()} onclick={() => void setAdmin(false)}>Remove admin</button>
-        {/if}
+        <button class="btn" disabled={busy || blocked || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add person</button>
       </div>
       {#if isAdmin}
         <div class="actions">
           <button class="btn is-plain" disabled={busy || blocked} onclick={() => void tidy()}>Check sign-in list</button>
-          <label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>
+          {#if held > 0}<label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>{/if}
         </div>
       {/if}
-      {@render report("people")}
     </section>
   {/if}
 
@@ -407,10 +508,34 @@
   </section>
 </main>
 
+<Sheet bind:open={removeOpen} title={removing ? `Remove ${removing.name}?` : "Remove"}>
+  {#if removing}
+    <p><strong>Remove from this set</strong> takes away {removing.name}'s role in {set.config.name}. If it is their only role, they also lose their place on the sign-in list. Records they wrote keep their name.</p>
+    {#if isAdmin}<p><strong>Remove entirely</strong> takes away their role in every set{removing.admin ? " and their admin rights" : ""}, and their place on the sign-in list.</p>{/if}
+    <div class="actions">
+      <button class="btn is-danger" disabled={busy || blocked || removing.role === null} onclick={() => void removePerson(false)}>Remove from this set</button>
+      {#if isAdmin}<button class="btn is-danger" disabled={busy || blocked} onclick={() => void removePerson(true)}>Remove entirely</button>{/if}
+      <button class="btn is-plain" onclick={() => (removeOpen = false)}>Cancel</button>
+    </div>
+  {/if}
+</Sheet>
+
 <style>
   .admin { max-width: 68rem; }
   section { margin-top: var(--s-7); }
   section h2 { margin-bottom: var(--s-5); }
   section .field, section > div { margin-top: var(--s-4); max-width: 40rem; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
+  h3 { margin-top: var(--s-6); }
+  .roster { width: 100%; max-width: none; border-collapse: collapse; font-size: var(--t-small); }
+  .roster th, .roster td { text-align: left; vertical-align: top; padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); }
+  .roster thead th { color: var(--muted); font-weight: normal; }
+  .roster .help { display: block; color: var(--muted); }
+  .roster .chip { margin-left: var(--s-3); }
+  @media (max-width: 40rem) {
+    .roster thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .roster tr { display: block; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+    .roster th, .roster td { display: block; border-bottom: 0; padding: var(--s-2) 0; }
+    .roster td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); }
+  }
 </style>

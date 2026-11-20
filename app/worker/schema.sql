@@ -52,8 +52,11 @@ CREATE TABLE base_texts (
   FOREIGN KEY (set_id, doc_id) REFERENCES documents (set_id, id)
 ) STRICT;
 
+-- `id` is the only handle the browser gets: AUTOINCREMENT, so an id is never given to a later person and a stale roster page cannot act on them.
+-- The fingerprint stays the join key for member_roles and never leaves the Worker.
 CREATE TABLE members (
-  fingerprint TEXT PRIMARY KEY CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fingerprint TEXT NOT NULL UNIQUE CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
   name TEXT NOT NULL,
   admin INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
   created_at TEXT NOT NULL

@@ -5,7 +5,7 @@ vi.mock("./snapshot", () => ({ loadVersion: mocks.loadVersion, checkVersion: moc
 vi.mock("./state", async (original) => ({ ...(await original<typeof import("./state")>()), refreshSnapshot: mocks.refreshSnapshot }));
 
 import { writeRecovery } from "./state";
-import { refusalText, saveWrite, send, WriteUncertain, type Outcome } from "./client";
+import { loadRoster, refusalText, saveWrite, send, WriteUncertain, type Outcome } from "./client";
 
 const answer = (status: number, body: unknown, over: Partial<{ redirected: boolean; type: string }> = {}) =>
   (async () => {
@@ -47,6 +47,25 @@ describe("send", () => {
   });
   it("reads a non-JSON 401 or 403 as the person being signed out, which is a refusal and keeps the draft", async () => {
     expect(await send("/api/x", {}, answer(401, "no", { type: "text/plain" }))).toEqual({ ok: false, refusal: { status: 401, error: "signed-out" } });
+  });
+});
+
+describe("loadRoster", () => {
+  it("asks for the set, uncached, and returns the people the Worker lists", async () => {
+    let seen = "";
+    const out = await loadRoster("my set/1", (async (u) => {
+      seen = String(u);
+      return new Response(JSON.stringify({ people: [{ id: 3, name: "Pat", admin: false, role: "member" }, { id: 4, name: "Sam", admin: true, role: null }, { id: "x", name: "Bad" }, "junk"] }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch);
+    expect(seen).toBe("/api/members?set=my%20set%2F1");
+    expect(out).toEqual({ ok: true, people: [{ id: 3, name: "Pat", admin: false, role: "member" }, { id: 4, name: "Sam", admin: true, role: null }] });
+  });
+  it("reports a refusal with its code, a login redirect as signed out, and anything it cannot read as no answer", async () => {
+    expect(await loadRoster("s", answer(403, { error: "forbidden" }))).toEqual({ ok: false, refusal: { status: 403, error: "forbidden" } });
+    expect(await loadRoster("s", answer(200, "<html>", { redirected: true, type: "text/html" }))).toEqual({ ok: false, refusal: { status: 401, error: "signed-out" } });
+    expect(await loadRoster("s", answer(200, "<html>", { type: "text/html" }))).toEqual({ ok: false, refusal: null });
+    expect(await loadRoster("s", answer(200, { nope: 1 }))).toEqual({ ok: false, refusal: null });
+    expect(await loadRoster("s", (async () => { throw new Error("offline"); }) as typeof fetch)).toEqual({ ok: false, refusal: null });
   });
 });
 

@@ -1,12 +1,12 @@
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
-// (/api/whoami, /api/session, /api/login), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
+// (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
 import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { assembleSnapshot } from "./snapshot";
-import { memberOf, type Member } from "./writeKit";
+import { SET_ID, memberOf, type Member } from "./writeKit";
 
 /** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
 export type EdgeCache = { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> };
@@ -202,8 +202,41 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   return ok({ name: member.name, admin: member.admin, roles: member.roles });
 }
 
+/**
+ * GET /api/members?set=<id> (SPEC §10, Roster by member id; §20): who is in a set, for the set's chair or an admin and no one else, whatever the
+ * visibility. A person is `{ id, name, admin, role }`: the id is the only handle the browser gets (never a fingerprint or an address), and an
+ * admin also sees the people with no role in the set (`role: null`). Always private and uncached, and not part of the snapshot.
+ */
+async function roster(request: Request, deps: ReadDeps): Promise<Response> {
+  const who = await deps.verify(request);
+  if (who instanceof Response) return privately(who);
+  let member: Member | undefined;
+  try {
+    member = await memberOf(deps.db, await deps.fingerprint(who.email));
+  } catch {
+    return unavailable("members");
+  }
+  if (!member) return refuse(403, "not-on-list");
+  const set = new URL(request.url).searchParams.get("set");
+  if (!member.admin && member.roles[set ?? ""] !== "chair") return refuse(403, "forbidden");
+  if (set === null || !SET_ID.test(set)) return refuse(400, "bad-request");
+  try {
+    const [row, people] = (await deps.db.batch([
+      deps.db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set),
+      deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(set),
+    ])) as Array<{ results: Array<Record<string, unknown>> }>;
+    if (!row?.results.length) return refuse(404, "not-found");
+    const list = (people?.results ?? []).filter((p) => member.admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]) }));
+    return new Response(JSON.stringify({ people: list }), { headers: PRIVATE });
+  } catch {
+    return unavailable("members");
+  }
+}
+
 async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
   const path = new URL(request.url).pathname;
+  // Only the read of /api/members is here; its POST is the write route's.
+  if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;
   if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {
     if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
     return signIn(path, request, deps);

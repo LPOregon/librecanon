@@ -796,10 +796,12 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven 
    based on, by hash: a rebase needs the document text at the revision's `baseSha` (§6), and `documents`
    keeps only the current text. Importing or replacing a document adds its text here; rows are never
    deleted except by a restore (§7, Portable backups). Same sensitivity as `documents.text`.
-5. **`members`**: `fingerprint TEXT PRIMARY KEY` (to become `UNIQUE` beside a new
-   `id INTEGER PRIMARY KEY AUTOINCREMENT`, #22; 64-char hex HMAC-SHA-256 of lower-cased email under
-   `env.FINGERPRINT_KEY`; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
-   §10), `admin` (`0 | 1`), `created_at`.
+5. **`members`**: `id INTEGER PRIMARY KEY AUTOINCREMENT` (the only handle the browser gets; an id is
+   never given to a later person, so a stale roster page cannot act on someone new), `fingerprint TEXT
+   NOT NULL UNIQUE` (64-char hex HMAC-SHA-256 of lower-cased email under `env.FINGERPRINT_KEY`, the key
+   `member_roles` joins on; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
+   §10), `admin` (`0 | 1`), `created_at`. A backup carries `id` like every column; a restore keeps the
+   archive's ids (a positive whole number, none twice) and a person added afterwards is still given a higher one.
 6. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
 7. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER NOT NULL UNIQUE`, `cycle`, `parent_id`,
    `proposer_fingerprint`, `proposer_name`, `status_id`, `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`
@@ -1305,7 +1307,7 @@ on write routes too. Every other `/api/*` path the Worker does not serve is `404
 
 ### Members and roles
 
-The D1 `members` table lists each person: a display `name`, a fingerprint (the primary key),
+The D1 `members` table lists each person: a numeric `id` (the browser's only handle on them), a display `name`, a unique fingerprint,
 an optional instance-wide `admin` flag; `member_roles` holds their role per set.
 
 - **No email address is ever stored in D1 or backups**, in any visibility mode. Cloudflare
@@ -1371,9 +1373,9 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   one of the plan's seats even when refused.
 
   - **`POST /api/members {action, ...}`** is the one endpoint (chair or admin; what the request alone decides is refused before anything is
-    written, and an add that loses a race after its policy step leaves an address too many). The person is named by `email` (id-addressed actions and `rename` come with the roster, below; #22), which is lower-cased, fingerprinted and dropped: no address is stored, logged or
-    returned, and fingerprints never leave the Worker. Actions: `add {email, name, set?, role?, admin?}`, `remove {email, set?}`,
-    `set-role {email, set, role}`, `set-admin {email, admin}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
+    written, and an add that loses a race after its policy step leaves an address too many). A new person is named by `email`, which is lower-cased, fingerprinted and dropped: no address is stored, logged or
+    returned, and fingerprints never leave the Worker. A person already on the roster is named by that `email` or by their roster `id` (exactly one of the two; the roster is below). Actions: `add {email, name, set?, role?, admin?}`, `remove {email|id, set?}`,
+    `set-role {email|id, set, role}`, `set-admin {email|id, admin}`, `rename {id, name}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
     `alternate`, `nonvoting` and `member`; the chair role, the admin flag, a removal from the whole instance, another set and
     another chair are the **admin's**. `add` always makes sure the address is on the policy, so repeating an add is how an address
     is put back; a person already on the list gains a role in another set (their name is kept, whatever name is sent), the same
@@ -1398,20 +1400,23 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   - An address is accepted as lower-cased text without a space, quote, bracket or control or invisible character. Whether
     Access compares non-ASCII addresses the way `toLowerCase` does is not verified. A chair's `add` shows (`signIn.added`) whether an
     address already belongs to anyone on the instance; accepted, since the chair is trusted with the roster of their set.
-- **Roster by member id (decided 2026-11-19; to build in #22; the text above describes what is
-  built today).** `members` gains `id INTEGER PRIMARY KEY AUTOINCREMENT`, so an id is never given to another
+- **Roster by member id (built in #22).** `members` has `id INTEGER PRIMARY KEY AUTOINCREMENT`, so an id is never given to another
   person and a stale roster page cannot act on someone new; the backup carries it like every
   column (§7); the fingerprint stays unique
   and stays the key `member_roles` joins on. The id is the only handle the browser gets:
   fingerprints and emails still never leave the Worker. **`GET /api/members?set=<id>`** (the chair
-  of that set, or an admin) returns `{ id, name, admin, role }` for the set's people (an admin may also list people with
-  no role in the set), served as a read like the sign-in routes, `private,
+  of that set, or an admin) returns `{ people: [{ id, name, admin, role }] }` for the set's people (an admin may also list people with
+  no role in the set, `role: null`; `400` without a valid `set`, `404` for an admin naming a set that is not there), served as a read like the sign-in routes, `private,
   no-store`, never edge-cached and never in the snapshot, refused for everyone else whatever the
   visibility (§20). `set-role`, `set-admin` and `remove` accept `id` in place of `email`, and a
   new `rename {id, name}` (`isSafeName`) joins them, all under the authority rules above. A name is
-  instance-wide, so a chair may rename only a person whose only role is in the chair's set and who
-  is not an admin; anyone else is renamed by an admin. `add` still takes the email. A removal by id cannot name the policy address, so it deletes the rows
-  and relies on the tidy step, with the same "more than half" hold; confirming a held removal is the
+  instance-wide, so a chair may rename only a person who is not an admin and whose every role is
+  `member`, `alternate` or `nonvoting` in a set the chair chairs (never a chair, not even themself, and
+  never someone who also sits in another set); anyone else is renamed by an admin. The rename is
+  re-asserted in the transaction (`403` if the chair's reach is gone, `409` if the person is) and a
+  name already held writes nothing. `add` still takes the email. A removal by id cannot name the policy address, so it deletes the rows
+  and relies on the tidy step (the removed person's entry is one of those the tables no longer hold),
+  with the same "more than half" hold (removing one of two, or the last person other than the caller, is not held); confirming a held removal is the
   admin's, and a chair is told an admin must confirm. A rename changes the
   roster and later records only; earlier records keep the name they were written with (Identity
   and attribution, below), and the rename control says so.
@@ -2629,7 +2634,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   only, `private, no-store`, and carries roster fingerprints; user-authored data may include emails. A saved copy cannot be revoked
   (§10). A restore is a privileged change of identity trust: it replaces `members`, roles and admin flags
   with the archive's, which is why it refuses an archive that leaves its caller without admin.
-- **The roster read (decided 2026-11-19; to build in #22)** is a new disclosure surface: names,
+- **The roster read (built in #22)** is a new disclosure surface: names,
   roles and admin flags of one set, to that set's chair or an admin only, by a member id that is
   not the fingerprint, uncached and outside the snapshot, closed on every visibility.
 - **Sign out clears the browser's unsaved wording (decided 2026-11-19; to build in #21).** This is

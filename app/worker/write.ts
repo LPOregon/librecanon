@@ -87,7 +87,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
-  { path: /^\/api\/members$/, keys: ["action", "email", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
+  { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
   { path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
   { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.

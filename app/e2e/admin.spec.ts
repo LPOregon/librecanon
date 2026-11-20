@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { failSnapshot, mockWrites, patch, signIn } from "./helpers";
+import { failSnapshot, mockRoster, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
 
@@ -19,15 +19,16 @@ test("nobody signed in sees only the sign-in prompt and the configuration check"
 
 test("a chair manages people for their set and sees nothing instance-wide", async ({ page }) => {
   await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockRoster(page, []);
   const sent = await mockWrites(page);
   await page.goto("/#/lpo/admin");
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
-  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["member", "alternate", "nonvoting"]);
+  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["Member", "Alternate", "Non-voting"]);
   await page.getByLabel("Email").fill("New.Person@Example.org");
-  await page.getByLabel("Name (for a new person)").fill("New Person");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("New Person");
+  await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("status")).toContainText("Added.");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/members");
@@ -36,16 +37,91 @@ test("a chair manages people for their set and sees nothing instance-wide", asyn
 
 test("an admin can also make chairs and admins, and is told when the sign-in list could not follow", async ({ page }) => {
   await signIn(page, admin);
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { failed: "add", added: false, removed: false, tidied: 0, held: 0 } } }]);
   await page.goto("/#/lpo/admin");
-  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["chair", "member", "alternate", "nonvoting"]);
+  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["Chair", "Member", "Alternate", "Non-voting"]);
   await page.getByLabel("Email").fill("a@example.org");
-  await page.getByLabel("Name (for a new person)").fill("A Person");
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByLabel("Name", { exact: true }).fill("A Person");
+  await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("status")).toContainText("could not be updated");
-  await page.getByLabel("Email").fill("b@example.org");
-  await page.getByRole("button", { name: "Make admin" }).click();
+  await page.getByRole("button", { name: "Make admin Bea Member" }).click();
   await expect.poll(() => sent.map((s) => s.body["action"])).toEqual(["add", "set-admin"]);
+  expect(sent[1]!.body).toEqual({ action: "set-admin", id: 7, admin: true });
+});
+
+test("a chair changes a role, renames and removes a person from the table without typing an email", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockRoster(page, [{ id: 3, name: "Chris Chair", role: "chair" }, { id: 7, name: "Bea Member", role: "member" }, { id: 9, name: "Ada Admin", role: "member", admin: true }]);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const table = page.getByRole("table");
+  // The role is in words, never the bare token, and says what it permits; an admin is named separately.
+  await expect(table.getByRole("row", { name: /Bea Member/ })).toContainText("Member");
+  await expect(table.getByRole("row", { name: /Bea Member/ })).toContainText("Proposes and amends wording");
+  await expect(table.getByRole("row", { name: /Ada Admin/ })).toContainText("Instance admin");
+  // A chair does not act on a chair or an admin, and the table has no raw tokens.
+  await expect(table.getByRole("button", { name: /Chris Chair/ })).toHaveCount(0);
+  await expect(table.getByRole("button", { name: /Ada Admin/ })).toHaveCount(0);
+  await expect(table).not.toContainText(/\b(nonvoting|alternate)\b/);
+  await expect(page.getByLabel("Email")).toHaveValue("");
+
+  await page.getByRole("button", { name: "Change role of Bea Member" }).click();
+  await page.getByLabel("Role for Bea Member").selectOption("alternate");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Role changed.");
+
+  await page.getByRole("button", { name: "Rename Bea Member" }).click();
+  await expect(page.getByText("Earlier records keep the name they were written with.").first()).toBeVisible();
+  await page.getByLabel("New name").fill("Beatrice Member");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Renamed.");
+
+  await page.getByRole("button", { name: "Remove Bea Member" }).click();
+  const sheet = page.getByRole("dialog", { name: "Remove Bea Member?" });
+  await expect(sheet).toContainText("takes away Bea Member's role in");
+  await expect(sheet.getByRole("button", { name: "Remove entirely" })).toHaveCount(0); // the whole-instance removal is the admin's
+  await sheet.getByRole("button", { name: "Remove from this set" }).click();
+  await expect(page.getByRole("status")).toContainText("removed from this set");
+
+  expect(sent.map((s) => s.body)).toEqual([
+    { action: "set-role", id: 7, set: "lpo", role: "alternate" },
+    { action: "rename", id: 7, name: "Beatrice Member" },
+    { action: "remove", id: 7, set: "lpo" },
+  ]);
+});
+
+test("an admin removes a person from the whole instance from the confirmation, and a held tidy is theirs to confirm", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }, { id: 8, name: "No Role", role: null }]);
+  const sent = await mockWrites(page, [{ path: "/api/members", times: 1, json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } }]);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("table").getByRole("row", { name: /No Role/ })).toContainText("No role in");
+  await expect(page.getByLabel("Confirm a large removal")).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove Bea Member" }).click();
+  await page.getByRole("dialog", { name: "Remove Bea Member?" }).getByRole("button", { name: "Remove entirely" }).click();
+  await expect(page.getByRole("status")).toContainText("5 sign-in address(es) are held");
+  await page.getByLabel("Confirm a large removal").check();
+  await page.getByRole("button", { name: "Check sign-in list" }).click();
+  await expect.poll(() => sent.map((s) => s.body)).toEqual([{ action: "remove", id: 7 }, { action: "tidy", confirm: true }]);
+});
+
+test("a chair is told an admin must confirm a held removal, and is not offered the confirmation", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
+  await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } }]);
+  await page.goto("/#/lpo/admin");
+  await page.getByRole("button", { name: "Remove Bea Member" }).click();
+  await page.getByRole("dialog", { name: "Remove Bea Member?" }).getByRole("button", { name: "Remove from this set" }).click();
+  await expect(page.getByRole("status")).toContainText("until an admin confirms");
+  await expect(page.getByLabel("Confirm a large removal")).toHaveCount(0);
+});
+
+test("the people table says so when the roster cannot be read", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await page.route(/\/api\/members\?/, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("alert")).toContainText("could not be loaded");
 });
 
 test("a refusal says why, lists the problems, and keeps what was typed", async ({ page }) => {
