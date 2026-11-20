@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { patch, proposal, signIn } from "./helpers";
+import { patch, proposal, signIn, selectSentence } from "./helpers";
 
 const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
 const editor = (page: Page) => page.locator("section[aria-label='Proposal editor']");
@@ -54,18 +54,21 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
 test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {
   await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/text");
-  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("dialog", { name: "Propose a change" })).toBeVisible();
   const para = editor(page).getByLabel("Your wording");
-  await expect(para).toHaveValue(/^One-fifth of the members of the Executive Committee/);
-  await para.fill("One-fifth of the members of the Executive Committee shall constitute a quorum. Two members may call a meeting.");
+  // The selected sentence opens with the whole paragraph it belongs to, flowing as one block.
+  await expect(para).toHaveValue(/^Regular meetings of the Executive Committee[\s\S]*One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
+  await para.fill(`${await para.inputValue()} Two members may call a meeting.`);
   await expect(editor(page).locator("ins").first()).toContainText("Two members may call a meeting.");
   await page.getByRole("dialog", { name: "Propose a change" }).getByRole("button", { name: "Cancel" }).click();
+  // Typed wording is not thrown away by a stray Cancel: it asks first.
+  await page.getByRole("button", { name: "Discard wording" }).click();
   await expect(editor(page)).toHaveCount(0);
 });
 
-test("a selection across lines keeps its line breaks", async ({ page }) => {
+test("a selection across sentences opens the whole paragraph they flow in", async ({ page }) => {
   await signIn(page, { name: "Member", roles: { lpo: "member" } });
   await page.goto("/#/lpo/text");
   await expect(page.locator(".doc .line").first()).toBeVisible();
@@ -81,14 +84,15 @@ test("a selection across lines keeps its line breaks", async ({ page }) => {
     b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
   });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(editor(page).getByLabel("Your wording")).toHaveValue(/day of the meeting\.\nOne-fifth of the members/);
+  await expect(editor(page).getByLabel("Your wording")).toHaveValue(/day of the meeting\. One-fifth of the members/);
 });
 
 test("selection does not offer a comment without a proposal", async ({ page }) => {
   await page.goto("/#/lpo/text");
-  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
-  await expect(page.getByRole("button", { name: "Sign in to propose" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
+  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
+  const menu = page.locator(".selection-menu");
+  await expect(menu.getByRole("button", { name: "Sign in to propose" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
 });
 
 test("the editor opens on the document shown, with its saved draft", async ({ page }) => {
@@ -96,12 +100,12 @@ test("the editor opens on the document shown, with its saved draft", async ({ pa
   await page.goto("/#/lp-national/text/special-rules");
   await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
   const rule = "Nominations for Party officers shall be from the floor.";
-  await page.getByText(rule, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await selectSentence(page, rule);
   await page.getByRole("button", { name: "Propose a change" }).click();
   await editor(page).getByLabel("Your wording").fill("A saved draft of Rule 8.");
   await page.keyboard.press("Escape");
   await page.reload();
-  await page.getByText(rule, { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await selectSentence(page, rule);
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(editor(page).getByLabel("Your wording")).toHaveValue("A saved draft of Rule 8.");
 });
@@ -247,7 +251,7 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
   }
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue("One-fifth");
+  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
 });
 
 test("selection in document margin notes does not offer editing", async ({ page }) => {
@@ -311,7 +315,7 @@ test("remounting Text leaves one selection menu and one action", async ({ page }
     await expect(page.locator("[popover].selection-menu")).toHaveCount(0);
   }
   await page.goto("/#/lpo/text");
-  await page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true }).click({ clickCount: 3, position: { x: 5, y: 5 } });
+  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(1);
 });

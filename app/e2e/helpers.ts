@@ -69,3 +69,16 @@ export async function failSnapshot(page: Page, times = 1) {
   let left = times;
   await page.route("**/api/snapshot", (route) => (left-- > 0 ? route.abort() : route.fallback()));
 }
+
+/** Select one rendered sentence (a `.line` span) as a reader would, and let the selection menu see it. Sentences flow inside a paragraph, so a click position is not stable. */
+export async function selectSentence(page: Page, text: string) {
+  await page.waitForFunction((t) => [...document.querySelectorAll(".doc .line")].some((l) => l.textContent!.trim() === t), text);
+  await page.evaluate((t) => {
+    const el = [...document.querySelectorAll(".doc .line")].find((l) => l.textContent!.trim() === t)!;
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+  }, text);
+}

@@ -1,0 +1,44 @@
+// What the selection popover offers for a selection (SPEC §9 Highlight to edit). The popover finds the lines; this decides the actions.
+import { commentOn } from "./commentOn";
+import { adoptedRange, changedSeeds, proposalsTouching, touchesHunk, type SelectionHit, type Seed } from "./core/edit/selection";
+import { ensureWorkerSession, mayComment, mayPropose, type Session } from "./core/session";
+import type { SetSnapshot, SnapProposal } from "./core/snapshot";
+
+export type PopoverAction = { label: string; run: () => void };
+
+export function selectionActions(o: {
+  set: SetSnapshot;
+  who: Session | null;
+  pick: SelectionHit;
+  /** The document shown when the selection does not name one. */
+  docId: string;
+  propose: (seed: Seed) => void;
+  amend: (parent: SnapProposal, seeds: Seed[]) => void;
+}): PopoverAction[] {
+  const { set, who, pick } = o;
+  const doc = pick.docId ?? o.docId;
+  // On changed text (a hunk, with the proposals that made it): Amend #x and Comment.
+  if (pick.hunks.length > 0) {
+    if (!who) return [{ label: "Sign in to amend or comment", run: () => void ensureWorkerSession() }];
+    const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
+    const out: PopoverAction[] = [];
+    if (mayPropose(who, set.id)) {
+      for (const p of owners.filter((x) => x.state === "open")) {
+        const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)));
+        out.push({ label: `Amend #${p.id}`, run: () => o.amend(p, seeds.length > 0 ? seeds : changedSeeds(set, p, doc)) });
+      }
+    }
+    if (mayComment(who, set.id)) for (const p of owners) out.push({ label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
+    return out;
+  }
+  // On adopted text: Propose a change, and Comment on #x for each open proposal whose changes overlap the selected lines.
+  const range = adoptedRange(pick);
+  if (!range) return [];
+  const sha = set.documents.find((d) => d.id === doc)?.base.sha;
+  const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
+  if (!who) return [{ label: "Sign in to propose", run: () => void ensureWorkerSession(undefined, undefined, { set: set.id, seed }) }];
+  const out: PopoverAction[] = [];
+  if (mayPropose(who, set.id)) out.push({ label: "Propose a change", run: () => o.propose(seed) });
+  if (mayComment(who, set.id)) for (const p of proposalsTouching(set, doc, range[0], range[1])) out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
+  return out;
+}

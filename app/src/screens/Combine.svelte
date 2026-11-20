@@ -6,7 +6,8 @@
   import Redline from "../Redline.svelte";
   import { fillMergedBlanks, groupHunks, type RedlineMode } from "../core/redline";
   import { closeSelection, dropWithdrawn, isWithdrawn, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
-  import { ensureWorkerSession, mayPropose, session } from "../core/session";
+  import { mayPropose, pendingResume, session } from "../core/session";
+  import { selectionActions } from "../popoverActions";
   import { navigate, snapshot } from "../core/state";
   import { hashFor } from "../core/route";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
@@ -19,11 +20,6 @@
   import Toast from "../Toast.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
-
-  const quoteDoc = (set: SetSnapshot, quote: string) => {
-    const first = quote.trim().split("\n")[0] ?? "";
-    return set.documents.find((d) => first !== "" && d.base.text.includes(first));
-  };
 
   const behindOf = (p: { behind?: { onto: string; result: "rebased" | "conflict" | "empty" } } | undefined) => p?.behind;
   const docTitle = (set: SetSnapshot, docId: string): string =>
@@ -46,8 +42,14 @@
   let mode = $state<RedlineMode>("redline");
   let notice = $state(false);
   let withdrawnNote = $state<string[]>([]);
-  let edit = $state<EditOpen | null>(null);
-  let editDocId = $state<string | undefined>(undefined);
+  let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
+  // Back from the sign-in trip with a selection: reopen the editor on it.
+  $effect(() => {
+    const r = $pendingResume;
+    if (!r?.seed || r.set !== set.id || !$session) return;
+    pendingResume.set(null);
+    if (mayPropose($session, set.id)) edit = { passages: [r.seed] };
+  });
   let sheetOpen = $state(false);
   let railQuery = $state("");
   let current = $state(-1); // index of the change the reader is at; -1 before the first
@@ -570,16 +572,9 @@
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
   <RecoveryBar />
-  <EditPopover enabled={!$session || mayPropose($session, set.id)} signedIn={!!$session} onPropose={(quote, docId) => { if (!$session) { void ensureWorkerSession(); return; } editDocId = docId ?? quoteDoc(set, quote)?.id ?? set.documents[0]!.id; edit = { quote }; }} />
+  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: (parent, passages) => { edit = { parent, passages }; } })} />
   {#if edit}
-    {@const first = set.documents.find((d) => d.id === editDocId) ?? set.documents[0]!}
-    <Editor
-      {set}
-      docId={first.id}
-      baseText={first.base.text}
-      open={edit}
-      onClose={() => { edit = null; }}
-    />
+    <Editor {set} parent={edit.parent} open={edit} onClose={() => { edit = null; }} />
   {/if}
   <h1 class="visually-hidden">Combined text</h1>
 

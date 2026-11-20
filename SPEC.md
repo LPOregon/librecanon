@@ -1116,6 +1116,12 @@ The member/chair role gate and normal validation apply in either entry path. **S
 returns to proposal creation for the same set after sign-in, subject to the person's permissions.
 Highlight-to-edit remains a shortcut, not the only way to discover drafting. This adds no second
 editor, editing format or permanent route.
+Built (#9): the chooser lists a document's headings and offers **Change this section** (the section's own wording)
+or **Add a new section after it**; **Add another change** reuses it inside the editor. A selection made while signed out
+is stashed with the route under `librecanon/return` in `sessionStorage` (JSON `{ hash, resume }`) and reopens the editor on
+return. Cancel, Close and Escape on typed wording ask first and then delete the browser's draft, unless a save's result is
+unknown, when the draft is kept. Edit and Amend open on every changed passage of every document the proposal changes,
+each removable, so there is no separate document picker.
 
 **The editor asks for wording, never for file syntax** (decided 2026-11-19; #9). A new section
 is entered as a **Section heading** and **Section wording**; the editor writes the heading line.

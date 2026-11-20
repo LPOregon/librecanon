@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { textBlocks, tocOf, touchedHeadings } from "./outline";
+import { blocksOf, paragraphAt, textBlocks, tocOf, touchedHeadings } from "./outline";
 
 const DOC = [
   "---",
@@ -30,21 +30,34 @@ describe("textBlocks", () => {
   it("skips front matter and the title, groups lines into paragraphs, keeps each source line", () => {
     expect(textBlocks(DOC)).toEqual([
       { kind: "heading", level: 2, text: "Article I – Name", line: 6 },
-      { kind: "para", lines: ["The name is X."] },
+      { kind: "para", start: 8, lines: ["The name is X."] },
       { kind: "heading", level: 2, text: "Article II – Members", line: 10 },
       { kind: "heading", level: 3, text: "Sec. 1. Classes", line: 12 },
-      { kind: "para", lines: ["There are two classes.", "Each has dues."] },
-      { kind: "para", lines: ["Second paragraph."] },
+      { kind: "para", start: 14, lines: ["There are two classes.", "Each has dues."] },
+      { kind: "para", start: 17, lines: ["Second paragraph."] },
       { kind: "heading", level: 3, text: "Sec. 2. Eligibility", line: 19 },
-      { kind: "para", lines: ["#### Not a heading"] },
+      { kind: "para", start: 21, lines: ["#### Not a heading"] },
     ]);
   });
   it("a heading ends a paragraph even without a blank line", () => {
     expect(textBlocks(["One.", "## A", "Two."])).toEqual([
-      { kind: "para", lines: ["One."] },
+      { kind: "para", start: 0, lines: ["One."] },
       { kind: "heading", level: 2, text: "A", line: 1 },
-      { kind: "para", lines: ["Two."] },
+      { kind: "para", start: 2, lines: ["Two."] },
     ]);
+  });
+  it("a list item starts a paragraph, and the sentences the importer split off a long item stay with it", () => {
+    expect(blocksOf(["(a) First sentence.", "Second sentence.", "", "(b) Next.", "1. Numbered."], 0, 5)).toEqual([
+      { kind: "para", start: 0, lines: ["(a) First sentence.", "Second sentence."] },
+      { kind: "para", start: 3, lines: ["(b) Next."] },
+      { kind: "para", start: 4, lines: ["1. Numbered."] },
+    ]);
+  });
+  it("paragraphAt finds the whole paragraph from any of its lines, and nothing for a blank or a heading", () => {
+    expect(paragraphAt(DOC, 15)).toEqual([14, 16]);
+    expect(paragraphAt(DOC, 14)).toEqual([14, 16]);
+    expect(paragraphAt(DOC, 16)).toBeNull();
+    expect(paragraphAt(DOC, 12)).toBeNull();
   });
 });
 

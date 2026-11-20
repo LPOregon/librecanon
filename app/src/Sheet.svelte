@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
-  let { open = $bindable(false), title, children, footer, wide = false }: { open?: boolean; title: string; children: Snippet; footer?: Snippet; wide?: boolean } = $props();
+  let { open = $bindable(false), title, children, footer, wide = false, beforeClose }: { open?: boolean; title: string; children: Snippet; footer?: Snippet; wide?: boolean; /** Asked before Escape or Close dismisses the sheet; false keeps it open. */ beforeClose?: () => boolean } = $props();
 
   const uid = $props.id();
   let dlg: HTMLDialogElement | undefined = $state();
@@ -15,10 +15,10 @@
   });
 </script>
 
-<dialog class:is-wide={wide} class="sheet" bind:this={dlg} aria-labelledby={`${uid}-title`} onclose={() => (open = false)}>
+<dialog class:is-wide={wide} class="sheet" bind:this={dlg} aria-labelledby={`${uid}-title`} oncancel={(e) => { if (beforeClose && !beforeClose()) e.preventDefault(); }} onclose={() => (open = false)}>
   <header>
     <h2 id={`${uid}-title`}>{title}</h2>
-    <button type="button" class="btn is-plain is-icon" aria-label="Close" onclick={() => (open = false)}>
+    <button type="button" class="btn is-plain is-icon" aria-label="Close" onclick={() => { if (!beforeClose || beforeClose()) open = false; }}>
       <Icon name="close" />
     </button>
   </header>

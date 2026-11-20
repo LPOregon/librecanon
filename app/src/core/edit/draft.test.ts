@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../hash";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { applyEdits, baseTextFor, blockingParent, buildFileText, editChanges, effectiveText, newChanges, ownParent, quoteTag, rejectNoOp, thirdDegreeWarning } from "./draft";
+import { applyEdits, baseTextFor, blockingParent, buildFileText, editChanges, effectiveText, newChanges, ownParent, thirdDegreeWarning, draftKey, workingText } from "./draft";
 
 const BYLAWS = "# One\nAlpha.\nBeta.\nGamma.\n";
 const RULES = "# Rules\nRule one.\nRule two.\n";
@@ -40,22 +40,28 @@ describe("changes sent to the Worker", () => {
   const parent = prop("A", { bylaws: [[1, 2, ["Alpha 2."]]], rules: [[2, 3, ["Rule two b."]]] });
   const s = set([parent]);
   it("an edit re-sends every document the proposal touches, each with the hash of the text it was written on", async () => {
-    const changes = await editChanges(s, parent, { doc: "bylaws", text: "# One\nAlpha 3.\nBeta.\nGamma.\n" });
+    const changes = await editChanges(s, parent, [{ doc: "bylaws", text: "# One\nAlpha 3.\nBeta.\nGamma.\n" }]);
     expect(changes).toEqual([
       { doc: "bylaws", baseSha: await sha256Hex(BYLAWS), text: "# One\nAlpha 3.\nBeta.\nGamma.\n" },
       { doc: "rules", baseSha: await sha256Hex(RULES), text: "# Rules\nRule one.\nRule two b.\n" },
     ]);
   });
+  it("a new change carries every edited document, atomically, each on its own base", async () => {
+    const both = await newChanges(s, undefined, [{ doc: "bylaws", text: "B\n" }, { doc: "rules", text: "R\n" }]);
+    expect(both).toEqual([{ doc: "bylaws", baseSha: await sha256Hex(BYLAWS), text: "B\n" }, { doc: "rules", baseSha: await sha256Hex(RULES), text: "R\n" }]);
+  });
+  it("an edit of two documents at once replaces both and keeps nothing stale", async () => {
+    const changes = await editChanges(s, parent, [{ doc: "bylaws", text: "B\n" }, { doc: "rules", text: "R\n" }]);
+    expect(changes.map((c) => [c.doc, c.text])).toEqual([["bylaws", "B\n"], ["rules", "R\n"]]);
+  });
   it("a new change carries only the edited document, written on the adopted text or on the parent's", async () => {
-    expect(await newChanges(s, undefined, { doc: "rules", text: "T\n" })).toEqual([{ doc: "rules", baseSha: await sha256Hex(RULES), text: "T\n" }]);
-    expect(await newChanges(s, parent, { doc: "bylaws", text: "T\n" })).toEqual([{ doc: "bylaws", baseSha: await sha256Hex(effectiveText(s, parent, "bylaws")), text: "T\n" }]);
+    expect(await newChanges(s, undefined, [{ doc: "rules", text: "T\n" }])).toEqual([{ doc: "rules", baseSha: await sha256Hex(RULES), text: "T\n" }]);
+    expect(await newChanges(s, parent, [{ doc: "bylaws", text: "T\n" }])).toEqual([{ doc: "bylaws", baseSha: await sha256Hex(effectiveText(s, parent, "bylaws")), text: "T\n" }]);
   });
 });
 
 describe("small checks", () => {
-  it("rejects a no-op and keeps the trailing newline", () => {
-    expect(() => rejectNoOp(["a"], ["a"])).toThrow(/unchanged/);
-    expect(() => rejectNoOp(["a"], ["b"])).not.toThrow();
+  it("keeps the trailing newline", () => {
     expect(buildFileText("x\n", ["a", "b"])).toBe("a\nb\n");
     expect(buildFileText("x", ["a", "b"])).toBe("a\nb");
   });
@@ -69,11 +75,11 @@ describe("an amendment's edit", () => {
   const child = prop("A.a1", { bylaws: [[1, 2, ["Alpha 2."]], [3, 4, ["Gamma 2."]]], rules: [[2, 3, ["Rule two b."]]] }, "A");
   const s = set([parent, child]);
   it("re-sends only the documents it changes itself, not the ones it inherits from its parent", async () => {
-    const changes = await editChanges(s, child, { doc: "bylaws", text: "# One\nAlpha 2.\nBeta.\nGamma 3.\n" });
+    const changes = await editChanges(s, child, [{ doc: "bylaws", text: "# One\nAlpha 2.\nBeta.\nGamma 3.\n" }]);
     expect(changes.map((c) => c.doc)).toEqual(["bylaws"]);
   });
   it("still sends the edited document even when it is one the parent also changes", async () => {
-    const changes = await editChanges(s, child, { doc: "rules", text: "# Rules\nRule one.\nRule two c.\n" });
+    const changes = await editChanges(s, child, [{ doc: "rules", text: "# Rules\nRule one.\nRule two c.\n" }]);
     expect(changes.map((c) => c.doc).sort()).toEqual(["bylaws", "rules"]);
   });
 });
@@ -90,10 +96,23 @@ describe("a parent that is behind", () => {
   });
 });
 
-describe("quoteTag", () => {
-  it("differs per passage and repeats for the same one", () => {
-    expect(quoteTag("One.")).toBe(quoteTag("One."));
-    expect(quoteTag("One.")).not.toBe(quoteTag("Two."));
-    expect(quoteTag("")).toBe(quoteTag(""));
+describe("draftKey", () => {
+  const k = { set: "lpo", doc: "bylaws", target: "adopted", mode: "new" as const, start: 3, end: 4, baseSha: "abc" };
+  it("differs per passage and per text it was written on, and repeats for the same one", () => {
+    expect(draftKey(k)).toBe("librecanon/draft/lpo/bylaws/adopted/new/3-4/abc");
+    expect(draftKey({ ...k })).toBe(draftKey(k));
+    expect(draftKey({ ...k, start: 5, end: 6 })).not.toBe(draftKey(k));
+    expect(draftKey({ ...k, baseSha: "abd" })).not.toBe(draftKey(k));
+    expect(draftKey({ ...k, mode: "amend" })).not.toBe(draftKey(k));
+  });
+});
+
+describe("workingText", () => {
+  const a = prop("A", { bylaws: [[1, 2, ["Alpha 2."]]] });
+  const s = set([a]);
+  it("is the adopted text, the amended proposal's text, or the edited proposal's own", () => {
+    expect(workingText(s, undefined, undefined, "bylaws")).toBe(BYLAWS);
+    expect(workingText(s, a, undefined, "bylaws")).toBe("# One\nAlpha 2.\nBeta.\nGamma.\n");
+    expect(workingText(s, undefined, a, "bylaws")).toBe("# One\nAlpha 2.\nBeta.\nGamma.\n");
   });
 });

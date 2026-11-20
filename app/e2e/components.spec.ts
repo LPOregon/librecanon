@@ -123,14 +123,14 @@ test("older data formats on the current engine ask for a migration, not a reload
 });
 
 test("the Access return trip restores where the person was", async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("librecanon/return", "#/lpo/p/1"));
+  await page.addInitScript(() => sessionStorage.setItem("librecanon/return", JSON.stringify({ hash: "#/lpo/p/1" })));
   await page.goto("/");
   await expect(page).toHaveURL(/#\/lpo\/p\/1$/);
   expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBeNull();
 });
 
 test("the Access return trip never overwrites a fragment that survived", async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem("librecanon/return", "#/lpo/p/1"));
+  await page.addInitScript(() => sessionStorage.setItem("librecanon/return", JSON.stringify({ hash: "#/lpo/p/1" })));
   await page.goto("/#/lpo/text");
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page).toHaveURL(/#\/lpo\/text$/);

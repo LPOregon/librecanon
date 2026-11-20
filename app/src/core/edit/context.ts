@@ -3,15 +3,14 @@ import { bodyStart } from "../redline";
 export type PreviewScope = "section" | "article" | "document";
 export type PreviewContext = { section: Array<[number, number]>; article: Array<[number, number]>; document: Array<[number, number]>; initial: PreviewScope; focusLine: number; uncertain: boolean };
 
-export function editorPreviewContext(base: string[], quote: string, range: [number, number]): PreviewContext {
+/** What to show around a change at source lines `range`: its section, its article, or the document when the headings cannot place it. */
+export function editorPreviewContext(base: string[], range: readonly [number, number]): PreviewContext {
   const start = bodyStart(base);
   const document: Array<[number, number]> = [[start, base.length]];
   const focusLine = Math.max(start, Math.min(range[0], base.length));
-  const first = quote.trim().split("\n")[0]!;
-  const matches = first ? base.filter((line) => line.includes(first)).length : 0;
   const articles = base.flatMap((line, i) => i >= start && line.startsWith("## ") ? [i] : []);
   const sections = base.flatMap((line, i) => i >= start && line.startsWith("### ") ? [i] : []);
-  const uncertain = matches !== 1 || !articles.length || !sections.length || !articles.some((i) => i <= range[0]) || !sections.some((i) => i <= range[0] && i > (articles.filter((a) => a <= range[0]).at(-1) ?? -1));
+  const uncertain = !articles.length || !sections.length || !articles.some((i) => i <= range[0]) || !sections.some((i) => i <= range[0] && i > (articles.filter((a) => a <= range[0]).at(-1) ?? -1));
   if (uncertain) return { section: document, article: document, document, initial: "document", focusLine, uncertain };
   const touched = (a: number, b: number) => range[0] === range[1] ? a <= range[0] && range[0] <= b : a < range[1] && b > range[0];
   const merge = (ranges: Array<[number, number]>): Array<[number, number]> => {

@@ -40,25 +40,25 @@ export function baseTextFor(set: SetSnapshot, p: SnapProposal, doc: string): str
 /** The text a new change under `parent` (or on the adopted text, with no parent) is written on. */
 export const newBaseText = (set: SetSnapshot, parent: SnapProposal | undefined, doc: string): string => (parent ? effectiveText(set, parent, doc) : (adoptedOf(set, doc)?.text ?? ""));
 
+/** The text the editor works on: the edited proposal's own text, else the amended proposal's, else the adopted text. */
+export const workingText = (set: SetSnapshot, parent: SnapProposal | undefined, proposal: SnapProposal | undefined, doc: string): string =>
+  proposal ? effectiveText(set, proposal, doc) : newBaseText(set, parent, doc);
+
 /**
  * The `changes` of an edit: every document the proposal itself changes, each with the hash of the text it was written on. `edited`
- * replaces one document's text; the others are re-sent as they are, because an edit replaces the whole revision. A document an
+ * replaces those documents' texts; the others are re-sent as they are, because an edit replaces the whole revision. A document an
  * amendment only inherits from its parent (its edits carry the parent's changes, SPEC §6) is not re-sent: it would make the
  * amendment change a document it never touched, and behind whenever the parent later changed it.
  */
-export async function editChanges(set: SetSnapshot, p: SnapProposal, edited: { doc: string; text: string }): Promise<DraftChange[]> {
-  const docs = [...new Set([...Object.keys(p.edits), edited.doc])].filter((d) => d === edited.doc || (p.edits[d] ?? []).length > 0 && effectiveText(set, p, d) !== baseTextFor(set, p, d));
-  return Promise.all(docs.map(async (doc) => ({ doc, baseSha: await sha256Hex(baseTextFor(set, p, doc)), text: doc === edited.doc ? edited.text : effectiveText(set, p, doc) })));
+export async function editChanges(set: SetSnapshot, p: SnapProposal, edited: ReadonlyArray<{ doc: string; text: string }>): Promise<DraftChange[]> {
+  const mine = new Map(edited.map((e) => [e.doc, e.text]));
+  const docs = [...new Set([...Object.keys(p.edits), ...mine.keys()])].filter((d) => mine.has(d) || ((p.edits[d] ?? []).length > 0 && effectiveText(set, p, d) !== baseTextFor(set, p, d)));
+  return Promise.all(docs.map(async (doc) => ({ doc, baseSha: await sha256Hex(baseTextFor(set, p, doc)), text: mine.get(doc) ?? effectiveText(set, p, doc) })));
 }
 
-/** The `changes` of a new proposal or amendment: the one edited document, with the hash of the text it was written on. */
-export async function newChanges(set: SetSnapshot, parent: SnapProposal | undefined, edited: { doc: string; text: string }): Promise<DraftChange[]> {
-  return [{ doc: edited.doc, baseSha: await sha256Hex(newBaseText(set, parent, edited.doc)), text: edited.text }];
-}
-
-/** Throw when the edit changed nothing. */
-export function rejectNoOp(before: string[], after: string[]): void {
-  if (before.length === after.length && before.every((l, i) => l === after[i])) throw new Error("No-op: the text is unchanged.");
+/** The `changes` of a new proposal or amendment: every edited document, each with the hash of the text it was written on. */
+export async function newChanges(set: SetSnapshot, parent: SnapProposal | undefined, edited: ReadonlyArray<{ doc: string; text: string }>): Promise<DraftChange[]> {
+  return Promise.all(edited.map(async (e) => ({ doc: e.doc, baseSha: await sha256Hex(newBaseText(set, parent, e.doc)), text: e.text })));
 }
 
 /** Rebuild the document text from edited lines, keeping the source's trailing newline. */
@@ -74,9 +74,6 @@ export function blockingParent(set: SetSnapshot, under: SnapProposal | undefined
 }
 export const ownParent = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined => (p.parentId === undefined ? undefined : set.proposals.find((q) => q.id === p.parentId));
 
-/** A short stable tag of a quoted passage, so a saved draft belongs to the passage it was written for. */
-export function quoteTag(quote: string): string {
-  let h = 5381;
-  for (let i = 0; i < quote.length; i++) h = ((h * 33) ^ quote.charCodeAt(i)) >>> 0;
-  return h.toString(36);
-}
+/** Where one passage's unsent wording is kept: per set, document, thing edited, mode, line range and the text it was written on (SPEC §20). */
+export const draftKey = (k: { set: string; doc: string; target: string; mode: "new" | "amend" | "edit"; start: number; end: number; baseSha: string }): string =>
+  `librecanon/draft/${k.set}/${k.doc}/${k.target}/${k.mode}/${k.start}-${k.end}/${k.baseSha}`;

@@ -14,7 +14,7 @@
   import { hashFor } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
-  import { ensureWorkerSession, forgetLegacyTokens, loadSession, session } from "./core/session";
+  import { ensureWorkerSession, forgetLegacyTokens, loadSession, pendingResume, session, takeReturn } from "./core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
@@ -89,13 +89,12 @@
     void init().then(() => {
       void loadSession();
       // An Access sign-in trip may drop the fragment: restore where it left off.
-      try {
-        const ret = sessionStorage.getItem("librecanon/return");
-        if (ret && (!window.location.hash || window.location.hash === "#/")) {
-          sessionStorage.removeItem("librecanon/return");
-          window.location.hash = ret;
-        }
-      } catch { /* no return trip pending */ }
+      const ret = takeReturn();
+      if (ret) {
+        // A selection stashed before the trip reopens the editor on the screen that shows that text.
+        if (ret.resume) pendingResume.set(ret.resume);
+        if (!window.location.hash || window.location.hash === "#/") window.location.hash = ret.hash;
+      }
     }).catch(() => {
       failed = true;
     });

@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from "vitest";
-import { ensureWorkerSession, forgetLegacyTokens, loadSession, mayPropose, session, whoami } from "./session";
+import { afterEach, expect, it, vi } from "vitest";
+import { ensureWorkerSession, forgetLegacyTokens, loadSession, mayComment, mayPropose, pendingResume, session, takeReturn, whoami } from "./session";
 
 afterEach(() => session.set(null));
 
@@ -73,4 +73,44 @@ it("forgets every remembered personal token and keeps the person's drafts and ot
   forgetLegacyTokens(store);
   expect([...data.keys()]).toEqual(["librecanon/draft/lpo/bylaws/new-x", "librecanon/theme"]);
   expect(() => forgetLegacyTokens(undefined)).not.toThrow();
+});
+
+it("a selection survives the Access trip: stashed with the route, read back once, and cleared by being read", async () => {
+  session.set(null);
+  const kept = new Map<string, string>();
+  const store = { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => void kept.delete(k), setItem: (k: string, v: string) => void kept.set(k, v) };
+  vi.stubGlobal("sessionStorage", store);
+  vi.stubGlobal("window", { location: { hash: "#/lpo/text/bylaws" } });
+  const resume = { set: "lpo", seed: { docId: "bylaws", start: 3, end: 5, baseSha: "abc" } };
+  await ensureWorkerSession((async () => new Response("{}", { status: 401 })) as typeof fetch, () => {}, resume);
+  vi.unstubAllGlobals();
+  expect(takeReturn(store)).toEqual({ hash: "#/lpo/text/bylaws", resume });
+  expect(takeReturn(store)).toBeNull();
+});
+
+it("a stash that is not ours is ignored, not trusted", () => {
+  const store = (raw: string) => ({ getItem: () => raw, removeItem: () => {} });
+  expect(takeReturn(store("#/lpo/p/1"))).toBeNull();
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: 1 } } })))).toEqual({ hash: "#/x" });
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo" } })))).toEqual({ hash: "#/x", resume: { set: "lpo" } });
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: -1, end: 2 } } })))).toEqual({ hash: "#/x" });
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 3, end: 2 } } })))).toEqual({ hash: "#/x" });
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 1, end: 2, baseSha: 5 } } })))).toEqual({ hash: "#/x" });
+});
+
+it("already signed in at Access: the selection is handed on in place", async () => {
+  session.set(null);
+  pendingResume.set(null);
+  const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "a@example.org" })) : new Response(JSON.stringify({ name: "A", admin: false, roles: { lpo: "member" } })))) as typeof fetch;
+  const resume = { set: "lpo", seed: { docId: "bylaws", start: 1, end: 2 } };
+  await ensureWorkerSession(fetchImpl, () => {}, resume);
+  expect(pendingResume.get()).toEqual(resume);
+  pendingResume.set(null);
+});
+
+it("any role in the set may comment, only member or chair may propose", () => {
+  const who = (role: string) => ({ name: "A", admin: false, roles: { lpo: role } });
+  expect(["chair", "member", "alternate", "nonvoting"].map((r) => mayComment(who(r), "lpo"))).toEqual([true, true, true, true]);
+  expect(mayComment(who("chair"), "other")).toBe(false);
+  expect(mayComment(null, "lpo")).toBe(false);
 });

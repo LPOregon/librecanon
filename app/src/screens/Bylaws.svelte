@@ -5,7 +5,9 @@
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
-  import { ensureWorkerSession, mayPropose, session } from "../core/session";
+  import { mayPropose, pendingResume, session } from "../core/session";
+  import { selectionActions } from "../popoverActions";
+  import NewProposal from "./NewProposal.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
   import Seg from "../Seg.svelte";
@@ -14,6 +16,13 @@
   let { set, doc }: { set: SetSnapshot; doc?: string } = $props();
 
   let edit = $state<EditOpen | null>(null);
+  // Back from the sign-in trip with a selection: reopen the editor on it.
+  $effect(() => {
+    const r = $pendingResume;
+    if (!r?.seed || r.set !== set.id || !$session) return;
+    pendingResume.set(null);
+    if (mayPropose($session, set.id)) edit = { passages: [r.seed] };
+  });
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;
@@ -30,13 +39,15 @@
   const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
   const statusLine = $derived.by(() => {
     const n = openEdits.length;
-    if (n === 0) return "No open proposals change this document.";
+    // A quiet reminder for proposers that selecting text is how a change starts.
+    const hint = mayPropose($session, set.id) ? " Select text to propose a change." : "";
+    if (n === 0) return `No open proposals change this document.${hint}`;
     const status = statusOf(mergeEdits(base, openEdits));
     const lead = n === 1 ? "1 open proposal changes this document." : `${n} open proposals change this document.`;
-    if (n === 1) return lead;
-    if (status === "conflict") return `${lead} Some of them change the same text.`;
-    if (status === "clean-ordered") return `${lead} They combine in automatic order.`;
-    return `${lead} They combine cleanly.`;
+    if (n === 1) return `${lead}${hint}`;
+    if (status === "conflict") return `${lead} Some of them change the same text.${hint}`;
+    if (status === "clean-ordered") return `${lead} They combine in automatic order.${hint}`;
+    return `${lead} They combine cleanly.${hint}`;
   });
   const showDoc = (id: string) => {
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id });
@@ -145,9 +156,9 @@
 
 <main>
   <RecoveryBar />
-  <EditPopover enabled={!$session || mayPropose($session, set.id)} signedIn={!!$session} onPropose={(quote) => { if ($session) edit = { quote }; else void ensureWorkerSession(); }} />
+  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {} })} />
   {#if edit}
-    <Editor {set} docId={cur.id} baseText={cur.base.text} open={edit} onClose={() => { edit = null; }} />
+    <Editor {set} open={edit} onClose={() => { edit = null; }} />
   {/if}
   <div class="workspace">
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
@@ -165,8 +176,9 @@
         <p class="label">Adopted text</p>
         <h1>{titleOf(cur.id)}</h1>
         <p class="meta">{statusLine}</p>
+        <div class="new-proposal"><NewProposal {set} docId={cur.id} /></div>
       </div>
-      <article class="doc">
+      <article class="doc" data-doc-id={cur.id}>
         {#each blocks as b, i (i)}
           {#if b.kind === "heading"}
             <div class="sec-head">
@@ -179,7 +191,7 @@
               {/if}
             </div>
           {:else}
-            <p>{#each b.lines as l, k (k)}<span class="line">{l}</span>{/each}</p>
+            <p data-para={`${b.start}-${b.start + b.lines.length}`}>{#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}</p>
           {/if}
         {/each}
       </article>

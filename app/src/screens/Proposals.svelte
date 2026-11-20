@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NewProposal from "./NewProposal.svelte";
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
   import { hashFor } from "../core/route";
@@ -221,6 +222,7 @@
       {/each}
     </select>
     <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : noPackage}>Select package{#if !hasPackage}<span class="visually-hidden">: {noPackage}</span>{/if}</button>
+    <NewProposal {set} />
   </div>
 
   {#if shown.length === 0}

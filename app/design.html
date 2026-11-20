@@ -378,12 +378,12 @@
                 <h3>Sec. 1. Annual convention</h3>
                 <p class="note"><span class="label">Proposals</span><a class="id" href="#proposal" title="Allow remote attendance at the annual convention">#2</a></p>
               </div>
-              <p><span class="line">The Party shall hold a convention in each calendar year.</span><span class="line">The time and place shall be set by the State Committee.</span></p>
+              <p><span class="line" data-line="0">The Party shall hold a convention in each calendar year.</span> <span class="line" data-line="1">The time and place shall be set by the State Committee.</span></p>
               <div class="sec-head">
                 <h3>Sec. 2. Special conventions</h3>
                 <p class="note"><span class="label">Proposals</span><a class="id" href="#proposal">#4</a><a class="id" href="#proposal">#4.2</a><a class="id" href="#proposal">#7</a></p>
               </div>
-              <p><span class="line">A special convention may be called by the State Committee.</span><span class="line">A quorum is twenty members.</span></p>
+              <p><span class="line" data-line="3">A special convention may be called by the State Committee.</span> <span class="line" data-line="4">A quorum is twenty members.</span></p>
             </article>
           </div>
         </div>
@@ -486,11 +486,23 @@
           <header><h2>Propose a change</h2><button class="btn is-plain is-icon" aria-label="Close" onclick="this.closest('dialog').close()">×</button></header>
           <div class="body"><section class="editor" aria-label="Proposal editor">
             <p class="editor-context">Example bylaws</p>
-            <p>Missing required: <a href="#">Reason</a></p>
-            <blockquote class="editor-quote">The committee meets each month.</blockquote>
-            <div class="editor-grid"><label class="field">Your wording<textarea class="is-rule" rows="4">The committee meets each month.</textarea></label><div class="editor-preview"><span class="label">Preview of change</span><div class="editor-scope"><button class="btn is-plain" type="button" aria-pressed="true">Show affected section</button><button class="btn is-plain" type="button">Show full article</button><button class="btn is-plain" type="button">Show full document</button></div><div class="editor-preview-pane"><p class="editor-preview-notice">No changes yet.</p><div class="doc"><h2>Article V. Meetings</h2><h3>Section 1. Schedule</h3><p>The committee meets each month.</p></div></div></div></div>
-            <div class="editor-actions"><button class="btn">Add a new section after this one</button><button class="btn">Insert blank</button></div>
-            <label class="field">Title<input></label><label class="field">Id<input placeholder="4.2"></label><label class="field">Reason<textarea rows="3"></textarea><span class="help">Required for a complete proposal.</span></label>
+            <div class="editor-passage" role="group" aria-label="Change">
+              <blockquote class="editor-quote">The committee meets each month.</blockquote>
+              <label class="field">Your wording<textarea class="is-rule" rows="4">The committee meets each month.</textarea></label>
+            </div>
+            <div class="editor-actions"><button class="btn">Add another change</button><button class="btn">Make a blank</button></div>
+            <div class="editor-card" role="group" aria-label="Add another change">
+              <div class="chooser">
+                <label class="field">Document<select aria-label="Document"><option>Example bylaws</option></select></label>
+                <label class="field">Section<select aria-label="Section"><option>Start of the document</option><option>Article V. Meetings</option><option>End of the document</option></select></label>
+                <div class="editor-actions"><button class="btn">Change this section</button><button class="btn">Add a new section after it</button><button class="btn is-plain">Cancel</button></div>
+              </div>
+            </div>
+            <div class="editor-preview"><span class="label">Preview of change</span><div class="editor-scope"><button class="btn is-plain" type="button" aria-pressed="true">Show affected section</button><button class="btn is-plain" type="button">Show full article</button><button class="btn is-plain" type="button">Show full document</button></div><div class="editor-preview-pane"><p class="editor-preview-notice">No changes yet.</p><div class="doc"><h2>Article V. Meetings</h2><h3>Section 1. Schedule</h3><p data-para="3-4"><span class="line" data-line="3">The committee meets each month.</span></p></div></div></div>
+            <label class="field">Title<input></label>
+            <label class="field">Reason <span class="help" aria-hidden="true">required</span><textarea rows="3"></textarea></label>
+            <details><summary>Rationale for the cost</summary><label class="field">Rationale for the cost<textarea rows="3"></textarea></label></details>
+            <details><summary>Blanks</summary><p class="help">A blank lets the convention choose a value. Use Make a blank in the wording.</p></details>
           </section></div>
           <footer><div class="editor-footer"><p>Comments and proposals are part of the permanent record.</p><div class="editor-actions"><button class="btn is-plain" onclick="this.closest('dialog').close()">Cancel</button><button class="btn is-primary">Propose</button></div></div></footer>
         </dialog>

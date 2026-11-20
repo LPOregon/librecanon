@@ -9,7 +9,7 @@ for (const view of ["Redline", "Changes only"]) {
     await patch(page, (json) => {
       const range = proposal(json, "4.0").edits.bylaws[0].slice(0, 2);
       baseWording = lpo(json).documents.find((d: { id: string }) => d.id === "bylaws")
-        .base.text.split("\n").slice(...range).join("\n");
+        .base.text.split("\n").slice(...range).join(" ");
       proposal(json, "4.0").edits.bylaws = [[...range, [
         "## Attendance eligibility", "", "### Registered members",
         "Attendance requires [[X]] registered members.",

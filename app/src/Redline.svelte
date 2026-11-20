@@ -14,6 +14,7 @@
     type RedlineMode,
   } from "./core/redline";
   import type { Segment } from "./core/merge/merge";
+  import { blocksOf, textBlocks, type TextBlock } from "./core/outline";
   import Icon from "./Icon.svelte";
 
   let {
@@ -64,12 +65,12 @@
   const namesIn = (lines: string[]): string[] =>
     lines.flatMap((l) => lineParts(l).flatMap((p) => ("blank" in p ? [p.blank] : [])));
 
-  /** Base lines to print: none of the front matter, no `# ` title (the screen prints the title itself). */
+  /** Base lines to print start here: none of the front matter, and `blocksOf` drops the `# ` title (the screen prints it itself). */
   const body = $derived(bodyStart(base));
-  const shown = (start: number, end: number): string[] =>
-    base.slice(Math.max(start, body), end).filter((l) => !l.startsWith("# "));
-
   const isBlankRun = (start: number, end: number): boolean => base.slice(start, end).every((l) => l.trim() === "");
+
+  /** Every base line of a paragraph to that whole paragraph's `[start, end)`: a base run drawn between two hunks may hold only part of it. */
+  const paraOf = $derived(new Map(textBlocks(base).flatMap((b) => (b.kind === "para" ? b.lines.map((_, k): [number, [number, number]] => [b.start + k, [b.start, b.start + b.lines.length]]) : []))));
 
   const gapLabel = (start: number, end: number): string => {
     const n = base.slice(start, end).filter((l) => headingOf(l)).length;
@@ -134,15 +135,23 @@
   {/each}
 {/snippet}
 
-{#snippet baseLine(l: string, conflict = false, focus = false, owners: string[] = [])}
-  {@const h = headingOf(l)}
-  {#if h?.level === 2}
-    <h2 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text), owners)}</h2>
-  {:else if h?.level === 3}
-    <h3 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(h.text), owners)}</h3>
-  {:else if l.trim() !== "" || conflict}
-    <p class:text={conflict} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(l), owners)}</p>
-  {/if}
+{#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[])}
+  {#if b.level === 2}<h2 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text), owners)}</h2>
+  {:else}<h3 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text), owners)}</h3>{/if}
+{/snippet}
+
+<!-- Consecutive sentence lines flow as one <p>, each sentence its own span; a base line carries its 0-based source line (SPEC §4, §9). -->
+{#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, conflict = false, focusLine: number | undefined = undefined)}
+  {#each blocksOf(lines, from, to) as b, i (i)}
+    {#if b.kind === "heading"}
+      {@render heading(b, focusLine === b.line, owners)}
+    {:else}
+      {@const whole = source ? paraOf.get(b.start) : undefined}
+      <p class:text={conflict} data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>
+        {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={source ? b.start + k : undefined}>{@render marks(lineParts(l), owners)}</span>{/each}
+      </p>
+    {/if}
+  {/each}
 {/snippet}
 
 {#snippet blankChip(id: string, name: string)}
@@ -200,14 +209,12 @@
 {/snippet}
 
 {#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>)}
-  <div class="conflict">
+  <div class="conflict" data-owners={s.sides.map((side) => side.id).join(" ")}>
     <div class="heading"><Icon name="conflict" />These proposals change the same text</div>
     {#each s.sides as side (side.id)}
       <div class="version">
         {#if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
-        {#each side.lines as l, k (k)}
-          {@render baseLine(l, true, false, [side.id])}
-        {/each}
+        {@render flow(side.lines, 0, side.lines.length, [side.id], false, true)}
         {#if onDrop}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
     {/each}
@@ -215,7 +222,7 @@
 {/snippet}
 
 {#snippet hunkBlock(h: Hunk, index: number)}
-  <div class="hunk" id={idPrefix ? `${idPrefix}-${index}` : undefined} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
+  <div class="hunk" id={idPrefix ? `${idPrefix}-${index}` : undefined} data-base-start={h.baseStart} data-base-end={h.baseEnd} data-owners={hunkIds(h).join(" ")} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
     {@render note(hunkIds(h), hunkBlanks(h))}
     {#each h.segments as s, j (s.kind + ":" + j)}
       {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
@@ -225,16 +232,13 @@
 
 <div class="doc">
   {#if mode === "clean"}
-    {@const lines = (() => {
-      const out: Array<{ line: string; owners: string[] }> = [];
-      for (const s of segments) {
-        if (s.kind === "edit") out.push(...s.lines.map((line) => ({ line, owners: s.from })));
-        else out.push(...shown(s.base[0], s.base[1]).map((line) => ({ line, owners: [] })));
-      }
-      return out;
-    })()}
-    {#each lines as item, i (i)}
-      {@render baseLine(item.line, false, false, item.owners)}
+    {#each segments as s, i (i)}
+      {#if s.kind === "edit"}
+        <div class="changed" data-base-start={s.base[0]} data-base-end={s.base[1]} data-owners={s.from.join(" ")}>{@render flow(s.lines, 0, s.lines.length, s.from, false)}</div>
+      {:else}
+        <!-- A conflict is unresolved in the clean text: it reads as the adopted wording. -->
+        {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}
+      {/if}
     {/each}
   {:else if mode === "changes-only"}
     {#each pieces as piece, i (piece.kind + ":" + i)}
@@ -242,9 +246,7 @@
         {@render hunkBlock(piece.hunk, piece.index)}
       {:else if i > 0 && i < pieces.length - 1 && !isBlankRun(piece.start, piece.end)}
         {#if expanded.has(piece.start)}
-          {#each shown(piece.start, piece.end) as l, k (k)}
-            {@render baseLine(l)}
-          {/each}
+          {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
         {:else}
           <button type="button" class="gap btn is-plain" onclick={() => (expanded = new Set(expanded).add(piece.start))}>
             · {gapLabel(piece.start, piece.end)} ·
@@ -257,9 +259,7 @@
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index)}
       {:else}
-        {#each base.slice(Math.max(piece.start, body), piece.end) as l, k (k)}
-          {#if !l.startsWith("# ")}{@render baseLine(l, false, Math.max(piece.start, body) + k === focusBaseLine)}{/if}
-        {/each}
+        {@render flow(base, Math.max(piece.start, body), piece.end, [], true, false, focusBaseLine)}
       {/if}
     {/each}
   {/if}

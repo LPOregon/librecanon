@@ -1,22 +1,27 @@
 // The Text screen's reading of a document: the blocks it draws, its table of contents, and
 // which proposals touch which heading. Pure; no Svelte.
+import { ITEM } from "./edit/split";
 import type { Edit } from "./merge/merge";
 import { bodyStart } from "./redline";
 
+/** A paragraph is a run of source sentence lines that flows as one `<p>`; `start` is the 0-based source line of its first sentence. */
 export type TextBlock =
   | { kind: "heading"; level: 2 | 3; text: string; line: number }
-  | { kind: "para"; lines: string[] };
+  | { kind: "para"; start: number; lines: string[] };
 
 export type TocEntry = { line: number; text: string; sections: { line: number; text: string }[] };
 
-const HEADING = /^(#{2,3}) (.*)$/;
+export const HEADING = /^(#{2,3}) (.*)$/;
 
-/** Front matter and the `# ` title are skipped; `## `/`### ` lines become headings; each run of
- *  other non-blank lines is one paragraph that keeps its source lines (one sentence per line). */
-export function textBlocks(lines: string[]): TextBlock[] {
+/**
+ * The blocks of `lines[from, to)`: `## `/`### ` lines become headings; each run of other non-blank lines is one flowing paragraph that
+ * keeps its source lines (one sentence per line). A list item starts a paragraph of its own, and the sentences the importer split
+ * off a long item follow it in that paragraph (the importer always blank-separates blocks). The `# ` title is skipped.
+ */
+export function blocksOf(lines: string[], from: number, to: number): TextBlock[] {
   const out: TextBlock[] = [];
-  let para: string[] | null = null;
-  for (let i = bodyStart(lines); i < lines.length; i++) {
+  let para: Extract<TextBlock, { kind: "para" }> | null = null;
+  for (let i = from; i < to; i++) {
     const l = lines[i]!;
     const m = HEADING.exec(l);
     if (m) {
@@ -25,14 +30,23 @@ export function textBlocks(lines: string[]): TextBlock[] {
     } else if (l.trim() === "" || l.startsWith("# ")) {
       para = null;
     } else {
-      if (!para) {
-        para = [];
-        out.push({ kind: "para", lines: para });
+      if (!para || ITEM.test(l)) {
+        para = { kind: "para", start: i, lines: [] };
+        out.push(para);
       }
-      para.push(l);
+      para.lines.push(l);
     }
   }
   return out;
+}
+
+/** Front matter and the `# ` title are skipped. */
+export const textBlocks = (lines: string[]): TextBlock[] => blocksOf(lines, bodyStart(lines), lines.length);
+
+/** The `[start, end)` source lines of the whole paragraph that holds line `i`, whatever slice a screen draws; null outside any. */
+export function paragraphAt(lines: string[], i: number): [number, number] | null {
+  for (const b of textBlocks(lines)) if (b.kind === "para" && i >= b.start && i < b.start + b.lines.length) return [b.start, b.start + b.lines.length];
+  return null;
 }
 
 /** Articles (`## `) with their sections (`### `). A section before any article is an entry of its own. */

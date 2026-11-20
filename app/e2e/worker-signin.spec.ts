@@ -29,14 +29,14 @@ test("Sign in for someone Access has not signed in goes to /api/login, keeping t
   // The browser leaves for /api/login; the stash it wrote first is still there on the other side (same origin).
   await page.waitForURL("**/api/login");
   expect(login).toBe(1);
-  expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBe("#/lpo/p/1");
+  expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBe(JSON.stringify({ hash: "#/lpo/p/1" }));
 });
 
 test("the route stashed before sign-in is restored when the app returns without it", async ({ page }) => {
   await signIn(page);
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "Choose a body of rules" })).toBeVisible();
-  await page.evaluate(() => sessionStorage.setItem("librecanon/return", "#/lpo/p/2"));
+  await page.evaluate(() => sessionStorage.setItem("librecanon/return", JSON.stringify({ hash: "#/lpo/p/2" })));
   await page.reload();
   await expect(page).toHaveURL(/#\/lpo\/p\/2$/);
 });

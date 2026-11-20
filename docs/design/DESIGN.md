@@ -582,6 +582,7 @@ Optional explanation sections and blank controls use labelled native `<details>`
 not a separate wizard. Open existing optional content and controls for blanks used by the draft;
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
+Cancel, Close and Escape on typed wording ask “Discard what you typed?” (Discard wording / Keep editing) before closing.
 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and

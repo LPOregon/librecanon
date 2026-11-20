@@ -1,4 +1,5 @@
 import { atom } from "nanostores";
+import type { Seed } from "./edit/selection";
 import { ROLES } from "./members";
 
 export type Session = { name: string; admin: boolean; roles: Record<string, string> };
@@ -23,6 +24,36 @@ export async function loadSession(fetchImpl: typeof fetch = fetch): Promise<void
   }
 }
 
+/** What to reopen once the person is signed in again, stashed with the route: the editor on a selection, or (no seed) the New proposal chooser. */
+export type Resume = { set: string; seed?: Seed };
+export const pendingResume = atom<Resume | null>(null);
+
+const RETURN_KEY = "librecanon/return";
+/** What the Access trip must bring back: the route, and a selection to reopen. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20). */
+export type ReturnStash = { hash: string; resume?: Resume };
+
+/** The stashed return, removed as it is read; null when there is none or it is not ours. */
+export function takeReturn(store: Pick<Storage, "getItem" | "removeItem"> | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage): ReturnStash | null {
+  try {
+    const raw = store?.getItem(RETURN_KEY);
+    if (!raw) return null;
+    store!.removeItem(RETURN_KEY);
+    const v: unknown = JSON.parse(raw);
+    if (!v || typeof v !== "object" || typeof (v as ReturnStash).hash !== "string") return null;
+    const resume = (v as ReturnStash).resume;
+    if (!resume || typeof resume.set !== "string") return { hash: (v as ReturnStash).hash };
+    const seed = resume.seed;
+    if (seed === undefined) return { hash: (v as ReturnStash).hash, resume: { set: resume.set } };
+    const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+    if (typeof seed.docId !== "string" || !whole(seed.start) || !whole(seed.end) || seed.start > seed.end || (seed.baseSha !== undefined && typeof seed.baseSha !== "string")) return { hash: (v as ReturnStash).hash };
+    return { hash: (v as ReturnStash).hash, resume: { set: resume.set, seed: { docId: seed.docId, start: seed.start, end: seed.end, ...(seed.baseSha !== undefined && { baseSha: seed.baseSha }), ...(seed.section === true && { section: true }) } } };
+  } catch {
+    return null;
+  }
+}
+
+/** Any role in the set may comment; only a member or a chair may propose. */
+export const mayComment = (who: Session | null, set: string): boolean => who?.roles[set] !== undefined;
 /** Only a member or a chair may propose or amend; an alternate and a non-voting member may comment (SPEC §10). The Worker refuses the rest regardless. */
 export const mayPropose = (who: Session | null, set: string): boolean => who?.roles[set] === "member" || who?.roles[set] === "chair";
 
@@ -46,11 +77,15 @@ export async function whoami(fetchImpl: typeof fetch = fetch): Promise<string | 
  * public or redacted instance `/` is not behind Access, so reloading it never reaches the login. The route is stashed first and
  * restored by App.svelte, because the hash may not survive Access's trip through the team domain.
  */
-export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (url: string) => void = (url) => window.location.assign(url)): Promise<void> {
+export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (url: string) => void = (url) => window.location.assign(url), resume?: Resume): Promise<void> {
   if (session.get()?.name) return;
-  if (await whoami(fetchImpl)) { await loadSession(fetchImpl); return; }
+  if (await whoami(fetchImpl)) {
+    await loadSession(fetchImpl);
+    if (resume && session.get()?.name) pendingResume.set(resume);
+    return;
+  }
   try {
-    if (typeof sessionStorage !== "undefined" && typeof window !== "undefined") sessionStorage.setItem("librecanon/return", window.location.hash);
+    if (typeof sessionStorage !== "undefined" && typeof window !== "undefined") sessionStorage.setItem(RETURN_KEY, JSON.stringify({ hash: window.location.hash, ...(resume && { resume }) } satisfies ReturnStash));
   } catch { /* the sign-in trip matters, not the stash */ }
   go("/api/login");
 }

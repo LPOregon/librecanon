@@ -6,6 +6,10 @@
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { effectiveText, ownParent } from "../core/edit/draft";
+  import { changedSeeds, type Seed } from "../core/edit/selection";
+  import { selectionActions } from "../popoverActions";
+  import EditPopover from "./EditPopover.svelte";
+  import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { fmtDate, fmtDateTime, fmtRelative } from "../core/format";
   import { mergeEdits, splitlines } from "../core/merge/merge";
@@ -26,7 +30,16 @@
 
   const p = $derived(set.proposals.find((q) => q.id === id));
   let picks = $state<Record<string, string>>({});
-  let edit = $state<{ docId: string; mode: "amend" | "edit" } | null>(null);
+  // The editor opens on the proposal's changed passages (every document it changes); a proposal with no text yet opens the chooser first.
+  let edit = $state<{ mode: "amend" | "edit"; passages: Seed[] } | null>(null);
+  let choosing = $state<"amend" | "edit" | null>(null);
+  // A new proposal started from wording selected here, on text this proposal does not change.
+  let fresh = $state<EditOpen | null>(null);
+  const startEdit = (mode: "amend" | "edit") => {
+    const passages = p ? docs.flatMap((d) => changedSeeds(set, p, d.def.id)) : [];
+    if (passages.length > 0) edit = { mode, passages };
+    else choosing = mode;
+  };
   // The comment draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so they survive this
   // screen's remount on every proposal navigation and never leak onto another proposal. The effect below copies the stored text in on
   // navigation and when a send confirmed on an earlier mount clears it; typing writes the store from oninput, never from rendering.
@@ -152,10 +165,9 @@
     if (!inCommittee || !p) return [];
     const proposal = p;
     const open = proposal.state === "open";
-    const first = docs[0]?.def.id ?? set.documents[0]!.id;
     const list: Action[] = [{ label: "Comment", primary: true, run: focusComment }];
-    if (proposing && open) list.push({ label: "Amend", run: () => (edit = { docId: first, mode: "amend" }) });
-    if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", run: () => (edit = { docId: first, mode: "edit" }) });
+    if (proposing && open) list.push({ label: "Amend", run: () => startEdit("amend") });
+    if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", run: () => startEdit("edit") });
     if (proposing && open) list.push({ label: "Set status", run: openStatus });
     if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", run: openRelease });
@@ -173,7 +185,7 @@
     return list;
   });
   // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
-  const dialogOpen = $derived(statusOpen || withdrawOpen || releaseOpen || edit !== null);
+  const dialogOpen = $derived(statusOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);
   const primary = $derived(actions.find((a) => a.primary) ?? actions[0]);
@@ -297,11 +309,6 @@
     }
   }
 
-  /** The paragraph an edit of this proposal starts from: its first changed wording in the document, else the end of the text. */
-  const quoteOf = (docId: string): string => {
-    const first = p?.edits[docId]?.[0];
-    return first ? first[2].join("\n") : "";
-  };
 </script>
 
 {#if !p}
@@ -315,6 +322,7 @@
 {:else}
   {@const proposal = p}
   <main>
+    <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: docs[0]?.def.id ?? set.documents[0]!.id, propose: (seed) => { fresh = { passages: [seed] }; }, amend: (_, passages) => { edit = { mode: "amend", passages }; } })} />
     <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
@@ -346,7 +354,7 @@
           </section>
         {/each}
         {#each docs as d (d.def.id)}
-          <section>
+          <section data-doc-id={d.def.id}>
             <h2>{docs.length > 1 ? `Changes: ${titleOf(d.def.id)}` : "Changes"}</h2>
             <Redline
               base={d.base}
@@ -582,16 +590,18 @@
       <button type="button" class="btn is-plain" onclick={() => (releaseOpen = false)}>Cancel</button>
       <button type="button" class="btn is-primary" disabled={busy || blocked || !relNote.trim()} onclick={() => submitRelease(proposal)}>Return to drafting</button>
     {/snippet}
+    {#if fresh}
+      <Editor {set} open={fresh} onClose={() => (fresh = null)} />
+    {/if}
+    {#if choosing}
+      <Chooser sheet title={choosing === "edit" ? `Edit #${proposal.id}` : `Amend #${proposal.id}`} {set} textOf={(d) => effectiveText(set, proposal, d)} onChoose={(seed) => { edit = { mode: choosing!, passages: [seed] }; choosing = null; }} onCancel={() => (choosing = null)} />
+    {/if}
     {#if edit}
-      {@const docId = edit!.docId}
-      {@const open: EditOpen = { quote: edit!.mode === "edit" ? quoteOf(docId) : "" }}
       <Editor
         {set}
-        {docId}
-        baseText={effectiveText(set, proposal, docId)}
-        parent={edit!.mode === "amend" ? proposal : undefined}
-        proposal={edit!.mode === "edit" ? proposal : undefined}
-        {open}
+        parent={edit.mode === "amend" ? proposal : undefined}
+        proposal={edit.mode === "edit" ? proposal : undefined}
+        open={edit}
         onClose={() => (edit = null)}
       />
     {/if}
