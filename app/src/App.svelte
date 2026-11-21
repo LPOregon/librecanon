@@ -177,7 +177,11 @@
     {/if}
     {#if !set || !storedName}
       <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
-      <button type="button" class="btn is-plain" class:theme-end={!set} popovertarget="theme-menu">Theme</button>
+      <!-- No ruleset: neither the person menu nor the bar's Sign in is here, so both live in this group (SPEC §8). -->
+      {#if !set && !storedName && !unlisted}
+        <button type="button" class="btn is-plain theme-end" onclick={() => void ensureWorkerSession()}>Sign in</button>
+      {/if}
+      <button type="button" class="btn is-plain" class:theme-end={!set && (storedName || unlisted)} popovertarget="theme-menu">Theme</button>
       <Popover id="theme-menu">
         {#if storedName}{@render who()}{/if}
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />

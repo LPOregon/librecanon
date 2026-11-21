@@ -1025,19 +1025,18 @@ may remember a selection in memory for the same ruleset only.
    Cloudflare Access (including on `public` or `redacted` instances where `/` is open), it navigates
    top-level to Access-gated `GET /api/login` (`303` back to `/`, restoring the route hash) rather
    than reloading ungated `/`. Write surfaces carry the §10 permanent-record notice inline.
-   Decided 2026-11-19 (#21; built, except the sandbox logout check below): a person who passes Access but is not in the tables (`403 not-on-list`)
+   Decided 2026-11-19 (#21; built): a person who passes Access but is not in the tables (`403 not-on-list`)
    sees a standing banner saying the address is not on the committee's list, with **Sign out**
    (also on a private instance, where the same refusal denies the snapshot, so no "couldn't read the record" screen replaces it);
-   Sign in is never a control that does nothing, and the address is never stored or shown. The
+   Sign in is never a control that does nothing and is present on every screen while signed out, the set picker included (the not-on-list banner's **Sign out** takes its place for an unlisted visitor), and the address is never stored or shown. The
    person menu shows the roster name, the role in the active set with one line on what it permits
-   (plain labels, not the role tokens; the admin flag is named separately, and on the set picker,
-   where no set is active (the set picker, an unknown route), only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
+   (plain labels, not the role tokens; the admin flag is named separately, and where no set
+   is active (the set picker, an unknown route), only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
    unsaved wording exists, removes the browser's
    unsaved wording (`librecanon/draft/*`) and the stored return route, then navigates top-level to
-   Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Not yet
-   verified on a live instance: whether that also ends the team-domain session, so that signing in
-   again asks for an address, and whether it is honoured when Access covers only `/api/*`. #21
-   checks both on the sandbox and, if needed, adds a top-level redirect through the team-domain logout.
+   Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Verified 2026-11-20 on the sandbox (Access covering the whole hostname, emailed-code
+   sign-in): after Sign out, opening the site asks for an address again, so no team-domain logout redirect is needed. Not yet
+   verified: a passkey sign-in, and an instance where Access covers only `/api/*` (whether `/cdn-cgi/access/logout` is then honoured).
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest. Reports is the **official-package hub** and is always in
@@ -2083,7 +2082,7 @@ The steps:
    Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN.
    A passkey sign-in carries no identity-provider groups, so the policy stays an email rule. A lost passkey is
    recovered by signing in with the emailed code; a stolen device is dealt with by an admin removing the passkey in Zero Trust › Users.
-   Whether sign out also ends a passkey session is still to be checked on the sandbox with #21.
+   Sign out was verified to end a code session on the sandbox (§8); whether it also ends a passkey session is still unchecked.
 4. The admin signs in on the site and, in Admin: imports the document(s) and set config; sets
    the cycle and convention date; sets the minority-report minimum (§5): the page searches the
    imported documents for "minority report" and shows each passage beside the field, so the
@@ -2678,7 +2677,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 - **The roster read (built in #22)** is a new disclosure surface: names,
   roles and admin flags of one set, to that set's chair or an admin only, by a member id that is
   not the fingerprint, uncached and outside the snapshot, closed on every visibility.
-- **Sign out clears the browser's unsaved wording (decided 2026-11-19; built in #21, the live-instance logout check is still open).** This is
+- **Sign out clears the browser's unsaved wording (decided 2026-11-19; built in #21; checked on the sandbox for a code sign-in, 2026-11-20).** This is
   a privacy measure for a shared device, not a defence against a hostile user of the same browser
   profile, and it cannot retract a copy already saved or exported.
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,

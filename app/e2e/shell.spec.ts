@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signIn, signInUnlisted } from "./helpers";
 
 test("shell has skip link, wordmark and nav with current page marked", async ({ page }) => {
   await page.goto("/#/lpo");
@@ -19,6 +20,34 @@ test("combined nav carries the selection and badges its count", async ({ page })
   await expect(combined).toBeVisible();
   expect(await combined.getAttribute("href")).toContain("sel=2,3");
   await expect(combined).toHaveAttribute("aria-current", "page");
+});
+
+test("a signed-out visitor on the set picker has a Sign in control that goes to the login, and the page does not scroll sideways at phone width", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto("/#/");
+  const signIn = page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true });
+  await expect(signIn).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const login = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/login");
+  await signIn.click();
+  await login;
+});
+
+test("on the set picker an unlisted visitor has the banner's Sign out and no Sign in; a signed-in person has the name and Sign out under Theme", async ({ page }) => {
+  await signInUnlisted(page);
+  await page.goto("/#/");
+  await expect(page.getByRole("alert")).toContainText("isn't on this committee's list");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("alert").getByRole("button", { name: "Sign out" })).toBeVisible();
+});
+
+test("on the set picker a signed-in person has no Sign in, and the Theme menu holds their name and Sign out", async ({ page }) => {
+  await signIn(page, { name: "Pat Picker", admin: true });
+  await page.goto("/#/");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Theme" }).click();
+  await expect(page.locator("#theme-menu")).toContainText("Pat Picker · Administrator");
+  await expect(page.locator("#theme-menu").getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 
 test("set picker lists every set with counts", async ({ page }) => {

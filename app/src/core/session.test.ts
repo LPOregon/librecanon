@@ -117,6 +117,12 @@ it("loadSession marks not-on-list on a 403 not-on-list", async () => {
   expect([notOnList.get(), session.get()]).toEqual([true, null]);
 });
 
+it("a not-on-list answer leaves no earlier name behind, so the banner and a name never show together", async () => {
+  session.set({ name: "Stale", admin: false, roles: {} });
+  await loadSession(refused(403, "not-on-list"));
+  expect([notOnList.get(), session.get()]).toEqual([true, null]);
+});
+
 it("a later successful load clears not-on-list", async () => {
   await loadSession(refused(403, "not-on-list"));
   await loadSession((async () => new Response(JSON.stringify({ name: "Jane", admin: false, roles: { lpo: "member" } }))) as typeof fetch);
