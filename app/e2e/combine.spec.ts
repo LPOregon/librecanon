@@ -32,7 +32,7 @@ test("swap order, then restore it: the URL and the text return", async ({ page }
 test("a single-document set shows no per-document procedure badge", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=8");
   await expect(page.locator("#doc-bylaws .chip", { hasText: "Exceptional procedure" })).toHaveCount(0);
-  await expect(rail(page).getByText("Exceptional procedure")).toBeVisible();
+  await expect(rail(page).locator(".chip", { hasText: "Exceptional procedure" })).toBeVisible();
 });
 
 test("blank pick fills the clean view", async ({ page }) => {
@@ -234,7 +234,9 @@ test("the jumper and the n and p keys walk the changes", async ({ page }) => {
 test("nothing selected shows the empty state and keeps the rail usable", async ({ page }) => {
   await page.goto("/#/lpo/combine");
   await expect(page.getByText("Nothing selected yet.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Go to proposals" })).toHaveAttribute("href", "#/lpo");
+  // No fixture proposal is in a package status: the one action is disabled and says why.
+  await expect(page.getByRole("button", { name: "Load recommended package" })).toBeDisabled();
+  await expect(page.getByText("No eligible open proposals are in a package status.")).toBeVisible();
   await expect(rail(page).getByRole("checkbox")).toHaveCount(15);
   await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
   await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
@@ -362,12 +364,15 @@ for (const mobile of [false, true]) {
     await page.goto("/#/lpo/combine?sel=4.0,4.2");
     const menu = () => page.getByRole("button", { name: mobile ? "More actions" : "Export", exact: true }).click();
     await menu();
+    const reason = page.getByText("Merged text is unavailable while 1 conflict is unresolved.", { exact: false }).filter({ visible: true });
+    await expect(reason).toBeVisible();
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Print", exact: true })).toBeEnabled();
     await menu();
     await page.locator(".doc .conflict").getByRole("button", { name: "Drop #4.2 from the selection" }).click();
     await menu();
+    await expect(reason).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeEnabled();
   });
@@ -459,4 +464,68 @@ test("the jumper buttons carry their key hints", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2");
   await expect(page.getByRole("button", { name: "Previous change" })).toHaveAttribute("title", "Previous change (p)");
   await expect(page.getByRole("button", { name: "Next change" })).toHaveAttribute("title", "Next change (n)");
+});
+
+test("the empty state loads the recommended package", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "2").status = "recommended";
+    proposal(json, "3").status = "recommended";
+    proposal(json, "4.0").state = "withdrawn";
+    proposal(json, "4.2").parentId = "4.0";
+    proposal(json, "4.2").status = "recommended";
+  });
+  await page.goto("/#/lpo/combine");
+  await page.getByRole("button", { name: "Load recommended package" }).click();
+  await expect(page).toHaveURL(/sel=2,3$/);
+  await expect(page.getByText("Nothing selected yet.")).toHaveCount(0);
+  await expect(rail(page).getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(page.getByText("#4.2 has a withdrawn ancestor.")).toHaveCount(0);
+});
+
+test("the rail leads with the vote rule under Convention adoption", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  const foot = rail(page);
+  await expect(foot.getByText("Convention adoption")).toBeVisible();
+  const lines = foot.locator(".rail-foot > p");
+  await expect(lines.nth(0)).toContainText("Two-thirds vote at two successive odd-year conventions");
+  await expect(lines.nth(1).locator(".chip")).toHaveText("Ordinary procedure");
+});
+
+test("contents focus an unchanged heading below the toolbar, on desktop and on a phone", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  const name = /^Article II\b/;
+  const heading = page.locator(".doc").getByRole("heading", { name });
+  const expectLanding = async () => {
+    await expect(heading).toBeFocused();
+    await expect.poll(() => heading.evaluate((el) =>
+      el.getBoundingClientRect().top - document.querySelector(".sticky-tools")!.getBoundingClientRect().bottom,
+    )).toBeGreaterThanOrEqual(0);
+  };
+  await rail(page).getByRole("button", { name }).click();
+  await expectLanding();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: "Selection · 1" }).click();
+  const sheet = page.getByRole("dialog", { name: "Selection" });
+  await sheet.getByRole("button", { name }).click();
+  await expect(sheet).toBeHidden();
+  await expectLanding();
+});
+
+test("contents reveal an omitted heading in Changes only and focus a renamed heading’s change", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=3");
+  await page.getByText("Changes only", { exact: true }).click();
+  await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
+  await expect(page.locator(".doc .hunk").filter({ hasText: "Methods" })).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
+
+  await rail(page).getByRole("button", { name: /^Article II\b/ }).click();
+  await expect(page.locator(".doc").getByRole("heading", { name: /^Article II\b/ })).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+
+  await page.getByText("Clean", { exact: true }).click();
+  await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
+  await expect(page.locator(".doc").getByRole("heading", { name: /Nominating Methods/ })).toBeFocused();
+  await expect(page.getByRole("radio", { name: "Clean" })).toBeChecked();
 });

@@ -783,6 +783,10 @@ label.chip:has(:checked) {
 .rail-body .label:first-child {
   margin-top: 0;
 }
+.rail-body .rail-contents > summary {
+  display: list-item;
+  cursor: pointer;
+}
 .rail-list > .input {
   width: 100%;
   margin-bottom: var(--s-3);
@@ -1087,8 +1091,18 @@ dialog.sheet > .body {
   text-align: left;
   cursor: pointer;
 }
-.menu > :is(a, button):hover {
+.menu > :is(a, button:not(:disabled)):hover {
   background: var(--surface);
+}
+.menu > button:disabled {
+  color: var(--ink-2);
+  opacity: 0.55;
+  cursor: default;
+}
+/* A reason a menu item is unavailable, stated inline above the items. */
+.menu > .meta {
+  max-width: 18rem;
+  padding: var(--s-2) var(--s-3);
 }
 
 .toast {

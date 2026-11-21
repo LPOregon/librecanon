@@ -7,7 +7,7 @@
   import { hashFor } from "../core/route";
   import { navigate, snapshot } from "../core/state";
   import { ruleFor } from "../core/minority";
-  import { dropWithdrawn, isWithdrawn, restrictTo, visibleProposals, type Selection } from "../core/select";
+  import { dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
@@ -43,9 +43,6 @@
   let section = $state("");
   const ids = $derived(sel.ids);
 
-  const packageStatuses = $derived.by(
-    () => new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id)),
-  );
   const proposalStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal")));
 
   const pick = (next: string[]) => navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next) }, "replace");
@@ -61,10 +58,10 @@
     else next.add(id);
     pick(set.proposals.map((p) => p.id).filter((pid) => next.has(pid)));
   };
-  const selectPackage = () => pick(set.proposals.filter((p) => packageStatuses.has(p.status) && p.state === "open" && !isWithdrawn(p)).map((p) => p.id));
+  const recommendedIds = $derived(packageIds(set));
+  const selectPackage = () => pick(recommendedIds);
   const clearSelection = () => pick([]);
-  const noPackage = "No open proposals are in a package status.";
-  const hasPackage = $derived(set.proposals.some((p) => packageStatuses.has(p.status) && p.state === "open" && !isWithdrawn(p)));
+  const hasPackage = $derived(recommendedIds.length > 0);
   const clearFilters = () => {
     filter = "all";
     query = "";
@@ -237,7 +234,7 @@
         <option value={key}>{sectionLabel(key)}</option>
       {/each}
     </select>
-    <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : noPackage}>Select package{#if !hasPackage}<span class="visually-hidden">: {noPackage}</span>{/if}</button>
+    <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>
     <ReportOrder {set} />
     <NewProposal {set} />
   </div>

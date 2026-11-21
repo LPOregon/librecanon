@@ -135,16 +135,17 @@
   {/each}
 {/snippet}
 
-{#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[])}
-  {#if b.level === 2}<h2 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text), owners)}</h2>
-  {:else}<h3 data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text), owners)}</h3>{/if}
+{#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[], source: boolean)}
+  {@const anchor = source && idPrefix ? `${idPrefix}-h-${b.line}` : undefined}
+  {#if b.level === 2}<h2 id={anchor} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text), owners)}</h2>
+  {:else}<h3 id={anchor} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text), owners)}</h3>{/if}
 {/snippet}
 
 <!-- Consecutive sentence lines flow as one <p>, each sentence its own span; a base line carries its 0-based source line (SPEC §4, §9). -->
 {#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, conflict = false, focusLine: number | undefined = undefined)}
   {#each blocksOf(lines, from, to) as b, i (i)}
     {#if b.kind === "heading"}
-      {@render heading(b, focusLine === b.line, owners)}
+      {@render heading(b, focusLine === b.line, owners, source)}
     {:else}
       {@const whole = source ? paraOf.get(b.start) : undefined}
       <p class:text={conflict} data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>

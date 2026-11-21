@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { articlesTouched, articleToken, combineSet, formalCite, shortCite, softText, procedureFor, rebaseProposal, statusChipOf, wordDelta } from "./compute";
+import { articlesTouched, articleToken, combineSet, formalCite, shortCite, softText, procedureFor, rebaseProposal, ruleLines, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -32,6 +32,22 @@ describe("combine computation", () => {
     const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
     expect(procedureFor(set, "bylaws", [{ article: "II", section: "" }]).exceptional).toBe(true);
     expect(procedureFor(set, "bylaws", []).exceptional).toBeFalsy();
+  });
+
+  it("ruleLines leads with the configured detail and keeps the label secondary", () => {
+    const sets = loadSnapshotTest().sets;
+    const lpo = sets.find((s) => s.id === "lpo")!;
+    const ordinary = procedureFor(lpo, "bylaws", []);
+    expect(ruleLines(ordinary)).toEqual({ primary: ordinary.detail, secondary: ordinary.label });
+    expect(ruleLines(ordinary).primary).toMatch(/Two-thirds/);
+    const exceptional = procedureFor(lpo, "bylaws", [{ article: "II", section: "" }]);
+    expect(ruleLines(exceptional)).toEqual({ primary: exceptional.detail, secondary: exceptional.label });
+    // lp-national configures no rules: nothing to show, and no label-only secondary line to invent.
+    const national = sets.find((s) => s.id === "lp-national")!;
+    const none = procedureFor(national, "bylaws", []);
+    expect(ruleLines(none)).toEqual({ primary: "" });
+    // A rule without a detail shows its label alone.
+    expect(ruleLines({ label: "Ordinary procedure" })).toEqual({ primary: "Ordinary procedure" });
   });
 
   it("statusChipOf returns the definition and the latest entry for the current status", () => {

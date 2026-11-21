@@ -139,6 +139,10 @@
           <aside class="rail" aria-label="Selection">
             <div class="rail-body">
               <div class="rail-list">
+                <details class="rail-contents" open>
+                  <summary class="label">Contents</summary>
+                  <ol class="toc"><li><button onclick="document.getElementById('demo-combined-conventions').scrollIntoView()">Article V. Conventions</button></li></ol>
+                </details>
                 <input class="input" type="search" placeholder="Filter by title or number" aria-label="Filter proposals" />
                 <div class="label"><span>Selected</span><span>3</span></div>
                 <ul class="rows">
@@ -157,9 +161,9 @@
                 </ul>
               </div>
               <div class="rail-foot">
-                <div class="label"><span>Procedure</span></div>
-                <p><span class="chip is-warn" title="Two-thirds vote, with notice.">Exceptional procedure</span></p>
-                <p class="meta">Two-thirds vote, with notice.</p>
+                <div class="label"><span>Convention adoption</span></div>
+                <p>Two-thirds vote, with notice.</p>
+                <p class="meta"><span class="chip is-warn">Exceptional procedure</span></p>
                 <p class="meta">Combining: #2, #4, #4.2</p>
                 <p class="notice">Left out of the combination (behind the current text and in conflict with it): #7. Update before combining.</p>
               </div>
@@ -182,20 +186,21 @@
                 <button class="btn is-plain is-icon only-narrow" popovertarget="more-menu" aria-label="More actions" style="margin-left: auto"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
               </div>
               <div id="export-menu" class="menu" popover>
-                <button popovertarget="export-menu" popovertargetaction="hide">Markdown</button><button popovertarget="export-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="export-menu" popovertargetaction="hide">Print</button>
+                <p class="meta">Merged text is unavailable while 1 conflict is unresolved. Drop conflicting proposals to continue.</p>
+                <button disabled popovertarget="export-menu" popovertargetaction="hide">Markdown</button><button disabled popovertarget="export-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="export-menu" popovertargetaction="hide">Print</button>
               </div>
               <div id="more-menu" class="menu" popover>
-                <button popovertarget="more-menu" popovertargetaction="hide">Share</button><button popovertarget="more-menu" popovertargetaction="hide">Markdown</button><button popovertarget="more-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="more-menu" popovertargetaction="hide">Print</button><button popovertarget="more-menu" popovertargetaction="hide">Present</button>
+                <button popovertarget="more-menu" popovertargetaction="hide">Share</button>
+                <p class="meta">Merged text is unavailable while 1 conflict is unresolved. Drop conflicting proposals to continue.</p>
+                <button disabled popovertarget="more-menu" popovertargetaction="hide">Markdown</button><button disabled popovertarget="more-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="more-menu" popovertargetaction="hide">Print</button><button popovertarget="more-menu" popovertargetaction="hide">Present</button>
               </div>
               <div class="summary-line">
-                <span class="chip" title="Change in word count against the current text">−12 words</span>
-                <span class="chip">Combined with conflicts</span>
-                <button class="btn is-plain">1 conflict</button>
+                <button class="btn is-plain" onclick="document.getElementById('conflict-1').scrollIntoView()">Jump to conflict in Article V</button>
               </div>
             </div>
 
             <article class="doc">
-              <h2>Article V. Conventions</h2>
+              <h2 id="demo-combined-conventions" tabindex="-1">Article V. Conventions</h2>
               <h3><span class="num">§1</span>Annual convention</h3>
               <p>The Party shall hold a convention in each calendar year. The time and place shall be set by the State Committee.</p>
               <div class="hunk">
@@ -249,6 +254,10 @@
           <div class="body">
             <div class="rail-body">
               <div class="rail-list">
+                <details class="rail-contents" open>
+                  <summary class="label">Contents</summary>
+                  <ol class="toc"><li><button onclick="this.closest('dialog').close(); document.getElementById('demo-combined-conventions').scrollIntoView()">Article V. Conventions</button></li></ol>
+                </details>
                 <div class="label"><span>Selected</span><span>3</span></div>
                 <ul class="rows">
                   <li class="row is-compact"><label class="check-cell"><input class="check" type="checkbox" checked /><span class="visually-hidden">Select #2</span></label><a class="id" href="#proposal">#2</a><span class="title">Allow remote attendance at the annual convention</span><span class="meta">Discussing</span></li>
@@ -262,14 +271,20 @@
                 </ul>
               </div>
               <div class="rail-foot">
-                <div class="label"><span>Procedure</span></div>
-                <p><span class="chip is-warn">Exceptional procedure</span></p>
-                <p class="meta">Two-thirds vote, with notice.</p>
+                <div class="label"><span>Convention adoption</span></div>
+                <p>Two-thirds vote, with notice.</p>
+                <p class="meta"><span class="chip is-warn">Exceptional procedure</span></p>
                 <p class="meta">Combining: #2, #4, #4.2</p>
               </div>
             </div>
           </div>
         </dialog>
+        <div class="empty">
+          <p class="lead">Nothing selected yet.</p>
+          <p>Choose proposals to read the rules as they would be with those changes made.</p>
+          <button class="btn" disabled>Load recommended package</button>
+          <p class="meta">No eligible open proposals are in a package status.</p>
+        </div>
       </section>
 
       <!-- PROPOSAL SCREEN -->

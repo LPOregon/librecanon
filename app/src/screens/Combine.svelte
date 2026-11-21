@@ -1,17 +1,19 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
-  import { articlesTouched, combineSet, procedureFor, ruleRank, softText, wordDelta } from "../core/compute";
+  import { articlesTouched, combineSet, procedureFor, ruleLines, ruleRank, softText, wordDelta } from "../core/compute";
+  import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { fillMergedBlanks, groupHunks, type RedlineMode } from "../core/redline";
-  import { closeSelection, dropWithdrawn, isWithdrawn, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
+  import { closeSelection, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
   import { mayPropose, pendingResume, session } from "../core/session";
   import { selectionActions } from "../popoverActions";
   import { navigate, snapshot } from "../core/state";
   import { hashFor } from "../core/route";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
+  import Contents from "../Contents.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
   import ProcBadge from "../ProcBadge.svelte";
@@ -126,10 +128,11 @@
       const merged = fillMergedBlanks(base, r.segments, cur.blanks, blanks);
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
       const touched = articlesTouched(base, edits);
-      return { def: d, base, result: r, merged, touched, proc: procedureFor(set, d.id, touched) };
+      return { def: d, base, result: r, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
     }),
   );
-  const worst = $derived(docs.map((d) => d.proc).sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0]);
+  const worst = $derived(docs.map((d) => d.proc).filter((proc) => proc.label).sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0]);
+  const rule = $derived(worst ? ruleLines(worst) : { primary: "" });
   const baseAll = $derived(docs.map((d) => d.def.base.text).join("\n"));
   const mergedAll = $derived(
     docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null,
@@ -156,6 +159,7 @@
             ? "Combined cleanly: no coercion required"
             : "Combined cleanly",
   );
+  const recommendedIds = $derived(packageIds(set));
   const toFirstConflict = () =>
     document.querySelector(".workspace .conflict, main .conflict")?.scrollIntoView({ block: "start" });
 
@@ -212,6 +216,37 @@
       window.removeEventListener("resize", on);
     };
   });
+
+  let tocAt = $state<{ doc: string; line: number } | null>(null);
+  const goTo = async (doc: string, line: number) => {
+    if (sheetOpen) {
+      sheetOpen = false;
+      await tick();
+    }
+    const section = document.getElementById(`doc-${doc}`);
+    if (!section) return;
+    const findTarget = () => {
+      const heading = document.getElementById(`hunk-${doc}-h-${line}`);
+      if (heading) return heading;
+      const change = [...section.querySelectorAll<HTMLElement>(".doc [data-base-start]")].find(
+        (el) => Number(el.dataset.baseStart) <= line && line < Number(el.dataset.baseEnd),
+      );
+      // Clean replacements render their text through a display: contents wrapper.
+      return change?.matches(".changed") ? change.querySelector<HTMLElement>(":scope > :first-child") : change;
+    };
+    let target = findTarget();
+    if (!target && mode !== "redline") {
+      mode = "redline";
+      await tick();
+      target = findTarget();
+    }
+    target ??= section.querySelector<HTMLElement>(".doc-title");
+    if (!target) return;
+    target.tabIndex = -1;
+    target.scrollIntoView({ block: "start" });
+    target.focus({ preventScroll: true });
+    tocAt = { doc, line };
+  };
 
   const typing = (e: KeyboardEvent): boolean => {
     const t = e.target as HTMLElement | null;
@@ -276,6 +311,9 @@
       .join("\n\n");
   const markdown = () =>
     `# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}\n`;
+  const mergedReason = $derived(
+    nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.` : "",
+  );
   const downloadMd = () => {
     if (nConflicts > 0) return;
     const url = URL.createObjectURL(new Blob([markdown()], { type: "text/markdown" }));
@@ -357,9 +395,22 @@
 {/snippet}
 
 {#snippet railBody()}
-  {@const hasFoot = !!worst?.label || effIds.length > 0 || withdrawnNote.length > 0 || conflictedIds.length > 0 || altWarnings.length > 0}
+  {@const hasFoot = !!rule.primary || effIds.length > 0 || withdrawnNote.length > 0 || conflictedIds.length > 0 || altWarnings.length > 0}
   <div class="rail-body">
     <div class="rail-list">
+      {#if effIds.length > 0}
+        <details class="rail-contents" open>
+          <summary class="label">Contents</summary>
+          {#each docs as d (d.def.id)}
+            {#if docs.length > 1}<p class="meta">{docTitle(set, d.def.id)}</p>{/if}
+            {#if d.toc.length === 0}
+              <p class="meta">No headings.</p>
+            {:else}
+              <Contents toc={d.toc} current={tocAt?.doc === d.def.id ? tocAt.line : -1} go={(line) => goTo(d.def.id, line)} />
+            {/if}
+          {/each}
+        </details>
+      {/if}
       {#if showFilter}
         <input class="input" type="search" placeholder="Filter by title or number" aria-label="Filter proposals" bind:value={railQuery} />
       {/if}
@@ -376,10 +427,14 @@
     </div>
     {#if hasFoot}
       <div class="rail-foot">
-        {#if worst?.label}
-          <div class="label"><span>Procedure</span></div>
-          <p><ProcBadge label={worst.label} detail={worst.detail} warn={!!worst.exceptional} /></p>
-          {#if worst.detail}<p class="meta">{worst.detail}</p>{/if}
+        {#if worst && rule.primary}
+          <div class="label"><span>Convention adoption</span></div>
+          {#if rule.secondary}
+            <p>{rule.primary}</p>
+            <p class="meta"><ProcBadge label={rule.secondary} warn={!!worst.exceptional} /></p>
+          {:else}
+            <p><ProcBadge label={rule.primary} warn={!!worst.exceptional} /></p>
+          {/if}
         {/if}
         {#if effIds.length > 0}<p class="meta">Combining: {displaySelection}</p>{/if}
         {@render warnings()}
@@ -417,11 +472,13 @@
   <div class="empty">
     <p class="lead">Nothing selected yet.</p>
     <p>Choose proposals to read the rules as they would be with those changes made.</p>
-    <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
+    <button type="button" class="btn" disabled={recommendedIds.length === 0} onclick={() => write(restrictTo(cur, recommendedIds))}>Load recommended package</button>
+    {#if recommendedIds.length === 0}<p class="meta">{NO_PACKAGE}</p>{/if}
   </div>
 {/snippet}
 
 {#snippet exportItems(menu: string)}
+  {#if mergedReason}<p class="meta">{mergedReason}</p>{/if}
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={downloadMd}>Markdown</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={copyText}>Copy as plain text</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => window.print()}>Print</button>
@@ -535,6 +592,10 @@
 <style>
   .doc-title {
     margin: var(--s-6) 0 var(--s-2);
+  }
+  .doc-title,
+  .workspace :global(.doc [tabindex="-1"]) {
+    scroll-margin-top: var(--tools-h);
   }
   .toolbar > .only-narrow {
     margin-left: auto;

@@ -112,6 +112,11 @@ export function procedureFor(
   return { label: doc?.default_rule?.label ?? "", detail: doc?.default_rule?.detail };
 }
 
+/** The vote rule as the reader should see it: the configured `detail` (the actual rule) first, the `label` secondary; the label alone when there is no `detail`. */
+export function ruleLines(proc: { label: string; detail?: string }): { primary: string; secondary?: string } {
+  return proc.detail ? { primary: proc.detail, secondary: proc.label } : { primary: proc.label };
+}
+
 /** Status definition and its latest history entry (the vote), for a status chip. */
 export function statusChipOf(set: SetSnapshot, p: SnapProposal): { def: StatusDef | null; entry: StatusEntry | null } {
   return {

@@ -433,25 +433,30 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 ```
 ≥ 78rem viewport (document container ≥ 52rem)
 ┌ rail 18rem ───────┬ document ─────────────────────────────┬ margin 15rem ┐
-│ SELECTION      3  │ [Redline|Clean|Changes]    Share Export│              │
-│ ☑ #2  Title…      │ Jump to conflict in Article V          │              │
+│ CONTENTS          │ [Redline|Clean|Changes]    Share Export│              │
+│ Article V         │ Jump to conflict in Article V          │              │
+│ SELECTION      3  │                                        │              │
+│ ☑ #2  Title…      │                                        │              │
 │ ☑ #4.2 Title…     │                                        │              │
 │ ☐ #7  Title… ⚠    │ Article V                              │              │
 │ …                 │ §2  Text text ~~old~~ __new__ text…    │ #4.2 Raise…  │
 │ ───────────────── │                                        │ J. Rivera    │
-│ PROCEDURE         │ ▚ These proposals change the same text │              │
-│ Exceptional (2/3) │                                        │              │
+│ CONVENTION ADOPTION│ ▚ These proposals change the same text │              │
+│ Two-thirds vote…  │                                        │              │
 └───────────────────┴────────────────────────────────────────┴──────────────┘
 ```
 
-- Rail: every proposal as a compact row (check, id, one-line title, status as a dot-less
+- The rail starts with the Text screen's Contents list, grouped by document in a multi-document set. A jump lands on the
+  heading or on the change that edits or deletes it. If the current view omits the target, switch to Redline.
+  Below Contents, show every proposal as a compact row (check, id, one-line title, status as a dot-less
   word in `--ink-2`), grouped “Selected” first then “Not selected”; a filter field at the top
   when there are more than 12; the procedure summary and any warnings pinned at the bottom.
-  Convention vote guidance is labelled “Convention adoption”, never an unqualified “Required vote”.
+  Convention vote guidance is labelled “Convention adoption”, never an unqualified “Required vote”. It leads with the
+  configured rule `detail` as text and shows the `label` second as a chip. If the rule has no `detail`, show the chip alone.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
-  Print; a disabled item states its reason; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
+  Print; when conflicts disable the merged-text items, one `.meta` line above them states why and Print stays enabled; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
   conflict remains: there is no merged text to count). With hard conflicts, replace the
   combined-state chip and count with one button, e.g. “Jump to conflict in Article XI” or
   “3 conflicts · Jump to first in Article XI”. Use the document title when no heading applies.
@@ -461,12 +466,12 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   #2 is placed before #9”), show “Swap order” only when selection order governs the tie, and
   toggle back on a second click.
 - Document container < 52rem (viewport 48–78rem): the margin folds into the document (notes above hunks). < 48rem: the rail becomes
-  a sheet opened by a “Selection · 3” button fixed at the bottom left above the nav, main content
+  a sheet (Contents, then the selection) opened by a “Selection · 3” button fixed at the bottom left above the nav, main content
   pads below to clear floating `.sel-btn` and `.jumper` controls above `--nav-h`, and the
   warnings repeat above the document because the rail is closed in the sheet; the
   toolbar keeps the segmented control and collapses the actions into one “⋯” popover.
 - A change-jumper at the bottom right (`↑ 3 / 12 ↓`, also `p`/`n` keys, named in the buttons' `title` tooltips: “Previous change (p)” / “Next change (n)”) in all layouts.
-- Nothing selected: `.empty`, “Nothing selected yet”, with a link to Proposals.
+- The `.empty` state reads “Nothing selected yet” and offers “Load recommended package” using the Proposals “Select package” rule. When no eligible open proposal is in a package status, disable the action and show the reason in a `.meta` line.
 - Present mode keeps working as it does now; it gets the new type and colours and no further
   design effort for now.
 

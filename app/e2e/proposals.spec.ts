@@ -304,8 +304,8 @@ test("Select package is disabled, with its reason, when no open proposal is in a
   await page.goto("/#/lpo");
   const btn = page.getByRole("button", { name: /^Select package/ });
   await expect(btn).toBeDisabled();
-  await expect(btn).toHaveAttribute("title", "No open proposals are in a package status.");
-  await expect(btn).toContainText("No open proposals are in a package status.");
+  await expect(btn).toHaveAttribute("title", "No eligible open proposals are in a package status.");
+  await expect(btn).toContainText("No eligible open proposals are in a package status.");
 });
 
 // Two proposals that replace the same line hard-conflict; every other proposal is made inert so the counts are exact.

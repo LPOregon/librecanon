@@ -1,4 +1,4 @@
-import type { SnapProposal } from "./snapshot";
+import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Selection = { ids: string[]; order?: [string, string]; blanks: Record<string, Record<string, string>>; present?: boolean };
 
@@ -91,4 +91,13 @@ export function restrictTo(sel: Selection, ids: string[]): Selection {
   const blanks = Object.fromEntries(Object.entries(sel.blanks).filter(([id]) => ids.includes(id)));
   const order = sel.order && sel.order.every((id) => ids.includes(id)) ? sel.order : undefined;
   return { ...sel, ids, blanks, order };
+}
+
+export const NO_PACKAGE = "No eligible open proposals are in a package status.";
+
+/** Selectable open proposals in a package status, in proposal order. */
+export function packageIds(set: SetSnapshot): string[] {
+  const inPackage = new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id));
+  const candidates = set.proposals.filter((p) => p.state === "open" && inPackage.has(p.status));
+  return dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), candidates.map((p) => p.id)).ids;
 }

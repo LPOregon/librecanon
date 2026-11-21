@@ -10,6 +10,7 @@
   import NewProposal from "./NewProposal.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
+  import Contents from "../Contents.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
@@ -55,10 +56,6 @@
 
   let sheetOpen = $state(false);
   let current = $state(-1);
-  const openArticle = $derived(toc.find((a) => a.line === current || a.sections.some((s) => s.line === current))?.line ?? -1);
-  // The reader's own toggles hold until the current article changes (then the current one opens again).
-  let toggled = $derived.by(() => { void openArticle; return new Map<number, boolean>(); });
-  const isOpen = (line: number) => toggled.get(line) ?? line === openArticle;
 
   // A heading is current once it reaches the landing line: html's scroll padding plus its own scroll
   // margin (where scrollIntoView puts it). At the bottom of the page the marker stays: a short last
@@ -126,29 +123,7 @@
       {#if toc.length === 0}
         <p class="meta">This document has no headings.</p>
       {:else}
-        <ol class="toc">
-          {#each toc as a (a.line)}
-            <li>
-              <button type="button" aria-current={current === a.line ? "location" : undefined} onclick={() => go(a.line)}>{a.text}</button>
-              {#if a.sections.length > 0}
-                <details
-                  open={isOpen(a.line)}
-                  ontoggle={(e) => {
-                    const open = e.currentTarget.open;
-                    if (open !== isOpen(a.line)) toggled = new Map(toggled).set(a.line, open);
-                  }}
-                >
-                  <summary><span class="visually-hidden">Sections of {a.text}</span></summary>
-                  <ol>
-                    {#each a.sections as s (s.line)}
-                      <li><button type="button" aria-current={current === s.line ? "location" : undefined} onclick={() => go(s.line)}>{s.text}</button></li>
-                    {/each}
-                  </ol>
-                </details>
-              {/if}
-            </li>
-          {/each}
-        </ol>
+        <Contents {toc} {current} {go} />
       {/if}
     </div>
   </div>
