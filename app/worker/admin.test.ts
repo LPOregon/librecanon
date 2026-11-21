@@ -276,6 +276,67 @@ describe("import-set", () => {
   });
 });
 
+describe("config-only import (#24)", () => {
+  const stored = async () => (await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json;
+  const doc = () => one<{ text: string; sha: string; title: string; kind: string | null; source: string | null; adopted: string | null }>("SELECT text, sha, title, kind, source, adopted FROM documents");
+
+  it("with the same documents keeps the stored texts and updates titles, kinds and rules", async () => {
+    const withFront = `---\nsource: The Source\nadopted: 2026-01-01\n---\n${TEXT}`;
+    expect((await importSet(mini({ files: { "bylaws.md": withFront } }))).status).toBe(201);
+    const before = await doc();
+    const bases = await count("base_texts");
+    const v = await version();
+    const config = MINI.replace("title: Mini Bylaws", "title: Renamed Bylaws, kind: Bylaws").replace("kind: Bylaws }", "kind: Bylaws, default_rule: { label: Two thirds } }");
+    const res = await importSet({ config, files: {} });
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ documents: [{ id: "bylaws", sha: before.sha, changed: false }] });
+    const after = await doc();
+    expect(after).toEqual({ ...before, title: "Renamed Bylaws", kind: "Bylaws" });
+    expect(await count("base_texts")).toBe(bases);
+    expect(JSON.parse(await stored()).documents[0]).toMatchObject({ title: "Renamed Bylaws", default_rule: { label: "Two thirds" } });
+    expect(await version()).toBe(v + 1);
+  });
+
+  it("that adds or drops a document, or changes a file name, is refused (400 invalid-set) naming it, and nothing is written", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    const before = [await stored(), await doc(), await version()];
+    const added = MINI.replace("  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n", "  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n  - { id: rules, file: rules.md, title: Rules }\n");
+    const dropped = MINI.replace("  - { id: bylaws, file: bylaws.md, title: Mini Bylaws }\n", "  - { id: rules, file: rules.md, title: Rules }\n");
+    const renamed = MINI.replace("file: bylaws.md", "file: renamed.md");
+    for (const [config, why] of [[added, /rules: .*needs its file/], [dropped, /bylaws: document is in the set but not in this config/], [renamed, /bylaws: file is renamed\.md.*bylaws\.md/]] as const) {
+      const res = await importSet({ config, files: {} });
+      expect([res.status, (await json(res.clone()))["error"]]).toEqual([400, "invalid-set"]);
+      expect(await listed(res)).toMatch(why);
+    }
+    expect([await stored(), await doc(), await version()]).toEqual(before);
+  });
+
+  it("an empty upload for a set that does not exist yet is still refused for its missing files", async () => {
+    expect(await listed(await importSet({ config: MINI, files: {} }))).toMatch(/no file uploaded as bylaws\.md/);
+    expect(await count("sets")).toBe(0);
+  });
+
+  it("a text replaced by another import after the checks is a conflict (409): the stale stored text never overwrites it", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    const replace = () => t.db.prepare("UPDATE documents SET text = 'Newer text.\n', sha = 'newer'").run();
+    const res = await call("/api/admin/import-set", { config: MINI.replace("title: Mini Bylaws", "title: Other"), files: {} }, ROOT, deps({ db: afterReads(replace) }));
+    expect(res.status).toBe(409);
+    expect((await doc()).text).toBe("Newer text.\n");
+  });
+
+  it("keeps the stored report_order unless the upload sets one, and then replaces it", async () => {
+    expect((await importSet(mini({ config: MINI.replace("template:", 'report_order: ["2", "1"]\ntemplate:') }))).status).toBe(201);
+    const order = async () => JSON.parse(await stored()).report_order;
+    expect(await order()).toEqual(["2", "1"]);
+    expect((await importSet(mini({ config: MINI.replace("Mini Committee", "Renamed Committee") }))).status).toBe(201); // a full import too
+    expect(await order()).toEqual(["2", "1"]);
+    expect((await importSet({ config: MINI.replace("Mini Committee", "Again"), files: {} })).status).toBe(201);
+    expect(await order()).toEqual(["2", "1"]);
+    expect((await importSet({ config: MINI.replace("template:", 'report_order: ["1"]\ntemplate:'), files: {} })).status).toBe(201);
+    expect(await order()).toEqual(["1"]);
+  });
+});
+
 describe("seed", () => {
   it("refuses a caller who is not an admin, and writes nothing", async () => {
     await importSet(mini());

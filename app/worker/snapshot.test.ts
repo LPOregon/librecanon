@@ -83,6 +83,28 @@ describe("a proposal", () => {
     expect(p?.parentId).toBeUndefined();
   });
 
+  it("lists the people who signed a minority report in the app after the ones it was filed with, once each, and only on a minority report", async () => {
+    await withSet();
+    const print = (c: string) => c.repeat(64);
+    const sign = (proposal: string, c: string, name: string) => t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('lpo', ?, ?, ?, ?)").bind(proposal, print(c), name, NOW).run();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, minorityReport: { for: "Pat", signers: ["Lee"] } });
+    await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: edited } });
+    await sign("A", "a", "Sam Signer");
+    await sign("A", "b", "Lee"); // already named when it was filed
+    await sign("B", "a", "Sam Signer"); // B is no minority report: the signature has nothing to attach to
+    const [a, b] = (await snap()).sets[0]?.proposals ?? [];
+    expect(a?.minorityReport).toEqual({ for: "Pat", signers: ["Lee", "Sam Signer"] });
+    expect(b?.minorityReport).toBeUndefined();
+    expect(JSON.stringify(await snap())).not.toContain("a".repeat(64));
+  });
+
+  it("lists two people of the same name who both signed in the app as two signers", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, minorityReport: { for: "Pat", signers: [] } });
+    for (const c of ["a", "b"]) await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('lpo', 'A', ?, 'Pat Smith', ?)").bind(c.repeat(64), NOW).run();
+    expect((await snap()).sets[0]?.proposals[0]?.minorityReport?.signers).toEqual(["Pat Smith", "Pat Smith"]);
+  });
+
   it("leaves out documents it does not change", async () => {
     await withSet();
     await setDocument(t.db, "lpo", "rules", "# Rules\n\nOne.\n");

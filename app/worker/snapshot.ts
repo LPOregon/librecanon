@@ -25,6 +25,8 @@ const QUERIES = [
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
   "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
   "SELECT set_id, proposal_id, changes_json FROM proposal_revisions WHERE (set_id, proposal_id) IN (SELECT set_id, parent_id FROM proposals WHERE parent_id IS NOT NULL)",
+  // Who signed a minority report in the app; the fingerprint is never selected (SPEC §5, §20).
+  "SELECT set_id, proposal_id, name FROM minority_signers ORDER BY created_at, rowid",
 ] as const;
 
 const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {
@@ -60,6 +62,9 @@ function stateEvent(r: Row): StateEvent {
   return { event: s(r["event_kind"]) as StateEvent["event"], by: s(r["recorder_name"]), date: when(r), ...(r["note"] != null && { note: s(r["note"]) }) };
 }
 
+/** The people who signed in the app join those the report was filed with, in that order. Each signature is one person (names are not unique), except that a name the report was filed with is not counted again. */
+const withSigners = (m: NonNullable<SnapProposal["minorityReport"]>, signed: Row[]): NonNullable<SnapProposal["minorityReport"]> => ({ ...m, signers: [...m.signers, ...signed.map((r) => s(r["name"])).filter((n) => !m.signers.includes(n))] });
+
 /** A settings object (organization, branding) as the settings endpoint's own validator reads it: one that does not pass is not served, however it got into the column. Undefined when empty. */
 const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefined): T | undefined => {
   const v = check(json(raw));
@@ -68,7 +73,7 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
 
 export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<Snapshot> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
-  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
+  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
   const cfg = settings[0];
   if (!cfg) throw new Error("instance_settings row is missing"); // the schema inserts it; without it nothing can be trusted
 
@@ -78,6 +83,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const proposalsBySet = group(proposals, (r) => s(r["set_id"]));
   const commentsBy = group(comments, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const eventsBy = group(events, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+  const signersBy = group(signers, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const editionsBySet = group(editions, (r) => s(r["set_id"]));
   const byId = new Map(proposals.map((p) => [`${s(p["set_id"])}/${s(p["id"])}`, p]));
 
@@ -171,7 +177,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting"].includes(s(e["event_kind"]))).map(stateEvent),
         ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
         ...opt(p["origin_text"], (origin) => ({ origin })),
-        ...opt(p["minority_report_json"], (m) => ({ minorityReport: JSON.parse(m) as SnapProposal["minorityReport"] })),
+        ...opt(p["minority_report_json"], (m) => ({ minorityReport: withSigners(JSON.parse(m) as NonNullable<SnapProposal["minorityReport"]>, signersBy.get(key) ?? []) })),
         revision: Number(p["current_rev"]),
         ...opt(p["parent_id"], (parentId) => ({ parentId })),
         depth: depthOf(setId, p),

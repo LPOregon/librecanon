@@ -143,7 +143,12 @@ export function validateSetConfig(raw: unknown): ConfigResult {
     if (!isObj(c)) bad("committee_rules must be a mapping");
     else {
       only("committee_rules", c, ["recommendation", "quorum"]);
-      for (const k of ["recommendation", "quorum"]) if (c[k] !== undefined) rule(`committee_rules.${k}`, c[k]);
+      for (const k of ["recommendation", "quorum"]) {
+        if (c[k] === undefined) continue;
+        rule(`committee_rules.${k}`, c[k]);
+        // A committee's quorum comes from its bylaws or parent body: the rule is recorded with where it comes from (SPEC §5, §15).
+        if (isObj(c[k]) && c[k]["basis"] === undefined) bad(`committee_rules.${k}.basis is required: cite the bylaws or the parliamentary authority the rule comes from`);
+      }
     }
   }
 

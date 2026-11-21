@@ -58,34 +58,49 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   const docs = config.documents as DocConfig[];
   const statusIds = (config.statuses as Array<{ id: string }>).map((s) => s.id);
 
-  const list: string[] = [];
-  const texts = new Map<string, { text: string; sha: string; source: string | null; adopted: string | null }>();
-  for (const name of Object.keys(files)) if (!docs.some((d) => d.file === name)) list.push(`${name}: uploaded but no document lists it`);
-  for (const d of docs) {
-    const text = Object.hasOwn(files, d.file) ? files[d.file] : undefined;
-    if (typeof text !== "string") {
-      list.push(`${d.id}: no file uploaded as ${d.file}`);
-      continue;
-    }
-    const lines = splitlines(text);
-    const bad = [...(text.trim() === "" ? ["is empty"] : []), ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []), ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []), ...inputProblems(lines)];
-    const front = frontMatter(text);
-    if (!front) bad.push("has front matter that is not a mapping");
-    for (const m of bad) list.push(`${d.id}: ${m}`);
-    if (!bad.length && front) texts.set(d.id, { text, sha: await sha256Hex(text), ...front });
-  }
-
   // What the set holds now: its config, its documents, and every proposal and recorded event. The new config must read them as they are read today.
   const [held, existingDocs, proposals, events] = (await db.batch([
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
-    db.prepare("SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
+    db.prepare("SELECT id, sha, text, source, adopted FROM documents WHERE set_id = ?").bind(set),
     db.prepare("SELECT number, id, parent_id, status_id, lock_state FROM proposals WHERE set_id = ?").bind(set),
     db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
+  const heldParsed = heldConfig === undefined ? undefined : (JSON.parse(heldConfig) as { documents?: DocConfig[]; report_order?: unknown });
   const heldDocs = existingDocs?.results ?? [];
   const proposalRows = proposals?.results ?? [];
   const eventRows = events?.results ?? [];
+  // No files for a set that exists: the config alone. It must list the same documents under the same file names, and each text is the stored one.
+  const configOnly = heldParsed !== undefined && Object.keys(files).length === 0;
+  // The chair's report order is kept unless the uploaded config sets one (SPEC §15).
+  if (config.report_order === undefined && heldParsed?.report_order !== undefined) (config as { report_order?: unknown }).report_order = heldParsed.report_order;
+
+  const list: string[] = [];
+  const texts = new Map<string, { text: string; sha: string; source: string | null; adopted: string | null }>();
+  if (configOnly) {
+    for (const d of docs) {
+      const was = heldParsed.documents?.find((h) => h.id === d.id);
+      const row = heldDocs.find((r) => r["id"] === d.id);
+      if (!was || !row) list.push(`${d.id}: a new document needs its file uploaded`);
+      else if (was.file !== d.file) list.push(`${d.id}: file is ${d.file} but the stored document was uploaded as ${was.file}; a changed file name needs the files uploaded`);
+      else texts.set(d.id, { text: String(row["text"]), sha: String(row["sha"]), source: (row["source"] as string | null) ?? null, adopted: (row["adopted"] as string | null) ?? null });
+    }
+  } else {
+    for (const name of Object.keys(files)) if (!docs.some((d) => d.file === name)) list.push(`${name}: uploaded but no document lists it`);
+    for (const d of docs) {
+      const text = Object.hasOwn(files, d.file) ? files[d.file] : undefined;
+      if (typeof text !== "string") {
+        list.push(`${d.id}: no file uploaded as ${d.file}`);
+        continue;
+      }
+      const lines = splitlines(text);
+      const bad = [...(text.trim() === "" ? ["is empty"] : []), ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []), ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []), ...inputProblems(lines)];
+      const front = frontMatter(text);
+      if (!front) bad.push("has front matter that is not a mapping");
+      for (const m of bad) list.push(`${d.id}: ${m}`);
+      if (!bad.length && front) texts.set(d.id, { text, sha: await sha256Hex(text), ...front });
+    }
+  }
   for (const r of heldDocs) if (!docs.some((d) => d.id === r["id"])) list.push(`${r["id"]}: document is in the set but not in this config (a document is never removed: proposals may rest on it)`);
   const inUse = new Set([...proposalRows, ...eventRows].map((r) => String(r["status_id"])));
   for (const id of inUse) if (!statusIds.includes(id)) list.push(`status ${id} is still used by a proposal or a recorded decision, so the config cannot drop it`);
@@ -103,6 +118,8 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     adminGuard(db, member.fingerprint),
     // What the checks above read, still as read: the config (another import landed), the events and the proposals (a decision or an item arrived).
     guard(db, heldConfig === undefined ? "NOT EXISTS (SELECT 1 FROM sets WHERE id = ?)" : "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, ...(heldConfig === undefined ? [] : [heldConfig])),
+    // A config-only import writes back the texts it read: each must still be that text (an import that changed only a text leaves the config as it was).
+    ...(configOnly ? docs.map((d) => guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, d.id, texts.get(d.id)!.sha)) : []),
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ?) = ? AND (SELECT COUNT(*) FROM proposals WHERE set_id = ?) = ?", set, eventRows.reduce((m, e) => Math.max(m, Number(e["id"])), 0), set, proposalRows.length),
     db
       .prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM sets), ?, ?) ON CONFLICT (id) DO UPDATE SET config_json = excluded.config_json, updated_at = excluded.updated_at")
@@ -116,8 +133,8 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
               "ON CONFLICT (set_id, id) DO UPDATE SET sort_order = excluded.sort_order, title = excluded.title, kind = excluded.kind, source = excluded.source, adopted = excluded.adopted, amendment_rules_json = excluded.amendment_rules_json, default_rule_json = excluded.default_rule_json, text = excluded.text, sha = excluded.sha",
           )
           .bind(set, d.id, i, d.title, d.kind ?? null, t.source, t.adopted, JSON.stringify(d.amendment_rules ?? []), d.default_rule === undefined ? null : JSON.stringify(d.default_rule), t.text, t.sha),
-        // The old text stays here by hash: a proposal written on it is rebased from it (SPEC §6, §7).
-        db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, d.id, t.sha, t.text),
+        // The old text stays here by hash: a proposal written on it is rebased from it (SPEC §6, §7). A config-only import leaves the texts as they are.
+        ...(configOnly ? [] : [db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, d.id, t.sha, t.text)]),
       ];
     }),
     bump(db, now),

@@ -14,7 +14,8 @@
   import { hashFor } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
-  import { ensureWorkerSession, forgetLegacyTokens, loadSession, pendingResume, session, takeReturn } from "./core/session";
+  import { DRAFT_PREFIX } from "./core/edit/draft";
+  import { ensureWorkerSession, forgetLegacyTokens, loadSession, notOnList, pendingResume, session, signOut, takeReturn } from "./core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
@@ -64,6 +65,14 @@
   // Roles come from the Worker's `/api/session`; until it answers, nothing role-gated is shown.
   const storedName = $derived($session?.name ?? null);
   const canAdmin = $derived($session?.admin === true || (!!set && $session?.roles[set.id] === "chair"));
+  // Signed in at Access but not in the tables: the banner replaces the Sign in button, which could only loop back here (SPEC §8).
+  const unlisted = $derived($notOnList);
+  /** Sign out discards unsent wording (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
+  function leave() {
+    let drafts = false;
+    try { drafts = Object.keys(localStorage).some((k) => k.startsWith(DRAFT_PREFIX)); } catch { /* none to lose */ }
+    if (!drafts || confirm("Signing out discards your unsaved wording.")) signOut();
+  }
   const initials = $derived(
     (storedName ?? "")
       .split(/\s+/)
@@ -97,6 +106,8 @@
       }
     }).catch(() => {
       failed = true;
+      // On a private instance an unlisted address is refused the snapshot too: the session still has to answer, so the banner can say why.
+      void loadSession();
     });
   });
 </script>
@@ -145,8 +156,9 @@
         <Popover id="person-menu">
           <span class="meta">{storedName}</span>
           <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
+          <button type="button" onclick={leave}>Sign out</button>
         </Popover>
-      {:else}
+      {:else if !unlisted}
         <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
       {/if}
     {/if}
@@ -159,8 +171,16 @@
     {/if}
   </header>
   <div id="content" tabindex="-1">
+    {#if unlisted}
+      <div class="notice" role="alert">
+        <span>Signed in, but that email address isn't on this committee's list. Ask the chair to add it, or sign out to try another address.</span>
+        <button type="button" class="btn is-plain" onclick={leave}>Sign out</button>
+      </div>
+    {/if}
     {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
-    {#if failed}
+    {#if failed && unlisted}
+      <!-- The banner above is the whole answer: not "Couldn't read the record". -->
+    {:else if failed}
       <main>
         <div class="empty" role="alert">
           {#if !online}

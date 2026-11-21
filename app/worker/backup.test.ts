@@ -80,6 +80,7 @@ async function build(): Promise<void> {
     t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
   ]);
   await addComment(t.db, { set: "mini", proposal: "A", body: "Why?\nSecond line.", quote: "One.\nTwo." });
+  await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('mini', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
   await addEdition(t.db, { set: "mini" });
   expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
 }
@@ -113,7 +114,7 @@ describe("the archive's columns", () => {
 });
 
 describe("export", () => {
-  it("is a download: the whole instance in eleven tables, uncacheable, named by date", async () => {
+  it("is a download: the whole instance in twelve tables, uncacheable, named by date", async () => {
     await build();
     const res = await get();
     expect(res.status).toBe(200);
@@ -121,13 +122,14 @@ describe("export", () => {
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
     const a = JSON.parse(await res.text()) as Archive;
-    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
+    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minoritySigners", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
     expect(a["format"]).toBe("librecanon-backup-v1");
     expect(a["exportedAt"]).toBe(NOW);
     expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
     expect(rowsOf(a, "baseTexts")).toHaveLength(2); // the old text stays, so the proposals can be rebased after a restore
     expect(rowsOf(a, "statusEvents")).toHaveLength(2);
     expect(find(a, "comments", { proposal_id: "A" })["quote"]).toBe("One.\nTwo.");
+    expect(rowsOf(a, "minoritySigners")).toEqual([{ set_id: "mini", proposal_id: "A", fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", created_at: "2026-11-17T00:00:00Z" }]);
   });
 
   it("holds fingerprints and never an email address", async () => {
@@ -354,6 +356,10 @@ describe("restore", () => {
       ["an event bound to a revision that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["bound_rev"] = 5), /bound_rev/],
       ["an event reconsidering one that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 99), /reconsiders/],
       ["a base text of no document", (c: Archive) => void (rowsOf(c, "baseTexts")[0]!["doc_id"] = "ghost"), /baseTexts.*no document/],
+      ["a signature on no proposal", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "Z"), /minoritySigners.*no proposal/],
+      ["a signature under something that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["fingerprint"] = "pat@example.com"), /minoritySigners.*fingerprint/],
+      ["a signer name the roster refuses", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["name"] = "<b>x</b>"), /minoritySigners.*name/],
+      ["the same signature twice", (c: Archive) => void rowsOf(c, "minoritySigners").push({ ...rowsOf(c, "minoritySigners")[0]! }), /minoritySigners.*twice/],
       ["a role in a set that is not there", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["set_id"] = "nowhere"), /memberRoles.*set/],
       ["a role for nobody", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["fingerprint"] = "f".repeat(64)), /memberRoles.*member/],
       ["a document in no set", (c: Archive) => void (find(c, "documents", { id: "bylaws" })["set_id"] = "nowhere"), /documents.*set/],

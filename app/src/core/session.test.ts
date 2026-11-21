@@ -1,7 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { ensureWorkerSession, forgetLegacyTokens, loadSession, mayComment, mayPropose, pendingResume, session, takeReturn, whoami } from "./session";
+import { RETURN_KEY, ensureWorkerSession, forgetLegacyTokens, loadSession, mayComment, mayPropose, notOnList, pendingResume, session, signOut, takeReturn, whoami } from "./session";
 
-afterEach(() => session.set(null));
+afterEach(() => {
+  session.set(null);
+  notOnList.set(false);
+});
 
 it("loads only validated current worker identity and roles", async () => {
   const fetchImpl = (async (_input, init) => {
@@ -113,4 +116,80 @@ it("any role in the set may comment, only member or chair may propose", () => {
   expect(["chair", "member", "alternate", "nonvoting"].map((r) => mayComment(who(r), "lpo"))).toEqual([true, true, true, true]);
   expect(mayComment(who("chair"), "other")).toBe(false);
   expect(mayComment(null, "lpo")).toBe(false);
+});
+
+const refused = (status: number, error: string) => (async () => new Response(JSON.stringify({ error }), { status })) as typeof fetch;
+
+it("loadSession marks not-on-list on a 403 not-on-list", async () => {
+  await loadSession(refused(403, "not-on-list"));
+  expect([notOnList.get(), session.get()]).toEqual([true, null]);
+});
+
+it("a later successful load clears not-on-list", async () => {
+  await loadSession(refused(403, "not-on-list"));
+  await loadSession((async () => new Response(JSON.stringify({ name: "Jane", admin: false, roles: { lpo: "member" } }))) as typeof fetch);
+  expect([notOnList.get(), session.get()?.name]).toEqual([false, "Jane"]);
+});
+
+it("a 403 with another code, or a refusal with no body, does not set not-on-list", async () => {
+  await loadSession(refused(403, "forbidden"));
+  expect(notOnList.get()).toBe(false);
+  await loadSession((async () => new Response("<html>denied</html>", { status: 403 })) as typeof fetch);
+  expect(notOnList.get()).toBe(false);
+  await loadSession(refused(401, "not-on-list"));
+  expect(notOnList.get()).toBe(false);
+});
+
+it("not-on-list stays up while a new lookup is pending and when it cannot be answered: only an answer changes it", async () => {
+  notOnList.set(true);
+  let answer!: (r: Response) => void;
+  const pending = loadSession((() => new Promise<Response>((resolve) => { answer = resolve; })) as typeof fetch);
+  expect(notOnList.get()).toBe(true); // the banner does not flicker on every window focus
+  answer(new Response(JSON.stringify({ error: "not-on-list" }), { status: 403 }));
+  await pending;
+  expect(notOnList.get()).toBe(true);
+  await loadSession((async () => { throw new Error("offline"); }) as typeof fetch);
+  expect(notOnList.get()).toBe(true);
+  await loadSession((async () => new Response("", { status: 500 })) as typeof fetch);
+  expect(notOnList.get()).toBe(false); // an answer that is not not-on-list clears it
+});
+
+it("ensureWorkerSession does not navigate when the person is not on the list: the banner is the answer", async () => {
+  const went: string[] = [];
+  const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "stranger@example.org" })) : new Response(JSON.stringify({ error: "not-on-list" }), { status: 403 }))) as typeof fetch;
+  await ensureWorkerSession(fetchImpl, (url) => went.push(url));
+  expect(went).toEqual([]);
+  expect(notOnList.get()).toBe(true);
+});
+
+const keyed = (entries: Array<[string, string]>) => {
+  const data = new Map(entries);
+  return { data, store: { get length() { return data.size; }, key: (i: number) => [...data.keys()][i] ?? null, removeItem: (k: string) => void data.delete(k) } };
+};
+
+it("signOut clears only the drafts and the return key, then goes to Access's logout", () => {
+  const local = keyed([["librecanon/draft/lpo/bylaws/adopted/new/3-4/abc", "my words"], ["librecanon/draft/lpo/x", "y"], ["librecanon/theme", "dark"], ["other", "keep"]]);
+  const kept = keyed([[RETURN_KEY, "{}"], ["unrelated", "keep"]]);
+  const went: string[] = [];
+  session.set({ name: "Jane", admin: false, roles: { lpo: "member" } });
+  notOnList.set(true);
+  signOut(local.store, kept.store, (url) => went.push(url));
+  expect([...local.data.keys()]).toEqual(["librecanon/theme", "other"]);
+  expect(kept.data.has(RETURN_KEY)).toBe(false);
+  expect(kept.data.get("unrelated")).toBe("keep");
+  expect(went).toEqual(["/cdn-cgi/access/logout"]);
+  expect([session.get(), notOnList.get()]).toEqual([null, false]);
+});
+
+it("signOut still navigates when storage throws", () => {
+  const boom = () => { throw new Error("blocked"); };
+  const went: string[] = [];
+  signOut({ get length(): number { return boom(); }, key: boom, removeItem: boom }, { removeItem: boom }, (url) => went.push(url));
+  expect(went).toEqual(["/cdn-cgi/access/logout"]);
+});
+
+it("signOut removes the return key even when clearing the drafts throws", () => {
+  const kept = keyed([[RETURN_KEY, "{}"]]);
+  signOut({ get length(): number { throw new Error("blocked"); }, key: () => null, removeItem: () => {} }, kept.store, () => {});
+  expect(kept.data.size).toBe(0);
 });

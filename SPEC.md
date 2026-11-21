@@ -44,7 +44,7 @@ the labels.
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: eleven `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: twelve `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, minority-report signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
@@ -93,7 +93,7 @@ app/                            the Vite + Svelte 5 app; `src/core/` is framewor
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (eleven STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (twelve STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -406,7 +406,7 @@ statuses:
   the app then offers no way to file or sign one, and a proposal carrying `minority_report` is shown
   as an ordinary proposal with the note "Minority reports are not permitted (basis)". `allowed`
   defaults to `true`.
-  With a roster (D1 `members` / `member_roles`, §10), filing or adding/removing signers (`POST /api/proposal/<number>/minority-report`, allowed even after the proposal's text is locked) checks that each signer is a `member` or `chair` of the set; when the `for`
+  With a roster (D1 `members` / `member_roles`, §10), filing or adding/removing signers (`POST /api/proposal/<number>/minority-report {set, action: "sign" | "unsign" | "remove", id?}`, built in #10: allowed even after the proposal's text is locked, refused with `409 not-permitted` when the effective rule, the set's over the instance's, bars minority reports, and only for a proposal that already carries one; `remove` names the signer by roster `id`) checks that each signer is a `member` or `chair` of the set (decided 2026-11-20: a member or chair signs for themselves only, the signer being the verified caller, and the chair may remove a signer; signatures are kept in their own D1 table, `minority_signers`, not by rewriting a revision); when the `for`
   proposal has a roll call, a signer not recorded as voting against it is flagged, not refused.
 - **Provenance of status events.** Status and consideration records exist only in `status_events`,
   written exclusively by the Worker after verifying the caller's Cloudflare Access JWT and role for
@@ -446,7 +446,7 @@ statuses:
   evaluate it.
 - **Report order** (decided 2026-11-12). The order in which the package is presented and considered is
   the committee's to set, by hand: `report_order: ["4", "7", "2"]` in the set's configuration, changed by
-  the chair from the Proposals screen ("Set report order", drag or move up/down, `POST /api/report-order`, which also updates optional per-proposal `report_number`). Package proposals not
+  the chair from the Proposals screen ("Set report order", drag or move up/down, `POST /api/report-order {set, expected, order}`, built in #10: the chair of the set or an admin; it writes `report_order` only, through the shared set-config validator and the stale-read `409` of committee settings, §15; decided 2026-11-20: per-proposal `report_number` lives on append-only revisions and stays an import/seed field). Package proposals not
   listed follow the listed ones in document order (by the first place each changes), which is also the
   order when the list is absent. Nothing is ordered automatically by size or kind. Member ranking to
   inform the order is v1.1 (§17).
@@ -776,7 +776,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twelve `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -830,6 +830,12 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds eleven 
 11. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
     (`'draft' | 'final' | 'supplement'`), `published_by_name`, `published_at`, `snapshot_json`
     (frozen set state + Report/Notice/optional Composite metadata and omission reason, §18).
+12. **`minority_signers`**: `PRIMARY KEY (set_id, proposal_id, fingerprint)`, `(set_id, proposal_id)` a foreign
+    key to `proposals`, `fingerprint` (64-char hex, as in `members`), `name` (the roster name the Worker attested
+    when the person signed), `created_at`. A signature made in the app (§5, `POST /api/proposal/<number>/minority-report`);
+    revisions are append-only, so it is not a rewrite of one. The snapshot lists these names after those the report was
+    filed with (`minority_report_json.signers`), one per signature (names are not unique; a name the report was filed with is not repeated), and never the fingerprint. A backup carries the table
+    (`minoritySigners`) and a restore checks each row's proposal, fingerprint and name.
 
 `comments` and `status_events` are indexed by `(set_id, proposal_id)`.
 
@@ -1019,12 +1025,14 @@ may remember a selection in memory for the same ruleset only.
    Cloudflare Access (including on `public` or `redacted` instances where `/` is open), it navigates
    top-level to Access-gated `GET /api/login` (`303` back to `/`, restoring the route hash) rather
    than reloading ungated `/`. Write surfaces carry the §10 permanent-record notice inline.
-   Decided 2026-11-19 (#21): a person who passes Access but is not in the tables (`403 not-on-list`)
-   sees a standing banner saying the address is not on the committee's list, with **Sign out**;
+   Decided 2026-11-19 (#21; the banner and **Sign out** are built, the person menu's name and role line are not): a person who passes Access but is not in the tables (`403 not-on-list`)
+   sees a standing banner saying the address is not on the committee's list, with **Sign out**
+   (also on a private instance, where the same refusal denies the snapshot, so no "couldn't read the record" screen replaces it);
    Sign in is never a control that does nothing, and the address is never stored or shown. The
    person menu shows the roster name, the role in the active set with one line on what it permits
    (plain labels, not the role tokens; the admin flag is named separately, and on the set picker,
-   where no set is active, only the name and the admin flag show), Theme, and **Sign out**. Sign out removes the browser's
+   where no set is active, only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
+   unsaved wording exists, removes the browser's
    unsaved wording (`librecanon/draft/*`) and the stored return route, then navigates top-level to
    Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Not yet
    verified on a live instance: whether that also ends the team-domain session, so that signing in
@@ -1264,7 +1272,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: eleven tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: twelve tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -1358,8 +1366,11 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     never the addresses. The addresses are held in the Worker's memory for the request only, never
     logged or returned.
   - A table entry with no matching address (the policy was changed in the dashboard) cannot be
-    repaired without the email: the chair re-enters the address, and an `add` of the same person puts it back (the
-    check that lists those names is not built yet; tracked in #27).
+    repaired without the email: the chair re-enters the address, and an `add` of the same person puts it back.
+    `POST /api/members {action: "unmatched", set?}` lists those names: the roster rows (member `id` and name only) whose address is not on the
+    policy. An admin may ask for the whole roster or one set; a chair only for a set they chair (`set` required; another set, or none, is `403`);
+    everyone else `403`. It is read-only and `private, no-store`, runs only on tables that read and validate (`409 tables-invalid`), holds the
+    policy's addresses in memory for the request only, and returns neither an address nor a fingerprint.
   - Everyone who signs in must be in the tables, admins included: tidying removes any other address
     (the first admin is written to both at setup, §15 Instance setup).
   - **Tidying never runs on doubtful tables.** It runs only when the membership reads and validates
@@ -1875,7 +1886,14 @@ reason and keeps the previous state. An admin's change never touches secrets or 
 - Per set (`sets`): id, name, `cycle`, convention name and date, `statuses`, `template`,
   `committee_rules`, and `documents` (each with id, title, `kind`, `structure`,
   `amendment_rules`, `default_rule`).
-- **Committee settings form (decided 2026-11-19; to build in #24).** The cycle, the convention
+- **Committee settings endpoint (built in #24; the Admin form and the plain-words visibility choices are not).**
+  `POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?}` is admin-only (a chair is refused
+  before the body is read) and one transaction: the stored three fields must equal `expected`, exactly as the form read them, and
+  the stored `config_json` must be unchanged at commit, else `409`; the merged config goes through the shared validator (`400 invalid-config`
+  with the problems); any other field is `400 bad-request`. The response is `{ ok, config, dataVersion }`. A config-only `import-set`
+  (`files: {}` for a set that exists) is built the same way: it must list the same document ids and file names, takes each text from
+  the stored document, and writes no new base text.
+- **Committee settings form (decided 2026-11-19; the form is to build in #24).** The cycle, the convention
   name and date, and the committee quorum and recommendation guidance (`committee_rules`) are
   edited in a form on Admin through a validated endpoint that changes only those fields of
   `sets.config_json`, guarded by the config it was read against (`409`), with the one validator
@@ -2056,7 +2074,11 @@ The steps:
    keep a copy of the fingerprint key where the organization controls it, since losing it means
    re-entering every member's email.
 3. Create the Access application for the site with emailed codes as the sign-in method, and the
-   committee policy the Worker keeps in step with the members tables.
+   committee policy the Worker keeps in step with the members tables. Passkeys are optional: in Zero Trust,
+   Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN.
+   A passkey sign-in carries no identity-provider groups, so the policy stays an email rule. A lost passkey is
+   recovered by signing in with the emailed code; a stolen device is dealt with by an admin removing the passkey in Zero Trust › Users.
+   Whether sign out also ends a passkey session is still to be checked on the sandbox with #21.
 4. The admin signs in on the site and, in Admin: imports the document(s) and set config; sets
    the cycle and convention date; sets the minority-report minimum (§5): the page searches the
    imported documents for "minority report" and shows each passage beside the field, so the
@@ -2546,7 +2568,7 @@ overwriting.
 
 ### Personal data and lifecycle
 
-Roster email addresses pass through the email provider, Access and Worker memory. Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. Cloudflare operational logs, backups and retention are
+Roster email addresses pass through the email provider, Access and Worker memory (for the request only, in a tidy and in the `unmatched` check, §10). Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. Cloudflare operational logs, backups and retention are
 separate provider/operator surfaces to inspect.
 The roster's keyed fingerprints are stable **pseudonyms, not anonymization**: they link records
 even without the key; key compromise enables testing guessed emails. Names, membership, named
@@ -2580,8 +2602,9 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 ### Spoofing
 
-- A member's identity is their Cloudflare Access sign-in, validated on protected API requests (§10). The Worker checks the RS256 signature with the configured Access issuer’s keys, expected issuer and application audience, expiry, the not-before window when supplied, and an email claim. Whoever controls a member's mailbox can sign in as them: the emailed code is
-  the only factor.
+- A member's identity is their Cloudflare Access sign-in, validated on protected API requests (§10). The Worker checks the RS256 signature with the configured Access issuer’s keys, expected issuer and application audience, expiry, the not-before window when supplied, and an email claim. Whoever controls a member's mailbox can sign in as them: the sign-in is an emailed code, or an optional
+  passkey. A passkey speeds sign-in and does not raise its floor, because the code still works for the same address. The Worker is unchanged by it
+  (the token and its email claim are what it checks; a passkey sign-in carries no identity-provider groups, so policies stay email rules).
 - A name on a record is the name assigned in the D1 members table, attested by the Worker from
   the verified sign-in at write time; there is no markup a member can forge because there is no
   markup in the trust path at all (§10). Key people by fingerprint, not name: names are not unique
@@ -2643,7 +2666,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 - **The roster read (built in #22)** is a new disclosure surface: names,
   roles and admin flags of one set, to that set's chair or an admin only, by a member id that is
   not the fingerprint, uncached and outside the snapshot, closed on every visibility.
-- **Sign out clears the browser's unsaved wording (decided 2026-11-19; to build in #21).** This is
+- **Sign out clears the browser's unsaved wording (decided 2026-11-19; built in #21, the live-instance logout check is still open).** This is
   a privacy measure for a shared device, not a defence against a hostile user of the same browser
   profile, and it cannot retract a copy already saved or exported.
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,
@@ -2676,6 +2699,10 @@ the documented bounds; it cannot retract downloaded records or previously public
 - For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;
   an instance admin has no committee rights without a role in that set (§10).
+- A minority-report signature is the caller's own: `sign` and `unsign` take no name or id, so no one can add another person's name
+  (the signer is the verified fingerprint, the name the roster's). Only the chair of the set removes a signer, by roster `id`; an alternate, a
+  member, another set's chair and an admin with no role in the set are refused before anything is read. The report order is the chair
+  of the set's or an admin's, and only that field of the config changes (§5, §15). Both re-assert the caller's role inside the batch.
 - The Worker accepts a write only with a JSON content type and a same-origin `Origin`, so
   another site cannot make a signed-in member's browser write.
   The one GET that needs an admin, the export download, may omit `Origin` (a same-site GET sends none)
@@ -2723,7 +2750,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   anyone who is not an operator gains write access.
 - **The operator is required to protect the Cloudflare account with a phishing-resistant second factor** (passkey or hardware
   key): it controls everything, so this is the cheapest real protection here.
-- **The emailed code is the only sign-in factor** (Spoofing, above): accepted, since members are
-  volunteers and a stronger method would cost participation.
+- **The emailed code is always a way in** (Spoofing, above): a passkey is optional and does not replace it, so a committee's sign-in is
+  never stronger than its members' mailboxes. Accepted, since members are volunteers and a mandatory stronger method would cost participation.
 - **Several sets in one instance** share readers, admins and the database, but not write access
   (§15).

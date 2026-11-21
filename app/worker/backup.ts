@@ -1,5 +1,5 @@
 // GET /api/admin/export and POST /api/admin/restore (SPEC.md §7, Portable backups; §10, §20). Admin only (a route flag in write.ts).
-// The archive is the eleven tables as they are, with the columns they have, so a restore is a replacement and never a migration.
+// The archive is the twelve tables as they are, with the columns they have, so a restore is a replacement and never a migration.
 // Restore checks the whole archive in memory first (shape, hashes, keys between tables, the status and lock each proposal's events
 // derive) and then replaces the instance in ONE db.batch: a request refused by a check changes nothing, and a lost race fails whole.
 import { deriveState, type EventKind, type StatusConfig } from "../src/core/deriveState";
@@ -43,6 +43,7 @@ export const TABLES: Record<string, Table> = {
     pk: ["set_id", "proposal_id", "rev"],
     cols: { set_id: "t", proposal_id: "t", rev: "i", editor_fingerprint: "t?", editor_name: "t", reason: "t", title: "t", sections_json: "t", blanks_json: "t", alternatives_json: "t", condition_text: "t?", origin_text: "t?", report_number: "t?", minority_report_json: "t?", changes_json: "t", created_at: "t" },
   },
+  minoritySigners: { sql: "minority_signers", pk: ["set_id", "proposal_id", "fingerprint"], cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", created_at: "t" } },
   comments: { sql: "comments", pk: ["id"], cols: { id: "i", set_id: "t", proposal_id: "t", author_fingerprint: "t?", author_name: "t", quote: "t?", body: "t", created_at: "t" } },
   statusEvents: {
     sql: "status_events",
@@ -270,6 +271,12 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     }
   }
 
+  // A signature belongs to a proposal, under a fingerprint (not necessarily a current member's: a signer may have left), and a name the roster accepts.
+  for (const [i, m] of R("minoritySigners").entries()) {
+    byKey.has(idOf(m, ["set_id", "proposal_id"])) || bad(`minoritySigners[${i}]: belongs to no proposal`);
+    HEX64.test(str(m, "fingerprint")) || bad(`minoritySigners[${i}]: fingerprint is not 64 hex digits`);
+    named(`minoritySigners[${i}]: name`, m["name"]);
+  }
   const revKeys = new Set(R("proposalRevisions").map((r) => idOf(r, TABLES["proposalRevisions"]!.pk)));
   for (const [i, c] of R("comments").entries()) {
     byKey.has(idOf(c, ["set_id", "proposal_id"])) || bad(`comments[${i}]: belongs to no proposal`);
@@ -359,6 +366,7 @@ export async function restore(ctx: Ctx): Promise<Response> {
     ...[...rows("proposals")]
       .sort((x, y) => Number(x["number"]) - Number(y["number"]))
       .flatMap((p) => [insert(t("proposals"), p), ...(revisions.get(idOf(p, ["set_id", "id"])) ?? []).map((r) => insert(t("proposalRevisions"), r))]),
+    ...rows("minoritySigners").map((r) => insert(t("minoritySigners"), r)),
     ...rows("comments").map((r) => insert(t("comments"), r)),
     ...[...rows("statusEvents")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("statusEvents"), r)),
     ...rows("editions").map((r) => insert(t("editions"), r)),

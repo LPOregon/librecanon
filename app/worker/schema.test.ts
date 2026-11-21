@@ -26,10 +26,10 @@ const proposal = (id = "A", number = 1, extra: Record<string, unknown> = {}) =>
   ]);
 
 describe("schema.sql", () => {
-  it("creates the eleven tables of the spec, all STRICT", async () => {
+  it("creates the twelve tables of the spec, all STRICT", async () => {
     const { results } = await t.db.prepare("PRAGMA table_list").all<{ name: string; strict: number }>();
     const mine = results.filter((r) => !r.name.startsWith("sqlite_") && !r.name.startsWith("_cf_")).sort((a, b) => a.name.localeCompare(b.name));
-    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "proposal_revisions", "proposals", "sets", "status_events"]);
+    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_signers", "proposal_revisions", "proposals", "sets", "status_events"]);
     expect(mine.filter((r) => !r.strict)).toEqual([]);
   });
 
@@ -120,6 +120,15 @@ describe("schema.sql", () => {
       await run("DELETE FROM members WHERE id = 2");
       await add("c".repeat(64));
       expect((await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind("c".repeat(64)).first<{ id: number }>())!.id).toBe(3);
+    });
+    it("keeps one minority-report signature per person per proposal, on a proposal that exists, under a hex fingerprint", async () => {
+      const sign = (proposalId: string, print: string) => run("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('lpo', ?, ?, 'Pat', ?)", proposalId, print, now);
+      await rejects(sign("A", "a".repeat(64))); // no such proposal
+      await proposal();
+      await sign("A", "a".repeat(64));
+      await rejects(sign("A", "a".repeat(64)));
+      await sign("A", "b".repeat(64));
+      await rejects(sign("A", "pat@example.com")); // an email cannot be stored there
     });
     it("requires a 64-character hex fingerprint, so an email cannot be stored there", async () => {
       await rejects(run("INSERT INTO members (fingerprint, name, created_at) VALUES ('pat@example.com', 'Pat', ?)", now));

@@ -1,0 +1,51 @@
+// POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?} (SPEC §15, §20; #24). Admin only (the route refuses
+// everyone else before the body is read, and the batch asserts it again). Changes only those three fields of `sets.config_json`, through the
+// validator import and restore use, and only if the stored three still equal `expected`, the values the form was read with: a stale read is a 409.
+import { validateSetConfig } from "../src/core/setConfig";
+import type { D1Statement } from "./d1";
+import { adminGuard, lost, problems } from "./admin";
+import { refuse } from "./read";
+import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+
+const FIELDS = ["cycle", "convention", "committee_rules"] as const;
+/** JSON with sorted keys, so the same value read back in another key order still matches. */
+const canon = (v: unknown): string | undefined => JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
+/**
+ * Changes some fields of one set's `config_json` and nothing else: the stored `fields` must equal `expected` (the values the caller read; an absent
+ * key is absent), the merged config must pass the shared validator, and the row must be unchanged at commit. `by.guard` is the caller's authority
+ * asserted in the batch; `by.still` asks it again after a failed batch (403 when it is gone, 409 when someone else got there first).
+ * Shared by committee settings (#24) and the chair's report order (#10).
+ */
+export async function patchConfig({ db, now }: Ctx, set: string, fields: readonly string[], expected: Record<string, unknown>, patch: Record<string, unknown>, by: { guard: D1Statement; still(): Promise<boolean> }): Promise<Response> {
+  const read = (await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>())?.config_json;
+  if (read === undefined) return refuse(404, "not-found");
+  const held = JSON.parse(read) as Record<string, unknown>;
+  if (fields.some((k) => canon(held[k]) !== canon(expected[k]))) return refuse(409, "conflict");
+
+  const merged = { ...held, ...patch };
+  const checked = validateSetConfig(merged);
+  if (!checked.config) return problems(400, "invalid-config", checked.errors);
+
+  const done = await commit(db, [
+    by.guard,
+    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, read),
+    db.prepare("UPDATE sets SET config_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(merged), now, set),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) return (await by.still()) ? refuse(409, "conflict") : refuse(403, "forbidden");
+  return created({ config: Object.fromEntries(fields.filter((k) => merged[k] !== undefined).map((k) => [k, merged[k]])), dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
+}
+
+export async function committeeSettings(ctx: Ctx): Promise<Response> {
+  const { db, member, body } = ctx;
+  const { set, expected } = body;
+  if (typeof set !== "string" || !SET_ID.test(set) || !isObj(expected) || Object.keys(expected).some((k) => !(FIELDS as readonly string[]).includes(k))) return refuse(400, "bad-request");
+  const sent = FIELDS.filter((k) => body[k] !== undefined);
+  if (!sent.length) return refuse(400, "bad-request");
+  return patchConfig(ctx, set, FIELDS, expected, Object.fromEntries(sent.map((k) => [k, body[k]])), {
+    guard: adminGuard(db, member.fingerprint),
+    still: async () => (await lost(db, member.fingerprint)).status === 409,
+  });
+}

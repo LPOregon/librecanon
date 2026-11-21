@@ -13,7 +13,7 @@ import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } fr
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
-const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"] };
+const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], unmatched: ["set"] };
 
 type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
 type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; failed?: "add" | "remove" | "tidy" };
@@ -26,7 +26,7 @@ function parse(b: Record<string, unknown>): Req | undefined {
   if (b["email"] !== undefined && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
   if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) return undefined;
   // A new person is named by email; one on the roster by exactly one of email and id; a rename by id.
-  if (action === "add" ? email === undefined : action === "rename" ? id === undefined : action !== "tidy" && (email === undefined) === (id === undefined)) return undefined;
+  if (action === "add" ? email === undefined : action === "rename" ? id === undefined : action !== "tidy" && action !== "unmatched" && (email === undefined) === (id === undefined)) return undefined;
   const set = b["set"];
   const role = b["role"];
   if ((set !== undefined && (typeof set !== "string" || !SET_ID.test(set))) || (role !== undefined && !(ROLES as readonly unknown[]).includes(role))) return undefined;
@@ -40,6 +40,10 @@ function parse(b: Record<string, unknown>): Req | undefined {
 
 /** The tables cannot be trusted as the roster (no member, or no admin): the sign-in list is never tidied by them (SPEC §10). */
 class TablesInvalid extends Error {}
+async function assertTables(db: D1): Promise<void> {
+  const count = await db.prepare("SELECT count(*) AS n, coalesce(sum(admin), 0) AS admins FROM members").first<{ n: number; admins: number }>();
+  if (!count || count.n < 1 || count.admins < 1) throw new TablesInvalid();
+}
 const has = (emails: string[], email: string) => emails.some((e) => e.trim().toLowerCase() === email);
 
 /** Puts `email` on the policy if it is not there (safe to repeat). Used before an add writes the tables. */
@@ -55,8 +59,7 @@ async function addAddress(access: AccessClient, email: string): Promise<void> {
  * change to the policy overwrote it. Never runs on doubtful tables.
  */
 async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a fingerprint */, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held">> {
-  const count = await ctx.db.prepare("SELECT count(*) AS n, coalesce(sum(admin), 0) AS admins FROM members").first<{ n: number; admins: number }>();
-  if (!count || count.n < 1 || count.admins < 1) throw new TablesInvalid();
+  await assertTables(ctx.db);
   const emails = await access.read();
   const known = new Set((await ctx.db.prepare("SELECT fingerprint FROM members").all<{ fingerprint: string }>()).results.map((r) => r.fingerprint));
   const named = explicit;
@@ -122,6 +125,26 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (!access) return refuse(503, "access-not-configured");
     try {
       return done({ added: false, ...(await tidy(ctx, access, null, req.confirm === true)) });
+    } catch (e) {
+      if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");
+      if (!(e instanceof AccessError)) throw e;
+      return refuse(502, "sign-in-list-failed");
+    }
+  }
+
+  // Read-only (SPEC §10, §20): the roster rows, by id and name, whose address is not on the policy. The authority above already limits a chair
+  // to a set they chair (`unmatched` has no admin or chair-role field, so only `chairOf(set)` decides); the addresses are held for this request only.
+  if (action === "unmatched") {
+    const access = signedIn();
+    if (!access) return refuse(503, "access-not-configured");
+    try {
+      await assertTables(db);
+      const onList = new Set(await Promise.all((await access.read()).map((e) => deps.fingerprint(e))));
+      const rows = await (set === undefined
+        ? db.prepare("SELECT id, name, fingerprint FROM members ORDER BY id")
+        : db.prepare("SELECT m.id, m.name, m.fingerprint FROM members m JOIN member_roles r ON r.fingerprint = m.fingerprint WHERE r.set_id = ? ORDER BY m.id").bind(set)
+      ).all<{ id: number; name: string; fingerprint: string }>();
+      return created({ unmatched: rows.results.filter((r) => !onList.has(r.fingerprint)).map(({ id, name }) => ({ id, name })), dataVersion: null });
     } catch (e) {
       if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");
       if (!(e instanceof AccessError)) throw e;

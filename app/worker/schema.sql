@@ -155,6 +155,18 @@ CREATE TABLE status_events (
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);
 
+-- A minority report is signed in the app by the person themselves (SPEC §5, §10). Revisions are append-only and a signature must work after the
+-- text is locked, so signers live beside the revision, not in it. The name is the one the Worker attested when the person signed.
+CREATE TABLE minority_signers (
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (set_id, proposal_id, fingerprint),
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id)
+) STRICT;
+
 CREATE TABLE editions (
   set_id TEXT NOT NULL REFERENCES sets (id),
   slug TEXT NOT NULL CHECK (length(slug) > 0 AND slug NOT GLOB '*[^a-z0-9-]*' AND slug GLOB '[a-z0-9]*'),

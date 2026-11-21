@@ -8,7 +8,9 @@ import { privately, refuse } from "./read";
 import { MAY, memberOf, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
 import { importSet, seed } from "./admin";
 import { exportArchive, restore } from "./backup";
+import { committeeSettings } from "./committee";
 import { members } from "./members";
+import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
 import { propose, edit } from "./propose";
 import { withdraw } from "./lifecycle";
@@ -85,14 +87,17 @@ const ROUTES: Route[] = [
   { path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "asAmended", "expectedRev", "reconsidersEventId"], maxBytes: 50_000, run: status },
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
   { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
+  { path: /^\/api\/admin\/committee-settings$/, keys: ["set", "expected", "cycle", "convention", "committee_rules"], maxBytes: 20_000, admin: true, run: committeeSettings },
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
   { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "id"], maxBytes: 10_000, run: minorityReport },
+  { path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   { path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
   { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
   // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
-  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
+  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */

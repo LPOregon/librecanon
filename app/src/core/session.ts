@@ -1,9 +1,12 @@
 import { atom } from "nanostores";
+import { DRAFT_PREFIX } from "./edit/draft";
 import type { Seed } from "./edit/selection";
 import { ROLES } from "./members";
 
 export type Session = { name: string; admin: boolean; roles: Record<string, string> };
 export const session = atom<Session | null>(null);
+/** Signed in at Access but not in the committee's tables (`403 not-on-list`): the app shows a standing banner, never a dead Sign in (SPEC §8). */
+export const notOnList = atom<boolean>(false);
 
 let requestId = 0;
 export async function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
@@ -11,6 +14,9 @@ export async function loadSession(fetchImpl: typeof fetch = fetch): Promise<void
   session.set(null);
   try {
     const response = await fetchImpl("/api/session", { cache: "no-store" });
+    // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
+    const refused = !response.ok && response.status === 403 && ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error === "not-on-list";
+    if (current === requestId) notOnList.set(refused);
     if (!response.ok) return;
     const value: unknown = await response.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) return;
@@ -28,7 +34,7 @@ export async function loadSession(fetchImpl: typeof fetch = fetch): Promise<void
 export type Resume = { set: string; seed?: Seed };
 export const pendingResume = atom<Resume | null>(null);
 
-const RETURN_KEY = "librecanon/return";
+export const RETURN_KEY = "librecanon/return";
 /** What the Access trip must bring back: the route, and a selection to reopen. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20). */
 export type ReturnStash = { hash: string; resume?: Resume };
 
@@ -102,4 +108,24 @@ export function forgetLegacyTokens(store: Pick<Storage, "length" | "key" | "remo
   } catch {
     /* storage may be blocked; there is then nothing to forget */
   }
+}
+
+/**
+ * Leave: remove the browser's unsent wording and the stored return route (a shared-device privacy measure, SPEC §20), then go top-level to
+ * Access's logout, a navigation so the CSP is unchanged. Each step is on its own: blocked storage (Safari private mode throws) never stops the sign-out.
+ */
+export function signOut(
+  local: Pick<Storage, "length" | "key" | "removeItem"> | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
+  tab: Pick<Storage, "removeItem"> | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage,
+  go: (url: string) => void = (url) => window.location.assign(url),
+): void {
+  try {
+    if (local) for (const k of Array.from({ length: local.length }, (_, i) => local.key(i)).filter((k): k is string => k !== null && k.startsWith(DRAFT_PREFIX))) local.removeItem(k);
+  } catch { /* nothing more can be forgotten */ }
+  try {
+    tab?.removeItem(RETURN_KEY);
+  } catch { /* as above */ }
+  session.set(null);
+  notOnList.set(false);
+  go("/cdn-cgi/access/logout");
 }

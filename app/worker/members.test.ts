@@ -558,6 +558,67 @@ describe("the sign-in list is tidied after a change, and on demand", () => {
   });
 });
 
+describe("unmatched: roster rows whose address is not on the sign-in list", () => {
+  const QUINN = "quinn@example.org";
+  const names = (r: unknown) => (r as { unmatched: Array<{ id: number; name: string }> }).unmatched;
+  /** Pat (mini) and Quinn (other) are on the roster and off the policy; the two chairs and the admin are on it. */
+  beforeEach(async () => {
+    await addMember(t.db, { fingerprint: await fp(QUINN), name: "Quinn Other", roles: { other: "member" } });
+    access.emails = [ROOT, CHAIR, OTHER_CHAIR];
+  });
+  const idOf = async (email: string) => (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(email)).first<{ id: number }>())!.id;
+
+  it("lists a roster row whose address is not on the policy, by id and name only", async () => {
+    const res = await act({ action: "unmatched" });
+    expect(res.status).toBe(201);
+    const text = await res.clone().text();
+    expect(names(JSON.parse(text)).sort((a, b) => a.id - b.id)).toEqual([
+      { id: await idOf(PAT), name: "Pat Member" },
+      { id: await idOf(QUINN), name: "Quinn Other" },
+    ]);
+    expect(JSON.parse(text)).toMatchObject({ ok: true, dataVersion: null });
+    for (const leak of [PAT, QUINN, ROOT, "example.org", await fp(PAT), await fp(QUINN)]) expect(text).not.toContain(leak);
+  });
+
+  it("a chair sees only rows that hold a role in their set", async () => {
+    expect(names(await json(await act({ action: "unmatched", set: "mini" }, CHAIR)))).toEqual([{ id: await idOf(PAT), name: "Pat Member" }]);
+  });
+
+  it("refuses a chair for a set they do not chair, and a chair who names no set (403), before any read", async () => {
+    expect((await act({ action: "unmatched", set: "other" }, CHAIR)).status).toBe(403);
+    expect((await act({ action: "unmatched" }, CHAIR)).status).toBe(403);
+    expect(access.log).toEqual([]);
+  });
+
+  it("an alternate or member is refused (403)", async () => {
+    await addMember(t.db, { fingerprint: await fp("alt@example.org"), name: "Alex Alt", roles: { mini: "alternate" } });
+    for (const as of [PAT, "alt@example.org"]) expect((await act({ action: "unmatched", set: "mini" }, as)).status).toBe(403);
+    expect(access.log).toEqual([]);
+  });
+
+  it("is refused (503) when the Access settings are not there, and (409) on tables it cannot trust", async () => {
+    expect([(await act({ action: "unmatched" }, ROOT, deps())).status]).toEqual([503]);
+    await t.db.prepare("UPDATE members SET admin = 0").run();
+    expect((await act({ action: "unmatched", set: "mini" }, CHAIR)).status).toBe(409);
+    expect(access.log).toEqual([]);
+  });
+
+  it("is reported (502) when the policy cannot be read, and rejects a body with another key or no set string (400)", async () => {
+    access.fail = "read";
+    expect((await act({ action: "unmatched" })).status).toBe(502);
+    expect((await act({ action: "unmatched", email: PAT })).status).toBe(400);
+    expect((await act({ action: "unmatched", set: 3 })).status).toBe(400);
+  });
+
+  it("writes nothing: neither data_version, the tables nor the policy", async () => {
+    const before = await dump();
+    await act({ action: "unmatched" });
+    expect(await dump()).toEqual(before);
+    expect(access.atWrite).toEqual([]);
+    expect(access.log).toEqual(["read"]);
+  });
+});
+
 describe("the Cloudflare Access client", () => {
   const POLICY = { id: "p1", connection_rules: { ssh: { usernames: ["a"] } }, name: "Committee", decision: "allow", include: [{ email: { email: "a@example.org" } }, { email_domain: { domain: "example.org" } }, { email: { email: "b@example.org" } }], exclude: [], require: [], session_duration: "24h", reusable: true, app_count: 1, created_at: "x", updated_at: "y" };
   const stub = (responses: Array<{ status?: number; body: unknown }>) => {
