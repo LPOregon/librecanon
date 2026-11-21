@@ -9,8 +9,12 @@
     withdrawn ? "chip is-off" : !def || $snapshot?.v !== 2 || !def.decided ? "chip" : def.in_package || def.enables_fold ? "chip is-gold" : "chip is-decided",
   );
   const label = $derived(withdrawn ? "Withdrawn" : (def?.label ?? id));
+  // Counts and the manner only, never names (DESIGN §3).
+  const manner = $derived(withdrawn || !entry ? "" : entry.withoutObjection ? " · without objection" : "");
+  const amended = $derived(!withdrawn && entry?.asAmended ? " as amended" : "");
+  const title = $derived(`${label}${vote ? ` ${vote}` : ""}${manner}${amended}`);
 </script>
 
-<span class={cls} title={vote ? `${label} ${vote}` : label}>
-  {label}{#if vote} <span class="vote">{vote}</span>{/if}
+<span class={cls} {title}>
+  {label}{#if vote} <span class="vote">{vote}</span>{/if}{manner}{amended}
 </span>

@@ -1280,6 +1280,14 @@ dialog.sheet > .body {
   display: grid;
   gap: var(--s-2);
 }
+/* The Proposal aside's two zones: where the proposal stands, then how to take part (SPEC §8 item 3). */
+.zone {
+  margin-bottom: var(--s-5);
+}
+.zone .stage {
+  margin: 0 0 var(--s-3);
+  font-weight: 600;
+}
 .proposal > aside > .label {
   display: block;
   margin-top: var(--s-5);
@@ -1333,7 +1341,7 @@ dialog.sheet > .body {
   .proposal > aside {
     position: static;
   }
-  .proposal > aside > .actions {
+  .proposal > aside .actions {
     display: none;
   }
   .action-bar {

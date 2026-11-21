@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { failSnapshot, lpo, mockWrites, patch, proposal, signIn } from "./helpers";
+import { failSnapshot, lpo, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Seed import";
@@ -156,29 +156,29 @@ test("withdraw asks first", async ({ page }) => {
   expect(sent[0]!.body).toEqual({ set: "lpo", action: "withdraw", expectedRev: 1 });
 });
 
-test("set status from the sheet", async ({ page }) => {
+test("record the committee's decision from the sheet", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
-  await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
-  const dlg = page.getByRole("dialog", { name: "Set status" });
+  await aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
   await expect(dlg).not.toHaveClass(/is-wide/);
   expect((await dlg.boundingBox())!.width).toBeLessThanOrEqual(640);
   await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByLabel("Note").fill("After discussion.");
-  await dlg.getByRole("button", { name: "Set status" }).click();
+  await dlg.getByRole("button", { name: "Record decision" }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole("status")).toContainText("Status recorded.");
+  await expect(page.getByRole("status")).toContainText("Decision recorded.");
   expect(sent[0]!.path).toBe("/api/status");
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, note: "After discussion." });
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, note: "After discussion." });
 });
 
 test("the status sheet starts from the current status each time it opens", async ({ page }) => {
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
-  const open = () => aside(page).getByRole("button", { name: "Set status", exact: true }).click();
-  const dlg = page.getByRole("dialog", { name: "Set status" });
+  const open = () => aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
   const fields = ["Date", "Note", "Ballot", "Yes", "No", "Abstain"];
   await open();
   const initial = await dlg.getByLabel("Status").inputValue();
@@ -195,8 +195,8 @@ test("the status sheet starts from the current status each time it opens", async
   await open();
   await empty();
   await fill();
-  await dlg.getByRole("button", { name: "Set status" }).click();
-  await expect(page.getByRole("status")).toContainText("Status recorded.");
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toContainText("Decision recorded.");
   await open();
   await empty();
 });
@@ -288,6 +288,282 @@ test("history is a timeline", async ({ page }) => {
   for (const text of ["Recommended", "Recommended · 5 yes", "5 yes, 2 no, 1 abstaining", "Maya Chen", "9 Nov 2026", "ballot B-7", "After discussion."]) {
     await expect(items.nth(1)).toContainText(text);
   }
+});
+
+test("a decision shows without objection, as amended and its roll call", async ({ page }) => {
+  await patch(page, (json) => {
+    const p = proposal(json, "4.2");
+    p.status = "recommended";
+    p.statusHistory = [
+      { id: "1", status: "recommended", date: "2026-11-09", by: "Maya Chen", withoutObjection: true },
+      { id: "2", status: "recommended", date: "2026-11-10", by: "Maya Chen", tally: { yes: 1, no: 1, abstain: 0 }, asAmended: true, roll: [{ member: "Ada Reyes", vote: "yes" }, { member: "Ben Ito", vote: "no" }] },
+    ];
+  });
+  await page.goto("/#/lpo/p/4.2");
+  const items = aside(page).locator(".timeline > li");
+  await expect(items.nth(0)).toContainText("without objection");
+  await expect(items.nth(1)).toContainText("as amended");
+  await items.nth(1).getByText("Roll call").click();
+  await expect(items.nth(1)).toContainText("Ada Reyes: yes");
+  await expect(items.nth(1)).toContainText("Ben Ito: no");
+  await expect(page.locator(".head .chip").first()).toContainText("as amended");
+});
+
+const stageZone = (page: Page) => aside(page).getByRole("region", { name: "Stage and decision" });
+const partZone = (page: Page) => aside(page).getByRole("region", { name: "Take part and read" });
+
+test("the stage card reads the lock state", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "4.2").locked = true;
+    const d = proposal(json, "1");
+    d.locked = true;
+    d.status = "recommended";
+    d.statusHistory = [{ id: "1", status: "recommended", tally: { yes: 7, no: 2, abstain: 0 } }];
+  });
+  await page.goto("/#/lpo/p/2");
+  await expect(stageZone(page)).toContainText("Draft: the author may still revise");
+  await page.goto("/#/lpo/p/4.2");
+  await expect(stageZone(page)).toContainText("Under consideration: the wording is frozen; propose an amendment to change it");
+  await page.goto("/#/lpo/p/1");
+  await expect(stageZone(page)).toContainText("Recommended 7–2–0");
+});
+
+test("lifecycle steps live only in Stage and decision, for a role that may record them", async ({ page }) => {
+  await signIn(page); // a chair
+  await page.goto("/#/lpo/p/4.2");
+  await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toBeVisible();
+  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
+  await expect(partZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toHaveCount(0);
+  await expect(partZone(page).getByRole("button", { name: "Set status", exact: true })).toHaveCount(0);
+  await expect(partZone(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+});
+
+test("a member sees no chair-only step in Stage and decision", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "member" } });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toHaveCount(0);
+  await expect(stageZone(page).getByRole("button", { name: "Return to drafting", exact: true })).toHaveCount(0);
+  await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
+});
+
+test("Read in context opens Combined with this proposal, or adds it to a selection", async ({ page }) => {
+  await page.goto("/#/lpo/p/4.2");
+  await expect(partZone(page).getByRole("link", { name: "Read in context" })).toHaveAttribute("href", "#/lpo/combine?sel=4.2");
+  await page.goto("/#/lpo?sel=1");
+  await page.getByRole("link", { name: /Voting members seasoning requirement/ }).first().click();
+  await expect(partZone(page).getByRole("link", { name: "Add to combination" })).toHaveAttribute("href", /combine\?sel=1(,|%2C)4\.2/);
+});
+
+test("the header shows when it was revised, its condition and its origin", async ({ page }) => {
+  await patch(page, (json) => {
+    const p = proposal(json, "4.2");
+    p.revisedAt = "2026-11-12T10:00:00Z";
+    p.condition = "If the budget passes";
+    p.origin = "2024 report, p. 3";
+  });
+  await page.goto("/#/lpo/p/4.2");
+  const head = page.locator(".head");
+  await expect(head).toContainText("Revised 12 Nov 2026");
+  await expect(head).toContainText("condition: If the budget passes");
+  await expect(head).toContainText("origin: 2024 report, p. 3");
+});
+
+const decisionButton = (page: Page) => stageZone(page).getByRole("button", { name: "Record the committee's decision", exact: true });
+const decisionDialog = (page: Page) => page.getByRole("dialog", { name: "Record the committee's decision" });
+
+test("the decision sheet shows the committee's guidance, or says it is not configured, and never judges", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  const dlg = decisionDialog(page);
+  await expect(dlg).toContainText("Committee recommendation: Rule not configured");
+  await expect(dlg).toContainText("Committee quorum: Rule not configured");
+  await expect(dlg).not.toContainText(/passes|carried|quorum is met/i);
+});
+
+test("the decision sheet shows a configured rule with its basis", async ({ page }) => {
+  await patch(page, (json) => {
+    lpo(json).config.committee_rules = { quorum: { label: "A majority of members", detail: "Of those on the roster", basis: "Bylaws Art. IV" } };
+  });
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  await expect(decisionDialog(page)).toContainText("Committee quorum: A majority of members. Of those on the roster (Bylaws Art. IV)");
+  await expect(decisionDialog(page)).toContainText("Committee recommendation: Rule not configured");
+});
+
+test("a decision without objection sends no count", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  const dlg = decisionDialog(page);
+  await dlg.getByText("Without objection", { exact: true }).click();
+  await expect(dlg.getByLabel("Yes", { exact: true })).toHaveCount(0);
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).toMatchObject({ event: "status", status: "recommended", withoutObjection: true, asAmended: false });
+  expect(sent[0]!.body["tally"]).toBeUndefined();
+});
+
+test("a chair's roll call is counted from the roll and sent as the roll", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await mockRoster(page, [{ id: 1, name: "Ada Reyes", role: "member" }, { id: 2, name: "Ben Ito", role: "chair" }, { id: 3, name: "Cy Lund", role: "alternate" }]);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  const dlg = decisionDialog(page);
+  await dlg.getByText("Roll call", { exact: true }).click();
+  await expect(dlg.getByLabel("Ada Reyes")).toBeVisible();
+  await expect(dlg.getByLabel("Cy Lund")).toHaveCount(0);
+  await dlg.getByLabel("Ada Reyes").selectOption("yes");
+  await dlg.getByLabel("Ben Ito").selectOption("no");
+  await expect(dlg).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstaining.");
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["roll"]).toEqual([{ member: "Ada Reyes", vote: "yes" }, { member: "Ben Ito", vote: "no" }]);
+  expect(sent[0]!.body["tally"]).toBeUndefined();
+});
+
+test("a member cannot choose a roll call, and sees no Reconsider", async ({ page }) => {
+  await patch(page, (json) => {
+    for (const st of lpo(json).config.statuses) delete st.roles; // a decision a member may record
+    const d = proposal(json, "1");
+    d.locked = true;
+    d.status = "recommended";
+    d.statusHistory = [{ id: "1", status: "recommended" }];
+  });
+  await signIn(page, { roles: { lpo: "member" } });
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  await expect(decisionDialog(page).getByText("Roll call", { exact: true })).toHaveCount(0);
+  await page.goto("/#/lpo/p/1");
+  await expect(stageZone(page).getByRole("button", { name: "Reconsider", exact: true })).toHaveCount(0);
+});
+
+test("As amended is ticked when an amendment was folded in, and can be cleared", async ({ page }) => {
+  await patch(page, (json) => {
+    const a = proposal(json, "1a");
+    a.parentId = "1";
+    a.folded = true;
+  });
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/lpo/p/1");
+  await decisionButton(page).click();
+  const dlg = decisionDialog(page);
+  await expect(dlg.getByLabel("As amended")).toBeChecked();
+  await dlg.getByLabel("As amended").uncheck();
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["asAmended"]).toBe(false);
+});
+
+test("the chair reconsiders the standing decision with a note, and only then", async ({ page }) => {
+  await patch(page, (json) => {
+    const d = proposal(json, "1");
+    d.locked = true;
+    d.status = "recommended";
+    d.statusHistory = [{ id: "41", status: "recommended", tally: { yes: 3, no: 1, abstain: 0 } }];
+  });
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/lpo/p/1");
+  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Reconsider #1?" });
+  await expect(dlg.getByRole("button", { name: "Reconsider" })).toBeDisabled();
+  await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
+  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "status", reconsidersEventId: 41, note: "Motion to reconsider carried." });
+});
+
+test("a second roll call starts from the roll the screen shows, not from nothing", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await mockRoster(page, [{ id: 1, name: "Ada Reyes", role: "member" }]);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  let dlg = decisionDialog(page);
+  await dlg.getByText("Roll call", { exact: true }).click();
+  await dlg.getByLabel("Ada Reyes").selectOption("yes");
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await decisionButton(page).click();
+  dlg = decisionDialog(page);
+  await dlg.getByText("Roll call", { exact: true }).click();
+  await expect(dlg.getByLabel("Ada Reyes")).toHaveValue("absent");
+  await expect(dlg).toContainText("Counted from the roll: 0 yes, 0 no, 0 abstaining.");
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["roll"]).toEqual([{ member: "Ada Reyes", vote: "absent" }]);
+});
+
+test("a roster that cannot be read says so on every open, and clears when it can", async ({ page }) => {
+  await signIn(page);
+  await page.route(/\/api\/members\?/, (route) => route.fulfill({ status: 500, json: { error: "unavailable" } }));
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  await decisionDialog(page).getByText("Roll call", { exact: true }).click();
+  await expect(decisionDialog(page).getByRole("alert")).toBeVisible();
+  await decisionDialog(page).getByRole("button", { name: "Cancel" }).click();
+  await decisionButton(page).click();
+  await expect(decisionDialog(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("Read in context keeps the whole selection when this proposal is already in it", async ({ page }) => {
+  await page.goto("/#/lpo?sel=1,4.2");
+  await page.getByRole("link", { name: /Voting members seasoning requirement/ }).first().click();
+  await expect(partZone(page).getByRole("link", { name: "Read in context" })).toHaveAttribute("href", /combine\?sel=1(,|%2C)4\.2/);
+});
+
+test("a refused decision's draft does not leak into Set status, or the reverse", async ({ page }) => {
+  const sent = await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" } }]);
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  await decisionDialog(page).getByLabel("Status").selectOption("not-recommended");
+  await decisionDialog(page).getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("alert")).toContainText("Someone changed this");
+  await stageZone(page).getByRole("button", { name: "Set status", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Set status" });
+  await expect(dlg.getByLabel("Status")).toHaveValue("discussing");
+  await dlg.getByRole("button", { name: "Set status" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]!.body["status"]).toBe("discussing");
+  expect(sent[1]!.body["expectedRev"]).toBeUndefined();
+});
+
+test("a count that is not a whole number is refused before it is sent", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  await decisionButton(page).click();
+  const dlg = decisionDialog(page);
+  await dlg.getByLabel("Yes", { exact: true }).fill("-1");
+  await expect(dlg.getByRole("alert")).toContainText("whole numbers");
+  await expect(dlg.getByRole("button", { name: "Record decision" })).toBeDisabled();
+  await dlg.getByLabel("Yes", { exact: true }).fill("3");
+  await expect(dlg.getByRole("button", { name: "Record decision" })).toBeEnabled();
+});
+
+test("a decided proposal with no standing entry offers no way to record another status", async ({ page }) => {
+  await patch(page, (json) => {
+    const d = proposal(json, "1");
+    d.locked = true;
+    d.status = "recommended";
+    d.statusHistory = [];
+  });
+  await signIn(page);
+  await page.goto("/#/lpo/p/1");
+  for (const name of ["Set status", "Record the committee's decision", "Reconsider"]) await expect(stageZone(page).getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("a withdrawn proposal does not say its author may still revise it", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "4.2").state = "withdrawn";
+  });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(stageZone(page)).toContainText("Withdrawn");
+  await expect(stageZone(page)).not.toContainText("author may still revise");
 });
 
 test("discussion shows who, when, the quote and the body", async ({ page }) => {
@@ -394,10 +670,11 @@ test("a decision binds the revision on screen; an ordinary status carries none",
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/lpo/p/4.2");
   for (const [i, [status, bound]] of ([["recommended", true], ["discussing", false]] as const).entries()) {
-    await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
-    const dlg = page.getByRole("dialog", { name: "Set status" });
+    const verb = bound ? "Record the committee's decision" : "Set status";
+    await aside(page).getByRole("button", { name: verb, exact: true }).click();
+    const dlg = page.getByRole("dialog", { name: verb });
     await dlg.getByLabel("Status").selectOption(status);
-    await dlg.getByRole("button", { name: "Set status" }).click();
+    await dlg.getByRole("button", { name: bound ? "Record decision" : "Set status" }).click();
     await expect.poll(() => sent.length).toBe(i + 1);
     expect("expectedRev" in sent[i]!.body, status).toBe(bound);
   }
@@ -537,6 +814,25 @@ test("a confirmed comment whose refresh fails is cleared, reported saved, and of
   await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
   await expect(page.getByLabel("Add a comment")).toHaveValue("A new thought.");
   expect(sent).toHaveLength(1);
+});
+
+test("a chair's gold button is the decision while a proposal is under consideration, and Comment otherwise", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "4.2").locked = true;
+  });
+  await signIn(page);
+  const gold = page.locator(".btn.is-primary").filter({ visible: true });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(gold).toHaveCount(1);
+  await expect(gold).toHaveText("Record the committee's decision");
+  await page.getByLabel("Add a comment").fill("A thought.");
+  await expect(gold).toHaveText("Post comment");
+  await page.getByLabel("Add a comment").fill("");
+  await page.goto("/#/lpo/p/2");
+  await expect(gold).toHaveText("Comment");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(page.locator(".action-bar .btn.is-primary")).toHaveText("Record the committee's decision");
 });
 
 test("one gold button per layer: Comment, then Post comment, then the dialog's submit", async ({ page }) => {

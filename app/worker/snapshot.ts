@@ -18,7 +18,7 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY p.number",
+  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.reason IN ('edit', 'fold')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY p.number",
   "SELECT set_id, proposal_id, author_name, quote, body, created_at FROM comments ORDER BY created_at, id",
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, as_amended, reconsiders_event_id, bound_rev FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -37,6 +37,7 @@ const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]
 
 function statusEntry(r: Row): StatusEntry {
   return {
+    id: s(r["id"]),
     status: s(r["status_id"]),
     ...(r["recorded_date"] != null && { date: s(r["recorded_date"]) }),
     by: s(r["recorder_name"]),
@@ -179,6 +180,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         ...opt(p["origin_text"], (origin) => ({ origin })),
         ...opt(p["minority_report_json"], (m) => ({ minorityReport: withSigners(JSON.parse(m) as NonNullable<SnapProposal["minorityReport"]>, signersBy.get(key) ?? []) })),
         revision: Number(p["current_rev"]),
+        ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
         ...opt(p["parent_id"], (parentId) => ({ parentId })),
         depth: depthOf(setId, p),
         alternatives: json(p["alternatives_json"]) as string[],

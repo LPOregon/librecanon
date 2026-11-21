@@ -8,7 +8,7 @@ const NAMES = ["S-author", "S-status-by", "S-roll-voter", "S-consider-by", "S-st
 
 const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
   id: "A", title: "Move the seat", number: 1, state: "open", author: "S-author", cycle: "2027", status: "recommended",
-  statusHistory: [{ status: "recommended", date: "2026-11-12", by: "S-status-by", note: "9-3-1 (prose stays)", tally: { yes: 9, no: 3, abstain: 1 }, ballot: "paper", roll: [{ member: "S-roll-voter", vote: "yes" }], withoutObjection: true, asAmended: true, reconsiders: "4", boundRev: 1 }],
+  statusHistory: [{ id: "5", status: "recommended", date: "2026-11-12", by: "S-status-by", note: "9-3-1 (prose stays)", tally: { yes: 9, no: 3, abstain: 1 }, ballot: "paper", roll: [{ member: "S-roll-voter", vote: "yes" }], withoutObjection: true, asAmended: true, reconsiders: "4", boundRev: 1 }],
   considerationHistory: [{ action: "release", boundRev: 1, by: "S-consider-by", date: "2026-11-11", authorization: "By consent (prose stays)" }],
   stateHistory: [{ event: "withdraw", by: "S-state-by", date: "2026-11-13", note: "Superseded (prose stays)" }],
   reportNumber: "7", origin: "2024 report", minorityReport: { for: "Because (prose stays)", signers: ["S-signer-1", "S-signer-2"] },
@@ -29,7 +29,7 @@ const edition = (): EditionDoc => ({
   v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
   package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }],
   proposals: [{ id: "A", title: "Move the seat", number: 1, author: "S-frozen-author", cycle: "2027", status: "recommended", revision: 2, blanks: { fee: { label: "Fee", candidates: ["$5"] } }, body: [{ heading: "Justification", text: "Because." }], edits: {},
-    statusHistory: [{ status: "recommended", by: "S-frozen-status-by", tally: { yes: 1, no: 0, abstain: 0 }, roll: [{ member: "S-frozen-roll", vote: "yes" }] }],
+    statusHistory: [{ id: "6", status: "recommended", by: "S-frozen-status-by", tally: { yes: 1, no: 0, abstain: 0 }, roll: [{ member: "S-frozen-roll", vote: "yes" }] }],
     considerationHistory: [{ action: "begin", boundRev: 1, by: "S-frozen-consider-by", date: "2026-11-11" }],
     minorityReport: { for: "Why", signers: ["S-frozen-signer"] } }],
 });
@@ -49,6 +49,16 @@ describe("redactSnapshot", () => {
     expect(p?.comments[0]?.by).toBe(ANONYMOUS);
     expect(p?.minorityReport?.signers).toEqual([ANONYMOUS, ANONYMOUS]);
     expect(redactSnapshot(snapshot()).sets[0]?.editions[0]?.publishedBy).toBe(ANONYMOUS);
+  });
+
+  it("keeps a status event id and the date a proposal's wording was last revised", () => {
+    const base = snapshot();
+    const p = base.sets[0]!.proposals[0]!;
+    p.statusHistory[0]!.id = "7";
+    p.revisedAt = "2026-11-01T00:00:00Z";
+    const [out] = redactSnapshot(base).sets[0]!.proposals;
+    expect(out?.statusHistory[0]?.id).toBe("7");
+    expect(out?.revisedAt).toBe("2026-11-01T00:00:00Z");
   });
 
   it("drops a roll call, which is only names, and keeps the tally computed from it", () => {

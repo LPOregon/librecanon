@@ -481,11 +481,18 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Keep unresolved blanks visible in both views.
 - Two columns at ≥ 64rem: main (wording or redline, justification/problems/notes, blanks,
   amendments, alternatives, comments) and a 18rem aside that
-  stays in view holding the actions and the status history as a small timeline. Below 64rem
-  the aside's actions become a sticky bottom bar with the primary action and a “⋯” for the rest.
+  stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
+  and decision** opens with the stage in plain words (`.stage`: draft, under consideration, or the
+  decision with its count) and holds only the next lifecycle step the person may record. **Take
+  part and read** holds Read in context (or Add to combination), Comment, Amend, Edit and
+  Withdraw. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
+  Read in context and a “⋯” for the rest; the stage line stays in the page.
+- A header's meta line adds “Revised <date>” once the wording has changed; “origin:” and
+  “condition:” are their own `.meta` lines under it. A decision chip adds “· without objection” and
+  “as amended”; counts show, names never (the roll call lives in the history, under “Roll call”).
 - Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
-  “Post comment” while the comment field has text); a chair's is “Record the committee’s
-  decision”. Only one button on the active layer is gold (an open modal `<dialog>` such as Set
+  “Post comment” while the comment field has text); a chair's is the same, except on a
+  proposal under consideration, where it is “Record the committee’s decision”. Only one button on the active layer is gold (an open modal `<dialog>` such as Set
   status / Record decision styles its own submit action `.is-primary`). Actions a role cannot
   take are absent, not disabled.
 - Amendments and alternatives are rows (the same `.row`, as `.no-check`: no check column) with

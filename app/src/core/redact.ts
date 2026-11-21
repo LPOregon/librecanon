@@ -8,6 +8,7 @@ export const ANONYMOUS = "Committee member";
 
 /** A recorded status. The roll call is only names, so it goes; the tally computed from it stays. */
 const status = (e: StatusEntry): StatusEntry => ({
+  id: e.id,
   status: e.status,
   ...(e.date !== undefined && { date: e.date }),
   ...(e.by !== undefined && { by: ANONYMOUS }),
@@ -57,6 +58,7 @@ function proposal(p: SnapProposal): SnapProposal {
     ...(p.origin !== undefined && { origin: p.origin }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
     revision: p.revision,
+    ...(p.revisedAt !== undefined && { revisedAt: p.revisedAt }),
     ...(p.parentId !== undefined && { parentId: p.parentId }),
     depth: p.depth,
     alternatives: [...p.alternatives],

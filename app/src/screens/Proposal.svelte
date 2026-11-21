@@ -2,9 +2,11 @@
   import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
-  import { refusalText, saveWrite, send, type Outcome } from "../core/client";
+  import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
+  import { guidanceOf, rollTally, stageOf, standingDecision } from "../core/decision";
+  import Seg from "../Seg.svelte";
   import { effectiveText, ownParent } from "../core/edit/draft";
   import { changedSeeds, type Seed } from "../core/edit/selection";
   import { selectionActions } from "../popoverActions";
@@ -87,17 +89,63 @@
   let stNo = $state("");
   let stAbs = $state("");
   let relNote = $state("");
+  // The decision sheet (SPEC §5): the manner of the vote, whether it was as amended, and the roll call from the roster.
+  type Vote = "yes" | "no" | "abstain" | "absent";
+  let manner = $state<"tally" | "roll" | "consent">("tally");
+  let stAmended = $state(false);
+  let rollPeople = $state<Person[]>([]);
+  let rollVotes = $state<Record<number, Vote>>({});
+  let rollError = $state<string | null>(null);
+  let rollSet = "";
+  let recNote = $state("");
   let busy = $state(false);
   // Reset on open, not on close: the submit closes the sheet before its write reads these fields.
   // A refusal keeps the draft for the next open, as the rest of this screen does.
   let keepStatusDraft = false;
-  const openStatus = () => {
-    if (!keepStatusDraft) {
+  let decisionOpen = $state(false);
+  // The two sheets share their fields but list different statuses: a kept draft whose status the other sheet does not offer starts over.
+  const openSheet = (decision: boolean) => {
+    const offered = stId === null || (decision ? eligibleDecided : eligible).some((x) => x.id === stId);
+    if (!keepStatusDraft || !offered) {
       stId = null;
       stNote = stDate = stBallot = stYes = stNo = stAbs = "";
+      manner = "tally";
+      rollVotes = {};
+      stAmended = children.some((c) => c.folded === true);
     }
     keepStatusDraft = false;
-    statusOpen = true;
+    rollError = null;
+    decisionOpen = decision;
+    statusOpen = !decision;
+  };
+  const openStatus = () => openSheet(false);
+  const openDecision = () => openSheet(true);
+  const loadRollPeople = async () => {
+    if (rollSet !== set.id) {
+      rollPeople = [];
+      rollVotes = {};
+      rollSet = set.id;
+    }
+    if (rollPeople.length > 0) return;
+    rollError = null;
+    const got = await loadRoster(set.id);
+    if (!got.ok) {
+      rollError = got.refusal ? refusalText(got.refusal) : "The committee's list could not be read.";
+      manner = "tally";
+      return;
+    }
+    rollPeople = got.people.filter((x) => x.role === "member" || x.role === "chair");
+    rollVotes = Object.fromEntries(rollPeople.map((x) => [x.id, rollVotes[x.id] ?? "absent"]));
+  };
+  $effect(() => {
+    if (manner === "roll") untrack(() => void loadRollPeople());
+  });
+  // A count is whole numbers or nothing: "abc" or "-1" is refused here rather than quietly sent as 0.
+  const countsOk = $derived([stYes, stNo, stAbs].every((n) => n.trim() === "" || /^\d+$/.test(n.trim())));
+  const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
+  const openReconsider = () => {
+    recNote = "";
+    reconsiderOpen = true;
   };
   const openRelease = () => {
     relNote = "";
@@ -112,6 +160,7 @@
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
   let releaseOpen = $state(false);
+  let reconsiderOpen = $state(false);
   let toaster: { show: (text: string) => void } | undefined = $state();
 
   const labelById = $derived.by(() => {
@@ -133,7 +182,10 @@
   const children = $derived(p ? set.proposals.filter((q) => q.parentId === p.id) : []);
   const unpicked = $derived(p ? Object.entries(p.blanks).filter(([name]) => !(name in picks)) : []);
   const kind = $derived(p ? (p.parentId ? "amendment" : "proposal") : "proposal");
-  const eligible = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind) && (!s.roles || (role !== undefined && s.roles.includes(role)))));
+  const eligibleAll = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind) && (!s.roles || (role !== undefined && s.roles.includes(role)))));
+  const eligible = $derived(eligibleAll.filter((s) => s.decided !== true));
+  const eligibleDecided = $derived(eligibleAll.filter((s) => s.decided === true));
+  const standing = $derived(p ? standingDecision(set, p) : null);
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
@@ -147,7 +199,7 @@
   const parentBehind = $derived(p ? ownParent(set, p)?.behind !== undefined : false);
   const proposing = $derived(mayPropose($session, set.id));
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
-  const statusId = $derived(stId ?? p?.status);
+  const statusId = $derived(stId ?? (decisionOpen ? eligibleDecided[0]?.id : eligible.some((s) => s.id === p?.status) ? p?.status : eligible[0]?.id));
 
   /** Location line: same expressions as the Proposals row, for this one proposal. */
   const touchedText = $derived(
@@ -155,39 +207,54 @@
   );
   const proc = $derived(docs[0] ? procedureFor(set, docs[0].def.id, docs[0].touched) : { label: "" });
 
-  type Action = { label: string; run: () => void; primary?: boolean; danger?: boolean };
+  // Zone 1 is Stage and decision (the next lifecycle step); zone 2 is Take part and read (SPEC §8 item 3).
+  type Action = { label: string; run: () => void; zone: 1 | 2; primary?: boolean; danger?: boolean };
   const focusComment = () => {
     commentField?.scrollIntoView({ block: "center" });
     commentField?.focus({ preventScroll: true });
   };
   const decided = $derived(p ? statusDef(p.status)?.decided === true : false);
+  const decidedLock = $derived(p !== undefined && p.locked && decided);
+  // The chair's gold button is the decision while the committee has the proposal under consideration; otherwise Comment, as for a member (DESIGN §8).
+  const chairDecides = $derived(!!p && isChair && p.state === "open" && p.locked && !decided && proposing && eligibleDecided.length > 0);
   const actions = $derived.by((): Action[] => {
     if (!inCommittee || !p) return [];
     const proposal = p;
     const open = proposal.state === "open";
-    const list: Action[] = [{ label: "Comment", primary: true, run: focusComment }];
-    if (proposing && open) list.push({ label: "Amend", run: () => startEdit("amend") });
-    if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", run: () => startEdit("edit") });
-    if (proposing && open) list.push({ label: "Set status", run: openStatus });
-    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
-    if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", run: openRelease });
+    const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides, run: focusComment }];
+    if (proposing && open) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+    if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
+    if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
+    if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
+    if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
+    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
+    if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
     // A child cannot be updated while its parent is behind: the parent comes first (SPEC §5).
     if ((isAuthor || isChair) && open && !proposal.locked && proposal.behind?.result === "rebased" && !parentBehind) {
-      list.push({ label: "Update to the current text", run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) });
+      list.push({ label: "Update to the current text", zone: 2, run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) });
     }
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
-      list.push({ label: `Fold into #${proposal.parentId}`, run: () => void act(`Folded into #${proposal.parentId}.`, () => send(`/api/proposal/${proposal.number}/fold`, { set: set.id, expectedRev: proposal.revision })) });
+      list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => void act(`Folded into #${proposal.parentId}.`, () => send(`/api/proposal/${proposal.number}/fold`, { set: set.id, expectedRev: proposal.revision })) });
     }
-    if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", danger: true, run: () => (withdrawOpen = true) });
+    if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", zone: 2, danger: true, run: () => (withdrawOpen = true) });
     if ((isAuthor || isChair) && proposal.state === "withdrawn") {
-      list.push({ label: "Restore", run: () => void act("Restored.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "restore", expectedRev: proposal.revision })) });
+      list.push({ label: "Restore", zone: 2, run: () => void act("Restored.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "restore", expectedRev: proposal.revision })) });
     }
     return list;
   });
   // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
-  const dialogOpen = $derived(statusOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
+  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);
+  const stage = $derived(p ? stageOf(set, p) : null);
+  // Read in context: this proposal alone, or added to the selection the reader already holds (SPEC §8 item 3).
+  const held = $derived($remembered[set.id]?.ids ?? []);
+  const readIn = $derived.by(() => {
+    if (!p) return { label: "Read in context", href: "" };
+    const adding = held.length > 0 && !held.includes(p.id);
+    const sel = { ...($remembered[set.id] ?? { blanks: {} }), ids: adding ? [...held, p.id] : held.includes(p.id) ? held : [p.id] };
+    return { label: adding ? "Add to combination" : "Read in context", href: hashFor({ kind: "combine", set: set.id, sel }) };
+  });
   const primary = $derived(actions.find((a) => a.primary) ?? actions[0]);
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
 
@@ -279,6 +346,36 @@
     ).then((saved) => { keepStatusDraft = !saved; });
   };
 
+  // One manner per decision: a count, a roll call or unanimous consent, never two (the Worker refuses a count with consent, SPEC §5).
+  const submitDecision = (proposal: { number: number; revision: number }) => {
+    const status = statusId!; // read before the sheet closes: the default status follows which sheet is open
+    decisionOpen = false;
+    const count =
+      manner === "consent" ? { withoutObjection: true }
+      : manner === "roll" ? { roll: rollNow }
+      : stYes.trim() !== "" || stNo.trim() !== "" || stAbs.trim() !== "" ? { tally: { yes: Number(stYes) || 0, no: Number(stNo) || 0, abstain: Number(stAbs) || 0 } }
+      : {};
+    void act("Decision recorded.", () =>
+      send("/api/status", {
+        set: set.id,
+        number: proposal.number,
+        event: "status",
+        status,
+        expectedRev: proposal.revision,
+        asAmended: stAmended,
+        ...(stDate.trim() && { date: stDate.trim() }),
+        ...(stNote.trim() && { note: stNote.trim() }),
+        ...(stBallot.trim() && { ballot: stBallot.trim() }),
+        ...count,
+      }),
+    ).then((saved) => { keepStatusDraft = !saved; });
+  };
+
+  const submitReconsider = (proposal: { number: number }) => {
+    reconsiderOpen = false;
+    void act("Reconsidered.", () => send("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: Number(standing!.id), note: recNote.trim() }));
+  };
+
   const submitRelease = (proposal: { number: number }) => {
     releaseOpen = false;
     void act("Returned to drafting.", () => send("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", note: relNote.trim() }));
@@ -331,6 +428,7 @@
         <span>·&nbsp;{proposal.author}</span>
         {#if touchedText}<span>·&nbsp;{touchedText}</span>{/if}
         {#if proc.label}<span class="pair">·&nbsp;<ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} /></span>{/if}
+        {#if proposal.revisedAt}<span>·&nbsp;Revised {fmtDate(proposal.revisedAt)}</span>{/if}
         {#if proposal.parentId}
           <span>·&nbsp;amends <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.parentId })}>#{proposal.parentId}</a></span>
         {/if}
@@ -341,6 +439,8 @@
           <span class="pair">·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
+      {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
+      {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
     </div>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     {#if uncertain}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
@@ -469,17 +569,32 @@
         </section>
       </div>
       <aside aria-label="Actions and history">
-        <div class="actions">
-          {#if inCommittee}
-            {#each actions as a (a.label)}
-              <button type="button" class="btn" class:is-primary={a.primary && pagePrimary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
-                {a.label}
-              </button>
-            {/each}
-          {:else if !$session}
-            <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
-          {/if}
-        </div>
+        <section class="zone" aria-label="Stage and decision">
+          <p class="stage">{stage?.text}</p>
+          <div class="actions">
+            {#if inCommittee}
+              {#each actions.filter((a) => a.zone === 1) as a (a.label)}
+                <button type="button" class="btn" class:is-primary={a.primary && pagePrimary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
+                  {a.label}
+                </button>
+              {/each}
+            {/if}
+          </div>
+        </section>
+        <section class="zone" aria-label="Take part and read">
+          <div class="actions">
+            <a class="btn" href={readIn.href}>{readIn.label}</a>
+            {#if inCommittee}
+              {#each actions.filter((a) => a.zone === 2) as a (a.label)}
+                <button type="button" class="btn" class:is-primary={a.primary && pagePrimary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
+                  {a.label}
+                </button>
+              {/each}
+            {:else if !$session}
+              <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
+            {/if}
+          </div>
+        </section>
         {#if withdrawn}<p class="meta">Withdrawn.</p>{/if}
         {#if proposal.statusHistory.length > 0}
           <span class="label">History</span>
@@ -487,9 +602,15 @@
             {#each proposal.statusHistory as s, i (i)}
               {@const meta = histMeta(s)}
               <li>
-                <strong>{labelById(s.status)}</strong>{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no, {s.tally.abstain} abstaining{/if}<br />
+                <strong>{labelById(s.status)}</strong>{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no, {s.tally.abstain} abstaining{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
+                {#if s.roll}
+                  <details>
+                    <summary class="meta">Roll call</summary>
+                    <ul>{#each s.roll as r, j (j)}<li>{r.member}: {r.vote}</li>{/each}</ul>
+                  </details>
+                {/if}
               </li>
             {/each}
           </ol>
@@ -513,6 +634,7 @@
         {#if primary}
           <button type="button" class="btn" class:is-primary={pagePrimary} bind:this={primaryBtn} disabled={busy || blocked} onclick={primary.run}>{primary.label}</button>
         {/if}
+        <a class="btn" href={readIn.href}>{readIn.label}</a>
         {#if rest.length > 0}
           <button type="button" class="btn is-plain is-icon" popovertarget="proposal-actions" aria-label="More actions">
             <Icon name="more" />
@@ -546,6 +668,7 @@
       <label class="field">
         Ballot <input class="input" value={stBallot} oninput={(e) => (stBallot = e.currentTarget.value)} />
       </label>
+      {#if !countsOk}<p class="notice" role="alert">Counts are whole numbers.</p>{/if}
       <div class="trio">
       <label class="field">
         Yes <input class="input" value={stYes} oninput={(e) => (stYes = e.currentTarget.value)} inputmode="numeric" size={3} />
@@ -561,7 +684,79 @@
     </Sheet>
     {#snippet statusFooter()}
       <button type="button" class="btn is-plain" onclick={() => (statusOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitStatus(proposal)}>Set status</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !countsOk} onclick={() => submitStatus(proposal)}>Set status</button>
+    {/snippet}
+    <Sheet bind:open={decisionOpen} title="Record the committee's decision" footer={decisionFooter}>
+      <div class="fields">
+        {#each guidanceOf(set) as g (g.title)}
+          <p class="meta">
+            <strong>{g.title}:</strong>
+            {#if g.rule}{g.rule.label}{#if g.rule.detail}. {g.rule.detail}{/if}{#if g.rule.basis}{" "}({g.rule.basis}){/if}{:else}Rule not configured{/if}
+          </p>
+        {/each}
+        <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum.</p>
+        <label class="field">
+          Status
+          <select class="input" value={statusId} oninput={(e) => (stId = e.currentTarget.value)}>
+            {#each eligibleDecided as s (s.id)}
+              <option value={s.id}>{s.label}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          Date <input class="input" value={stDate} oninput={(e) => (stDate = e.currentTarget.value)} placeholder="2026-11-08" />
+        </label>
+        <label class="field">
+          Note <input class="input" value={stNote} oninput={(e) => (stNote = e.currentTarget.value)} />
+        </label>
+        <label class="field">
+          Ballot <input class="input" value={stBallot} oninput={(e) => (stBallot = e.currentTarget.value)} />
+        </label>
+        <Seg
+          label="How it was decided"
+          name="manner"
+          bind:value={manner}
+          options={[{ value: "tally", label: "Count" }, ...(isChair ? [{ value: "roll" as const, label: "Roll call" }] : []), { value: "consent", label: "Without objection" }]}
+        />
+        {#if rollError}<p class="notice" role="alert">{rollError}</p>{/if}
+        {#if manner === "tally"}
+          {#if !countsOk}<p class="notice" role="alert">Counts are whole numbers.</p>{/if}
+      <div class="trio">
+            <label class="field">Yes <input class="input" value={stYes} oninput={(e) => (stYes = e.currentTarget.value)} inputmode="numeric" size={3} /></label>
+            <label class="field">No <input class="input" value={stNo} oninput={(e) => (stNo = e.currentTarget.value)} inputmode="numeric" size={3} /></label>
+            <label class="field">Abstain <input class="input" value={stAbs} oninput={(e) => (stAbs = e.currentTarget.value)} inputmode="numeric" size={3} /></label>
+          </div>
+        {:else if manner === "roll"}
+          {#each rollPeople as person (person.id)}
+            <label class="field">
+              {person.name}
+              <select class="input" value={rollVotes[person.id] ?? "absent"} oninput={(e) => (rollVotes = { ...rollVotes, [person.id]: e.currentTarget.value as Vote })}>
+                <option value="yes">Yes</option>
+                <option value="no">No</option>
+                <option value="abstain">Abstain</option>
+                <option value="absent">Absent</option>
+              </select>
+            </label>
+          {/each}
+          {@const t = rollTally(rollNow)}
+          <p class="meta">Counted from the roll: {t.yes} yes, {t.no} no, {t.abstain} abstaining.</p>
+        {/if}
+        <label class="field"><span><input type="checkbox" checked={stAmended} onchange={(e) => (stAmended = e.currentTarget.checked)} /> As amended</span></label>
+      </div>
+    </Sheet>
+    {#snippet decisionFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (decisionOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || (manner === "tally" && !countsOk)} onclick={() => submitDecision(proposal)}>Record decision</button>
+    {/snippet}
+    <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
+      <p>The decision stops standing and the wording can change again.</p>
+      <label class="field">
+        Note <input class="input" value={recNote} oninput={(e) => (recNote = e.currentTarget.value)} />
+      </label>
+    </Sheet>
+    {#snippet reconsiderFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (reconsiderOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !recNote.trim()} onclick={() => submitReconsider(proposal)}>Reconsider</button>
     {/snippet}
     <Sheet bind:open={withdrawOpen} title="Withdraw #{proposal.id}?" footer={withdrawFooter}>
       <p>It stays in the record, marked withdrawn, and its amendments go with it.</p>

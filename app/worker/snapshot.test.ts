@@ -176,7 +176,7 @@ describe("a proposal", () => {
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" });
     await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "restore", by: "Pat Member", date: "2026-11-14" });
     const [p] = (await snap()).sets[0]?.proposals ?? [];
-    expect(p?.statusHistory).toEqual([{ status: "discussing", by: "Chair Person", date: "2026-11-10" }]);
+    expect(p?.statusHistory).toEqual([{ id: expect.any(String), status: "discussing", by: "Chair Person", date: "2026-11-10" }]);
     expect(p?.considerationHistory).toEqual([
       { action: "begin", boundRev: 1, by: "Chair", date: "2026-11-11" },
       { action: "release", boundRev: 1, by: "Chair", date: "2026-11-12", authorization: "By consent" },
@@ -187,6 +187,24 @@ describe("a proposal", () => {
     ]);
   });
 
+  it("status entries carry their event id", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing" });
+    const row = await t.db.prepare("SELECT id FROM status_events WHERE proposal_id = 'A'").first<{ id: number }>();
+    expect((await snap()).sets[0]?.proposals[0]?.statusHistory[0]?.id).toBe(String(row?.id));
+  });
+
+  it("revisedAt is the newest edit or fold, never a rebase", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    expect((await snap()).sets[0]?.proposals[0]?.revisedAt).toBeUndefined();
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: BASE.replace("one year", "two years") } });
+    await addProposal(t.db, { id: "A", number: 1, rev: 3, changes: { bylaws: BASE.replace("one year", "two years") } });
+    await t.db.prepare("UPDATE proposal_revisions SET reason = 'rebase' WHERE proposal_id = 'A' AND rev = 3").run();
+    expect((await snap()).sets[0]?.proposals[0]?.revisedAt).toBe("2026-11-16T00:00:02Z");
+  });
+
   it("records status events oldest first, with the tally and roll as recorded", async () => {
     await withSet();
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, status: "recommended" });
@@ -195,8 +213,8 @@ describe("a proposal", () => {
     expect((await snap()).sets[0]?.proposals[0]).toMatchObject({
       status: "recommended",
       statusHistory: [
-        { status: "discussing", by: "Chair", date: "2026-11-10" },
-        { status: "recommended", by: "Chair", date: "2026-11-12", note: "9-3-1", tally: { yes: 9, no: 3, abstain: 1 }, roll: [{ member: "Pat", vote: "yes" }] },
+        { id: expect.any(String), status: "discussing", by: "Chair", date: "2026-11-10" },
+        { id: expect.any(String), status: "recommended", by: "Chair", date: "2026-11-12", note: "9-3-1", tally: { yes: 9, no: 3, abstain: 1 }, roll: [{ member: "Pat", vote: "yes" }] },
       ],
     });
   });

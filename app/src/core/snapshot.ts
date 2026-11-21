@@ -63,7 +63,7 @@ export type Recorded = {
   boundRev?: number;
 };
 
-export type StatusEntry = { status: string } & Recorded;
+export type StatusEntry = { /** Stringified `status_events.id`: what a reconsideration names. */ id: string; status: string } & Recorded;
 
 export type ConsiderationEntry = {
   action: "begin" | "release";
@@ -97,6 +97,8 @@ export type SnapProposal = {
   minorityReport?: { for: string; signers: string[] };
   /** `current_rev`: the revision readers see. */
   revision: number;
+  /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */
+  revisedAt?: string;
   parentId?: string;
   depth: number;
   alternatives: string[];

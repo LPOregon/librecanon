@@ -315,14 +315,21 @@
             </label>
             <p><button class="btn">Post comment</button></p>
           </div>
-          <aside>
-            <div class="actions">
-              <button class="btn is-primary">Comment</button>
-              <button class="btn">Amend</button>
-              <button class="btn">Edit</button>
-              <button class="btn">Set status</button>
-              <button class="btn is-danger">Withdraw</button>
-            </div>
+          <aside aria-label="Actions and history">
+            <section class="zone" aria-label="Stage and decision">
+              <p class="stage">Recommended 5–2–1</p>
+              <div class="actions">
+                <button class="btn">Reconsider</button>
+              </div>
+            </section>
+            <section class="zone" aria-label="Take part and read">
+              <div class="actions">
+                <a class="btn" href="#proposal">Read in context</a>
+                <button class="btn is-primary">Comment</button>
+                <button class="btn">Amend</button>
+                <button class="btn is-danger">Withdraw</button>
+              </div>
+            </section>
             <span class="label">History</span>
             <ol class="timeline">
               <li><strong>Submitted</strong><br /><span class="meta">A. Okafor · 2 Nov 2026</span></li>

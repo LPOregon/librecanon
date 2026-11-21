@@ -684,6 +684,7 @@ type Snapshot = {
       origin?: string;                 // §17
       minorityReport?: { for: string; signers: string[] };  // substitutes for proposal `for` (§17)
       revision: number;                // current_rev: the revision readers see (§5)
+      revisedAt?: string;              // created_at of the newest revision whose reason is edit or fold (never rebase); absent if never revised
       parentId?: string; depth: number; alternatives: string[];
       condition?: string;   // displayed, never evaluated (§5 Relationships)
       locked: boolean;      // under formal consideration or decided: no ordinary author edit/withdraw (§5)
@@ -764,7 +765,7 @@ type Recorded = {
     edits?: "current" | Record<string, { baseSha: string; edits: Array<[number, number, string[]]> }> | null;
   };
 };
-type StatusEntry = { status: string } & Recorded;
+type StatusEntry = { id: string; status: string } & Recorded;   // id: stringified status_events.id, what a reconsideration names (§5)
 type ConsiderationEntry = {
   action: "begin" | "release";
   boundRev: number;
@@ -1012,7 +1013,11 @@ may remember a selection in memory for the same ruleset only.
    recorded decision with its tally and **View decided wording**) and holds the next
    lifecycle step the person may record, and nothing else: Mark under consideration and Return to
    drafting (chair), Record the committee's decision or Set status (anyone whose role may record
-   it, §10), Reconsider, and Fold in. **Take part and read** holds **Read in context** (opens Combined
+   it, §10), Reconsider, and Fold in. Built in #10 slice 1: the decision sheet offers Count, Roll call
+   (the chair only, because the roster read is the chair's or an admin's, §10) and Without objection,
+   pre-ticks **As amended** when an amendment was folded in, and shows committee recommendation and
+   quorum guidance with "Rule not configured" when absent; consider, release and Reconsider are the
+   set's `chair` only, as the Worker enforces. The chair's gold button is Record the committee's decision while the proposal is under consideration, and Comment otherwise, as for a member (decided 2026-11-21; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
    with this proposal selected, or **Add to combination** when a selection is active), Amend,
    Comment, the author's Edit, and Withdraw and Restore for the author or the chair.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the

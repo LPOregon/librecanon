@@ -147,15 +147,55 @@ test("an alternate or an outsider cannot write, whatever the page shows", async 
 test("the chair records a decision, bound to the revision on screen", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/lpo/p/1.a1");
-  await page.getByRole("button", { name: "Set status", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Set status" });
+  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByLabel("Status").selectOption("adopted");
   await dialog.getByLabel("Note").fill("Carried in the backend test.");
-  await dialog.getByRole("button", { name: "Set status" }).click();
-  await expect(page.getByRole("status")).toContainText("Status recorded.");
+  await dialog.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toContainText("Decision recorded.");
   await expect(page.locator(".timeline")).toContainText("Adopted");
   // It is locked now: wording cannot change.
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+});
+
+test("the chair reconsiders a decision, and the Worker frees the wording again", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/p/1.a1");
+  await page.getByRole("button", { name: "Reconsider", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Reconsider #1.a1?" });
+  await dialog.getByLabel("Note").fill("Motion to reconsider carried.");
+  await dialog.getByRole("button", { name: "Reconsider", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Reconsidered.");
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Draft: the author may still revise");
+  await expect(page.getByRole("button", { name: "Reconsider", exact: true })).toHaveCount(0);
+});
+
+test("a roll call is checked by the Worker against the real roster, and shows in the history", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/p/1.a1");
+  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
+  await dialog.getByLabel("Status").selectOption("adopted");
+  await dialog.getByText("Roll call", { exact: true }).click();
+  await dialog.getByLabel("E2E Member").selectOption("yes");
+  await dialog.getByLabel("E2E Admin").selectOption("no");
+  await expect(dialog).toContainText("Counted from the roll: 1 yes, 1 no, 0 abstaining.");
+  await dialog.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Adopted 1–1–0");
+  await page.locator(".timeline summary", { hasText: "Roll call" }).last().click();
+  await expect(page.locator(".timeline")).toContainText("E2E Member: yes");
+});
+
+test("a decision without objection is recorded by the Worker with no count", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/p/2");
+  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
+  await dialog.getByText("Without objection", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("without objection");
 });
 
 test("a backup exported by the admin restores the whole record", async ({ page }) => {
