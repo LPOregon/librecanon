@@ -3,6 +3,7 @@
 import { diffWordsWithSpace } from "diff";
 import type { Selection } from "./select";
 import type { Segment } from "./merge/merge";
+import { paragraphAt } from "./outline";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
 
@@ -11,6 +12,34 @@ export type BlankDef = { label: string; candidates: string[] };
 export type Changed = Exclude<Segment, { kind: "base" }>;
 
 export type Hunk = { segments: Changed[]; baseStart: number; baseEnd: number };
+
+export function proposedPassage(base: string[], range: [number, number], replacement: string[], changes?: Changed[]): string[] {
+  const first = paragraphAt(base, range[0]);
+  const last = range[1] > range[0] ? paragraphAt(base, range[1] - 1) : first;
+  const start = first?.[0] ?? range[0];
+  const end = last?.[1] ?? range[1];
+  const lines = base.slice(start, end);
+  const edits = changes ?? [{ kind: "edit" as const, base: range, lines: replacement, from: [] }];
+  for (const edit of [...edits].reverse()) if (edit.kind === "edit") lines.splice(edit.base[0] - start, edit.base[1] - edit.base[0], ...edit.lines);
+  return lines;
+}
+
+export function headingContext(base: string[], at: number, includeCurrent = false): string[] {
+  let article: string | undefined, section: string | undefined;
+  for (const line of base.slice(0, at + (includeCurrent ? 1 : 0))) {
+    if (line.startsWith("## ")) { article = line; section = undefined; }
+    else if (line.startsWith("### ")) section = line;
+  }
+  return [article, section].filter((line): line is string => line !== undefined);
+}
+
+export function proposedHeadingContext(base: string[], segments: Segment[], at: number): string[] {
+  const prefix = base.slice(0, at);
+  for (const segment of [...segments].reverse()) {
+    if (segment.kind === "edit" && segment.base[1] <= at && segment.base[0] < at) prefix.splice(segment.base[0], segment.base[1] - segment.base[0], ...segment.lines);
+  }
+  return headingContext(prefix, prefix.length);
+}
 
 export const BLANK_SRC = "\\[\\[([^\\[\\]]+)\\]\\]";
 
@@ -66,6 +95,19 @@ export function groupHunks(segments: Segment[]): Hunk[] {
     }
   }
   return hunks;
+}
+
+export function proposedHunks(base: string[], segments: Segment[]): Hunk[] {
+  const result: Hunk[] = [];
+  for (const hunk of groupHunks(segments)) {
+    const previous = result.at(-1);
+    const paragraph = paragraphAt(base, hunk.baseStart);
+    if (previous && paragraph && previous.baseEnd <= hunk.baseStart && previous.baseEnd > paragraph[0] && previous.baseEnd <= paragraph[1]) {
+      previous.segments.push(...hunk.segments);
+      previous.baseEnd = hunk.baseEnd;
+    } else result.push(hunk);
+  }
+  return result;
 }
 
 export type BlankPart = { text: string } | { blank: string };

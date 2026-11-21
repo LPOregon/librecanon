@@ -3,6 +3,9 @@ import { commentOn } from "./commentOn";
 import { adoptedRange, changedSeeds, proposalsTouching, touchesHunk, type SelectionHit, type Seed } from "./core/edit/selection";
 import { ensureWorkerSession, mayComment, mayPropose, type Session } from "./core/session";
 import type { SetSnapshot, SnapProposal } from "./core/snapshot";
+import { effectiveText, ownParent } from "./core/edit/draft";
+import { splitlines } from "./core/merge/merge";
+import { editsOf } from "./core/merge/difflib";
 
 export type PopoverAction = { label: string; run: () => void };
 
@@ -24,7 +27,10 @@ export function selectionActions(o: {
     const out: PopoverAction[] = [];
     if (mayPropose(who, set.id)) {
       for (const p of owners.filter((x) => x.state === "open")) {
-        const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)));
+        const parent = ownParent(set, p);
+        const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
+        const edits = relative && parent ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc))) : p.edits[doc] ?? [];
+        const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)), edits);
         out.push({ label: `Amend #${p.id}`, run: () => o.amend(p, seeds.length > 0 ? seeds : changedSeeds(set, p, doc)) });
       }
     }

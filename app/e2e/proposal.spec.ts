@@ -4,16 +4,18 @@ import { failSnapshot, lpo, mockRoster, mockWrites, patch, proposal, signIn } fr
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Seed import";
 
-test("open one, see the redline", async ({ page }) => {
+test("open one, see the proposed wording", async ({ page }) => {
   await page.goto("/#/lpo/p/4.2");
   await expect(page.getByRole("heading", { level: 1, name: "Voting members seasoning requirement" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Changes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Proposed wording" })).toBeVisible();
+  await expect(page.locator(".doc .hunk").first()).toContainText("forty-five days");
   await expect(page.locator(".doc .hunk").first()).toBeVisible();
   await expect(page.locator(".doc").getByRole("heading", { name: /^Article I – Name/ })).toHaveCount(0);
 });
 
 test("changed passage is one paragraph, struck before added", async ({ page }) => {
   await page.goto("/#/lpo/p/4.2");
+  await page.getByText("Redline", { exact: true }).click();
   const para = page.locator(".doc .hunk p", { has: page.locator("del") }).first();
   await expect(para.locator("del", { hasText: "attendance" })).toHaveCount(1);
   await expect(para.locator("ins", { hasText: "forty-five" })).toHaveCount(1);
@@ -33,11 +35,11 @@ test("changed passage is one paragraph, struck before added", async ({ page }) =
   expect(meet.insThenDel).toBe(0);
 });
 
-test("hunk note carries id link and title", async ({ page }) => {
+test("hunk note omits the proposal's own attribution", async ({ page }) => {
   await page.goto("/#/lpo/p/4.2");
   const note = page.locator(".doc .hunk > .note").first();
-  await expect(note.getByRole("link", { name: "#4.2" })).toHaveAttribute("href", "#/lpo/p/4.2");
-  await expect(note).toContainText("Voting members seasoning requirement");
+  await expect(note.getByRole("link", { name: "#4.2" })).toHaveCount(0);
+  await expect(note).toHaveCount(0);
 });
 
 test("blank is a slot; the picker lives in the note", async ({ page }) => {
@@ -46,6 +48,27 @@ test("blank is a slot; the picker lives in the note", async ({ page }) => {
   await expect(hunk.locator(".blank.is-empty")).toContainText("X");
   await hunk.locator(".note select").selectOption("10");
   await expect(hunk.locator(".blank:not(.is-empty)")).toContainText("10");
+});
+
+test("amendment redline can compare with parent or current text", async ({ page }) => {
+  await patch(page, (json) => {
+    lpo(json).documents[0].base.text = "# Rules\n## Article\nOld wording.\n";
+    proposal(json, "4.0").edits = { bylaws: [[2, 3, ["Parent wording."]]] };
+    proposal(json, "4.2").parentId = "4.0";
+    proposal(json, "4.2").edits = { bylaws: [[2, 3, ["Child wording."]]] };
+  });
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByText("Redline", { exact: true }).click();
+  await expect(page.getByRole("group", { name: "Compare against" })).toBeVisible();
+  await expect(page.locator(".doc del")).toContainText("Parent");
+  await page.getByText("vs current text", { exact: true }).click();
+  await expect(page.locator(".doc del")).toContainText("Old");
+});
+
+test("a deleted passage is identified in proposed wording", async ({ page }) => {
+  await patch(page, (json) => { proposal(json, "4.2").edits = { bylaws: [[300, 301, []]] }; });
+  await page.goto("/#/lpo/p/4.2");
+  await expect(page.getByText("Passage removed.")).toBeVisible();
 });
 
 const aside = (page: Page) => page.getByRole("complementary", { name: "Actions and history" });

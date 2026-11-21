@@ -110,6 +110,7 @@ test("a selection from adopted text into changed text resolves to the hunk, not 
 test("the popover on a Proposal page comments with the selected changed wording quoted", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/lpo/p/4.2");
+  await page.getByText("Redline", { exact: true }).click();
   await expect(async () => {
     await selectNode(page, ".doc .hunk ins");
     await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible({ timeout: 1000 });
@@ -191,6 +192,7 @@ test("on Combined, selecting changed text offers Amend and Comment, and the amen
 test("Edit opens on the exact changed passage", async ({ page }) => {
   await signIn(page, { name: "Seed import", roles: { lpo: "chair" } });
   await page.goto("/#/lpo/p/4.2");
+  await page.getByText("Redline", { exact: true }).click();
   const changed = await page.locator(".doc .hunk ins").first().innerText();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });

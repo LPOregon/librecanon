@@ -61,4 +61,9 @@ describe("changedSeeds", () => {
     const p = prop("A", { d: [[3, 4, ["x"]], [7, 8, ["y"]]] });
     expect(changedSeeds(set([p]), p, "d", (e) => e[0] === 7)).toEqual([{ docId: "d", start: 7, end: 8, baseSha: "sha1" }]);
   });
+  it("uses parent-relative edit positions when the parent inserted a line", () => {
+    const p = prop("child", { d: [[3, 4, ["Inserted.", "One."]], [7, 8, ["Changed."]]] });
+    const relative: [number, number, string[]][] = [[8, 9, ["Changed."]]];
+    expect(changedSeeds(set([p]), p, "d", () => true, relative)).toEqual([{ docId: "d", start: 8, end: 9, baseSha: "sha1" }]);
+  });
 });

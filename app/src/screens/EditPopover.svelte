@@ -34,7 +34,7 @@
     const rect = range.getBoundingClientRect();
     const hits = (selector: string) => [...doc.querySelectorAll<HTMLElement>(selector)].filter(covers);
     const paras = hits("p[data-para]").map((el): [number, number] => { const [a, b] = el.dataset["para"]!.split("-").map(Number); return [a!, b!]; });
-    const hunks = hits("[data-owners][data-base-start]").map((el) => ({ start: Number(el.dataset["baseStart"]), end: Number(el.dataset["baseEnd"]), owners: el.dataset["owners"]!.split(" ").filter(Boolean) }));
+    const hunks = hits("[data-owners][data-base-start]").map((el) => ({ start: Number(el.dataset["baseStart"]), end: Number(el.dataset["baseEnd"]), owners: el.dataset["owners"]!.split(" ").filter(Boolean), parentRelative: el.hasAttribute("data-parent-relative") }));
     // On changed text the struck wording is not part of what the person means; paragraph breaks stay blank lines for a Markdown quote.
     let text = selection.toString();
     if (hunks.length > 0 || [...doc.querySelectorAll(chrome)].some(covers)) {

@@ -878,6 +878,10 @@ label.chip:has(:checked) {
   padding-left: var(--s-4);
   border-left: 2px solid var(--line-strong);
 }
+.hunk.conflict-only {
+  border-left: 0;
+  padding-left: 0;
+}
 /* html's scroll-padding-top already clears the top bar; this clears the sticky toolbar under it. */
 .hunk,
 .conflict {
@@ -1241,6 +1245,10 @@ dialog.sheet > .body {
   align-items: center;
   gap: var(--s-2) var(--s-3);
   margin-top: var(--s-3);
+}
+.summary-line .btn {
+  white-space: normal;
+  text-align: left;
 }
 
 /* Opens the rail's sheet on phones; sits above the bottom nav at the left, opposite the jumper. */

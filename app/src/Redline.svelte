@@ -3,9 +3,13 @@
     diffWithBlanks,
     bodyStart,
     groupHunks,
+    headingContext,
     mergedBlankValue,
     lineParts,
     passageBlocks,
+    proposedPassage,
+    proposedHunks,
+    proposedHeadingContext,
     type BlankDef,
     type BlankPart,
     type Changed,
@@ -34,6 +38,10 @@
     scopedPicks = undefined,
     onScopedPick = undefined,
     literalBlanks = false,
+    proposalView = false,
+    proposed = false,
+    omitId = undefined,
+    parentRelative = false,
   }: {
     base: string[];
     segments: Segment[];
@@ -51,6 +59,10 @@
     scopedPicks?: Record<string, Record<string, string>>;
     onScopedPick?: (id: string, name: string, candidate: string) => void;
     literalBlanks?: boolean;
+    proposalView?: boolean;
+    proposed?: boolean;
+    omitId?: string;
+    parentRelative?: boolean;
   } = $props();
 
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
@@ -81,7 +93,7 @@
 
   /** Changed runs (via tested `groupHunks`) with the base runs between them. */
   const pieces = $derived.by(() => {
-    const hunks = groupHunks(segments);
+    const hunks = proposed ? proposedHunks(base, segments) : groupHunks(segments);
     const out: Piece[] = [];
     let pos = 0;
     hunks.forEach((hunk, index) => {
@@ -142,13 +154,13 @@
 {/snippet}
 
 <!-- Consecutive sentence lines flow as one <p>, each sentence its own span; a base line carries its 0-based source line (SPEC §4, §9). -->
-{#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, conflict = false, focusLine: number | undefined = undefined)}
+{#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, focusLine: number | undefined = undefined)}
   {#each blocksOf(lines, from, to) as b, i (i)}
     {#if b.kind === "heading"}
       {@render heading(b, focusLine === b.line, owners, source)}
     {:else}
-      {@const whole = source ? paraOf.get(b.start) : undefined}
-      <p class:text={conflict} data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>
+      {@const whole = source && !parentRelative ? paraOf.get(b.start) : undefined}
+      <p data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>
         {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={source ? b.start + k : undefined}>{@render marks(lineParts(l), owners)}</span>{/each}
       </p>
     {/if}
@@ -166,7 +178,7 @@
     return o;
   })()}
   <select class="input blank-pick" aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => scopedBlanks ? onScopedPick?.(id, name, e.currentTarget.value) : onPick?.(name, e.currentTarget.value)}>
-    <option value="" disabled>{`[[${b?.label ?? name}]]`}</option>
+    <option value="" disabled>Choose a value</option>
     {#each options as c (c)}
       <option value={c}>{c}</option>
     {/each}
@@ -174,9 +186,9 @@
 {/snippet}
 
 {#snippet note(ids: string[], names: Array<{ id: string; name: string }>)}
-  {#if ids.length > 0 || names.length > 0}
+  {#if ids.some((id) => id !== omitId) || (names.length > 0 && !literalBlanks && (onPick || onScopedPick))}
     <div class="note">
-      {#each ids as id (id)}
+      {#each ids.filter((id) => id !== omitId) as id (id)}
         {#if linkFor}<a class="id" href={linkFor(id)}>#{id}</a>{:else}<span class="id">#{id}</span>{/if}
         <span>{titles[id] ?? id}</span>
       {/each}
@@ -210,12 +222,19 @@
 {/snippet}
 
 {#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>)}
-  <div class="conflict" data-owners={s.sides.map((side) => side.id).join(" ")}>
+  <div class="conflict" role="group" aria-label="These proposals change the same text" tabindex="-1" data-owners={s.sides.map((side) => side.id).join(" ")}>
     <div class="heading"><Icon name="conflict" />These proposals change the same text</div>
     {#each s.sides as side (side.id)}
+      {@const blocks = passageBlocks(base.slice(...s.base), side.lines)}
       <div class="version">
         {#if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
-        {@render flow(side.lines, 0, side.lines.length, [side.id], false, true)}
+        {#if blocks}
+          {#each blocks as b, i (i)}
+            {#if b.level === 2}<h2>{@render diffParts(b.parts, [side.id])}</h2>
+            {:else if b.level === 3}<h3>{@render diffParts(b.parts, [side.id])}</h3>
+            {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
+          {/each}
+        {:else}<p class="text">{@render diffParts(diffWithBlanks(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
         {#if onDrop}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
     {/each}
@@ -223,11 +242,22 @@
 {/snippet}
 
 {#snippet hunkBlock(h: Hunk, index: number)}
-  <div class="hunk" id={idPrefix ? `${idPrefix}-${index}` : undefined} data-base-start={h.baseStart} data-base-end={h.baseEnd} data-owners={hunkIds(h).join(" ")} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
-    {@render note(hunkIds(h), hunkBlanks(h))}
-    {#each h.segments as s, j (s.kind + ":" + j)}
-      {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
+  {#if proposalView}
+    {#each (proposed ? proposedHeadingContext(base, segments, h.baseStart) : headingContext(base, h.baseStart)).filter((line) => h.baseStart === h.baseEnd || !base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### "))) as line, i (i)}
+      {#if line.startsWith("### ")}<h3>{line.slice(4)}</h3>{:else}<h2>{line.slice(3)}</h2>{/if}
     {/each}
+  {/if}
+  <div class="hunk" class:conflict-only={h.segments.every((s) => s.kind === "conflict")} id={idPrefix ? `${idPrefix}-${index}` : undefined} data-base-start={h.baseStart} data-base-end={h.baseEnd} data-parent-relative={parentRelative ? "" : undefined} data-owners={hunkIds(h).join(" ")} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
+    {@render note(hunkIds(h), hunkBlanks(h))}
+    {#if proposed && h.segments.every((s) => s.kind === "edit")}
+      {@const passage = proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
+      {#if passage.some((line) => line.trim())}{@render flow(passage, 0, passage.length, hunkIds(h), false)}
+      {:else}<p>Passage removed{base[h.baseStart]?.match(/^#{2,3} (.+)$/)?.[1] ? `: ${base[h.baseStart]!.replace(/^#{2,3} /, "")}` : ""}.</p>{/if}
+    {:else}
+      {#each h.segments as s, j (s.kind + ":" + j)}
+        {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
+      {/each}
+    {/if}
   </div>
 {/snippet}
 
@@ -245,7 +275,7 @@
     {#each pieces as piece, i (piece.kind + ":" + i)}
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index)}
-      {:else if i > 0 && i < pieces.length - 1 && !isBlankRun(piece.start, piece.end)}
+      {:else if !proposed && i > 0 && i < pieces.length - 1 && !isBlankRun(piece.start, piece.end)}
         {#if expanded.has(piece.start)}
           {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
         {:else}
@@ -260,7 +290,7 @@
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index)}
       {:else}
-        {@render flow(base, Math.max(piece.start, body), piece.end, [], true, false, focusBaseLine)}
+        {@render flow(base, Math.max(piece.start, body), piece.end, [], true, focusBaseLine)}
       {/if}
     {/each}
   {/if}

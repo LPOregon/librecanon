@@ -37,6 +37,8 @@ test("a single-document set shows no per-document procedure badge", async ({ pag
 
 test("blank pick fills the clean view", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=4.1");
+  await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /Minimum registered members/ }).locator("option").first()).toHaveText("Choose a value");
   await page.getByRole("combobox", { name: /Minimum registered members/ }).selectOption("10");
   await expect(page).toHaveURL(/blank\.4\.1\.X=10/);
 });
@@ -46,8 +48,9 @@ test("conflict block versions and drop", async ({ page }) => {
   const block = page.locator(".doc .conflict");
   await expect(block.getByText("These proposals change the same text")).toBeVisible();
   await expect(block.locator(".version")).toHaveCount(2);
-  await expect(block.locator(".version .text").first()).toContainText("registered in attendance");
-  await expect(block.locator(".version .text").nth(1)).toContainText("forty-five days");
+  await expect(block.locator("del").first()).toBeVisible();
+  await expect(block.locator("ins").first()).toBeVisible();
+  await expect(block.locator(".version").nth(1).locator("ins", { hasText: "forty-five" })).toBeVisible();
   await page.getByRole("button", { name: /^Drop #/ }).first().click();
   await expect(page).toHaveURL(/sel=(4\.0|4\.2)$/);
 });
@@ -69,7 +72,7 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(selected("4.1")).not.toBeChecked();
     const conflict = page.locator(".doc .conflict");
     await expect(conflict).toContainText("registered in attendance");
-    await expect(conflict).toContainText("forty-five days");
+    await expect(conflict.locator(".version").nth(1).locator("ins")).not.toHaveCount(0);
     await expect(blank).toHaveCount(0);
     await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.0$/);
@@ -209,11 +212,28 @@ test("typing tanstaafl shows the free-lunch toast", async ({ page }) => {
 
 test("the conflicts link jumps to the first conflict", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=4.0,4.2");
-  await expect(page.getByText("Combined with conflicts", { exact: true })).toBeVisible();
   const block = page.locator(".doc .conflict").first();
   await expect(block).not.toBeInViewport();
-  await page.getByRole("button", { name: "1 conflict", exact: true }).click();
+  const jump = page.getByRole("button", { name: /Jump to conflict in/ });
+  await jump.focus();
+  await page.keyboard.press("Enter");
   await expect(block).toBeInViewport();
+  await expect(block).toBeFocused();
+  const top = await block.evaluate((el) => el.getBoundingClientRect().top);
+  const toolbarBottom = await page.locator(".sticky-tools").evaluate((el) => el.getBoundingClientRect().bottom);
+  expect(top).toBeGreaterThanOrEqual(toolbarBottom - 1);
+});
+
+test("multiple conflicts name the first document when it has no heading", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = lpo(json);
+    set.documents = [{ id: "bylaws", base: { sha: "a", text: "# First\nOld.\n" } }, { id: "second", base: { sha: "b", text: "# Second\nOld.\n" } }];
+    set.config.documents = [{ id: "bylaws", file: "a.md", title: "First" }, { id: "second", file: "b.md", title: "Second" }];
+    proposal(json, "2").edits = { bylaws: [[1, 2, ["A."]]], second: [[1, 2, ["A."]]] };
+    proposal(json, "3").edits = { bylaws: [[1, 2, ["B."]]], second: [[1, 2, ["B."]]] };
+  });
+  await page.goto("/#/lpo/combine?sel=2,3");
+  await expect(page.getByRole("button", { name: "2 conflicts · Jump to first in First" })).toBeVisible();
 });
 
 test("the jumper and the n and p keys walk the changes", async ({ page }) => {

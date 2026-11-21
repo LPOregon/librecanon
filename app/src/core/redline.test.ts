@@ -1,6 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { bodyStart, diffWithBlanks, fillBlanks, fillMergedBlanks, groupHunks, passageBlocks, type DiffPart } from "./redline";
+import { bodyStart, diffWithBlanks, fillBlanks, fillMergedBlanks, groupHunks, headingContext, passageBlocks, proposedHeadingContext, proposedPassage, proposedHunks, type DiffPart } from "./redline";
 import type { Segment } from "./merge/merge";
+
+it("finds the article and section governing a passage without carrying sections across articles", () => {
+  const base = ["## Article I", "### Section 1", "First.", "## Article II", "Second."];
+  expect(headingContext(base, 2)).toEqual(["## Article I", "### Section 1"]);
+  expect(headingContext(base, 4)).toEqual(["## Article II"]);
+  expect(headingContext(base, 0)).toEqual([]);
+  expect(headingContext(base, 3, true)).toEqual(["## Article II"]);
+  expect(headingContext(base, 3)).toEqual(["## Article I", "### Section 1"]);
+});
+
+it("keeps unchanged sentences around a partial edit and identifies whole removals", () => {
+  const base = ["## Article", "First sentence.", "Second sentence.", "Third sentence.", ""];
+  expect(proposedPassage(base, [2, 3], ["Replacement."])).toEqual(["First sentence.", "Replacement.", "Third sentence."]);
+  expect(proposedPassage(base, [2, 3], [])).toEqual(["First sentence.", "Third sentence."]);
+  expect(proposedPassage(base, [1, 4], [])).toEqual([]);
+});
+
+it("combines separate changes to one paragraph into one proposed passage", () => {
+  const base = ["## Article", "One.", "Two.", "Three.", ""];
+  const segments: Segment[] = [{ kind: "edit", base: [1, 2], lines: ["First."], from: ["1"] }, { kind: "base", base: [2, 3] }, { kind: "edit", base: [3, 4], lines: ["Last."], from: ["1"] }];
+  const hunks = proposedHunks(base, segments);
+  expect(hunks).toHaveLength(1);
+  expect(proposedPassage(base, [hunks[0]!.baseStart, hunks[0]!.baseEnd], [], hunks[0]!.segments)).toEqual(["First.", "Two.", "Last."]);
+});
+
+it("uses revised headings for later proposed passages", () => {
+  const base = ["## Article", "### Old", "First.", "", "Second."];
+  const segments: Segment[] = [{ kind: "edit", base: [1, 2], lines: ["### New"], from: ["1"] }];
+  expect(proposedHeadingContext(base, segments, 4)).toEqual(["## Article", "### New"]);
+});
 
 describe("fillBlanks", () => {
   it("fills a picked blank", () => {

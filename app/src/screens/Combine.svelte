@@ -5,7 +5,7 @@
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
-  import { fillMergedBlanks, groupHunks, type RedlineMode } from "../core/redline";
+  import { fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../core/redline";
   import { closeSelection, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
   import { mayPropose, pendingResume, session } from "../core/session";
   import { selectionActions } from "../popoverActions";
@@ -151,17 +151,27 @@
   const stateText = $derived(
     mergeIds.length === 0
       ? "Nothing combined"
-      : combined.status === "conflict"
-        ? "Combined with conflicts"
-        : combined.status === "clean-ordered"
+      : combined.status === "clean-ordered"
           ? "Combined in automatic order"
           : eggs && mergeIds.length >= 5
             ? "Combined cleanly: no coercion required"
             : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
-  const toFirstConflict = () =>
-    document.querySelector(".workspace .conflict, main .conflict")?.scrollIntoView({ block: "start" });
+  const conflictName = $derived.by(() => {
+    for (const d of docs) {
+      const first = d.result.segments.find((s) => s.kind === "conflict");
+      if (first) return headingContext(d.base, first.base[0], first.base[1] > first.base[0]).at(-1)?.replace(/^#{2,3} /, "") ?? docTitle(set, d.def.id);
+    }
+    return "document";
+  });
+  const toFirstConflict = async () => {
+    if (!present && mode === "clean") mode = "redline";
+    await tick();
+    const target = document.querySelector<HTMLElement>("main .conflict");
+    target?.scrollIntoView({ block: "start" });
+    target?.focus({ preventScroll: true });
+  };
 
   // Present-mode hunk anchors: hunk-{docId}-{i}. The jumper uses the real hunks only.
   const hunkIds = $derived.by(() => {
@@ -449,10 +459,9 @@
       <span class="chip" title="Change in word count against the current text">{deltaText}</span>
       {#if eggs && !present && delta < 0}{@render porcupine()}{/if}
     {/if}
-    <span class="chip">{stateText}</span>
     {#if nConflicts > 0}
-      <button type="button" class="btn is-plain" onclick={toFirstConflict}>{nConflicts} {nConflicts === 1 ? "conflict" : "conflicts"}</button>
-    {/if}
+      <button type="button" class="btn is-plain" onclick={toFirstConflict}>{nConflicts === 1 ? `Jump to conflict in ${conflictName}` : `${nConflicts} conflicts · Jump to first in ${conflictName}`}</button>
+    {:else}<span class="chip">{stateText}</span>{/if}
   </div>
 {/snippet}
 
@@ -519,6 +528,7 @@
     <Editor {set} parent={edit.parent} open={edit} onClose={() => { edit = null; }} />
   {/if}
   <h1 class="visually-hidden">Combined text</h1>
+  <p class="meta">Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text; a clean combination is not a procedural ruling.</p>
 
   {#if present}
     <div class="toolbar no-print">

@@ -16,6 +16,7 @@
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { fmtDate, fmtDateTime, fmtRelative } from "../core/format";
   import { mergeEdits, splitlines } from "../core/merge/merge";
+  import { editsOf } from "../core/merge/difflib";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
@@ -33,6 +34,8 @@
 
   const p = $derived(set.proposals.find((q) => q.id === id));
   let picks = $state<Record<string, string>>({});
+  let wordingView = $state<"proposed" | "redline">("proposed");
+  let comparison = $state<"parent" | "current">("parent");
   // The editor opens on the proposal's changed passages (every document it changes); a proposal with no text yet opens the chooser first.
   let edit = $state<{ mode: "amend" | "edit"; passages: Seed[] } | null>(null);
   let choosing = $state<"amend" | "edit" | null>(null);
@@ -202,8 +205,18 @@
         return { def: d, base, result, touched: articlesTouched(base, [...(p.edits[d.id] ?? [])]) };
       });
   });
+  const displayDocs = $derived.by(() => {
+    const parent = p && ownParent(set, p);
+    if (!p || !parent || comparison === "current") return docs;
+    return set.documents.flatMap((def) => {
+      if (p!.behind?.result === "conflict" && !(p!.edits[def.id] ?? []).length) return [];
+      const base = splitlines(effectiveText(set, parent, def.id));
+      const edits = editsOf(base, splitlines(effectiveText(set, p!, def.id)));
+      return edits.length ? [{ def, base, result: mergeEdits(base, [[p!.id, edits]]), touched: articlesTouched(base, edits) }] : [];
+    });
+  });
   const children = $derived(p ? set.proposals.filter((q) => q.parentId === p.id) : []);
-  const unpicked = $derived(p ? Object.entries(p.blanks).filter(([name]) => !(name in picks)) : []);
+  const unpicked = $derived(p ? Object.entries(p.blanks).filter(([name]) => !displayDocs.some((d) => d.result.segments.some((s) => s.kind === "edit" && s.lines.some((line) => line.includes(`[[${name}]]`))))) : []);
   const kind = $derived(p ? (p.parentId ? "amendment" : "proposal") : "proposal");
   const eligibleAll = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind) && (!s.roles || (role !== undefined && s.roles.includes(role)))));
   const eligible = $derived(eligibleAll.filter((s) => s.decided !== true));
@@ -525,15 +538,13 @@
     {#if refreshFailed}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Retry refresh</button> to show what was saved.</p>{/if}
     <div class="proposal">
       <div>
-        {#each proposal.body as s (s.heading)}
-          <section class="argument">
-            <h2>{s.heading}</h2>
-            <Markdown text={s.text} />
-          </section>
-        {/each}
-        {#each docs as d (d.def.id)}
+        <Seg label="Wording view" name="wording-view" options={[{ value: "proposed", label: "Proposed wording" }, { value: "redline", label: "Redline" }]} bind:value={wordingView} />
+        {#if proposal.parentId}
+          <Seg label="Compare against" name="comparison" options={[{ value: "parent", label: "vs parent" }, { value: "current", label: "vs current text" }]} bind:value={comparison} />
+        {/if}
+        {#each displayDocs as d (d.def.id)}
           <section data-doc-id={d.def.id}>
-            <h2>{docs.length > 1 ? `Changes: ${titleOf(d.def.id)}` : "Changes"}</h2>
+            <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : wordingView === "redline" ? "Redline" : "Proposed wording"}</h2>
             <Redline
               base={d.base}
               segments={d.result.segments}
@@ -543,7 +554,17 @@
               onPick={(name, cand) => (picks = { ...picks, [name]: cand })}
               titles={{ [proposal.id]: proposal.title }}
               linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
+              proposalView={true}
+              proposed={wordingView === "proposed"}
+              omitId={proposal.id}
+              parentRelative={!!proposal.parentId && comparison === "parent"}
             />
+          </section>
+        {/each}
+        {#each proposal.body as s (s.heading)}
+          <section class="argument">
+            <h2>{s.heading}</h2>
+            <Markdown text={s.text} />
           </section>
         {/each}
         {#if unpicked.length > 0}

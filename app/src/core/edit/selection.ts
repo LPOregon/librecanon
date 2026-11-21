@@ -9,7 +9,7 @@ import { effectiveText } from "./draft";
 export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean };
 
 /** What the rendered document says a selection touched: whole paragraphs of the adopted text, and changed hunks with their owners. */
-export type Hit = { paras: Array<[number, number]>; hunks: Array<{ start: number; end: number; owners: string[] }> };
+export type Hit = { paras: Array<[number, number]>; hunks: Array<{ start: number; end: number; owners: string[]; parentRelative?: boolean }> };
 
 /** What the popover reports about a selection: the passage it quotes, the document it is in, and what it touched. */
 export type SelectionHit = Hit & { quote: string; docId?: string };
@@ -48,12 +48,12 @@ export function mergeRanges(ranges: ReadonlyArray<readonly [number, number]>): A
  * Where a proposal's edits sit in its own text of the document: each kept edit's lines after the earlier edits moved things. A pure
  * deletion has no lines left, so it opens on the paragraph around the cut; an edit that keeps no paragraph stays an insertion point.
  */
-export function changedSeeds(set: SetSnapshot, p: SnapProposal, docId: string, keep: (e: Edit) => boolean = () => true): Seed[] {
+export function changedSeeds(set: SetSnapshot, p: SnapProposal, docId: string, keep: (e: Edit) => boolean = () => true, edits: readonly Edit[] = p.edits[docId] ?? []): Seed[] {
   const lines = splitlines(effectiveText(set, p, docId));
   const sha = set.documents.find((d) => d.id === docId)?.base.sha;
   let shift = 0;
   const ranges: Array<[number, number]> = [];
-  for (const e of [...(p.edits[docId] ?? [])].sort((x, y) => x[0] - y[0])) {
+  for (const e of [...edits].sort((x, y) => x[0] - y[0])) {
     const start = e[0] + shift;
     const end = start + e[2].length;
     shift += e[2].length - (e[1] - e[0]);
