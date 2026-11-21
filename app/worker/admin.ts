@@ -61,7 +61,8 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   // What the set holds now: its config, its documents, and every proposal and recorded event. The new config must read them as they are read today.
   const [held, existingDocs, proposals, events] = (await db.batch([
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
-    db.prepare("SELECT id, sha, text, source, adopted FROM documents WHERE set_id = ?").bind(set),
+    // The texts are read only for a config-only import (no files uploaded), the one path that keeps them.
+    db.prepare(Object.keys(files).length === 0 ? "SELECT id, sha, text, source, adopted FROM documents WHERE set_id = ?" : "SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
     db.prepare("SELECT number, id, parent_id, status_id, lock_state FROM proposals WHERE set_id = ?").bind(set),
     db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;

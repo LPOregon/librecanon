@@ -164,6 +164,32 @@ describe("minority report signatures", () => {
     expect((await sign({ action: "unsign", id: await idOf(CHAIR) })).status).toBe(400); // unsign is the caller's own
   });
 
+  it("anyone who still holds a role in the set may withdraw their own signature, so a member reduced to alternate or non-voting can; no role, no say", async () => {
+    const put = async (email: string) => t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('mini', 'M', ?, 'x', 'n')").bind(await fingerprint(email, KEY)).run();
+    await put(ALT);
+    expect((await sign({ action: "unsign" }, ALT)).status).toBe(201);
+    expect(await signers()).toHaveLength(0);
+    await t.db.prepare("UPDATE member_roles SET role = 'nonvoting' WHERE set_id = 'mini' AND fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+    await put(PAT);
+    expect((await sign({ action: "unsign" })).status).toBe(201);
+    expect(await signers()).toHaveLength(0);
+    await put(OTHER_CHAIR); // a signature of someone with no part in this set stays put
+    expect((await sign({ action: "unsign" }, OTHER_CHAIR)).status).toBe(403);
+    expect(await signers()).toHaveLength(1);
+    expect((await sign({}, ALT)).status).toBe(403); // withdrawing is not signing
+  });
+
+  it("a signature outlives its signer's roster entry: it stays in the snapshot, and only the roster id the chair held no longer reaches it (404)", async () => {
+    await sign();
+    const pat = await idOf(PAT);
+    await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+    await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+    expect(await signers()).toHaveLength(1);
+    expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals[0]!.minorityReport!.signers).toContain("Pat Member");
+    expect((await sign({ action: "remove", id: pat }, CHAIR)).status).toBe(404);
+    expect((await sign({ action: "unsign" })).status).toBe(403); // not on the list any more
+  });
+
   it("the chair removes a signer by roster id; a member, an alternate and another set's chair may not", async () => {
     await sign();
     const pat = await idOf(PAT);
@@ -184,7 +210,7 @@ describe("minority report signatures", () => {
     const v = await version();
     expect((await sign({}, as)).status).toBe(403);
     expect((await sign({}, as, 99)).status).toBe(403);
-    expect((await sign({ action: "unsign" }, as)).status).toBe(403);
+    if (as !== ALT) expect((await sign({ action: "unsign" }, as)).status).toBe(403); // an alternate may withdraw (below), not sign
     expect(await signers()).toHaveLength(0);
     expect(await version()).toBe(v);
   });

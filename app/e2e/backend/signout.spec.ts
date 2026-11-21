@@ -53,3 +53,13 @@ test("a listed person who signs out loses their unsent wording, after one warnin
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("librecanon/theme"))).toBe("dark");
 });
+
+test("a listed person on a screen with no ruleset (the picker, an unknown route) can still sign out", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/nowhere"); // a one-set instance skips the picker; an unknown route has no ruleset either
+  await expect(page.getByRole("button", { name: /signed in as/i })).toHaveCount(0); // no person menu here: Theme is the only menu
+  await page.getByRole("button", { name: "Theme" }).click();
+  const logout = page.waitForRequest((r) => new URL(r.url()).pathname === "/cdn-cgi/access/logout");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await logout;
+});

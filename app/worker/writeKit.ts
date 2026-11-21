@@ -68,6 +68,14 @@ export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 
 export const roleGuard = (db: D1, fingerprint: string, set: string, roles: readonly string[]): D1Statement =>
   guard(db, `EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role IN (${roles.map(() => "?").join(", ")}))`, fingerprint, set, ...roles);
 
+/** "Admin, or the chair of `set`" as a condition with its parameters: asserted in a batch (`guard`) and asked again by `holds` after a failed one. */
+export const adminOrChair = (fingerprint: string, set: string): [string, unknown[]] => [
+  "(EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = 'chair'))",
+  [fingerprint, fingerprint, set],
+];
+/** Does a condition from this file (`[sql, params]`) hold now? */
+export const holds = async (db: D1, [sql, params]: [string, unknown[]]): Promise<boolean> => (await db.prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`).bind(...params).first<{ ok: number }>())?.ok === 1;
+
 /** After a failed batch: does the caller still hold one of `roles`? (Removal or demotion during the request is a 403, not a conflict.) */
 export async function roleStill(db: D1, fingerprint: string, set: string, roles: readonly string[]): Promise<boolean> {
   const row = await db

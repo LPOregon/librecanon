@@ -167,6 +167,7 @@
       <button type="button" class="btn is-plain" class:theme-end={!set} popovertarget="theme-menu">Theme</button>
       <Popover id="theme-menu">
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
+        {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}
       </Popover>
     {/if}
   </header>

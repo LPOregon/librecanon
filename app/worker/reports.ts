@@ -1,11 +1,9 @@
 // The committee's report endpoints (SPEC §5, §10, §20; #10): the package's consideration order, and signing a minority report.
 import { minorityRule } from "../src/core/instanceSettings";
+import { ROLES } from "../src/core/members";
 import { patchConfig } from "./committee";
 import { refuse } from "./read";
-import { MAY, SET_ID, bump, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, type Ctx } from "./writeKit";
-
-/** The caller is an admin or holds the chair of `set`, as a condition the batch asserts and a failed batch asks again. */
-const mayOrder = (print: string, set: string): [string, unknown[]] => ["(EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = 'chair'))", [print, print, set]];
+import { MAY, SET_ID, adminOrChair, bump, commit, created, guard, holds, readVersion, roleGuard, roleStill, type Ctx } from "./writeKit";
 
 /** POST /api/report-order {set, expected, order}: the chair of the set (or an admin) sets `report_order` in the set's config, and nothing else (SPEC §5). */
 export async function reportOrder(ctx: Ctx): Promise<Response> {
@@ -16,10 +14,10 @@ export async function reportOrder(ctx: Ctx): Promise<Response> {
   if (!member.admin && member.roles[set] !== "chair") return refuse(403, "forbidden");
   const ids = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
   if (!ids(order) || new Set(order).size !== order.length || !(expected === null || ids(expected))) return refuse(400, "bad-request");
-  const [sql, params] = mayOrder(member.fingerprint, set);
+  const may = adminOrChair(member.fingerprint, set);
   return patchConfig(ctx, set, ["report_order"], { report_order: expected ?? undefined }, { report_order: order }, {
-    guard: guard(db, sql, ...params),
-    still: async () => (await db.prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`).bind(...params).first<{ ok: number }>())?.ok === 1,
+    guard: guard(db, may[0], ...may[1]),
+    still: () => holds(db, may),
   });
 }
 
@@ -36,8 +34,9 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   if (typeof set !== "string" || !SET_ID.test(set) || (action !== "sign" && action !== "unsign" && action !== "remove")) return refuse(400, "bad-request");
   if (action === "remove" ? !(typeof id === "number" && Number.isSafeInteger(id) && id >= 1) : id !== undefined) return refuse(400, "bad-request");
   // Before anything about the proposal is read: someone with no part in this set learns nothing about it.
-  const roles: readonly string[] = action === "remove" ? ["chair"] : MAY.propose;
-  if (action === "remove" ? member.roles[set] !== "chair" : !mayDo(member, set, "propose")) return refuse(403, "forbidden");
+  // Withdrawing your own name needs only a place in the set (a member reduced to alternate can still take it off); adding one, or removing another's, needs more.
+  const roles: readonly string[] = action === "remove" ? ["chair"] : action === "unsign" ? ROLES : MAY.propose;
+  if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
 
   const number = Number(params[0]);
   const [proposalRows, configRows, instanceRows, signedRows, targetRows] = (await db.batch([

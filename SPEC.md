@@ -406,7 +406,7 @@ statuses:
   the app then offers no way to file or sign one, and a proposal carrying `minority_report` is shown
   as an ordinary proposal with the note "Minority reports are not permitted (basis)". `allowed`
   defaults to `true`.
-  With a roster (D1 `members` / `member_roles`, §10), filing or adding/removing signers (`POST /api/proposal/<number>/minority-report {set, action: "sign" | "unsign" | "remove", id?}`, built in #10: allowed even after the proposal's text is locked, refused with `409 not-permitted` when the effective rule, the set's over the instance's, bars minority reports, and only for a proposal that already carries one; `remove` names the signer by roster `id`) checks that each signer is a `member` or `chair` of the set (decided 2026-11-20: a member or chair signs for themselves only, the signer being the verified caller, and the chair may remove a signer; signatures are kept in their own D1 table, `minority_signers`, not by rewriting a revision); when the `for`
+  With a roster (D1 `members` / `member_roles`, §10), filing or adding/removing signers (`POST /api/proposal/<number>/minority-report {set, action: "sign" | "unsign" | "remove", id?}`, built in #10: allowed even after the proposal's text is locked, refused with `409 not-permitted` when the effective rule, the set's over the instance's, bars minority reports, and only for a proposal that already carries one; `remove` names the signer by roster `id`) checks that each signer is a `member` or `chair` of the set (decided 2026-11-20: a member or chair signs for themselves only, the signer being the verified caller, and the chair may remove a signer; anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to `alternate` or `nonvoting` can; a signature outlives its signer's roster entry, because removing a person from a set or the instance never deletes their signatures (a roster removal must not decide whether a filed report meets its minimum), so one whose signer is off the roster changes only by an admin restore. **Provisional:** RONR (12th ed. §51, which says a minority report is presented in the name of the committee members not concurring, with the assembly's permission) is silent, as far as could be checked, on withdrawing a name or on a signer who leaves the committee; confirm against the book before treating this as settled. Signatures are kept in their own D1 table, `minority_signers`, not by rewriting a revision); when the `for`
   proposal has a roll call, a signer not recorded as voting against it is flagged, not refused.
 - **Provenance of status events.** Status and consideration records exist only in `status_events`,
   written exclusively by the Worker after verifying the caller's Cloudflare Access JWT and role for
@@ -1465,7 +1465,7 @@ listed in the D1 members tables acts within their role, and **Sign in** / write 
 permanent-record notice inline (acknowledged on the session's first write, or shown directly
 above the submit action): "Your name, proposals and comments are permanent and visible to
 everyone who can read this committee's proposals. Comments can be removed on request by an
-admin; names in the change history cannot." The wording holds for every `visibility` value.
+admin; names in the change history cannot." Minority-report signatures (§5) are part of that record once their signer leaves the roster. The wording holds for every `visibility` value.
 A person who is signed in but not in the tables sees the standing not-on-list banner with **Sign out**
 (§8, Sign-in; #21), never a Cloudflare error.
 
@@ -2644,6 +2644,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 ### Repudiation
 
+- Removing a person from the roster never removes their minority-report signatures, so a removal cannot defeat a filed report (§5).
 - Writes leave D1 records, but D1 is not an append-only independent audit log:
   privileged operators can alter it. Attribution
   rests on the Worker having checked the role and written the attested name at the time, plus the

@@ -9,7 +9,7 @@ import { ROLES, isSafeName } from "../src/core/members";
 import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
 import { refuse } from "./read";
-import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+import { SET_ID, adminOrChair, bump, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
@@ -99,15 +99,12 @@ export async function members(ctx: Ctx): Promise<Response> {
   const adminOnly = (s: string | undefined, needs: boolean) => needs || s === undefined;
   /** The caller's authority as a condition, so it is asserted in the transaction and asked again after a conflict. */
   const may = (s: string | undefined, needsAdmin: boolean): [string, unknown[]] =>
-    adminOnly(s, needsAdmin) ? ["EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", [member.fingerprint]] : ["(EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = 'chair'))", [member.fingerprint, member.fingerprint, s]];
+    adminOnly(s, needsAdmin) ? ["EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", [member.fingerprint]] : adminOrChair(member.fingerprint, s!);
   const actorGuard = (s: string | undefined, needsAdmin: boolean): D1Statement => {
     const [sql, params] = may(s, needsAdmin);
     return guard(db, sql, ...params);
   };
-  const lost = async (s: string | undefined, needsAdmin: boolean) => {
-    const [sql, params] = may(s, needsAdmin);
-    return (await db.prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`).bind(...params).first<{ ok: number }>())?.ok === 1 ? refuse(409, "conflict") : forbidden();
-  };
+  const lost = async (s: string | undefined, needsAdmin: boolean) => ((await holds(db, may(s, needsAdmin))) ? refuse(409, "conflict") : forbidden());
   const signedIn = (): AccessClient | undefined => deps.access?.();
   const sign = async (work: () => Promise<Partial<SignIn>>, failed: "add" | "remove" | "tidy", base: Partial<SignIn> = {}): Promise<SignIn> => {
     try {
@@ -249,6 +246,7 @@ export async function members(ctx: Ctx): Promise<Response> {
     guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?)", print, Object.keys(roles).length, print, target["admin"]),
     ...(whole ? [] : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
     db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
+    // minority_signers stay: a signature outlives the roster entry (SPEC §5).
     ...(gone ? [db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(print)] : []),
     bump(db, now),
     readVersion(db),
