@@ -2514,6 +2514,12 @@ credential scopes and expiry, MFA, deployed bindings, and independently retained
 require operator verification. Publication, decision-history and new-term requirements also
 cover planned functionality (§5, §18, §19).
 
+**Pre-release status (for reviewers).** No instance holds real data, and none is relied on. Edit `schema.sql`, backup and
+config formats in place; do not report missing migrations, compatibility with archives exported before a change, reads that tolerate a
+table or column an older database lacks, or grandfathering of already-stored configs. Applying a schema change to the sandbox
+database is an operator step tracked outside this change. Report anything that would still be wrong on a fresh database created
+from the current `schema.sql`.
+
 ### Scope, assets and authority
 
 - **Assets:** adopted text; proposals and their revision-bound decisions; attribution, roles and
