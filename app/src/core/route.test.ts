@@ -38,3 +38,9 @@ describe("Proposals route owns its selection", () => {
     expect(hashFor({ kind: "combine", set: "lpo", sel: { ids: [], blanks: {} } })).toBe("#/lpo/combine?sel=");
   });
 });
+
+it("`#/admin` is the instance page, and `#/<set>/admin` is still a set's", () => {
+  expect(parseHash("#/admin")).toEqual({ kind: "instance" });
+  expect(hashFor({ kind: "instance" })).toBe("#/admin");
+  expect(parseHash("#/lpo/admin")).toEqual({ kind: "admin", set: "lpo" });
+});

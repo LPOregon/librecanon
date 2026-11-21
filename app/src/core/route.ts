@@ -9,7 +9,9 @@ export type Route =
   | { kind: "combine"; set: string; sel: Selection }
   | { kind: "proposal"; set: string; id: string }
   | { kind: "text"; set: string; doc?: string }
-  | { kind: "admin"; set: string };
+  | { kind: "admin"; set: string }
+  /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
+  | { kind: "instance" };
 
 /** Malformed % sequences (e.g. a crafted `#/...?sel=%` link) stall the
  *  hashchange handler with a URIError; fail closed to an empty value. */
@@ -55,6 +57,7 @@ export function parseHash(hash: string): Route {
   const path = (qi < 0 ? h : h.slice(0, qi)).split("/").filter((s) => s !== "");
   const query = qi < 0 ? "" : h.slice(qi + 1);
   if (path.length === 0) return { kind: "picker" };
+  if (path.length === 1 && path[0] === "admin") return { kind: "instance" };
   const set = path[0] as string;
   const page = path[1];
   const arg = path[2];
@@ -75,6 +78,7 @@ export function hashFor(route: Route): string {
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
   if (route.kind === "text") return route.doc === undefined ? `#/${route.set}/text` : `#/${route.set}/text/${route.doc}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
+  if (route.kind === "instance") return "#/admin";
   const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
   return `#/${route.set}/combine?${parts.join("&")}`;
 }

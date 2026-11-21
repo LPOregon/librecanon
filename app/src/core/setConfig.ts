@@ -33,6 +33,7 @@ export function validateSetConfig(raw: unknown): ConfigResult {
 
   if (raw["v"] !== CONFIG_FORMAT_V) bad(`v must be ${CONFIG_FORMAT_V}`);
   if (typeof raw["id"] !== "string" || !ID.test(raw["id"]) || raw["id"].length > 40) bad("id must be lower-case letters, digits and hyphens, not starting with a hyphen");
+  else if (raw["id"] === "admin") bad("id admin is reserved for the instance page");
   for (const k of ["name", "short", "cycle"] as const) if (!line(raw[k])) bad(`${k} must be a non-empty line of text (quote a cycle such as "2027")`);
   if (raw["source"] !== undefined && !line(raw["source"], 500)) bad("source must be a line of text");
 

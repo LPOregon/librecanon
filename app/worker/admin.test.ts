@@ -297,6 +297,12 @@ describe("config-only import (#24)", () => {
     expect(await version()).toBe(v + 1);
   });
 
+  it("whose id is `admin` is refused (400 invalid-config): that route is the instance page", async () => {
+    const res = await importSet({ config: MINI.replace(/^id: .*$/m, "id: admin"), files: {} });
+    expect([res.status, (await json(res.clone()))["error"]]).toEqual([400, "invalid-config"]);
+    expect(await listed(res)).toMatch(/id admin is reserved/);
+  });
+
   it("that adds or drops a document, or changes a file name, is refused (400 invalid-set) naming it, and nothing is written", async () => {
     expect((await importSet(mini())).status).toBe(201);
     const before = [await stored(), await doc(), await version()];

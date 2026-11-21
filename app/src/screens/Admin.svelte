@@ -18,14 +18,15 @@
   } as const;
   const rank = (v: string) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
 
-  let { set }: { set: SetSnapshot } = $props();
+  // No set on the instance page (`#/admin`): an empty instance has nowhere else to import its first one.
+  let { set }: { set: SetSnapshot | null } = $props();
 
   const snap = $derived($snapshot);
   // A primitive, so an effect that reads it re-runs when the set changes and not each time a refresh hands over a new `set` object.
   // (The marks effect below also reads the snapshot's revision: clearing them whenever the record moves is what it is for.)
-  const setId = $derived(set.id);
+  const setId = $derived(set?.id ?? "");
   const isAdmin = $derived($session?.admin === true);
-  const isChair = $derived($session?.roles[set.id] === "chair");
+  const isChair = $derived(!!set && $session?.roles[set.id] === "chair");
 
   let busy = $state(false);
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
@@ -130,7 +131,7 @@
   let rosterRead = 0;
   const loadPeople = async () => {
     const mine = ++rosterRead;
-    const out = await loadRoster(set.id);
+    const out = await loadRoster(setId);
     if (mine !== rosterRead) return; // a newer read (another set, a newer record) is the one to show
     if (out.ok) {
       roster = out.people;
@@ -141,9 +142,9 @@
   };
   // Every confirmed write refreshes the snapshot, so its revision moving is the cue to read the roster again.
   $effect(() => {
-    void set.id;
+    void setId;
     void snap?.revision;
-    if (!(isAdmin || isChair)) {
+    if (!set || !(isAdmin || isChair)) {
       rosterRead++;
       roster = null;
       return;
@@ -164,7 +165,7 @@
     return "";
   };
   const addPerson = async () => {
-    const data = await people("add", { email, name: name.trim(), set: set.id, role, ...(isAdmin && makeAdmin && { admin: true }) }, "Added.");
+    const data = await people("add", { email, name: name.trim(), set: setId, role, ...(isAdmin && makeAdmin && { admin: true }) }, "Added.");
     if (data) {
       notice = `Added.${signInNote(data)}`;
       email = name = "";
@@ -184,7 +185,7 @@
   };
   const saveEdit = async (p: Person) => {
     const kind = editing?.kind;
-    const data = kind === "role" ? await people("set-role", { id: p.id, set: set.id, role: draft }, "Role changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
+    const data = kind === "role" ? await people("set-role", { id: p.id, set: setId, role: draft }, "Role changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
     if (data) editing = null;
     // A name is instance-wide: the Worker refuses a chair who renames someone who also sits in another committee, which the roster cannot show.
     else if (kind === "name" && error === refusalText({ status: 403, error: "forbidden" })) error = "Only an admin can rename someone who also sits on another committee.";
@@ -202,7 +203,7 @@
     const p = removing;
     if (!p) return;
     removeOpen = false;
-    const data = await people("remove", { id: p.id, ...(!whole && { set: set.id }) }, whole ? `${p.name} removed from every set.` : `${p.name} removed from this set.`);
+    const data = await people("remove", { id: p.id, ...(!whole && { set: setId }) }, whole ? `${p.name} removed from every set.` : `${p.name} removed from this set.`);
     if (data) notice = `${notice}${signInNote(data)}`;
   };
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
@@ -233,7 +234,7 @@
     unmatched = null;
     busy = true;
     try {
-      const out = await send("/api/members", { action: "unmatched", set: set.id });
+      const out = await send("/api/members", { action: "unmatched", set: setId });
       if (!out.ok) {
         error = refusalText(out.refusal);
         if (out.refusal.error === "signed-out") session.set(null);
@@ -327,7 +328,7 @@
     const blankConv = !convName.trim() && !convDate.trim();
     const data = await run("committee", "Committee settings saved.", () =>
       send("/api/admin/committee-settings", {
-        set: set.id,
+        set: setId,
         expected: committeeRead,
         cycle: cycle.trim(),
         convention: blankConv ? null : { name: convName.trim(), date: convDate.trim() },
@@ -364,7 +365,7 @@
   }
   const fillCommitteeForm = () => {
     const now = snapshot.get();
-    if (now) fillCommittee(now.sets.find((x) => x.id === set.id)?.config ?? set.config);
+    if (now && set) fillCommittee(now.sets.find((x) => x.id === setId)?.config ?? set.config);
   };
   /** Each form follows the record only after its own save or recovery, so a save in one never throws away typing in the other. A restore replaces both. */
   function refill(where: string) {
@@ -463,10 +464,10 @@
     }
   };
 
-  const config = $derived(set.config);
-  const statusCheck = $derived(validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
-  const unknown = $derived(unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
-  const dupes = $derived(duplicateCycleSlugs([config.cycle]));
+  const config = $derived(set?.config);
+  const statusCheck = $derived(!config ? { errors: [], warnings: [] } : validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
+  const unknown = $derived(!config ? [] : unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
+  const dupes = $derived(config ? duplicateCycleSlugs([config.cycle]) : []);
 </script>
 
 {#snippet report(where: string)}
@@ -489,6 +490,7 @@
     <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
   {/if}
 
+  {#if set}
   <section class="part">
     <h2>Committee</h2>
   {#if isAdmin || isChair}
@@ -593,7 +595,7 @@
       <h4>Statuses</h4>
       <p class="help">Changing a status mid-cycle affects proposals that already carry it, so statuses change only by importing the set's config.</p>
       <ul class="statuses">
-        {#each config.statuses as st (st.id)}
+        {#each config?.statuses ?? [] as st (st.id)}
           <li><strong>{st.label}</strong> <span class="help">for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}</span></li>
         {/each}
       </ul>
@@ -617,6 +619,9 @@
     {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>Config OK.</p>{/if}
   </section>
   </section>
+  {:else if $session && !isAdmin}
+    <p>Only an instance admin can use this page.</p>
+  {/if}
 
   {#if isAdmin}
     <section class="part">
@@ -688,7 +693,7 @@
 
 <Sheet bind:open={removeOpen} title={removing ? `Remove ${removing.name}?` : "Remove"}>
   {#if removing}
-    <p><strong>Remove from this set</strong> takes away {removing.name}'s role in {set.config.name}. If it is their only role, they also lose their place on the sign-in list. Records they wrote keep their name.</p>
+    <p><strong>Remove from this set</strong> takes away {removing.name}'s role in {set?.config.name ?? ""}. If it is their only role, they also lose their place on the sign-in list. Records they wrote keep their name.</p>
     {#if isAdmin}<p><strong>Remove entirely</strong> takes away their role in every set{removing.admin ? " and their admin rights" : ""}, and their place on the sign-in list.</p>{/if}
     <div class="actions">
       <button class="btn is-danger" disabled={busy || blocked || removing.role === null} onclick={() => void removePerson(false)}>Remove from this set</button>

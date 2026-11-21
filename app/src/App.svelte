@@ -54,6 +54,7 @@
   );
   // One title per route: "<page> · <ruleset> — LibreCanon" (picker: just LibreCanon).
   $effect(() => {
+    if (r.kind === "instance") { document.title = "Admin — LibreCanon"; return; }
     if (!set) { document.title = "LibreCanon"; return; }
     const page =
       r.kind === "combine" ? "Combined"
@@ -223,7 +224,18 @@
       </main>
     {:else if r.kind === "picker"}
       <main>
-        <h1>Choose a body of rules</h1>
+        {#if snap.sets.length === 0}
+          <h1>No body of rules yet</h1>
+          {#if $session?.admin}
+            <p>Import the first one: its <code>config.yml</code> and the documents it lists.</p>
+            <p><a class="btn" href="#/admin">Import a body of rules</a></p>
+          {:else}
+            <p>An administrator has not added one yet.</p>
+          {/if}
+        {:else}
+          <h1>Choose a body of rules</h1>
+        {/if}
+        {#if snap.sets.length > 0}
         <ul class="picker">
           {#each snap.sets as s (s.id)}
             {@const open = s.proposals.filter((p) => p.state === "open").length}
@@ -239,7 +251,11 @@
             </li>
           {/each}
         </ul>
+        {/if}
+        {#if snap.sets.length > 0 && $session?.admin}<p><a href="#/admin">Instance admin</a></p>{/if}
       </main>
+    {:else if r.kind === "instance"}
+      <Admin set={null} />
     {:else if !set}
       <NotFound />
     {:else}

@@ -37,6 +37,18 @@ test("a person who is not on the list is refused by the Worker, not by the page"
   expect((await request.get("/api/session", { headers: { "cf-access-jwt-assertion": "forged.token.here" } })).status()).toBe(401);
 });
 
+test("an admin on an empty instance imports the first set from the app", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/");
+  await expect(page.getByRole("heading", { name: "No body of rules yet" })).toBeVisible();
+  await page.getByRole("link", { name: "Import a body of rules" }).click();
+  await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/lpo/config.yml"), resolve(root, "texts/lpo/bylaws.md")]);
+  await page.getByRole("button", { name: "Check and import" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toBeVisible();
+  await page.goto("/#/");
+  await expect(page.getByRole("link", { name: /Libertarian Party of Oregon/ })).toBeVisible();
+});
+
 test("an admin imports a set and seeds it, and the app shows its proposals", async ({ page, request }) => {
   const config = read("texts/lpo/config.yml");
   const files = { "bylaws.md": read("texts/lpo/bylaws.md") };

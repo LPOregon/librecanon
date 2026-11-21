@@ -1142,7 +1142,7 @@ may remember a selection in memory for the same ruleset only.
    download (#12) and, once editions can be published (#13), the chair's **Publish edition…**; the
    Report preview is minimal until #13 adds the Interactions appendix. The Notice view lives here, not in
    Combined's Export.
-7. **Admin** `#/<set>/admin` — the committee's list (add, remove, change roles: the chair for
+7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set: only the Instance part, so an empty instance can import its first set; hence the set id `admin` is reserved) — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
    rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
@@ -1180,7 +1180,7 @@ containing a proposal that is behind (rebased only in memory) and offer "Update 
 package" (§5). The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
-Set picker at `#/` once there is more than one set.
+Set picker at `#/` once there is more than one set. With no sets, an admin sees "No body of rules yet" and a link to `#/admin`; anyone else sees a plain empty state.
 
 ### Easter eggs
 
