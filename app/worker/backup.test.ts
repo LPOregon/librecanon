@@ -80,7 +80,8 @@ async function build(): Promise<void> {
     t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
   ]);
   await addComment(t.db, { set: "mini", proposal: "A", body: "Why?\nSecond line.", quote: "One.\nTwo." });
-  await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('mini', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
+  await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('mini', 'A.a1', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
+  await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('mini', 'A.a1', ?, 'Pat Member', 'Except the proviso', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
   await addEdition(t.db, { set: "mini" });
   expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
 }
@@ -122,14 +123,15 @@ describe("export", () => {
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
     const a = JSON.parse(await res.text()) as Archive;
-    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minoritySigners", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
+    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
     expect(a["format"]).toBe("librecanon-backup-v1");
     expect(a["exportedAt"]).toBe(NOW);
     expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
     expect(rowsOf(a, "baseTexts")).toHaveLength(2); // the old text stays, so the proposals can be rebased after a restore
     expect(rowsOf(a, "statusEvents")).toHaveLength(2);
     expect(find(a, "comments", { proposal_id: "A" })["quote"]).toBe("One.\nTwo.");
-    expect(rowsOf(a, "minoritySigners")).toEqual([{ set_id: "mini", proposal_id: "A", fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", created_at: "2026-11-17T00:00:00Z" }]);
+    expect(rowsOf(a, "minorityReports")).toEqual([{ set_id: "mini", proposal_id: "A.a1", for_id: "A", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member", created_at: "2026-11-17T00:00:00Z" }]);
+    expect(rowsOf(a, "minoritySigners")).toEqual([{ set_id: "mini", proposal_id: "A.a1", fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", note: "Except the proviso", created_at: "2026-11-17T00:00:00Z" }]);
   });
 
   it("holds fingerprints and never an email address", async () => {
@@ -359,6 +361,20 @@ describe("restore", () => {
       ["a signature on no proposal", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "Z"), /minoritySigners.*no proposal/],
       ["a signature under something that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["fingerprint"] = "pat@example.com"), /minoritySigners.*fingerprint/],
       ["a signer name the roster refuses", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["name"] = "<b>x</b>"), /minoritySigners.*name/],
+      ["a signature on a proposal that is not declared a minority report", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "A"), /minoritySigners.*no minority report/],
+      ["a signer note with a line break", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "a\nb"), /minoritySigners.*note/],
+      ["a signer note too long", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "x".repeat(501)), /minoritySigners.*note/],
+      ["an empty signer note", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = ""), /minoritySigners.*note/],
+      ["a declaration on no proposal", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "Z"), /minorityReports.*no proposal/],
+      ["a declaration for no proposal of its set", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "Z"), /minorityReports.*for_id/],
+      ["a declaration for an amendment", (c: Archive) => void Object.assign(rowsOf(c, "minorityReports")[0]!, { proposal_id: "A", for_id: "A.a1" }), /minorityReports.*for_id/],
+      ["two declarations answering each other", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]!, proposal_id: "A", for_id: "A.a1" }), /minorityReports.*for_id/],
+      ["a declaration for itself", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "A.a1"), /minorityReports.*for_id/],
+      ["a declarer that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = "pat@example.com"), /minorityReports.*declarer/],
+      ["a declarer fingerprint with no name", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = null), /minorityReports.*declarer/],
+      ["a declarer name with no fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = null), /minorityReports.*declarer/],
+      ["a declarer name the roster refuses", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = "<b>x</b>"), /minorityReports.*declarer/],
+      ["the same declaration twice", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]! }), /minorityReports.*twice/],
       ["the same signature twice", (c: Archive) => void rowsOf(c, "minoritySigners").push({ ...rowsOf(c, "minoritySigners")[0]! }), /minoritySigners.*twice/],
       ["a role in a set that is not there", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["set_id"] = "nowhere"), /memberRoles.*set/],
       ["a role for nobody", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["fingerprint"] = "f".repeat(64)), /memberRoles.*member/],
@@ -381,7 +397,6 @@ describe("restore", () => {
     it.each([
       ["blanks of null", "proposalRevisions", { proposal_id: "A", rev: 1 }, "blanks_json", "null"],
       ["sections that are an object", "proposalRevisions", { proposal_id: "A", rev: 1 }, "sections_json", "{}"],
-      ["a minority report with no signers", "proposalRevisions", { proposal_id: "A", rev: 1 }, "minority_report_json", "{}"],
       ["changes that are not a list", "proposalRevisions", { proposal_id: "A", rev: 1 }, "changes_json", '{"a":1}'],
       ["a tally of null", "statusEvents", { proposal_id: "A.a1" }, "tally_json", "null"],
       ["a roll that is an object", "statusEvents", { proposal_id: "A.a1" }, "roll_json", "{}"],

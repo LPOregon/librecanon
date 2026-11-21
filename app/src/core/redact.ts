@@ -43,7 +43,13 @@ const state = (e: StateEvent): StateEvent => ({ event: e.event, by: ANONYMOUS, d
 
 const comment = (c: SnapComment): SnapComment => ({ by: ANONYMOUS, createdAt: c.createdAt, ...(c.quote !== undefined && { quote: c.quote }), body: c.body });
 
-const minority = (m: NonNullable<SnapProposal["minorityReport"]>): NonNullable<SnapProposal["minorityReport"]> => ({ for: m.for, signers: m.signers.map(() => ANONYMOUS) });
+// A signer's note is free prose, kept as a comment body is (SPEC §20); every name goes.
+const minority = (m: NonNullable<SnapProposal["minorityReport"]>): NonNullable<SnapProposal["minorityReport"]> => ({
+  for: m.for,
+  ...(m.declaredBy !== undefined && { declaredBy: ANONYMOUS }),
+  declaredAt: m.declaredAt,
+  signers: m.signers.map((x) => ({ name: ANONYMOUS, ...(x.note !== undefined && { note: x.note }) })),
+});
 
 const blanks = (b: SnapProposal["blanks"]): SnapProposal["blanks"] => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, { label: v.label, candidates: [...v.candidates] }]));
 

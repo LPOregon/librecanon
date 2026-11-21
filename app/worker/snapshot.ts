@@ -18,7 +18,7 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.reason IN ('edit', 'fold')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY p.number",
+  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.reason IN ('edit', 'fold')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev ORDER BY p.number",
   "SELECT set_id, proposal_id, author_name, quote, body, created_at FROM comments ORDER BY created_at, id",
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, as_amended, reconsiders_event_id, bound_rev FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -26,7 +26,9 @@ const QUERIES = [
   "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
   "SELECT set_id, proposal_id, changes_json FROM proposal_revisions WHERE (set_id, proposal_id) IN (SELECT set_id, parent_id FROM proposals WHERE parent_id IS NOT NULL)",
   // Who signed a minority report in the app; the fingerprint is never selected (SPEC §5, §20).
-  "SELECT set_id, proposal_id, name FROM minority_signers ORDER BY created_at, rowid",
+  "SELECT set_id, proposal_id, name, note FROM minority_signers ORDER BY created_at, rowid",
+  // Which proposals are declared minority reports, for what, by whom (SPEC §5); never the fingerprint.
+  "SELECT set_id, proposal_id, for_id, declarer_name, created_at FROM minority_reports",
   // The revisions a decision or consideration bound (SPEC §5): their wording is served beside the entry.
   "SELECT r.set_id, r.proposal_id, r.rev, r.blanks_json, r.changes_json FROM proposal_revisions r WHERE EXISTS (SELECT 1 FROM status_events e WHERE e.set_id = r.set_id AND e.proposal_id = r.proposal_id AND e.bound_rev = r.rev)",
 ] as const;
@@ -66,8 +68,13 @@ function stateEvent(r: Row): StateEvent {
   return { event: s(r["event_kind"]) as StateEvent["event"], by: s(r["recorder_name"]), date: when(r), ...(r["note"] != null && { note: s(r["note"]) }) };
 }
 
-/** The people who signed in the app join those the report was filed with, in that order. Each signature is one person (names are not unique), except that a name the report was filed with is not counted again. */
-const withSigners = (m: NonNullable<SnapProposal["minorityReport"]>, signed: Row[]): NonNullable<SnapProposal["minorityReport"]> => ({ ...m, signers: [...m.signers, ...signed.map((r) => s(r["name"])).filter((n) => !m.signers.includes(n))] });
+/** A declared minority report: what it answers, who declared it and when, and each signature in the order made (names are not unique). */
+const minorityOf = (r: Row, signed: Row[]): NonNullable<SnapProposal["minorityReport"]> => ({
+  for: s(r["for_id"]),
+  ...opt(r["declarer_name"], (declaredBy) => ({ declaredBy })),
+  declaredAt: s(r["created_at"]),
+  signers: signed.map((x) => ({ name: s(x["name"]), ...opt(x["note"], (note) => ({ note })) })),
+});
 
 /** A settings object (organization, branding) as the settings endpoint's own validator reads it: one that does not pass is not served, however it got into the column. Undefined when empty. */
 const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefined): T | undefined => {
@@ -77,7 +84,7 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
 
 export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<Snapshot> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
-  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers, boundRows] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
+  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers, reports, boundRows] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
   const cfg = settings[0];
   if (!cfg) throw new Error("instance_settings row is missing"); // the schema inserts it; without it nothing can be trusted
 
@@ -88,6 +95,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const commentsBy = group(comments, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const eventsBy = group(events, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const signersBy = group(signers, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+  const reportBy = new Map(reports.map((r) => [`${s(r["set_id"])}/${s(r["proposal_id"])}`, r]));
   const editionsBySet = group(editions, (r) => s(r["set_id"]));
   const byId = new Map(proposals.map((p) => [`${s(p["set_id"])}/${s(p["id"])}`, p]));
 
@@ -213,7 +221,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting"].includes(s(e["event_kind"]))).map(stateEvent),
         ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
         ...opt(p["origin_text"], (origin) => ({ origin })),
-        ...opt(p["minority_report_json"], (m) => ({ minorityReport: withSigners(JSON.parse(m) as NonNullable<SnapProposal["minorityReport"]>, signersBy.get(key) ?? []) })),
+        ...(reportBy.has(key) && { minorityReport: minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) }),
         revision: Number(p["current_rev"]),
         ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
         ...opt(p["parent_id"], (parentId) => ({ parentId })),

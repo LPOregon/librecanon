@@ -113,8 +113,8 @@ describe("minority report signatures", () => {
   const TEXT = "# Bylaws\n\nOne.\n";
 
   beforeEach(async () => {
-    await addProposal(t.db, { set: "mini", id: "M", number: 1, changes: { bylaws: "# Bylaws\n\nUno.\n" }, minorityReport: { for: "2", signers: ["Lee Filer"] } });
     await addProposal(t.db, { set: "mini", id: "P", number: 2, changes: { bylaws: TEXT.replace("One.", "Eins.") } });
+    await addProposal(t.db, { set: "mini", id: "M", number: 1, changes: { bylaws: "# Bylaws\n\nUno.\n" }, minorityReport: { for: "P" } });
   });
 
   it("a member signs for themselves: the signer is the verified caller, named as the roster names them, and no address or fingerprint comes back", async () => {
@@ -125,7 +125,7 @@ describe("minority report signatures", () => {
     expect(JSON.parse(text)).toEqual({ ok: true, dataVersion: v + 1 });
     for (const leak of [PAT, await fingerprint(PAT, KEY)]) expect(text).not.toContain(leak);
     expect((await signers()).map((r) => [r.name, r.fingerprint])).toEqual([["Pat Member", await fingerprint(PAT, KEY)]]);
-    expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals[0]!.minorityReport).toEqual({ for: "2", signers: ["Lee Filer", "Pat Member"] });
+    expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals.find((x) => x.id === "M")!.minorityReport).toEqual({ for: "P", declaredAt: expect.any(String), signers: [{ name: "Pat Member" }] });
   });
 
   it("a chair may sign too, and there is no way to name someone else: sign takes no id and no name", async () => {
@@ -179,27 +179,19 @@ describe("minority report signatures", () => {
     expect((await sign({}, ALT)).status).toBe(403); // withdrawing is not signing
   });
 
-  it("a signature outlives its signer's roster entry: it stays in the snapshot, and only the roster id the chair held no longer reaches it (404)", async () => {
+  it("a signature outlives its signer's roster entry: it stays in the snapshot", async () => {
     await sign();
-    const pat = await idOf(PAT);
     await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
     await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
     expect(await signers()).toHaveLength(1);
-    expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals[0]!.minorityReport!.signers).toContain("Pat Member");
-    expect((await sign({ action: "remove", id: pat }, CHAIR)).status).toBe(404);
+    expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals.find((x) => x.id === "M")!.minorityReport!.signers).toContainEqual({ name: "Pat Member" });
     expect((await sign({ action: "unsign" })).status).toBe(403); // not on the list any more
   });
 
-  it("the chair removes a signer by roster id; a member, an alternate and another set's chair may not", async () => {
+  it("no one removes another's signature: there is no remove action, so the chair cannot either (RONR 51:66, the signers' own report)", async () => {
     await sign();
-    const pat = await idOf(PAT);
-    for (const as of [PAT, ALT, OTHER_CHAIR, ROOT]) expect([as, (await sign({ action: "remove", id: pat }, as)).status]).toEqual([as, 403]);
+    for (const as of [CHAIR, ROOT]) expect([as, (await sign({ action: "remove", id: await idOf(PAT) }, as)).status]).toEqual([as, 400]);
     expect(await signers()).toHaveLength(1);
-    expect((await sign({ action: "remove", id: pat }, CHAIR)).status).toBe(201);
-    expect(await signers()).toHaveLength(0);
-    expect((await sign({ action: "remove", id: pat }, CHAIR)).status).toBe(201); // already gone
-    expect((await sign({ action: "remove", id: 9999 }, CHAIR)).status).toBe(404); // on no roster
-    expect((await sign({ action: "remove" }, CHAIR)).status).toBe(400);
   });
 
   it.each([
@@ -241,8 +233,8 @@ describe("minority report signatures", () => {
     expect(await signers()).toHaveLength(0);
   });
 
-  it("refuses a body that is not one of the three actions, names no set, or carries another field (400)", async () => {
-    for (const body of [{ action: "file" }, { action: undefined }, { set: undefined }, { set: "No Such" }, { extra: 1 }, { action: "remove", id: "1" }, { action: "remove", id: 0 }]) expect([(await sign(body, CHAIR)).status, body]).toEqual([400, body]);
+  it("refuses a body that is not one of the four actions, names no set, or carries another field (400)", async () => {
+    for (const body of [{ action: "file" }, { action: undefined }, { set: undefined }, { set: "No Such" }, { extra: 1 }, { action: "sign", id: 1 }, { action: "unsign", id: 1 }]) expect([(await sign(body, CHAIR)).status, body]).toEqual([400, body]);
     expect(await signers()).toHaveLength(0);
   });
 
@@ -252,5 +244,231 @@ describe("minority report signatures", () => {
     const flipped = afterBatch(t.db, 2, () => t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.minority_report', json('{\"allowed\":false}')) WHERE id = 'mini'").run());
     expect((await sign({}, CHAIR, 1, deps({ db: flipped }))).status).toBe(409);
     expect(await signers()).toHaveLength(0);
+  });
+});
+
+describe("declaring and withdrawing a minority report", () => {
+  const post = (n: number, body: Record<string, unknown>, as = PAT, d = deps()) => call(`/api/proposal/${n}/minority-report`, { set: "mini", ...body }, as, d);
+  const declare = (n = 3, forId = "P", as = PAT, d = deps(), extra: Record<string, unknown> = {}) => post(n, { action: "declare", for: forId, ...extra }, as, d);
+  const report = (id = "D") => t.db.prepare("SELECT for_id, declarer_fingerprint, declarer_name FROM minority_reports WHERE set_id = 'mini' AND proposal_id = ?").bind(id).first();
+  const signers = async (id = "D") => (await t.db.prepare("SELECT name, fingerprint, note FROM minority_signers WHERE set_id = 'mini' AND proposal_id = ? ORDER BY rowid").bind(id).all<{ name: string; fingerprint: string; note: string | null }>()).results;
+  const code = async (res: Response) => [res.status, (await json(res))["error"]];
+  const decide = (id: string, lock = "decided") => t.db.prepare("UPDATE proposals SET lock_state = ? WHERE set_id = 'mini' AND id = ?").bind(lock, id).run();
+
+  beforeEach(async () => {
+    await addProposal(t.db, { set: "mini", id: "P", number: 1, changes: { bylaws: "# Bylaws\n\nEins.\n" }, author: "Ann Author" });
+    await addProposal(t.db, { set: "mini", id: "P.a1", number: 2, parent: "P", changes: { bylaws: "# Bylaws\n\nZwei.\n" } });
+    await addProposal(t.db, { set: "mini", id: "D", number: 3, changes: { bylaws: "# Bylaws\n\nDrei.\n" }, author: "Ann Author" }); // someone else's proposal
+    await addProposal(t.db, { set: "other", id: "O", number: 4, changes: { bylaws: "# Bylaws\n\nVier.\n" } });
+    await decide("P");
+    await decide("P.a1");
+  });
+
+  it("a member declares a proposal for a decided one, on someone else's proposal, and is its first signer", async () => {
+    const v = await version();
+    const res = await declare();
+    expect(res.status).toBe(201);
+    expect(await json(res)).toEqual({ ok: true, dataVersion: v + 1 });
+    expect(await report()).toEqual({ for_id: "P", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member" });
+    expect((await signers()).map((r) => [r.name, r.fingerprint, r.note])).toEqual([["Pat Member", await fingerprint(PAT, KEY), null]]);
+    expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals.find((x) => x.id === "D")!.minorityReport).toEqual({ for: "P", declaredBy: "Pat Member", declaredAt: expect.any(String), signers: [{ name: "Pat Member" }] });
+  });
+
+  it("a declaration may carry the declarer's note (RONR 51:71)", async () => {
+    expect((await declare(3, "P", CHAIR, deps(), { note: "Except the second paragraph" })).status).toBe(201);
+    expect((await signers()).map((r) => [r.name, r.note])).toEqual([["Chris Chair", "Except the second paragraph"]]);
+  });
+
+  it.each([
+    ["an alternate", ALT],
+    ["the chair of another set", OTHER_CHAIR],
+    ["an admin with no role in the set", ROOT],
+    ["a stranger on the roster with no role anywhere", "stranger@example.org"],
+  ])("refuses %s (403) before anything is read, and writes nothing", async (_, as) => {
+    if (as === "stranger@example.org") await addMember(t.db, { fingerprint: await fingerprint(as, KEY), name: "Sam Stranger" });
+    const v = await version();
+    expect((await declare(3, "P", as)).status).toBe(403);
+    expect((await declare(99, "P", as)).status).toBe(403);
+    expect((await post(3, { action: "undeclare" }, as)).status).toBe(403);
+    expect(await report()).toBeNull();
+    expect(await version()).toBe(v);
+  });
+
+  it("refuses itself, a proposal of another set, an amendment, and one the committee has not decided", async () => {
+    expect(await code(await declare(3, "D"))).toEqual([409, "bad-target"]);
+    expect(await code(await declare(3, "O"))).toEqual([409, "bad-target"]);
+    expect(await code(await declare(3, "Z"))).toEqual([409, "bad-target"]);
+    expect(await code(await declare(3, "P.a1"))).toEqual([409, "bad-target"]);
+    await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'P'").run(); // decided, then withdrawn: not offered in the page either
+    expect(await code(await declare(3, "P"))).toEqual([409, "bad-target"]);
+    await t.db.prepare("UPDATE proposals SET state = 'open' WHERE id = 'P'").run();
+    await decide("P", "considering");
+    expect(await code(await declare())).toEqual([409, "not-decided"]);
+    expect(await report()).toBeNull();
+  });
+
+  it("refuses a target that is itself a minority report, so two proposals cannot answer each other", async () => {
+    await decide("D");
+    await addProposal(t.db, { set: "mini", id: "E", number: 5, changes: { bylaws: "# Bylaws\n\nFünf.\n" } });
+    expect((await declare(3, "P")).status).toBe(201); // D answers P
+    expect(await code(await declare(5, "D"))).toEqual([409, "bad-target"]);
+    await decide("E");
+    await post(3, { action: "undeclare" });
+    expect((await declare(5, "D")).status).toBe(201); // E answers D
+    expect(await code(await declare(3, "E"))).toEqual([409, "already-answered"]); // D is answered, and E is a report: refused either way
+  });
+
+  it("refuses to declare a proposal that a minority report already answers, so reports never chain", async () => {
+    await decide("D");
+    await addProposal(t.db, { set: "mini", id: "E", number: 5, changes: { bylaws: "# Bylaws\n\nFünf.\n" } });
+    expect((await declare(5, "D")).status).toBe(201); // E answers D
+    expect(await code(await declare(3, "P"))).toEqual([409, "already-answered"]); // D, answered by E, would answer P
+    expect(await report("D")).toBeNull();
+  });
+
+  it("a declaration racing a report against the substitute is refused", async () => {
+    await addProposal(t.db, { set: "mini", id: "E", number: 5, changes: { bylaws: "# Bylaws\n\nFünf.\n" } });
+    const raced = afterBatch(t.db, 2, () => t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('mini', 'E', 'D', 'n')").run());
+    expect(await code(await declare(3, "P", PAT, deps({ db: raced })))).toEqual([409, "conflict"]);
+    expect(await report("D")).toBeNull();
+  });
+
+  it("refuses a second declaration, a withdrawn or folded substitute, a missing one, and a set or instance that bars minority reports", async () => {
+    expect((await declare()).status).toBe(201);
+    expect(await code(await declare(3, "P", CHAIR))).toEqual([409, "already-declared"]);
+    for (const state of ["withdrawn", "folded"]) {
+      await t.db.prepare("UPDATE proposals SET state = ? WHERE id = 'P.a1'").bind(state).run();
+      expect(await code(await declare(2))).toEqual([409, "not-open"]);
+    }
+    expect((await declare(77)).status).toBe(404);
+    await t.db.prepare("UPDATE proposals SET state = 'open' WHERE id = 'P.a1'").run();
+    await t.db.prepare("UPDATE instance_settings SET minority_report_json = '{\"allowed\":false,\"minSigners\":1}'").run();
+    expect(await code(await declare(2))).toEqual([409, "not-permitted"]);
+    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.minority_report', json('{\"allowed\":true}')) WHERE id = 'mini'").run();
+    expect((await declare(2)).status).toBe(201);
+  });
+
+  it("refuses a malformed body: for missing or on another action, a note that is not one line of at most 500 characters (400)", async () => {
+    for (const body of [{ action: "declare" }, { action: "declare", for: 1 }, { action: "sign", for: "P" }, { action: "undeclare", for: "P" }, { action: "undeclare", note: "x" }, { action: "unsign", note: "x" }, { action: "declare", for: "P", note: "a\nb" }, { action: "declare", for: "P", note: "x".repeat(501) }, { action: "declare", for: "P", note: "a\u0000" }, { action: "declare", for: "P", note: "  " }]) expect([(await post(3, body)).status, body]).toEqual([400, body]);
+    expect(await report()).toBeNull();
+  });
+
+  it("a declaration racing a reconsideration of the target is refused and writes nothing", async () => {
+    const raced = afterBatch(t.db, 2, () => decide("P", "considering"));
+    expect((await declare(3, "P", PAT, deps({ db: raced }))).status).toBe(409);
+    expect(await report()).toBeNull();
+    expect(await signers()).toHaveLength(0);
+  });
+
+  it("a declaration racing a withdrawal of the substitute, or a rule that bars minority reports, is refused and writes nothing", async () => {
+    const withdrawn = afterBatch(t.db, 2, () => t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'D'").run());
+    expect(await code(await declare(3, "P", PAT, deps({ db: withdrawn })))).toEqual([409, "conflict"]);
+    await t.db.prepare("UPDATE proposals SET state = 'open' WHERE id = 'D'").run();
+    const barred = afterBatch(t.db, 2, () => t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.minority_report', json('{\"allowed\":false}')) WHERE id = 'mini'").run());
+    expect(await code(await declare(3, "P", PAT, deps({ db: barred })))).toEqual([409, "conflict"]);
+    expect(await report()).toBeNull();
+  });
+
+  it("an undeclare racing a new declaration by someone else is refused", async () => {
+    await declare();
+    const swapped = afterBatch(t.db, 2, async () => {
+      await t.db.prepare("DELETE FROM minority_signers WHERE proposal_id = 'D'").run();
+      await t.db.prepare("UPDATE minority_reports SET declarer_fingerprint = ?, declarer_name = 'Chris Chair' WHERE proposal_id = 'D'").bind(await fingerprint(CHAIR, KEY)).run();
+    });
+    expect(await code(await post(3, { action: "undeclare" }, PAT, deps({ db: swapped })))).toEqual([409, "conflict"]);
+    expect(await report()).not.toBeNull();
+  });
+
+  it("a signature carries a one-line note; signing again replaces it, signing with no note clears it, and a bad note is refused 400 (RONR 51:71)", async () => {
+    await declare();
+    const sign = (body: Record<string, unknown> = {}, as = CHAIR) => post(3, { action: "sign", ...body }, as);
+    expect((await sign({ note: "Except the proviso" })).status).toBe(201);
+    expect((await signers()).map((r) => r.note)).toEqual([null, "Except the proviso"]);
+    const v = await version();
+    expect((await sign({ note: "Except the proviso" })).status).toBe(201);
+    expect(await version()).toBe(v); // same note: nothing to write
+    expect((await sign({ note: "Except section 2" })).status).toBe(201);
+    expect((await signers()).map((r) => r.note)).toEqual([null, "Except section 2"]);
+    expect((await sign()).status).toBe(201);
+    expect((await signers()).map((r) => r.note)).toEqual([null, null]);
+    for (const note of ["a\nb", "x".repeat(501), "", 5]) expect([(await sign({ note })).status, note]).toEqual([400, note]);
+    expect(await signers()).toHaveLength(2);
+  });
+
+  it("two members with the same name both sign, as two signatures", async () => {
+    const TWIN = "twin@example.org";
+    await addMember(t.db, { fingerprint: await fingerprint(TWIN, KEY), name: "Pat Member", roles: { mini: "member" } });
+    await declare();
+    expect((await post(3, { action: "sign" }, TWIN)).status).toBe(201);
+    expect((await signers()).map((r) => r.name)).toEqual(["Pat Member", "Pat Member"]);
+  });
+
+  it("a signature racing a withdrawal of the substitute is refused", async () => {
+    await declare();
+    const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'D'").run());
+    expect((await post(3, { action: "sign" }, CHAIR, deps({ db: raced }))).status).toBe(409);
+    expect(await signers()).toHaveLength(1);
+  });
+
+  it("signing stays open after the target is reconsidered", async () => {
+    await declare();
+    await decide("P", "considering");
+    expect((await post(3, { action: "sign" }, CHAIR)).status).toBe(201);
+    expect(await signers()).toHaveLength(2);
+  });
+
+  describe("undeclaring", () => {
+    const undeclare = (as = PAT, d = deps()) => post(3, { action: "undeclare" }, as, d);
+
+    it("the declarer withdraws it while the only signer, and it is gone with its signature", async () => {
+      await declare();
+      const v = await version();
+      const res = await undeclare();
+      expect([res.status, (await json(res))["dataVersion"]]).toEqual([201, v + 1]);
+      expect(await report()).toBeNull();
+      expect(await signers()).toHaveLength(0);
+    });
+
+    it("the declarer is refused while another has signed (has-signers), and may withdraw it once they have taken their names off", async () => {
+      await declare();
+      await post(3, { action: "sign" }, CHAIR);
+      expect(await code(await undeclare())).toEqual([409, "has-signers"]);
+      expect(await signers()).toHaveLength(2);
+      expect((await post(3, { action: "unsign" }, CHAIR)).status).toBe(201);
+      expect((await undeclare()).status).toBe(201);
+      expect(await report()).toBeNull();
+    });
+
+    it("the chair cannot withdraw a report someone else declared, signed or not (RONR 51:64-71 gives the chair no say over it)", async () => {
+      await declare();
+      expect((await undeclare(CHAIR)).status).toBe(403);
+      await post(3, { action: "sign" }, CHAIR);
+      expect((await undeclare(CHAIR)).status).toBe(403);
+      expect(await report()).not.toBeNull();
+      expect(await signers()).toHaveLength(2);
+    });
+
+    it("a member who did not declare is refused 403, and an undeclared proposal is 409 not-minority-report", async () => {
+      const TWIN = "twin@example.org";
+      await addMember(t.db, { fingerprint: await fingerprint(TWIN, KEY), name: "Pat Member", roles: { mini: "member" } });
+      expect(await code(await undeclare())).toEqual([409, "not-minority-report"]);
+      await declare();
+      expect((await undeclare(TWIN)).status).toBe(403); // the same name is not the same person
+      expect(await report()).not.toBeNull();
+    });
+
+    it("undeclare works where the rule bars minority reports", async () => {
+      await declare();
+      await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.minority_report', json('{\"allowed\":false}')) WHERE id = 'mini'").run();
+      expect((await undeclare()).status).toBe(201);
+      expect(await report()).toBeNull();
+    });
+
+    it("undeclare racing a new signature is refused (conflict)", async () => {
+      await declare();
+      const raced = afterBatch(t.db, 2, () => t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('mini', 'D', ?, 'Late', 'n')").bind("f".repeat(64)).run());
+      expect(await code(await undeclare(PAT, deps({ db: raced })))).toEqual([409, "conflict"]);
+      expect(await report()).not.toBeNull();
+    });
   });
 });

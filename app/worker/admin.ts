@@ -186,8 +186,10 @@ export async function seed(ctx: Ctx): Promise<Response> {
       db
         .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, NULL, ?, ?, 'open', 'draft', 1, ?, ?)")
         .bind(set, p.id, config.cycle, p.parent, p.proposer, p.status, now, now),
-      revisionRow(db, set, p.id, 1, "seed", ctx, p.draft, { origin: p.origin, report: p.report, minority: p.minority }),
+      revisionRow(db, set, p.id, 1, "seed", ctx, p.draft, { origin: p.origin, report: p.report }),
     ]),
+    // Declarations after every proposal, so a report may answer one listed after it. An import has no declarer (SPEC §5).
+    ...plan.filter((p) => p.minority !== null).map((p) => db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES (?, ?, ?, NULL, NULL, ?)").bind(set, p.id, p.minority, now)),
     bump(db, now),
     db.prepare("SELECT id, number FROM proposals WHERE set_id = ? ORDER BY number").bind(set),
     readVersion(db),

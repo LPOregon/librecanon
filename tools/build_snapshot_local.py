@@ -124,10 +124,9 @@ def build_set(seed_path, set_dir, redact_authors=False):
         if p.get("origin"):
             prop["origin"] = p["origin"]
         if p.get("minority_report"):
-            mr = dict(p["minority_report"])
-            if redact_authors and isinstance(mr.get("signers"), list):
-                mr["signers"] = ["Committee member" for _ in mr["signers"]]
-            prop["minorityReport"] = mr
+            # A seed declares only (SPEC §5): no declarer, and every signature is made in the app. The Worker also serves
+            # `declaredAt` (the import's time), which this oracle cannot know: a comparison of minority reports must drop it.
+            prop["minorityReport"] = {"for": str(p["minority_report"]["for"]), "signers": []}
         proposals.append(prop)
         print(f"ok #{p['id']}")
     return {

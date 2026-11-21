@@ -157,10 +157,10 @@ async function alternativesRefusal(db: D1, set: string, ids: string[], self?: st
   return found.length === ids.length ? null : refuse(400, "unknown-alternative");
 }
 
-export const revisionRow = (db: D1, set: string, id: string, rev: number, reason: string, ctx: Ctx, d: Draft, carried: { origin: string | null; report: string | null; minority: string | null }): D1Statement =>
+export const revisionRow = (db: D1, set: string, id: string, rev: number, reason: string, ctx: Ctx, d: Draft, carried: { origin: string | null; report: string | null }): D1Statement =>
   db
-    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, minority_report_json, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(set, id, rev, ctx.member.fingerprint, ctx.member.name, reason, d.title, JSON.stringify(d.sections), JSON.stringify(d.blanks), JSON.stringify(d.alternatives), d.condition ?? null, carried.origin, carried.report, carried.minority, JSON.stringify(d.changes), ctx.now);
+    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(set, id, rev, ctx.member.fingerprint, ctx.member.name, reason, d.title, JSON.stringify(d.sections), JSON.stringify(d.blanks), JSON.stringify(d.alternatives), d.condition ?? null, carried.origin, carried.report, JSON.stringify(d.changes), ctx.now);
 
 const bad = () => refuse(400, "bad-request");
 
@@ -207,7 +207,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
       db
         .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)")
         .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
-      revisionRow(db, set, id, 1, "create", ctx, draft, { origin: null, report: null, minority: null }),
+      revisionRow(db, set, id, 1, "create", ctx, draft, { origin: null, report: null }),
       bump(db, now),
       db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
       readVersion(db),
@@ -232,10 +232,10 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   if (typeof set !== "string" || !SET_ID.test(set) || !draft || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1) return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
 
-  type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; origin_text: string | null; report_number: string | null; minority_report_json: string | null };
+  type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; origin_text: string | null; report_number: string | null };
   const check = async (): Promise<Response | { row: Row; bases: Bases }> => {
     const row = await db
-      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.origin_text, r.report_number, r.minority_report_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.origin_text, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
@@ -263,7 +263,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     roleGuard(db, member.fingerprint, set, roles),
     guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),
     ...baseGuards(db, set, draft.changes, bases),
-    revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number, minority: row.minority_report_json }),
+    revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),
     bump(db, now),
     readVersion(db),

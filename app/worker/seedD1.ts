@@ -37,7 +37,7 @@ export type SeedProposal = {
   condition?: string;
   origin?: string;
   reportNumber?: string;
-  minorityReport?: { for: string; signers: string[] };
+  minorityReport?: { for: string; declaredBy?: string; declaredAt?: string; signers?: Array<{ name: string; note?: string }> };
   status?: string;
   state?: string;
   lock?: string;
@@ -60,8 +60,8 @@ export async function addProposal(db: D1, p: SeedProposal): Promise<void> {
     changes.push({ docId, baseSha, text });
   }
   const revision = db
-    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, minority_report_json, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(set, p.id, rev, p.editor ?? p.author ?? "Seed import", rev === 1 ? "seed" : "edit", p.title ?? `Proposal ${p.id}`, JSON.stringify(p.sections ?? []), JSON.stringify(p.blanks ?? {}), JSON.stringify(p.alternatives ?? []), p.condition ?? null, p.origin ?? null, p.reportNumber ?? null, p.minorityReport ? JSON.stringify(p.minorityReport) : null, JSON.stringify(changes), `2026-11-16T00:00:${String(rev).padStart(2, "0")}Z`);
+    .prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(set, p.id, rev, p.editor ?? p.author ?? "Seed import", rev === 1 ? "seed" : "edit", p.title ?? `Proposal ${p.id}`, JSON.stringify(p.sections ?? []), JSON.stringify(p.blanks ?? {}), JSON.stringify(p.alternatives ?? []), p.condition ?? null, p.origin ?? null, p.reportNumber ?? null, JSON.stringify(changes), `2026-11-16T00:00:${String(rev).padStart(2, "0")}Z`);
   await db.batch(
     rev === 1
       ? [
@@ -70,6 +70,15 @@ export async function addProposal(db: D1, p: SeedProposal): Promise<void> {
         ]
       : [revision, db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, `2026-11-16T00:00:${String(rev).padStart(2, "0")}Z`, set, p.id)],
   );
+  const m = p.minorityReport;
+  if (m) {
+    const at = m.declaredAt ?? NOW;
+    await db.batch([
+      db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(set, p.id, m.for, m.declaredBy ? "d".repeat(64) : null, m.declaredBy ?? null, at),
+      // Distinct made-up fingerprints, one per signature; the first is the declarer's when they signed first.
+      ...(m.signers ?? []).map((x, i) => db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(set, p.id, i === 0 && x.name === m.declaredBy ? "d".repeat(64) : (i + 1).toString(16).padStart(64, "e"), x.name, x.note ?? null, at)),
+    ]);
+  }
 }
 
 export const addComment = (db: D1, c: { set?: string; proposal: string; by?: string; body: string; quote?: string | null; at?: string }) =>

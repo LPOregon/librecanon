@@ -15,7 +15,7 @@ const ATTEMPTS = 5;
 type Amendment = { id: string; parent_id: string | null; state: string; lock_state: string; status_id: string; current_rev: number; changes_json: string };
 type Parent = {
   id: string; parent_id: string | null; state: string; lock_state: string; current_rev: number;
-  title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; minority_report_json: string | null; changes_json: string;
+  title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; changes_json: string;
 };
 const REVISION = "JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev";
 
@@ -35,7 +35,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     if (row.state === "folded") return refuse(409, "folded");
     if (row.state !== "open") return refuse(409, "closed");
     const parent = await db
-      .prepare(`SELECT p.id, p.parent_id, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json FROM proposals p ${REVISION} WHERE p.set_id = ? AND p.id = ?`)
+      .prepare(`SELECT p.id, p.parent_id, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p ${REVISION} WHERE p.set_id = ? AND p.id = ?`)
       .bind(set, row.parent_id)
       .first<Parent>();
     if (!parent || parent.state !== "open") return refuse(409, "parent-closed");
@@ -88,7 +88,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ? AND lock_state <> 'decided')", set, parent.id, parent.current_rev),
       guard(db, "NOT EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'open')", set, row.id),
       ...baseGuards(db, set, own, bases),
-      revisionRow(db, set, parent.id, next, "fold", ctx, draft, { origin: parent.origin_text, report: parent.report_number, minority: parent.minority_report_json }),
+      revisionRow(db, set, parent.id, next, "fold", ctx, draft, { origin: parent.origin_text, report: parent.report_number }),
       db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next, now, set, parent.id),
       db.prepare("UPDATE proposals SET state = 'folded', updated_at = ? WHERE set_id = ? AND id = ?").bind(now, set, row.id),
       db

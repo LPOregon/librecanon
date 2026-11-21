@@ -254,14 +254,14 @@ describe("POST /api/proposal/<n>/edit", () => {
 
   it("appends the next revision, keeps the earlier one untouched, and carries forward what an edit does not own", async () => {
     await made();
-    await t.db.prepare("UPDATE proposal_revisions SET origin_text = 'From 2024', report_number = '7', minority_report_json = ?").bind(JSON.stringify({ for: "Why", signers: ["Lee"] })).run();
+    await t.db.prepare("UPDATE proposal_revisions SET origin_text = 'From 2024', report_number = '7'").run();
     const before = await one<Record<string, unknown>>("SELECT * FROM proposal_revisions WHERE rev = 1");
     const res = await edit(1, { alternatives: [], condition: "If funded" });
     expect(res.status).toBe(201);
     expect(await json(res)).toEqual({ ok: true, id: "A", number: 1, revision: 2, dataVersion: 3 });
     expect(await one("SELECT * FROM proposal_revisions WHERE rev = 1")).toEqual(before);
-    expect(await one("SELECT rev, reason, editor_name, title, condition_text, origin_text, report_number, minority_report_json FROM proposal_revisions WHERE rev = 2")).toEqual({
-      rev: 2, reason: "edit", editor_name: "Pat Member", title: "Moved", condition_text: "If funded", origin_text: "From 2024", report_number: "7", minority_report_json: JSON.stringify({ for: "Why", signers: ["Lee"] }),
+    expect(await one("SELECT rev, reason, editor_name, title, condition_text, origin_text, report_number FROM proposal_revisions WHERE rev = 2")).toEqual({
+      rev: 2, reason: "edit", editor_name: "Pat Member", title: "Moved", condition_text: "If funded", origin_text: "From 2024", report_number: "7",
     });
     expect(await one("SELECT current_rev, status_id, lock_state, state FROM proposals")).toEqual({ current_rev: 2, status_id: "discussing", lock_state: "draft", state: "open" });
     expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]).toMatchObject({ title: "Moved", revision: 2 });

@@ -176,11 +176,12 @@ const counting = () => {
   return { db, n };
 };
 
-const SENT = ["S-proposer", "S-commenter", "S-recorder", "S-voter", "S-signer", "S-publisher", "S-editor", "S-member-name", "S-frozen-name"];
+const SENT = ["S-proposer", "S-commenter", "S-recorder", "S-voter", "S-signer", "S-declarer", "S-publisher", "S-editor", "S-member-name", "S-frozen-name"];
 const seedNames = async () => {
   await addSet(t.db);
   await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
-  await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" }, author: "S-proposer", editor: "S-editor", minorityReport: { for: "Prose stays", signers: ["S-signer"] } });
+  await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" }, author: "S-proposer", editor: "S-editor" });
+  await addProposal(t.db, { id: "M", number: 2, changes: { bylaws: "# Bylaws\n\nThree.\n" }, author: "S-proposer", minorityReport: { for: "A", declaredBy: "S-declarer", signers: [{ name: "S-declarer" }, { name: "S-signer", note: "Prose stays in a signer's note." }] } });
   await addComment(t.db, { proposal: "A", by: "S-commenter", body: "Prose stays in comments." });
   await addStatusEvent(t.db, { proposal: "A", status: "recommended", by: "S-recorder", tally: { yes: 2, no: 0, abstain: 0 }, roll: [{ member: "S-voter", vote: "yes" }] });
   await addEdition(t.db, { by: "S-publisher", frozen: { v: 1, notes: "Prose stays", package: ["A"], composite: { included: false, reason: "Prose stays" }, documents: [{ id: "bylaws", sha: "x" }], proposals: [{ id: "A", title: "T", number: 1, author: "S-frozen-name", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, statusHistory: [{ status: "recommended", by: "S-frozen-name", roll: [{ member: "S-frozen-name", vote: "yes" }] }], considerationHistory: [] }] } });
@@ -371,6 +372,7 @@ describe("a redacted instance", () => {
     for (const name of SENT) expect(text, name).not.toContain(name);
     expect(text).toContain("Committee member");
     expect(text).toContain("Prose stays in comments.");
+    expect(text).toContain("Prose stays in a signer's note.");
     expect(JSON.parse(text).sets[0].proposals[0].statusHistory[0]).toMatchObject({ tally: { yes: 2, no: 0, abstain: 0 } });
   });
 

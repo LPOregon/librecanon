@@ -232,6 +232,41 @@ test("a decision without objection is recorded by the Worker with no count", asy
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("without objection");
 });
 
+test("a member declares a minority report, the chair signs it with a note, and the declarer withdraws it once alone, against the real Worker", async ({ page }) => {
+  await as(page, MEMBER_EMAIL);
+  await page.goto("/#/lpo/p/3");
+  await page.getByRole("button", { name: "Declare as minority report", exact: true }).click();
+  const declare = page.getByRole("dialog", { name: "Declare #3 a minority report" });
+  await expect(declare.getByLabel("The committee's decision on").locator("option")).toHaveText([/^#2 /]); // the one decided top-level proposal
+  await declare.getByRole("button", { name: "Declare", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Declared the minority report for #2.");
+  await expect(page.locator(".head")).toContainText("Minority report on #2");
+  await expect(page.getByRole("region", { name: "Signers" })).toContainText("E2E Member");
+  // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
+  await as(page, ADMIN_EMAIL);
+  await page.reload();
+  await page.getByRole("button", { name: "Sign", exact: true }).click();
+  const sign = page.getByRole("dialog", { name: "Sign the minority report on #2" });
+  await sign.getByLabel(/What you do not agree with/).fill("Except the effective date");
+  await sign.getByRole("button", { name: "Sign", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Signers" })).toContainText("Does not agree with: Except the effective date");
+  await expect(page.getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0); // the chair has no say over it
+  await as(page, MEMBER_EMAIL);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Withdraw the declaration" })).toHaveCount(0); // someone else has signed
+  await as(page, ADMIN_EMAIL);
+  await page.reload();
+  await page.getByRole("button", { name: "Withdraw my signature", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Signature withdrawn.");
+  await as(page, MEMBER_EMAIL);
+  await page.reload();
+  await page.getByRole("button", { name: "Withdraw the declaration", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Declaration withdrawn.");
+  await expect(page.locator(".head")).not.toContainText("Minority report on");
+  await page.goto("/#/lpo/p/2");
+  await expect(page.locator(".head")).not.toContainText("minority report has been filed");
+});
+
 test("a backup exported by the admin restores the whole record", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/lpo/admin");

@@ -16,7 +16,7 @@ const FILE_KEYS = ["set", "source_doc", "proposals", "rebases", "combos"];
 // shortcut: no `comments:` or `status_history:` keys, no seed file has them; build them when seeding LPO's instance needs them (issue #16).
 const PROPOSAL_KEYS = ["id", "title", "edits", "parent", "alternatives", "blanks", "proposer", "report_number", "origin", "minority_report"];
 
-type Planned = { id: string; parent: string | null; status: string; proposer: string; draft: Draft; origin: string | null; report: string | null; minority: string | null };
+type Planned = { id: string; parent: string | null; status: string; proposer: string; draft: Draft; origin: string | null; report: string | null; minority: string | null }; // `minority`: the id this proposal is declared a minority report for
 type SeedPlan = { plan: Planned[]; skipped: string[]; errors: string[] };
 type SeedConfig = { statuses: StatusConfig[]; template: Array<{ heading: string; role?: string }>; documents: Array<{ id: string }> };
 
@@ -137,7 +137,8 @@ export async function planSeed(raw: unknown, config: SeedConfig, adopted: Map<st
     if (!isSafeName(proposer)) fail("proposer must be a plain name");
     for (const k of ["report_number", "origin"] as const) if (p[k] !== undefined && oneLine(typeof p[k] === "number" ? String(p[k]) : p[k], 1000) === undefined) fail(`${k} must be a line of text`);
     const minority = p["minority_report"];
-    if (minority !== undefined && !(isObj(minority) && Object.keys(minority).length === 2 && oneLine(minority["for"], 200) !== undefined && Array.isArray(minority["signers"]) && minority["signers"].length <= 100 && minority["signers"].every(isSafeName))) fail("minority_report must be { for, signers }");
+    // A declaration only (SPEC §5, §17): every signature is made in the app by the signer, so a seed names none.
+    if (minority !== undefined && !(isObj(minority) && Object.keys(minority).length === 1 && typeof minority["for"] === "string" && PROPOSAL_ID.test(minority["for"]) && minority["for"] !== id)) fail("minority_report must be { for: <another proposal's id> }");
 
     plan.push({
       id,
@@ -147,7 +148,7 @@ export async function planSeed(raw: unknown, config: SeedConfig, adopted: Map<st
       draft: { title: p["title"] as string, sections: bodyOf(p, config.template, fail), blanks: blanks ?? {}, alternatives: [...new Set(alternatives as string[])], changes },
       origin: p["origin"] === undefined ? null : String(p["origin"]),
       report: p["report_number"] === undefined ? null : String(p["report_number"]),
-      minority: minority === undefined ? null : JSON.stringify(minority),
+      minority: minority === undefined ? null : (minority as { for: string }).for,
     });
   }
 
@@ -157,6 +158,15 @@ export async function planSeed(raw: unknown, config: SeedConfig, adopted: Map<st
     for (const alt of p.draft.alternatives) {
       if (alt === p.id || !alternativesOf.get(alt)?.includes(p.id)) errors.push(`#${p.id}: alternative ${alt} does not name #${p.id} back (or is not in this seed)`);
     }
+  }
+  // A declaration answers a top-level proposal of this seed (SPEC §5): the set's existing ids say nothing about their parents.
+  // A minority report never answers, and is never answered by, another minority report.
+  const topLevel = new Set(plan.filter((p) => p.parent === null).map((p) => p.id));
+  const reports = new Set(plan.filter((p) => p.minority !== null).map((p) => p.id));
+  for (const p of plan) {
+    if (p.minority === null) continue;
+    if (!topLevel.has(p.minority)) errors.push(`#${p.id}: minority_report names #${p.minority}, which is not a top-level proposal of this set`);
+    else if (reports.has(p.minority)) errors.push(`#${p.id}: minority_report names #${p.minority}, which is itself a minority report`);
   }
   return { plan, skipped, errors };
 }

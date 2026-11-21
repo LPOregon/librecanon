@@ -18,8 +18,10 @@
 - Every write is one `db.batch` starting with guard SELECTs that re-assert role and what was read (`guard`, `roleGuard`, `commit`, `roleStill` in `worker/writeKit.ts`).
 - Red-first (TDD) for the declare/undeclare authorization and the redaction allowlist only; tests alongside elsewhere (memory: TDD scope).
 - Effective rule, per field: the set's `minority_report.{allowed,min_signers,basis}` over the instance's `minorityReport.{allowed,minSigners,basis}`; default `allowed: true, minSigners: 1, basis: RONR` when neither sets it.
-- UI copy, exactly: section heading "Minority report for #N"; "Needs N more signers" (N = minSigners − signers, "signer" when 1); target list heading "Minority reports"; note "The decision it answered was reconsidered"; disallowed note "Minority reports are not permitted (basis)" (omit "(basis)" when none); flag "Voted yes on #N" beside a flagged name; action labels "Declare as minority report", "Sign", "Withdraw my signature", "Remove", "Withdraw the declaration".
+- UI copy, exactly: section heading "Minority report for #N"; "Needs N more signers" (N = minSigners − signers, "signer" when 1); target list heading "Minority reports"; note "The decision it answered was reconsidered"; disallowed note "Minority reports are not permitted (basis)" (omit "(basis)" when none); flag "Recorded as <vote> on #N" beside a flagged name; action labels "Declare as minority report", "Sign", "Withdraw my signature", "Withdraw the declaration".
 - A signature may carry one optional note, "what I do not agree with" (RONR 51:71): one line, at most 500 characters (`oneLine`), free prose kept under redaction like a comment body, shown under the signer's name. Signing again replaces the note; an empty note clears it.
+- Never call the committee's decision "the majority report" or "majority" anywhere in copy: it is "the committee report" (RONR 51:64; SPEC §5 after the audit).
+- Reconsider now returns the target to Under consideration, not Draft (audit R1, `deriveState.ts`); `reconsidered` and the declare guard (`lock_state = 'decided'`) rely only on "no standing decision now", which holds either way.
 - Token-only CSS, no new shared classes in `ui.css`; read `docs/design/DESIGN.md` before Task 6.
 - `core/` stays framework-neutral.
 - Operator commits; "Commit" steps below mean: stop, hand the operator a one-line message.
@@ -27,6 +29,7 @@
 ## RONR basis (12th ed., checked against the book itself, 2026-11-21)
 
 - **Confirmed.** 51:64 a minority report is views "in the name of a group of committee members not concurring with the committee report"; 51:65 presenting one is a privilege the assembly may accord, not a right; 51:66 it is written by "the undersigned" (each signer signs for themselves); 51:67 the minority may recommend rejecting, amending or "some other suitable motion" (so declaring an existing proposal fits); 51:70 it is for information and is acted on only by a motion to substitute it; 51:71 "the assembly can allow more than one minority report" (a target may have several) and a member who agrees with most of one may sign "with an added note indicating what he does not agree with". The app records that note on the signature (below). No minimum number of signers appears anywhere, so the default stays 1.
+- **`min_signers` default 1** (operator, 2026-11-21): the book names no number, so 1 unless the organization's bylaws set one (`min_signers`).
 - **Not in the book (stays Provisional in SPEC §5).** Withdrawing a name, a signer who leaves the committee, and what a reconsidered committee decision does to a prepared minority report. 37:35 only says a committee may reconsider a vote at any time, with no limit, on a motion from anyone not on the losing side (including an absentee), so a decision can change before it is reported.
 - **Out of scope.** Receiving a minority report (51:69, a majority vote of the assembly) and substituting it (51:70) happen on the assembly floor; the app is the committee's workbench and records no floor action.
 
@@ -35,7 +38,7 @@
 1. **Duplicate names.** Two people named "Pat Smith", one signed: the other sees Sign (Worker records them) and the roll-call flag may land on both. Expected: a flag is acceptable, a refused or doubled signature is not. Test in Task 3 (two same-name members both sign; two rows).
 2. **Target reconsidered, then decided again.** Declaration and signatures stay; the "reconsidered" note shows only while no later decision stands. Test in Task 5 (`minorityView` with history decide → reconsider → decide).
 3. **Substitute folded or withdrawn while others are mid-sign.** A `sign` racing a withdraw is refused by the in-batch guard, never written. Test in Task 3 (`afterRead` withdraws, sign → 409 `conflict`).
-4. **Undeclare with signers present.** The declarer cannot pull a report others signed; the chair can, and the signatures go with it (FK). Test in Task 3.
+4. **Undeclare with signers present.** The declarer cannot pull a report others signed; neither can the chair (operator, 2026-11-21: RONR 51:64-71 gives the chair no say over the minority's report, so `remove` is gone too). Test in Task 3.
 5. **Restore with a signature whose report is missing.** Refused by name before any write. Test in Task 4.
 
 ---
@@ -103,7 +106,7 @@
 
 **Interfaces:**
 - Request: `POST /api/proposal/<n>/minority-report { set, action: "declare", for: "<proposal id>", note? }`, `{ set, action: "sign", note? }` and `{ set, action: "undeclare" }`. `for` only with `declare` (400 otherwise); `note` only with `declare` and `sign`, one line of at most 500 characters or 400; `id` only with `remove` (unchanged). `write.ts` keys gain `"for"` and `"note"`.
-- Who: `declare` = `MAY.propose` (member, chair). `undeclare` = the set's chair, or the declarer (fingerprint match) while they are the only signer.
+- Who: `declare` and `undeclare` = `MAY.propose` (member, chair). `undeclare` only by the declarer (fingerprint match), once no one else's name is on it. No one removes another's signature: the `remove` action and the route's `id` key are deleted (operator, 2026-11-21).
 - Refusals (in this order, after the 403 role check): `404 not-found` (no proposal `n`); `409 already-declared`; `409 not-open` (substitute not `open`); `409 bad-target` (`for` missing from the set, or `for` is an amendment, i.e. `parent_id IS NOT NULL`); `409 not-decided` (target `lock_state <> 'decided'`); `409 not-permitted` (effective rule). Undeclare: `409 not-minority-report`; `403 forbidden` (not chair, not declarer); `409 has-signers` (declarer, others signed).
 - Batch for `declare`: `roleGuard`; guard substitute still `open` with no declaration; guard target still `lock_state = 'decided'` and `parent_id IS NULL`; guard rules unchanged (the existing `sign` guard); `INSERT INTO minority_reports` (declarer fingerprint and attested `member.name`, `now`); `INSERT INTO minority_signers` for the declarer (with `note`); `bump`; `readVersion`.
 - Batch for `undeclare`: `roleGuard`; guard the declaration as read (same `for_id`, same declarer) and, on the declarer path, `(SELECT count(*) FROM minority_signers ...) = 1`; `DELETE FROM minority_signers` then `DELETE FROM minority_reports` for the proposal; `bump`; `readVersion`. Allowed when the rule bars minority reports (cleanup).
@@ -161,7 +164,7 @@
     declaredBy?: string;
     needs: number;                           // max(0, minSigners - signers.length)
     reconsidered: boolean;                   // target has a reconsideration after declaredAt and no standing decision now
-    flags: string[];                         // signers on the target's standing (else latest) decision's roll who voted "yes"
+    flags: Array<{ name: string; vote: string }>; // signers on the target's standing (else latest) decision's roll recorded as other than "no" (SPEC §5)
   };
   export function minorityView(snap: Snapshot, set: SetSnapshot, p: SnapProposal): MinorityView | null;
   export function reportsAgainst(set: SetSnapshot, p: SnapProposal): SnapProposal[];  // proposals whose minorityReport.for === p.id, by number
@@ -171,11 +174,11 @@
 
 - [ ] **Step 1 (red-first):** `redact.test.ts`: replace the prose sentinel with `{ for: "B", declaredBy: "S-declarer", declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: "S-signer-1", note: "Prose stays" }, { name: "S-signer-2" }] }` on the live and frozen proposals; assert no `S-` string survives anywhere in the redacted JSON, `declaredBy` is `ANONYMOUS`, `for` and `declaredAt` kept. Same sentinel in `read.test.ts:183` via `addProposal`. Run; expect FAIL on `declaredBy`.
 - [ ] **Step 2:** Implement `minority`; run; expect PASS.
-- [ ] **Step 3:** `minority.test.ts`: `ruleFor` (instance only; set overrides `allowed` only; default basis "RONR"); `minorityView` `needs` below/at/above `minSigners`; `reconsidered` true after decide→reconsider, false again after decide→reconsider→decide (Review Focus 2); `flags` names a signer whose roll vote is `yes`, not `no`, `abstain` or `absent`, and none when the roll is missing (redacted); `reportsAgainst` order; `declarable` excludes self, amendments, undecided and withdrawn.
+- [ ] **Step 3:** `minority.test.ts`: `ruleFor` (instance only; set overrides `allowed` only; default basis "RONR"); `minorityView` `needs` below/at/above `minSigners`; `reconsidered` true after decide→reconsider, false again after decide→reconsider→decide (Review Focus 2); `flags` names a signer recorded `yes`, `abstain` or `absent`, not one recorded `no`, and none when the roll is missing (redacted); `reportsAgainst` order; `declarable` excludes self, amendments, undecided and withdrawn.
 - [ ] **Step 4:** Implement; run `npm --prefix app test -- src/core/minority.test.ts`; expect PASS.
 - [ ] **Step 5:** Commit point.
 
-Decision on `flags`: only `yes` is flagged. RONR 51:64 defines a minority report as the views of "committee members not concurring with the committee report": the test is concurrence with the report as submitted, not the vote, so a member who abstained or was absent fits it, and even a yes voter who has changed their mind may sign. The flag tells the reader; it is never a refusal.
+Decision on `flags`: SPEC §5 (as kept by the 2026-11-21 RONR audit) flags "a signer not recorded as voting against it". RONR 51:64's test is concurrence with the report, not the vote, so the flag only informs the reader and is never a refusal.
 
 ### Task 6: Proposal page
 
@@ -184,22 +187,22 @@ Decision on `flags`: only `yes` is flagged. RONR 51:64 defines a minority report
 - Test: `app/e2e/proposal.spec.ts` (patched snapshot via `patch`, writes via `mockWrites`), `app/e2e/backend/backend.spec.ts`
 
 **Interfaces:**
-- Consumes: `minorityView`, `reportsAgainst`, `declarable`, `ruleFor` (Task 5); `loadRoster` (`core/client.ts`) for the chair's Remove ids; `act`/`send` as the other actions use them.
+- Consumes: `minorityView`, `reportsAgainst`, `declarable`, `ruleFor` (Task 5); `act`/`send` as the other actions use them.
 - Zone 2 actions: "Declare as minority report" (member/chair, rule allowed, proposal open, not already declared, `declarable` non-empty) opens a sheet with one `<select>` of `declarable` proposals ("#N title"), the same optional note line as Sign, and Declare; "Sign" opens a small sheet with one optional line, "What you do not agree with (optional)", and Sign (member/chair, allowed, open, declared, caller's name not among signers, or redacted); a signer sees "Change my note" there too, which re-posts `sign` with the new note; "Withdraw my signature" (any role in the set, declared, caller's name among signers, or redacted).
-- Section "Minority report for #N" (on a declared substitute, below the zones): link to #N; signer list, each with the signer's note beneath the name and any flag beside it; "Needs N more signers" when `needs > 0`; "The decision it answered was reconsidered" when `reconsidered`; chair's "Remove" per signer whose name matches exactly one roster person (roster loaded on open by the chair only); "Withdraw the declaration" for the chair, or for the caller when they are `declaredBy` and the only signer.
+- Section "Minority report for #N" (on a declared substitute, below the zones): link to #N; signer list, each with the signer's note beneath the name and any flag beside it; "Needs N more signers" when `needs > 0`; "The decision it answered was reconsidered" when `reconsidered`; "Withdraw the declaration" for the caller when they are `declaredBy` and the only signer. No chair controls.
 - Section "Minority reports" on a target with `reportsAgainst` non-empty: one link per report with signer count.
 - When `ruleFor(...).allowed` is false and the proposal is declared: the note "Minority reports are not permitted (basis)", the list stays read-only, no controls.
 - Name matching is a shortcut: `// shortcut: matches the signed-in name, so a namesake sees the wrong button; upgrade by serving the caller's own signatures from /api/session.`
 
-- [ ] **Step 1:** Specs in `proposal.spec.ts`: `"a member declares a proposal as the minority report for a decided one"` (sheet lists only decided top-level proposals; POST body `{ set: "lpo", action: "declare", for: "<id>" }`); `"a declared report shows its signers, how many more it needs, and Sign"`; `"a signature can carry a note, shown under the name, and the signer can change it"` (POST body `{ action: "sign", note }`); `"a signer sees Withdraw my signature, not Sign"`; `"the chair removes a signer by roster id"` (body `{ action: "remove", id }`); `"the target lists its minority reports"`; `"a reconsidered target shows the note and signing stays open"`; `"where minority reports are barred, the note and no controls"`; `"a signer who voted yes on the roll is flagged, an absent or abstaining one is not"`; `"a redacted instance shows Committee member signers and no flag"`.
-- [ ] **Step 2:** Backend spec in `backend.spec.ts`: `"declare, sign as another member, and the chair removes a signer, against the real Worker"` (switch identity, `page.reload()` after each switch).
+- [ ] **Step 1:** Specs in `proposal.spec.ts`: `"a member declares a proposal as the minority report for a decided one"` (sheet lists only decided top-level proposals; POST body `{ set: "lpo", action: "declare", for: "<id>" }`); `"a declared report shows its signers, how many more it needs, and Sign"`; `"a signature can carry a note, shown under the name, and the signer can change it"` (POST body `{ action: "sign", note }`); `"a signer sees Withdraw my signature, not Sign"`; `"the chair sees no control over another's report"`; `"the target lists its minority reports"`; `"a reconsidered target shows the note and signing stays open"`; `"where minority reports are barred, the note and no controls"`; `"a signer recorded yes, abstain or absent on the roll is flagged, one recorded no is not"`; `"a redacted instance shows Committee member signers and no flag"`.
+- [ ] **Step 2:** Backend spec in `backend.spec.ts`: `"declare, sign as another member with a note, withdraw it, and the declarer withdraws the declaration, against the real Worker"` (switch identity, `page.reload()` after each switch).
 - [ ] **Step 3:** Implement; check DESIGN.md review checklist and `app/design.html`.
 - [ ] **Step 4:** `npm --prefix app test && npm --prefix app run typecheck && npm --prefix app run build`, kill stale `vite preview`/`workerd`, then `npm --prefix app run e2e && npm --prefix app run e2e:backend`; expect all PASS.
 - [ ] **Step 5:** Commit point.
 
 ### Task 7: SPEC
 
-**Files:** `SPEC.md` §5 keeps its Provisional note, narrowed to the three points the book is silent on (above); the other minority-report statements cite 51:64-71. Also `SPEC.md` §1 table (thirteen tables), §5 Minority reports (declare/undeclare, who, refusals, reconsideration and withdrawal behaviour, flags), §7 (`minorityReport` shape, backup `minorityReports`), §10 table list (new item; `proposal_revisions` loses `minority_report_json`; `minority_signers` FK), §10 role table (`member`: declare; `chair`: undeclare any, remove), §17 (`minority_report: {for}`), §20 (declarer is the verified caller; declarer name redacted; fingerprint never served). §5 also states the signature note (RONR 51:71): optional, one line, replaced by signing again.
+**Files:** `SPEC.md` §5 keeps its Provisional note, narrowed to the three points the book is silent on (above); the other minority-report statements cite 51:64-71. Also `SPEC.md` §1 table (thirteen tables), §5 Minority reports (declare/undeclare, who, refusals, reconsideration and withdrawal behaviour, flags), §7 (`minorityReport` shape, backup `minorityReports`), §10 table list (new item; `proposal_revisions` loses `minority_report_json`; `minority_signers` FK), §10 role table (`member`: declare, sign, withdraw own; the chair has no minority-report power beyond a member's), §5 drops "the chair may remove a signer" (D2 reversed, RONR 51:64-71), §17 (`minority_report: {for}`), §20 (declarer is the verified caller; declarer name redacted; fingerprint never served). §5 also states the signature note (RONR 51:71): optional, one line, replaced by signing again.
 
 - [ ] **Step 1:** Edit; `grep -n "minority_report_json" SPEC.md` returns only the `instance_settings` column.
 - [ ] **Step 2:** Final full verification (Task 6 Step 4), then the CLAUDE.md ticket workflow: Opus read-only review, fix every finding, re-verify; comment "Landed in <sha>: slice 4 ..." on #10 and close it after the operator pushes.

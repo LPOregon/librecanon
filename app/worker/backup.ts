@@ -12,7 +12,7 @@ import type { D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
-import { byteLength, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+import { byteLength, commit, created, guard, isObj, oneLine, readVersion, type Ctx } from "./writeKit";
 
 export const BACKUP_FORMAT = "librecanon-backup-v1";
 const MAX_PROBLEMS = 50;
@@ -41,9 +41,10 @@ export const TABLES: Record<string, Table> = {
   proposalRevisions: {
     sql: "proposal_revisions",
     pk: ["set_id", "proposal_id", "rev"],
-    cols: { set_id: "t", proposal_id: "t", rev: "i", editor_fingerprint: "t?", editor_name: "t", reason: "t", title: "t", sections_json: "t", blanks_json: "t", alternatives_json: "t", condition_text: "t?", origin_text: "t?", report_number: "t?", minority_report_json: "t?", changes_json: "t", created_at: "t" },
+    cols: { set_id: "t", proposal_id: "t", rev: "i", editor_fingerprint: "t?", editor_name: "t", reason: "t", title: "t", sections_json: "t", blanks_json: "t", alternatives_json: "t", condition_text: "t?", origin_text: "t?", report_number: "t?", changes_json: "t", created_at: "t" },
   },
-  minoritySigners: { sql: "minority_signers", pk: ["set_id", "proposal_id", "fingerprint"], cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", created_at: "t" } },
+  minorityReports: { sql: "minority_reports", pk: ["set_id", "proposal_id"], cols: { set_id: "t", proposal_id: "t", for_id: "t", declarer_fingerprint: "t?", declarer_name: "t?", created_at: "t" } },
+  minoritySigners: { sql: "minority_signers", pk: ["set_id", "proposal_id", "fingerprint"], cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", note: "t?", created_at: "t" } },
   comments: { sql: "comments", pk: ["id"], cols: { id: "i", set_id: "t", proposal_id: "t", author_fingerprint: "t?", author_name: "t", quote: "t?", body: "t", created_at: "t" } },
   statusEvents: {
     sql: "status_events",
@@ -102,7 +103,6 @@ type Change = { docId: string; baseSha: string; text: string };
 const isText = (v: unknown): v is string => typeof v === "string";
 const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0;
 /** The shapes the readers (the snapshot assembler and redaction) take for granted: a column that parses is not yet a column they can read. */
-const signedOk = (v: unknown): boolean => isObj(v) && isText(v["for"]) && Array.isArray(v["signers"]) && v["signers"].every(isText);
 const sectionsOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && isText(x["heading"]) && isText(x["text"]));
 const blanksOk = (v: unknown): boolean => isObj(v) && (Object.keys(v).length === 0 || parseBlanks(v) !== undefined);
 const tallyOk = (v: unknown): boolean => isObj(v) && isCount(v["yes"]) && isCount(v["no"]) && isCount(v["abstain"]);
@@ -249,7 +249,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
       continue;
     }
     named(`proposalRevisions: ${who} editor_name`, r["editor_name"]);
-    if (!sectionsOk(parsed(r, "sections_json")) || !blanksOk(parsed(r, "blanks_json")) || !(Array.isArray(parsed(r, "alternatives_json")) && (parsed(r, "alternatives_json") as unknown[]).every(isText)) || (r["minority_report_json"] !== null && !signedOk(parsed(r, "minority_report_json")))) bad(`proposalRevisions: ${who} has a body, blanks, alternatives or minority report the readers cannot take`);
+    if (!sectionsOk(parsed(r, "sections_json")) || !blanksOk(parsed(r, "blanks_json")) || !(Array.isArray(parsed(r, "alternatives_json")) && (parsed(r, "alternatives_json") as unknown[]).every(isText))) bad(`proposalRevisions: ${who} has a body, blanks or alternatives the readers cannot take`);
     let changes: Change[];
     try {
       changes = changesOf(r);
@@ -271,9 +271,28 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     }
   }
 
-  // A signature belongs to a proposal, under a fingerprint (not necessarily a current member's: a signer may have left), and a name the roster accepts.
+  // A declaration belongs to a proposal and answers another top-level proposal of the same set that is not itself a minority report (SPEC §5);
+  // its declarer is a fingerprint with a name, or (an import's) neither.
+  const declared = new Set(R("minorityReports").map((m) => idOf(m, ["set_id", "proposal_id"])));
+  for (const [i, m] of R("minorityReports").entries()) {
+    const key = idOf(m, ["set_id", "proposal_id"]);
+    byKey.has(key) || bad(`minorityReports[${i}]: belongs to no proposal`);
+    const forKey = idOf({ set_id: m["set_id"], proposal_id: m["for_id"] }, ["set_id", "proposal_id"]);
+    const target = byKey.get(forKey);
+    (m["for_id"] !== m["proposal_id"] && target !== undefined && target["parent_id"] === null && !declared.has(forKey)) || bad(`minorityReports[${i}]: for_id is no other top-level proposal of its set that is not itself a minority report`);
+    const print = m["declarer_fingerprint"];
+    if (print === null) m["declarer_name"] === null || bad(`minorityReports[${i}]: declarer_name without a declarer_fingerprint`);
+    else {
+      HEX64.test(String(print)) || bad(`minorityReports[${i}]: declarer_fingerprint is not 64 hex digits`);
+      m["declarer_name"] === null ? bad(`minorityReports[${i}]: declarer_fingerprint without a declarer_name`) : named(`minorityReports[${i}]: declarer_name`, m["declarer_name"]);
+    }
+  }
+  // A signature belongs to a declared minority report, under a fingerprint (not necessarily a current member's: a signer may have left), a name the
+  // roster accepts, and a note the signing endpoint would take (RONR 51:71).
   for (const [i, m] of R("minoritySigners").entries()) {
-    byKey.has(idOf(m, ["set_id", "proposal_id"])) || bad(`minoritySigners[${i}]: belongs to no proposal`);
+    const key = idOf(m, ["set_id", "proposal_id"]);
+    byKey.has(key) ? declared.has(key) || bad(`minoritySigners[${i}]: is on no minority report`) : bad(`minoritySigners[${i}]: belongs to no proposal`);
+    m["note"] === null || oneLine(m["note"], 500) !== undefined || bad(`minoritySigners[${i}]: note is not one line of at most 500 characters`);
     HEX64.test(str(m, "fingerprint")) || bad(`minoritySigners[${i}]: fingerprint is not 64 hex digits`);
     named(`minoritySigners[${i}]: name`, m["name"]);
   }
@@ -366,6 +385,7 @@ export async function restore(ctx: Ctx): Promise<Response> {
     ...[...rows("proposals")]
       .sort((x, y) => Number(x["number"]) - Number(y["number"]))
       .flatMap((p) => [insert(t("proposals"), p), ...(revisions.get(idOf(p, ["set_id", "id"])) ?? []).map((r) => insert(t("proposalRevisions"), r))]),
+    ...rows("minorityReports").map((r) => insert(t("minorityReports"), r)),
     ...rows("minoritySigners").map((r) => insert(t("minoritySigners"), r)),
     ...rows("comments").map((r) => insert(t("comments"), r)),
     ...[...rows("statusEvents")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("statusEvents"), r)),

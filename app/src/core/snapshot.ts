@@ -109,7 +109,8 @@ export type SnapProposal = {
   stateHistory: StateEvent[];
   reportNumber?: string;
   origin?: string;
-  minorityReport?: { for: string; signers: string[] };
+  /** Declared the minority report for proposal `for` (SPEC §5); `declaredBy` absent for an import's declaration. */
+  minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };
   /** `current_rev`: the revision readers see. */
   revision: number;
   /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */

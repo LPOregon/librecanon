@@ -549,7 +549,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - **Minority report** (when the set allows them). On the minority proposal: a `.label`
   “Minority report on #4” above the title; in the aside a Signers block listing names, then
   “Needs 2 more signers” in `--warn` while short of the minimum, and a “Sign” button for a
-  member who has not signed (primary for that member until they sign). On the majority
+  member who has not signed (primary for that member until they sign). On the committee's
   proposal: a line under the meta, “A minority report has been filed: #12”. In lists the
   row's meta line begins “Minority report on #4”. No special colour.
 - **Report order.** On Proposals, the chair's toolbar has “Set report order”: the package

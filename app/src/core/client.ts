@@ -86,6 +86,13 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
 
 /** What a refusal says to a person, by its code. Unknown codes get the generic line; the code itself is never shown as text from the server. */
 const WORDS: Record<string, string> = {
+  "already-declared": "This proposal is already a minority report.",
+  "bad-target": "That proposal cannot be answered by a minority report.",
+  "not-decided": "The committee has not decided that proposal.",
+  "already-answered": "A minority report already answers this proposal, so it cannot be one itself.",
+  "has-signers": "Others have signed; the declaration stays while their names are on it.",
+  "not-minority-report": "This proposal is not a minority report.",
+  "not-permitted": "Minority reports are not permitted here.",
   "stale-revision": "Someone changed this since you opened it. Your text is kept: reload, then apply it again.",
   "stale-base": "The text this was written on has changed. Your text is kept: reload and check it.",
   "parent-behind": "Its parent is behind the adopted text. Update the parent first; its author or the chair can.",

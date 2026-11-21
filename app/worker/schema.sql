@@ -107,7 +107,6 @@ CREATE TABLE proposal_revisions (
   condition_text TEXT,
   origin_text TEXT,
   report_number TEXT,
-  minority_report_json TEXT,
   changes_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   PRIMARY KEY (set_id, proposal_id, rev),
@@ -155,16 +154,33 @@ CREATE TABLE status_events (
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);
 
--- A minority report is signed in the app by the person themselves (SPEC §5, §10). Revisions are append-only and a signature must work after the
--- text is locked, so signers live beside the revision, not in it. The name is the one the Worker attested when the person signed.
+-- A proposal declared as the minority report for the proposal `for_id` (SPEC §5). A declaration is not a wording change, so it is not a revision.
+-- The declarer is the verified caller; an import's declaration has none.
+CREATE TABLE minority_reports (
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  for_id TEXT NOT NULL,
+  declarer_fingerprint TEXT CHECK (declarer_fingerprint IS NULL OR (length(declarer_fingerprint) = 64 AND declarer_fingerprint NOT GLOB '*[^0-9a-f]*')),
+  declarer_name TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (set_id, proposal_id),
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
+  FOREIGN KEY (set_id, for_id) REFERENCES proposals (set_id, id),
+  CHECK (for_id <> proposal_id),
+  CHECK ((declarer_fingerprint IS NULL) = (declarer_name IS NULL))
+) STRICT;
+
+-- A minority report is signed in the app by the person themselves (SPEC §5, §10; RONR 51:66). The name is the one the Worker attested when the
+-- person signed; `note` is what they do not agree with, if anything (RONR 51:71).
 CREATE TABLE minority_signers (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
   name TEXT NOT NULL,
+  note TEXT CHECK (note IS NULL OR length(note) BETWEEN 1 AND 500),
   created_at TEXT NOT NULL,
   PRIMARY KEY (set_id, proposal_id, fingerprint),
-  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id)
+  FOREIGN KEY (set_id, proposal_id) REFERENCES minority_reports (set_id, proposal_id)
 ) STRICT;
 
 CREATE TABLE editions (

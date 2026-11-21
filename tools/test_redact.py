@@ -46,8 +46,6 @@ def test_redacted_has_no_structured_names():
         for p in s["proposals"]:
             assert "proposer" not in p, f"#{p['id']} keeps proposer"
             assert p["author"] == {"name": "Committee member", "verified": False}, p["author"]
-            for signer in (p.get("minorityReport") or {}).get("signers", []):
-                assert signer == "Committee member", signer
 
 
 if __name__ == "__main__":

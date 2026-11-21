@@ -91,13 +91,13 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
   { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
-  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "id"], maxBytes: 10_000, run: minorityReport },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "note"], maxBytes: 10_000, run: minorityReport },
   { path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   { path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
   { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
   // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
-  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
+  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "minorityReports", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */

@@ -6,6 +6,7 @@
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { boundWording, guidanceOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
+  import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
   import Seg from "../Seg.svelte";
   import { effectiveText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
   import { changedSeeds, type Seed } from "../core/edit/selection";
@@ -98,6 +99,11 @@
   let rollError = $state<string | null>(null);
   let rollSet = "";
   let recNote = $state("");
+  // Minority reports (SPEC §5; RONR 51:64-71): declare this proposal for a decided one, or sign it with an optional note of what you do not agree with.
+  let declareOpen = $state(false);
+  let signOpen = $state(false);
+  let mrFor = $state("");
+  let mrNote = $state("");
   let busy = $state(false);
   // Reset on open, not on close: the submit closes the sheet before its write reads these fields.
   // A refusal keeps the draft for the next open, as the rest of this screen does.
@@ -212,6 +218,28 @@
   );
   const proc = $derived(docs[0] ? procedureFor(set, docs[0].def.id, docs[0].touched) : { label: "" });
 
+  const rule = $derived($snapshot ? ruleFor($snapshot, set) : null);
+  // A set that bars minority reports shows a declared one as an ordinary proposal, with the note (SPEC §5).
+  // The declaration as recorded, whatever the rule: withdrawing a signature or the declaration still works where the rule bars them (SPEC §5).
+  const record = $derived(p && $snapshot ? minorityView($snapshot, set, p) : null);
+  const minority = $derived(rule?.allowed ? record : null);
+  const answeredBy = $derived(p && rule?.allowed ? reportsAgainst(set, p) : []);
+  const forChoices = $derived(p ? declarable(set, p) : []);
+  // shortcut: matches the signed-in name, so a namesake sees the wrong button (the Worker still acts on the real caller); upgrade by serving the caller's own signatures from /api/session.
+  const mySignature = $derived(redacted ? undefined : record?.signers.find((s) => s.name === $session?.name));
+  const mayUnsign = $derived(!!record && (redacted || mySignature !== undefined));
+  const maySign = $derived(!!minority && (redacted || mySignature === undefined));
+  // An import's declaration has no declarer, so no one may withdraw it in the app.
+  const declaredByMe = $derived(!!record && record.declaredBy !== undefined && (redacted || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))));
+  const openDeclare = () => {
+    mrFor = forChoices[0]?.id ?? "";
+    mrNote = "";
+    declareOpen = true;
+  };
+  const openSign = () => {
+    mrNote = mySignature?.note ?? "";
+    signOpen = true;
+  };
   // Zone 1 is Stage and decision (the next lifecycle step); zone 2 is Take part and read (SPEC §8 item 3).
   type Action = { label: string; run: () => void; zone: 1 | 2; primary?: boolean; danger?: boolean };
   const focusComment = () => {
@@ -226,7 +254,14 @@
     if (!inCommittee || !p) return [];
     const proposal = p;
     const open = proposal.state === "open";
-    const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides, run: focusComment }];
+    // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
+    const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined && !chairDecides;
+    const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides && !signFirst, run: focusComment }];
+    if (proposing && open && minority !== null && maySign) list.push({ label: "Sign", zone: 2, primary: signFirst, run: openSign });
+    if (proposing && open && minority !== null && !redacted && mySignature !== undefined) list.push({ label: "Change my note", zone: 2, run: openSign });
+    if (mayUnsign) list.push({ label: "Withdraw my signature", zone: 2, run: () => void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" })) });
+    if (proposing && declaredByMe) list.push({ label: "Withdraw the declaration", zone: 2, run: () => void act("Declaration withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" })) });
+    if (proposing && open && rule?.allowed && !proposal.minorityReport && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
     if (proposing && open && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
     if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
@@ -248,7 +283,7 @@
     return list;
   });
   // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
-  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
+  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || declareOpen || signOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);
   const stage = $derived(p ? stageOf(set, p) : null);
@@ -393,6 +428,16 @@
     void act("Reconsidered.", () => send("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: Number(standing!.id), note: recNote.trim() }));
   };
 
+  const submitDeclare = (proposal: { number: number }) => {
+    declareOpen = false;
+    void act(`Declared the minority report for #${mrFor}.`, () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "declare", for: mrFor, ...(mrNote.trim() && { note: mrNote.trim() }) }));
+  };
+
+  const submitSign = (proposal: { number: number }) => {
+    signOpen = false;
+    void act("Signed.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "sign", ...(mrNote.trim() && { note: mrNote.trim() }) }));
+  };
+
   const submitRelease = (proposal: { number: number }) => {
     releaseOpen = false;
     void act("Returned to drafting.", () => send("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", note: relNote.trim() }));
@@ -439,6 +484,7 @@
     <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: docs[0]?.def.id ?? set.documents[0]!.id, propose: (seed) => { fresh = { passages: [seed] }; }, amend: (_, passages) => { edit = { mode: "amend", passages }; } })} />
     <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
+      {#if minority}<p class="label">Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>#{proposal.minorityReport!.for}</a></p>{/if}
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
       <p class="meta">
         <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} withdrawn={withdrawn} />
@@ -458,6 +504,10 @@
       </p>
       {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
       {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
+      {#if answeredBy.length > 0}
+        <p class="meta">{answeredBy.length === 1 ? "A minority report has been filed:" : "Minority reports have been filed:"}{#each answeredBy as r, i (r.id)}{i > 0 ? "," : ""} <a href={hashFor({ kind: "proposal", set: set.id, id: r.id })}>#{r.id}</a>{/each}</p>
+      {/if}
+      {#if proposal.minorityReport && rule && !rule.allowed}<p class="meta">Minority reports are not permitted ({rule.basis})</p>{/if}
     </div>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     {#if uncertain}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
@@ -623,6 +673,23 @@
             {/if}
           </div>
         </section>
+        {#if minority}
+          <section aria-label="Signers">
+            <span class="label">Signers</span>
+            {#if minority.signers.length === 0}<p class="meta">No one has signed yet.</p>{/if}
+            <ul class="signers">
+              {#each minority.signers as s, i (i)}
+                {@const flag = minority.flags.find((f) => f.name === s.name)}
+                <li>
+                  {s.name}{#if flag}<span class="meta">{" · "}Recorded as {flag.vote} on #{minority.for?.id}</span>{/if}
+                  {#if s.note}<br /><span class="meta">Does not agree with: {s.note}</span>{/if}
+                </li>
+              {/each}
+            </ul>
+            {#if minority.needs > 0}<p class="short">Needs {minority.needs} more {minority.needs === 1 ? "signer" : "signers"}</p>{/if}
+            {#if minority.reconsidered}<p class="meta">The decision it answered was reconsidered</p>{/if}
+          </section>
+        {/if}
         {#if withdrawn}<p class="meta">Withdrawn.</p>{/if}
         {#if proposal.statusHistory.length > 0}
           <span class="label">History</span>
@@ -788,6 +855,37 @@
         Note <input class="input" value={recNote} oninput={(e) => (recNote = e.currentTarget.value)} />
       </label>
     </Sheet>
+    <Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
+      <p>The views of committee members who do not concur with the committee's decision on another proposal, in their own names (RONR 51:64, 51:66). You sign it first; others may add their names.</p>
+      <div class="fields">
+        <label class="field">
+          The committee's decision on
+          <select class="input" value={mrFor} oninput={(e) => (mrFor = e.currentTarget.value)}>
+            {#each forChoices as x (x.id)}
+              <option value={x.id}>#{x.id} {x.title}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="field">
+          What you do not agree with in this report (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
+        </label>
+      </div>
+    </Sheet>
+    {#snippet declareFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (declareOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !mrFor} onclick={() => submitDeclare(proposal)}>Declare</button>
+    {/snippet}
+    <Sheet bind:open={signOpen} title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${proposal.minorityReport?.for ?? ""}`} footer={signFooter}>
+      <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with (RONR 51:71).</p>
+      {#if redacted}<p class="help">Names are hidden on this instance, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note with what you write below, or removes it if you leave this empty.</p>{/if}
+      <label class="field">
+        What you do not agree with (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
+      </label>
+    </Sheet>
+    {#snippet signFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitSign(proposal)}>{mySignature !== undefined ? "Save" : "Sign"}</button>
+    {/snippet}
     {#snippet reconsiderFooter()}
       <button type="button" class="btn is-plain" onclick={() => (reconsiderOpen = false)}>Cancel</button>
       <button type="button" class="btn is-primary" disabled={busy || blocked || !recNote.trim()} onclick={() => submitReconsider(proposal)}>Reconsider</button>
@@ -871,3 +969,14 @@
     <Toast bind:this={toaster} />
   </main>
 {/if}
+
+<style>
+  .short {
+    color: var(--warn);
+  }
+  .signers {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+</style>

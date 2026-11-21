@@ -355,6 +355,48 @@ describe("seed", () => {
     expect((await seed(SEED)).status).toBe(404);
   });
 
+  const B = `  - id: "B"
+    title: Another way
+    justification: Instead.
+    edits:
+      - { find: "Three.", replace: "Drei." }
+`;
+  it("a seed declares a minority report for another proposal of the seed, with no declarer and no signers", async () => {
+    await importSet(mini());
+    expect((await seed(SEED + B + '    minority_report: { for: "A" }\n')).status).toBe(201);
+    expect(await one("SELECT proposal_id, for_id, declarer_fingerprint, declarer_name FROM minority_reports")).toEqual({ proposal_id: "B", for_id: "A", declarer_fingerprint: null, declarer_name: null });
+    expect(await count("minority_signers")).toBe(0);
+    expect((await assembleSnapshot(t.db)).sets[0]?.proposals.find((p) => p.id === "B")?.minorityReport).toEqual({ for: "A", declaredAt: expect.any(String), signers: [] });
+  });
+
+  it("refuses minority reports that answer each other or chain", async () => {
+    await importSet(mini());
+    const C = `  - id: "C"
+    title: A third way
+    justification: Neither.
+    edits:
+      - { find: "Two.", replace: "Deux." }
+`;
+    const mutual = SEED.replace('      - { find: "One.", replace: "Uno." }\n', '      - { find: "One.", replace: "Uno." }\n    minority_report: { for: "B" }\n') + B + '    minority_report: { for: "A" }\n';
+    const chain = SEED + B + '    minority_report: { for: "A" }\n' + C + '    minority_report: { for: "B" }\n';
+    for (const text of [mutual, chain]) {
+      const res = await seed(text);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await json(res))).toContain("minority_report");
+    }
+    expect(await count("proposals")).toBe(0);
+  });
+
+  it("refuses a minority_report that names itself, a proposal not in the set, or carries signers, and writes nothing", async () => {
+    await importSet(mini());
+    for (const m of ['{ for: "B" }', '{ for: "Z" }', '{ for: "A.a1" }', '{ for: "A", signers: ["Pat"] }', '"A"']) {
+      const res = await seed(SEED + B + `    minority_report: ${m}\n`);
+      expect(res.status, m).toBe(400);
+      expect(JSON.stringify(await json(res)), m).toContain("minority_report");
+    }
+    expect(await count("proposals")).toBe(0);
+  });
+
   it("writes an amendment on its parent: the base is the parent's text, the status the default of its kind", async () => {
     await importSet(mini());
     const before = await version();

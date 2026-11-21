@@ -13,7 +13,7 @@ const ATTEMPTS = 5;
 
 type Row = {
   id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number;
-  title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; minority_report_json: string | null; changes_json: string;
+  title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; changes_json: string;
 };
 
 /** The text a document had when `sha` was its hash: an earlier adopted text, or a revision of one of the ancestors. Undefined when it is neither. */
@@ -61,7 +61,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
 
   const check = async (): Promise<Response | { row: Row; bases: Bases; changes: Change[] }> => {
     const row = await db
-      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.minority_report_json, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
@@ -100,7 +100,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
       roleGuard(db, member.fingerprint, set, roles),
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),
       ...baseGuards(db, set, changes, bases),
-      revisionRow(db, set, row.id, next, "rebase", ctx, draft, { origin: row.origin_text, report: row.report_number, minority: row.minority_report_json }),
+      revisionRow(db, set, row.id, next, "rebase", ctx, draft, { origin: row.origin_text, report: row.report_number }),
       db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next, now, set, row.id),
       bump(db, now),
       readVersion(db),

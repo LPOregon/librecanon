@@ -44,7 +44,7 @@ the labels.
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: twelve `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, minority-report signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: thirteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, minority-report declarations and signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
@@ -217,7 +217,7 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
   - `title`, `sections_json` (array of `{ heading, text }`), `blanks_json` (map of blank name →
     `{ label, candidates }`), `alternatives_json` (symmetric array of proposal ids), optional
     `condition_text` (one line, displayed, never evaluated), optional `origin_text` (carried-over
-    origin, §17), optional `report_number`, and optional `minority_report_json` (`{ for, signers }`, §17);
+    origin, §17), and optional `report_number` (a minority-report declaration is not a wording change, so it lives in `minority_reports`, not in a revision);
   - `changes_json`: array of `{ docId, baseSha, text }` across **one or more documents** in the set,
     where `baseSha` is the SHA-256 hex of the base document text (or parent revision text for an
     amendment) against which that revision was written.
@@ -442,9 +442,9 @@ statuses:
 - **Minority reports.** The minimum number of dissenting members needed to file a minority
   report is the organization's rule, set in D1 `instance_settings.minority_report_json` (`minSigners`,
   plus `allowed` and `basis`, §15). Where the bylaws are silent, the parliamentary authority governs:
-  RONR sets no number, so the default is 1, with `basis: RONR` (**Provisional:** 51:64 speaks of "a
-  group of committee members" and 51:66 is written in the plural, "The undersigned … their views";
-  one signer is the app's reading of a book that names no minimum). Under RONR a minority report is
+  RONR sets no number, so the default is 1, with `basis: RONR` (decided 2026-11-21: 51:64 speaks of "a
+  group of committee members" and 51:66 is written in the plural, but the book names no number, so
+  the default is 1 unless the organization's bylaws set one). Under RONR a minority report is
   views "in the name of a group of committee members not concurring with the committee report"
   (51:64) and its formal presentation is "a privilege that the assembly may accord, not a matter of
   right" (51:65); it is received by a majority vote, undebatable (51:69), is for information, and
@@ -466,8 +466,36 @@ statuses:
   the app then offers no way to file or sign one, and a proposal carrying `minority_report` is shown
   as an ordinary proposal with the note "Minority reports are not permitted (basis)". `allowed`
   defaults to `true`.
-  With a roster (D1 `members` / `member_roles`, §10), filing or adding/removing signers (`POST /api/proposal/<number>/minority-report {set, action: "sign" | "unsign" | "remove", id?}`, built in #10: allowed even after the proposal's text is locked, refused with `409 not-permitted` when the effective rule, the set's over the instance's, bars minority reports, and only for a proposal that already carries one; `remove` names the signer by roster `id`) checks that each signer is a `member` or `chair` of the set (decided 2026-11-20: a member or chair signs for themselves only, the signer being the verified caller, and the chair may remove a signer; anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to `alternate` or `nonvoting` can; a signature outlives its signer's roster entry, because removing a person from a set or the instance never deletes their signatures (a roster removal must not decide whether a filed report meets its minimum), so one whose signer is off the roster changes only by an admin restore. **Provisional:** RONR 51:64–71 (read in full, 2026-11-21) is silent on withdrawing a name, on a signer who leaves the committee, and on what a reconsidered committee decision does to a prepared minority report (it says only that a committee may reconsider a vote at any time, 37:35); these rules are the app's, not the book's. It does confirm that each signer signs for themselves (51:66) and may add a note of what they do not agree with (51:71), and that the assembly may allow more than one minority report (51:71). Signatures are kept in their own D1 table, `minority_signers`, not by rewriting a revision); when the `for`
-  proposal has a roll call, a signer not recorded as voting against it is flagged, not refused.
+  With a roster (D1 `members` / `member_roles`, §10), minority reports are made in the app through
+  `POST /api/proposal/<number>/minority-report {set, action: "declare" | "undeclare" | "sign" | "unsign", for?, note?}` (built in #10, decided 2026-11-21):
+  - **Declare** (`for`: the id of the proposal answered; optional `note`): any `member` or `chair` of the set declares an existing
+    open proposal (anyone's: a losing alternative is often what the dissenters want, 51:67) the minority report for a top-level
+    proposal of the same set with a standing decision, and is its first signer. A proposal is the minority report for one proposal
+    at most; a proposal may be answered by several (51:71). Refused `409 already-declared`, `not-open`, `bad-target` (itself, an
+    amendment, withdrawn or closed, itself a minority report, or not in the set), `already-answered` (a minority report already
+    answers this proposal: a minority report never answers, and is never answered by, another), `not-decided`, or `not-permitted` (the effective rule, the set's over the instance's, bars them).
+  - **Sign / unsign:** a member or chair signs for themselves only, the signer being the verified caller (51:66), with an optional
+    `note` of what they do not agree with (51:71: one line, at most 500 characters; signing again replaces it, and signing with none
+    clears it). Allowed after the text is locked, while the minority report is open; refused `409 not-permitted` under a rule that
+    bars them. Anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to
+    `alternate` or `nonvoting` can.
+  - **Undeclare:** only the declarer, once no one else's name is on it; their own signature goes with it. It works under a rule that
+    bars minority reports, as unsign does, so the page offers both there. Refused `409 not-minority-report`, `403 forbidden` (not
+    the declarer, or an import's declaration, which has none) or `409 has-signers`.
+  - **No one else's say** (decided 2026-11-21, replacing the 2026-11-20 rule that let the chair remove a signer): RONR 51:64–71 gives
+    the chair no power over the minority's report, so no one, the chair included, removes another's signature or withdraws a report
+    they did not declare. A signature outlives its signer's roster entry (a roster removal must not decide whether a filed report
+    meets its minimum); one that must go regardless changes only by an admin restore.
+  - **When things change** (decided 2026-11-21): if the decision answered is reconsidered, the declaration and signatures stay, the
+    page notes "The decision it answered was reconsidered", signing stays open, and it answers whatever decision is next recorded. If
+    the minority report is withdrawn or folded, new signatures stop, existing ones stay shown, and unsign and undeclare still work.
+  - **Imports:** a seed may declare (`minority_report: { for }`, a top-level proposal of the same seed that is not itself declared)
+    with no declarer; every signature is made in the app. A restore holds declarations to the same rules.
+  - **Provisional:** RONR 51:64–71 (read in full, 2026-11-21) is silent on withdrawing a name, on a signer who leaves the committee,
+    and on what a reconsidered committee decision does to a prepared minority report (it says only that a committee may reconsider a
+    vote at any time, 37:35); these rules are the app's, not the book's.
+  - When the answered proposal's standing (or latest) decision has a roll call, a signer recorded as other than `no` is flagged
+    ("Recorded as yes on #N"), not refused: 51:64 asks whether a member concurs with the report, not how they voted.
 - **Provenance of status events.** Status and consideration records exist only in `status_events`,
   written exclusively by the Worker after verifying the caller's Cloudflare Access JWT and role for
   the set in D1 (§10).
@@ -700,8 +728,8 @@ including when one proposal holds most of the comments or events.
   plus a current D1 membership lookup, and answers `Cache-Control: private, no-store`.
 - On `public` or `redacted`: open to anonymous viewers (Cloudflare Access must not gate
   `GET /api/snapshot`, `GET /api/editions/*` or `GET /api/version`; §10, §15). `redacted` strips
-  structured identity server-side — proposal authors, commenters, status recorders, minority signers
-  and roll-call voters — before serialization. Both are cached in Cloudflare's edge `caches.default`
+  structured identity server-side — proposal authors, commenters, status recorders, minority-report declarers
+  and signers, and roll-call voters (a signer's note is free prose and stays) — before serialization. Both are cached in Cloudflare's edge `caches.default`
   keyed by `(engine version, format version, visibility, data_version)` (editions add set and slug),
   so between writes a public read costs **one D1 row read** (`instance_settings`, to learn
   `visibility` and `data_version`) and no more. Browsers receive `Cache-Control: no-cache` with an
@@ -742,7 +770,7 @@ type Snapshot = {
       stateHistory: Array<{ event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string }>;  // oldest first; kept out of statusHistory (§5)
       reportNumber?: string;           // sorted naturally (§17)
       origin?: string;                 // §17
-      minorityReport?: { for: string; signers: string[] };  // substitutes for proposal `for` (§17)
+      minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };  // declared the minority report for proposal `for` (§5); declaredBy absent for an import
       revision: number;                // current_rev: the revision readers see (§5)
       revisedAt?: string;              // created_at of the newest revision whose reason is edit or fold (never rebase); absent if never revised
       parentId?: string; depth: number; alternatives: string[];
@@ -837,7 +865,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twelve `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds thirteen `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -874,7 +902,7 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twelve 
 8. **`proposal_revisions`**: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
    `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'rebase' | 'fold' | 'seed'`),
    `title`, `sections_json`, `blanks_json`, `alternatives_json`, `condition_text`, `origin_text`,
-   `report_number`, `minority_report_json` (`{ for, signers }`), `changes_json` (array of
+   `report_number`, `changes_json` (array of
    `{ docId, baseSha, text }` across one or more documents), `created_at`.
 9. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
    `author_fingerprint`, `author_name`, `quote` (nullable, verbatim with newlines), `body`
@@ -891,12 +919,16 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twelve 
 11. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
     (`'draft' | 'final' | 'supplement'`), `published_by_name`, `published_at`, `snapshot_json`
     (frozen set state + Report/Notice/optional Composite metadata and omission reason, §18).
-12. **`minority_signers`**: `PRIMARY KEY (set_id, proposal_id, fingerprint)`, `(set_id, proposal_id)` a foreign
-    key to `proposals`, `fingerprint` (64-char hex, as in `members`), `name` (the roster name the Worker attested
-    when the person signed), `created_at`. A signature made in the app (§5, `POST /api/proposal/<number>/minority-report`);
-    revisions are append-only, so it is not a rewrite of one. The snapshot lists these names after those the report was
-    filed with (`minority_report_json.signers`), one per signature (names are not unique; a name the report was filed with is not repeated), and never the fingerprint. A backup carries the table
-    (`minoritySigners`) and a restore checks each row's proposal, fingerprint and name.
+12. **`minority_reports`**: `PRIMARY KEY (set_id, proposal_id)`, `for_id` (the proposal answered, a foreign key in the same set,
+    never the proposal itself), `declarer_fingerprint` and `declarer_name` (the verified caller; both null for an import's
+    declaration), `created_at`. A declaration (§5) is not a wording change, so it is not a revision. The snapshot serves `for`,
+    `declaredBy` (the name, never the fingerprint) and `declaredAt`. A backup carries it (`minorityReports`); a restore checks the
+    proposal, `for_id`, and the declarer's fingerprint and name together.
+13. **`minority_signers`**: `PRIMARY KEY (set_id, proposal_id, fingerprint)`, `(set_id, proposal_id)` a foreign key to
+    `minority_reports` (a signature exists only on a declared report), `fingerprint` (64-char hex, as in `members`), `name` (the
+    roster name the Worker attested when the person signed), optional `note` (what they do not agree with, RONR 51:71; 1 to 500
+    characters), `created_at`. The snapshot lists `{ name, note? }` per signature in the order made (names are not unique), never the
+    fingerprint. A backup carries the table (`minoritySigners`) and a restore checks each row's report, fingerprint, name and note.
 
 `comments` and `status_events` are indexed by `(set_id, proposal_id)`.
 
@@ -935,7 +967,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   `same-origin` or `none`, is refused; the per-person limit applies) returns a complete,
   self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", v, exportedAt,
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
-  comments, statusEvents, editions }`, with `Cache-Control: private, no-store` and
+  minorityReports, minoritySigners, comments, statusEvents, editions }`, with `Cache-Control: private, no-store` and
   `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
   one `db.batch`, so the file is one moment of the instance. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
@@ -944,10 +976,10 @@ retries the read only. Each screen owns its draft, focus and feedback.
   body several times over while it checks it) and
   validates it in memory before writing anything: each row's columns and types and size (under a database row's
   2 MB); that each `*_json` column parses **and has the shape its readers take for granted** (sections, blanks,
-  alternatives, minority report, tally, roll, instance settings, and each edition as the edition route opens it),
+  alternatives, tally, roll, instance settings, and each edition as the edition route opens it),
   because a column the snapshot assembler or redaction cannot read would break every reader; SHA-256 hashes
   of every document and every `baseTexts` entry; that each document's current text is among its `baseTexts`
-  and that a set holds exactly the documents its config lists; the keys between tables (a proposal's parent is
+  and that a set holds exactly the documents its config lists; the keys between tables (a minority-report declaration answers another top-level proposal of its set that is not itself one, and names its declarer by fingerprint and name together or not at all, a signature is on a declared report with a note the signing endpoint would take, §10; a proposal's parent is
   an earlier proposal, at most 10 deep; a proposal's revisions are exactly `1..n` with `current_rev = n`, which the
   writers' `current_rev + 1` needs; a revision, comment or event belongs to a proposal; an event's `bound_rev`
   and `reconsiders_event_id` name real ones, the latter an earlier event of the same proposal); ids and
@@ -1406,7 +1438,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   | Role | May |
   |---|---|
   | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member. Neither counts toward a quorum or a vote (a vote cannot be transferred, RONR 45:70; the president, ex officio, is not counted for a quorum, 50:16) unless the organization's rules say otherwise |
-  | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, sign a minority report, and be listed in a roll call |
+  | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, declare and sign a minority report (and withdraw their own declaration or signature), and be listed in a roll call |
   | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
   | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
 
@@ -1763,8 +1795,8 @@ blank `[[X]]` with candidate "10".
   round-trip (sections and blanks, including candidates), selection closure (child pulls in ancestors; ancestor dropped
   as redundant), depth/third-degree warning,
   working-letter assignment (next unused, never reused, `Z` then `AA`), roll call (tally computed from the roll, a disagreeing stored tally ignored,
-  `absent` uncounted), minority-report threshold (below, at and above `min_signers`, and the default of 1 when unset; a signer off the
-  roster refused), format-version handling (absent `v` = 1, a newer `v` refused,
+  `absent` uncounted), minority-report threshold (below, at and above `min_signers`, and the default of 1 when unset; a signer who has since
+  left the roster still counted, §5), format-version handling (absent `v` = 1, a newer `v` refused,
   an unreadable revision shown as unrecorded without failing the response), status-config validation (id
   charset, unique ids, one default per kind), attribution (every name comes from the verified
   members tables; a fingerprint missing from the roster shows its stored name flagged), `cycle_slug` derivation and uniqueness within a set.
@@ -2337,8 +2369,8 @@ v1:
   document-order fallback (§5), not the report number.
 - Status changes record tallies (yes / no / abstain), a ballot reference, and an optional
   rationale (`Recorded`, §7); the app records results, it does not run ballots.
-- Minority reports: `minority_report: {for, signers}` in the proposal record, a substitute for the
-  proposal `for`; once the organization's minimum number of signers is met (`min_signers`, §5),
+- Minority reports: a declaration (`minority_reports`, §5, §10; seed key `minority_report: { for }`) makes a proposal the
+  minority report for the proposal `for`; once the organization's minimum number of signers is met (`min_signers`, §5),
   exports print it in the separate minority-report section after the package, with a pointer
   from the committee's proposal (§18). The editor can declare one and its page shows the signers.
 - Proposal template per instance (`template`, §5; e.g. Problem / Solution / Benefit / Proviso,
@@ -2639,7 +2671,7 @@ from the current `schema.sql`.
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
-| Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
+| Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts (#21). Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
@@ -2794,9 +2826,12 @@ the documented bounds; it cannot retract downloaded records or previously public
 - For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;
   an instance admin has no committee rights without a role in that set (§10).
-- A minority-report signature is the caller's own: `sign` and `unsign` take no name or id, so no one can add another person's name
-  (the signer is the verified fingerprint, the name the roster's). Only the chair of the set removes a signer, by roster `id`; an alternate, a
-  member, another set's chair and an admin with no role in the set are refused before anything is read. The report order is the chair
+- A minority-report signature and declaration are the caller's own: `declare`, `sign` and `unsign` take no name or id, so no one can
+  add or remove another person's name (the signer and declarer are the verified fingerprint, the name the roster's), and only the
+  declarer can undeclare, once alone on it; the chair has no power over it (RONR 51:64–71). An alternate, another set's chair and an
+  admin with no role in the set are refused before anything is read, except that an alternate who signed as a member may still withdraw
+  their own signature (§5). The declarer's and signers' names are structured identity
+  (`redacted` replaces them); a signer's note is free prose and stays. The report order is the chair
   of the set's or an admin's, and only that field of the config changes (§5, §15). Both re-assert the caller's role inside the batch.
 - The Worker accepts a write only with a JSON content type and a same-origin `Origin`, so
   another site cannot make a signed-in member's browser write.

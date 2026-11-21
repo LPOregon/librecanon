@@ -26,10 +26,10 @@ const proposal = (id = "A", number = 1, extra: Record<string, unknown> = {}) =>
   ]);
 
 describe("schema.sql", () => {
-  it("creates the twelve tables of the spec, all STRICT", async () => {
+  it("creates the thirteen tables of the spec, all STRICT", async () => {
     const { results } = await t.db.prepare("PRAGMA table_list").all<{ name: string; strict: number }>();
     const mine = results.filter((r) => !r.name.startsWith("sqlite_") && !r.name.startsWith("_cf_")).sort((a, b) => a.name.localeCompare(b.name));
-    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_signers", "proposal_revisions", "proposals", "sets", "status_events"]);
+    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_reports", "minority_signers", "proposal_revisions", "proposals", "sets", "status_events"]);
     expect(mine.filter((r) => !r.strict)).toEqual([]);
   });
 
@@ -121,10 +121,30 @@ describe("schema.sql", () => {
       await add("c".repeat(64));
       expect((await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind("c".repeat(64)).first<{ id: number }>())!.id).toBe(3);
     });
-    it("keeps one minority-report signature per person per proposal, on a proposal that exists, under a hex fingerprint", async () => {
-      const sign = (proposalId: string, print: string) => run("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, created_at) VALUES ('lpo', ?, ?, 'Pat', ?)", proposalId, print, now);
+    const declare = (proposalId: string, forId: string, print: string | null = "d".repeat(64), name: string | null = "Dee") =>
+      run("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('lpo', ?, ?, ?, ?, ?)", proposalId, forId, print, name, now);
+    it("keeps one declaration per proposal, never for itself, for a proposal that exists, a declarer named or not", async () => {
+      await proposal("A", 1);
+      await proposal("B", 2);
+      await rejects(declare("A", "Z")); // no such target
+      await rejects(declare("A", "A")); // not for itself
+      await rejects(declare("A", "B", "d".repeat(64), null)); // a fingerprint with no name
+      await rejects(declare("A", "B", null, "Dee")); // a name with no fingerprint
+      await rejects(declare("A", "B", "dee@example.org", "Dee")); // an email cannot be stored there
+      await declare("A", "B", null, null); // an import's declaration
+      await rejects(declare("A", "B")); // one declaration per proposal
+      await declare("B", "A");
+    });
+    it("keeps one minority-report signature per person on a declared report, under a hex fingerprint, with an optional note of one to 500 characters", async () => {
+      const sign = (proposalId: string, print: string, note: string | null = null) => run("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('lpo', ?, ?, 'Pat', ?, ?)", proposalId, print, note, now);
       await rejects(sign("A", "a".repeat(64))); // no such proposal
       await proposal();
+      await proposal("B", 2);
+      await rejects(sign("A", "a".repeat(64))); // A is not declared a minority report
+      await declare("A", "B");
+      await rejects(sign("A", "c".repeat(64), ""));
+      await rejects(sign("A", "c".repeat(64), "x".repeat(501)));
+      await sign("A", "c".repeat(64), "Except the second paragraph");
       await sign("A", "a".repeat(64));
       await rejects(sign("A", "a".repeat(64)));
       await sign("A", "b".repeat(64));

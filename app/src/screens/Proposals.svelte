@@ -5,7 +5,8 @@
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
   import { hashFor } from "../core/route";
-  import { navigate } from "../core/state";
+  import { navigate, snapshot } from "../core/state";
+  import { ruleFor } from "../core/minority";
   import { dropWithdrawn, isWithdrawn, restrictTo, visibleProposals, type Selection } from "../core/select";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
@@ -29,6 +30,8 @@
 
   // The accepted Proposals route owns the selection (SPEC §8); every change goes through navigate().
   let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
+  // A set that bars minority reports lists a declared one as an ordinary proposal (SPEC §5).
+  const minorityAllowed = $derived($snapshot ? ruleFor($snapshot, set).allowed : true);
 
   const linesByDoc = $derived.by(() => {
     const m = new Map<string, string[]>();
@@ -189,6 +192,7 @@
       </span>
     {/if}
     <span class="meta">
+      {#if p.minorityReport && minorityAllowed}<span class="item">Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a></span>{/if}
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
       {#if p.parentId}
