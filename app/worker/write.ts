@@ -82,7 +82,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/propose$/, keys: [...DRAFT, "parent"], maxBytes: 1_300_000, run: propose },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
-  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: rebase },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev", "scope", "expectedId"], maxBytes: 10_000, run: rebase },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
   { path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "asAmended", "expectedRev", "reconsidersEventId"], maxBytes: 50_000, run: status },
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.

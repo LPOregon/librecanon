@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../core/compute";
   import { fmtDate } from "../core/format";
   import { hashFor } from "../core/route";
@@ -32,6 +33,8 @@
   <style>{PRINT_CSS}</style>
   <h1>Reports</h1>
   <p class="meta">Live draft from the current record — not a published edition.</p>
+
+  <UpdateAll {set} scope="package" />
 
   {#if entries.length === 0}
     <div class="empty">

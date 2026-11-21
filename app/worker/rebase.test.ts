@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
-import { addMember, addSet, setDocument } from "./seedD1";
+import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
 import type { WriteDeps } from "./write";
@@ -22,7 +22,7 @@ const ALT = "alt@example.org";
 const BASE = "# Bylaws\n\nOne.\nTwo.\nThree.\n";
 const RULES = "# Rules\n\nAlpha.\nBeta.\n";
 const STATUSES = [
-  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+  { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true, in_package: true },
   { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
 ];
 
@@ -129,12 +129,39 @@ describe("POST /api/proposal/<n>/rebase", () => {
     expect(await count("proposal_revisions")).toBe(1);
   });
 
-  it("is the author's or the chair's, and nobody else's", async () => {
+  it("lets the chair update another author's proposal while refusing other members", async () => {
     await behindProposal();
     for (const who of [LEE, ALT, "stranger@example.org"]) expect((await rebase(1, {}, who)).status).toBe(403);
     expect(await count("proposal_revisions")).toBe(1);
     expect((await rebase(1, {}, CHAIR)).status).toBe(201);
     expect((await one<{ n: string }>("SELECT editor_name AS n FROM proposal_revisions WHERE rev = 2")).n).toBe("Chris Chair");
+  });
+
+  it("lets an instance admin without a set role update another author's draft", async () => {
+    await behindProposal();
+    await addMember(t.db, { fingerprint: await fingerprint("admin@example.org", KEY), name: "Admin", admin: true });
+    expect((await rebase(1, {}, "admin@example.org")).status).toBe(201);
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
+  it("reserves bulk updates for a chair or admin and checks the live package", async () => {
+    await behindProposal();
+    expect((await rebase(1, { scope: "all", expectedId: "A" }, PAT)).status).toBe(403);
+    expect(await json(await rebase(1, { scope: "package", expectedId: "B" }, CHAIR))).toEqual({ error: "stale-revision" });
+    await setState("A", "status_id", "pending");
+    expect(await json(await rebase(1, { scope: "package", expectedId: "A" }, CHAIR))).toEqual({ error: "out-of-package" });
+    expect(await count("proposal_revisions")).toBe(1);
+    expect((await rebase(1, { scope: "all", expectedId: "A" }, CHAIR)).status).toBe(201);
+  });
+
+  it.each(["status", "configuration"])("checks package %s again in the commit", async (part) => {
+    await behindProposal();
+    const racing = afterRead("FROM base_texts", async () => {
+      if (part === "status") await setState("A", "status_id", "pending");
+      else await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.statuses[0].in_package', json('false')) WHERE id = 'lpo'").run();
+    });
+    expect(await json(await rebase(1, { scope: "package", expectedId: "A" }, CHAIR, deps({ db: racing })))).toEqual({ error: "out-of-package" });
+    expect(await count("proposal_revisions")).toBe(1);
   });
 
   it("answers 404 for a proposal that is missing or in another set", async () => {
@@ -187,6 +214,24 @@ describe("rebase of an amendment", () => {
     expect(await changesOf("A.a1", 2)).toEqual([{ docId: "bylaws", baseSha: await sha(parentText), text: parentText.replace("Two.", "Zwei.") }]);
   });
 
+  it("accepts a generated amendment ID longer than its seeded parent's 40-character limit", async () => {
+    await seed();
+    const parent = "A".repeat(40);
+    const id = `${parent}.a1`;
+    await addProposal(t.db, { id: parent, number: 1, changes: { bylaws: PARENT } });
+    await addProposal(t.db, { parent, id, number: 2, changes: { bylaws: CHILD } });
+    await addProposal(t.db, { id: parent, number: 1, rev: 2, changes: { bylaws: PARENT2 } });
+    expect((await rebase(2, { scope: "all", expectedId: id }, CHAIR)).status).toBe(201);
+  });
+
+  it("refuses when adopted text puts the parent behind during a child update", async () => {
+    await stack();
+    expect((await edit(1, [await change("bylaws", PARENT2, BASE)])).status).toBe(201);
+    const racing = afterRead("FROM base_texts", () => setDocument(t.db, "lpo", "bylaws", NEW_BASE));
+    expect(await json(await rebase(2, {}, LEE, deps({ db: racing })))).toEqual({ error: "parent-behind" });
+    expect(await count("proposal_revisions")).toBe(3);
+  });
+
   it("is refused with 409 parent-closed under a withdrawn parent", async () => {
     await stack();
     await edit(1, [await change("bylaws", PARENT2, BASE)]);
@@ -203,6 +248,26 @@ describe("rebase races", () => {
     await behindProposal();
     const racing = afterRead(LAST_READ, async () => void (await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint(PAT, KEY)).run()));
     expect((await rebase(1, {}, PAT, deps({ db: racing }))).status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("refuses an admin demoted between the check and the commit", async () => {
+    await behindProposal();
+    const admin = await fingerprint(LEE, KEY);
+    await t.db.prepare("UPDATE members SET admin = 1 WHERE fingerprint = ?").bind(admin).run();
+    const racing = afterRead(LAST_READ, () => t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(admin).run());
+    expect((await rebase(1, {}, LEE, deps({ db: racing }))).status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
+  });
+
+  it("does not fall back to author permission after a chair is demoted during a bulk update", async () => {
+    await behindProposal();
+    const author = await fingerprint(PAT, KEY);
+    const setRole = (role: string) =>
+      t.db.prepare("UPDATE member_roles SET role = ? WHERE set_id = 'lpo' AND fingerprint = ?").bind(role, author).run();
+    await setRole("chair");
+    const racing = afterRead(LAST_READ, () => setRole("member"));
+    expect((await rebase(1, { scope: "all", expectedId: "A" }, PAT, deps({ db: racing }))).status).toBe(403);
     expect(await count("proposal_revisions")).toBe(1);
   });
 

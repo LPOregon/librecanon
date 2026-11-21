@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { lpo, patch, proposal, signIn } from "./helpers";
+import { lpo, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Proposal 2 recommended by a 9-3-1 count: the smallest package.
 const pack = (json: any) => {
@@ -44,6 +44,7 @@ test("the live Report and Notice show the package", async ({ page }) => {
 });
 
 test("a behind package member blocks both documents", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "member" } });
   await patch(page, (json) => { pack(json); proposal(json, "2").behind = { onto: "adopted", result: "rebased" }; });
   await page.goto("/#/lpo/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
@@ -51,6 +52,7 @@ test("a behind package member blocks both documents", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee Report" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Update all in package" })).toHaveCount(0);
 });
 
 test("Combined's Export has no Notice", async ({ page }) => {
@@ -80,4 +82,42 @@ test("phone: Reports is reachable and the page does not scroll sideways", async 
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("a chair updates the package and sees both the result and the restored report", async ({ page }) => {
+  await signIn(page);
+  const sent = await mockWrites(page);
+  await patch(page, (json) => {
+    const p = proposal(json, "2");
+    lpo(json).config.statuses.push({ id: "package-draft", label: "Package draft", applies_to: ["proposal"], in_package: true });
+    p.status = "package-draft";
+    if (sent.length === 0) p.behind = { onto: "adopted", result: "rebased" };
+  });
+  await page.goto("/#/lpo/reports");
+  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  const checkingSession = Promise.withResolvers<void>();
+  const releaseSession = Promise.withResolvers<void>();
+  await page.route("**/api/session", async (route) => {
+    checkingSession.resolve();
+    await releaseSession.promise;
+    await route.fallback();
+  }, { times: 1 });
+  await page.route("**/api/version", async (route) => {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await checkingSession.promise;
+    await route.fallback();
+  }, { times: 1 });
+  await page.getByRole("button", { name: "Update all in package" }).click();
+  await checkingSession.promise;
+  try {
+    await expect(page.getByRole("status").filter({ hasText: "Updating proposals…" })).toBeVisible();
+    expect(sent).toEqual([]);
+  } finally {
+    releaseSession.resolve();
+  }
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /#2.*Updated/ })).toBeVisible();
+  expect(sent.map(({ path, body }) => [path, body])).toEqual([
+    ["/api/proposal/5/rebase", { set: "lpo", expectedRev: 1, expectedId: "2", scope: "package" }],
+  ]);
 });

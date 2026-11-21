@@ -389,3 +389,18 @@ test.describe("Set report order", () => {
     await expect(items.nth(1).locator(".title")).toHaveText(first);
   });
 });
+
+test("an admin can update a behind proposal hidden by the list filter", async ({ page }) => {
+  await signIn(page, { admin: true, roles: {} });
+  const sent = await mockWrites(page);
+  await patchLpo(page, (set) => {
+    const p = set.proposals.find((p) => p.id === "2")!;
+    p.behind = sent.length === 0 ? { onto: "adopted", result: "rebased" } : undefined;
+  });
+  await page.goto("/#/lpo");
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("unmatched search");
+  await expect(page.getByText("No proposals match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Update all behind proposals" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: /#2.*Updated/ })).toBeVisible();
+  expect(sent.map(({ path }) => path)).toEqual(["/api/proposal/5/rebase"]);
+});

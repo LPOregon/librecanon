@@ -1,4 +1,5 @@
 <script lang="ts">
+  import UpdateAll from "./UpdateAll.svelte";
   import NewProposal from "./NewProposal.svelte";
   import ReportOrder from "./ReportOrder.svelte";
   import { conflictMap, conflictPairs, conflictsWith } from "../core/report";
@@ -235,6 +236,7 @@
       {/each}
     </select>
     <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>
+    <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
     <NewProposal {set} />
   </div>

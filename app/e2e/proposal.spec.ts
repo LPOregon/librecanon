@@ -1113,3 +1113,18 @@ test("a binding whose edits are all empty says there were no changes to the text
   await aside(page).locator(".timeline").getByRole("button", { name: /^View wording decided/ }).click();
   await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText("No changes to the text");
 });
+
+test("an instance admin without a set role can update one proposal", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { admin: true, roles: {} });
+  await patch(page, (json) => {
+    proposal(json, "2").behind = sent.length === 0 ? { onto: "adopted", result: "rebased" } : undefined;
+  });
+  await page.goto("/#/lpo/p/2");
+  await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
+  await aside(page).getByRole("button", { name: "Update to the current text" }).click();
+  await expect(page.getByText("Updated.", { exact: true })).toBeVisible();
+  expect(sent.map(({ path, body }) => [path, body])).toEqual([
+    ["/api/proposal/5/rebase", { set: "lpo", expectedRev: 1 }],
+  ]);
+});

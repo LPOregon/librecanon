@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Outcome } from "./client";
+import type { SetSnapshot, SnapProposal } from "./snapshot";
+import { updateAll } from "./updateAll";
+
+const draft = (id: string, fields: Partial<SnapProposal> = {}) => ({
+  id, title: id, number: Number(id), revision: 1, state: "open", status: "package", locked: false,
+  behind: { onto: "adopted", result: "rebased" }, ...fields,
+}) as SnapProposal;
+
+function setup(proposals: SnapProposal[]) {
+  const set = {
+    id: "lpo", config: { statuses: [{ id: "package", in_package: true }] }, proposals,
+  } as SetSnapshot;
+  const current = () => set;
+  const stop = vi.fn<() => string | undefined>(() => undefined);
+  const post = vi.fn(async (_path: string, _body: Record<string, unknown>): Promise<Outcome> =>
+    ({ ok: true, status: 201, data: {} }));
+  const save = vi.fn(async (request: () => Promise<Outcome>) => {
+    const out = await request();
+    return out.ok ? { kind: "saved" as const, data: out.data } : { kind: "refused" as const, refusal: out.refusal };
+  });
+  return { set, current, stop, post, save };
+}
+
+describe("Update all", () => {
+  it("processes a parent ahead of a child that becomes behind, retaining the captured revisions", async () => {
+    const child = draft("2", { parentId: "1", behind: undefined, revision: 4 });
+    const parent = draft("1", { revision: 3 });
+    const env = setup([child, parent]);
+    env.post.mockImplementation(async (path) => {
+      if (path.endsWith("/1/rebase")) {
+        parent.behind = undefined;
+        child.behind = { onto: "1", result: "rebased" };
+      }
+      return { ok: true, status: 201, data: {} };
+    });
+    const result = await updateAll(env.set, "all", env);
+    expect(env.post.mock.calls).toEqual([
+      ["/api/proposal/1/rebase", { set: "lpo", expectedRev: 3, expectedId: "1", scope: "all" }],
+      ["/api/proposal/2/rebase", { set: "lpo", expectedRev: 4, expectedId: "2", scope: "all" }],
+    ]);
+    expect(result.items.map((item) => item.outcome)).toEqual(["Updated", "Updated"]);
+  });
+
+  it("blocks descendants of a stale parent and continues the independent branch", async () => {
+    const env = setup([draft("2", { parentId: "1" }), draft("1"), draft("3")]);
+    env.post.mockResolvedValueOnce({ ok: false, refusal: { status: 409, error: "stale-revision" } });
+    const result = await updateAll(env.set, "all", env);
+    expect(env.post.mock.calls.map(([path]) => path)).toEqual(["/api/proposal/1/rebase", "/api/proposal/3/rebase"]);
+    expect(result.items.map(({ id, outcome }) => [id, outcome])).toEqual([["1", "Failed"], ["2", "Skipped"], ["3", "Updated"]]);
+    expect(result.items[1]?.reason).toContain("#1");
+  });
+
+  it("stops sending after the Worker rate-limits an update", async () => {
+    const env = setup([draft("1"), draft("2")]);
+    env.post.mockResolvedValueOnce({ ok: false, refusal: { status: 429, error: "rate-limited" } });
+    const result = await updateAll(env.set, "all", env);
+    expect(env.post).toHaveBeenCalledTimes(1);
+    expect(result.items.map((item) => item.outcome)).toEqual(["Failed", "Not attempted"]);
+  });
+
+  it("reports an initially behind proposal that becomes current before its turn", async () => {
+    const second = draft("2");
+    const env = setup([draft("1"), second]);
+    env.post.mockImplementationOnce(async () => {
+      second.behind = undefined;
+      return { ok: true, status: 201, data: {} };
+    });
+    const result = await updateAll(env.set, "all", env);
+    expect(env.post).toHaveBeenCalledTimes(1);
+    expect(result.items[1]).toMatchObject({ id: "2", outcome: "Skipped", reason: "It is already up to date." });
+  });
+
+  it.each(["locked", "outside the package"])("skips the child when its behind parent is %s", async (why) => {
+    const env = setup([draft("2", { parentId: "1" }), draft("1", why === "locked" ? { locked: true } : { status: "pending" })]);
+    const result = await updateAll(env.set, "package", env);
+    expect(env.post).not.toHaveBeenCalled();
+    expect(result.items.at(-1)).toMatchObject({ id: "2", outcome: "Skipped", reason: expect.stringContaining("#1") });
+    if (why === "locked") expect(result.items[0]).toMatchObject({ id: "1", outcome: "Skipped", reason: expect.stringMatching(/under consideration or decided/) });
+  });
+
+  it("cancels before POST when navigation happens during preflight", async () => {
+    const env = setup([draft("1"), draft("2")]);
+    env.save.mockImplementationOnce(async (request) => {
+      env.stop.mockReturnValue("You left this screen.");
+      return { kind: "saved", data: await request() };
+    });
+    const result = await updateAll(env.set, "all", env);
+    expect(env.post).not.toHaveBeenCalled();
+    expect(result.items.map((item) => item.outcome)).toEqual(["Not attempted", "Not attempted"]);
+  });
+
+  it.each(["preflight-failed", "saved-refresh-failed", "uncertain"] as const)("stops after %s and can start again from a refreshed snapshot", async (kind) => {
+    const env = setup([draft("1"), draft("2")]);
+    const save = vi.fn<typeof import("./client").saveWrite>(env.save).mockResolvedValueOnce(
+      kind === "preflight-failed" ? { kind, message: "Couldn't check the version." } :
+        kind === "saved-refresh-failed" ? { kind, data: {} } : { kind },
+    );
+    const result = await updateAll(env.set, "all", { ...env, save });
+    const outcome = kind === "preflight-failed" ? "Not attempted" : kind === "uncertain" ? "Unconfirmed" : "Updated";
+    expect(result.items.map((item) => item.outcome)).toEqual([outcome, "Not attempted"]);
+    expect(result.message).toBeTruthy();
+    env.set.proposals[0]!.behind = undefined;
+    await updateAll(env.set, "all", env);
+    expect(env.post.mock.calls.map(([path]) => path)).toEqual(["/api/proposal/2/rebase"]);
+  });
+});

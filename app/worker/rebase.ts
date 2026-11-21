@@ -7,7 +7,7 @@ import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
-import { MAY, bump, commit, created, guard, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { MAY, adminOrChair, bump, commit, created, guard, holds, mayDo, readVersion, SET_ID, type Ctx } from "./writeKit";
 
 const ATTEMPTS = 5;
 
@@ -57,18 +57,32 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
   const set = body["set"];
   const expectedRev = body["expectedRev"];
   if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1) return refuse(400, "bad-request");
-  if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
+  const scope = body["scope"];
+  const expectedId = body["expectedId"];
+  if (scope !== undefined && scope !== "all" && scope !== "package") return refuse(400, "bad-request");
+  if (scope === undefined ? expectedId !== undefined : typeof expectedId !== "string" || expectedId.length === 0) return refuse(400, "bad-request");
+  const canManage = member.admin || member.roles[set] === "chair";
+  if (!canManage && (scope !== undefined || !mayDo(member, set, "propose"))) return refuse(403, "forbidden");
 
+  const inPackage = (id: string): [string, unknown[]] => [
+    `EXISTS (SELECT 1 FROM sets s JOIN proposals p ON p.set_id = s.id
+      JOIN json_each(s.config_json, '$.statuses') d
+      WHERE s.id = ? AND p.id = ? AND json_extract(d.value, '$.id') = p.status_id
+      AND json_type(d.value, '$.in_package') = 'true')`,
+    [set, id],
+  ];
   const check = async (): Promise<Response | { row: Row; bases: Bases; changes: Change[] }> => {
     const row = await db
       .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
-    if (row.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
+    if (!canManage && row.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
+    if (scope !== undefined && row.id !== expectedId) return refuse(409, "stale-revision");
     if (row.state !== "open") return refuse(409, "closed");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
+    if (scope === "package" && !(await holds(db, inPackage(row.id)))) return refuse(409, "out-of-package");
     const bases = await chainBases(db, set, row.parent_id, true);
     if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
     if (bases.behind) return refuse(409, "parent-behind"); // a stack is updated parent first
@@ -86,8 +100,14 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
     if (checked instanceof Response) return checked;
     const { row, bases, changes } = checked;
     const next = row.current_rev + 1;
-    // The author's own role must still allow writing; anyone else needs to still be the chair.
-    const roles = row.proposer_fingerprint === member.fingerprint ? MAY.propose : (["chair"] as const);
+    let [permission, params] = adminOrChair(member.fingerprint, set);
+    if (scope === undefined && row.proposer_fingerprint === member.fingerprint) {
+      permission += ` OR EXISTS (SELECT 1 FROM proposals p JOIN member_roles m
+        ON m.set_id = p.set_id AND m.fingerprint = p.proposer_fingerprint
+        WHERE p.set_id = ? AND p.id = ? AND p.proposer_fingerprint = ?
+        AND m.role IN (${MAY.propose.map(() => "?").join(", ")}))`;
+      params.push(set, row.id, member.fingerprint, ...MAY.propose);
+    }
     const draft: Draft = {
       title: row.title,
       sections: JSON.parse(row.sections_json),
@@ -96,17 +116,19 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
       ...(row.condition_text !== null && { condition: row.condition_text }),
       changes,
     };
+    const packageCheck = scope === "package" ? inPackage(row.id) : null;
     const done = await commit(db, [
-      roleGuard(db, member.fingerprint, set, roles),
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),
-      ...baseGuards(db, set, changes, bases),
+      guard(db, permission, ...params),
+      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, Number(numberText), row.current_rev),
+      ...(packageCheck ? [guard(db, packageCheck[0], ...packageCheck[1])] : []),
+      ...baseGuards(db, set, changes, bases, true),
       revisionRow(db, set, row.id, next, "rebase", ctx, draft, { origin: row.origin_text, report: row.report_number }),
       db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next, now, set, row.id),
       bump(db, now),
       readVersion(db),
     ]);
     if (done.conflict) {
-      if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
+      if (!(await holds(db, [permission, params]))) return refuse(403, "forbidden");
       continue; // what it relied on moved: the check now refuses with the reason, or rebases onto the newer text
     }
     return created({ id: row.id, number: Number(numberText), revision: next, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] });

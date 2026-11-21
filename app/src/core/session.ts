@@ -9,11 +9,26 @@ export const session = atom<Session | null>(null);
 export const notOnList = atom<boolean>(false);
 
 let requestId = 0;
-export async function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
+let pendingSession: Promise<void> | undefined;
+
+export function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
+  const pending = readSession(fetchImpl);
+  pendingSession = pending;
+  return pending.finally(() => {
+    if (pendingSession === pending) pendingSession = undefined;
+  });
+}
+
+/** An action in flight waits for any focus-triggered session check before rechecking its permissions. */
+export async function settleSession(): Promise<void> {
+  while (pendingSession) await pendingSession;
+}
+
+async function readSession(fetchImpl: typeof fetch): Promise<void> {
   const current = ++requestId;
   session.set(null);
   try {
-    const response = await fetchImpl("/api/session", { cache: "no-store" });
+    const response = await fetchImpl("/api/session", { cache: "no-store", signal: AbortSignal.timeout(30_000) });
     // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
     const refused = !response.ok && response.status === 403 && ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error === "not-on-list";
     if (current === requestId) notOnList.set(refused);

@@ -96,6 +96,7 @@ export type Bases = {
   adopted: Set<string>;
   chain: Array<{ id: string; rev: number; state: string }>;
   fromAdopted: Map<string, string>;
+  ancestorBases: Map<string, string>;
   /** Some ancestor was written on a base that has since moved: it is behind itself (SPEC §5). */
   behind: boolean;
   /** Each document's text as an amendment now has to be written on it; read only when asked for (`withText`). */
@@ -131,7 +132,7 @@ export async function chainBases(db: D1, set: string, parentId: string | null, w
       if (withText) text.set(c.docId, c.text);
     }
   }
-  return { expected, adopted: new Set(docs.map((d) => d.id)), chain, fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))), behind, text };
+  return { expected, adopted: new Set(docs.map((d) => d.id)), chain, fromAdopted: new Map([...fromAdopted].filter(([doc]) => !covered.has(doc))), ancestorBases: new Map([...fromAdopted].filter(([doc]) => covered.has(doc))), behind, text };
 }
 
 /** The refusal for a draft that is not written on the current base, or null. */
@@ -143,10 +144,15 @@ function baseRefusal(changes: Change[], bases: Bases): Response | null {
 }
 
 /** Guards for what the base check relied on: each ancestor still at the revision seen, each adopted document still at its hash. */
-export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases): D1Statement[] {
+export function baseGuards(db: D1, set: string, changes: Change[], bases: Bases, requireCurrentAncestors = false): D1Statement[] {
+  const adopted = new Map(requireCurrentAncestors ? bases.ancestorBases : undefined);
+  for (const { docId } of changes) {
+    const sha = bases.fromAdopted.get(docId);
+    if (sha !== undefined) adopted.set(docId, sha);
+  }
   return [
     ...bases.chain.map((a) => guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, a.id, a.rev)),
-    ...changes.flatMap((c) => (bases.fromAdopted.has(c.docId) ? [guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, c.docId, bases.fromAdopted.get(c.docId))] : [])),
+    ...Array.from(adopted, ([doc, sha]) => guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, doc, sha)),
   ];
 }
 

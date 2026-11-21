@@ -367,7 +367,7 @@
       }
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
       const stale = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
-      if (stale) throw new Error(`#${stale.id} is behind: update it first (its author or the chair can), then ${proposal ? "edit" : "amend"}.`);
+      if (stale) throw new Error(`#${stale.id} is behind: update it first (its author, the chair or an instance admin can), then ${proposal ? "edit" : "amend"}.`);
       if (written.length === 0) throw new Error("Write at least one section, such as the rationale.");
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";

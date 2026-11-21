@@ -6,4 +6,4 @@ A bylaws and platform amendment workbench for committees: proposals, revisions, 
 
 The original author rejects the legitimacy of copyright as a property right. Their original contributions are dedicated to the public domain to the fullest extent permitted by law. While acknowledgments are appreciated, anyone may copy, modify, distribute, or commercially exploit them without attribution, permission, or compensation. See [Why Intellectual Property Is Wrong](https://c4sif.org/wrongaboutip/).
 
-The code is released under The Unlicense (`LICENSE`). Data belongs to its organizations.
+The code is released under The Unlicense. Data belongs to its organizations.

@@ -566,7 +566,7 @@ These rebased views are hypothetical. Formal-consideration and decision views in
 recorded `bound_rev` wording (§5); a newer base never silently replaces it. A locked item may show
 what would change, but Update cannot write that change without the committee-authorized path.
 
-**Update** (`POST /api/proposal/<number>/rebase`, by the author or the chair when `lock_state === 'draft'`) commits
+**Update** (`POST /api/proposal/<number>/rebase`, by the author, chair, or an instance admin when `lock_state === 'draft'`) commits
 our own three-way rebase (`rebase()` in `core/merge`) as a new `proposal_revisions` entry
 (`reason: 'rebase'`) with each document's current `baseSha` in one atomic D1 transaction, checked
 against `expectedRev` (`409` on mismatch). Git's own conflict rule for adjacent lines never applies;
@@ -576,8 +576,11 @@ the only conflicts are the ones our merge reports.
   is updated only after its parent is current (Update on a child whose parent is behind is refused;
   Update all handles the stack). The child's rebase revision records the SHA of its parent's current
   revision.
-- **Update all** (a package, or everything behind; not built, #41) is the chair's: it updates unlocked behind items in parent-first
-  order. Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
+- **Update all** is available to the chair and instance admins. Reports updates the package and
+  Proposals updates all behind items in the set. Both update unlocked items in parent-first order
+  and show the outcome of each attempted or skipped update. Bulk requests name their scope and
+  expected proposal ID and revision. The Worker checks package membership in the update transaction.
+  Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
   releases a lock.
 - **Saving to an unlocked proposal that is behind** writes the edited text directly on the current base SHA in one atomic edit revision (§9).
 - **Carry-forward** (§17, §19) is this rebase onto the new cycle's adopted `documents`.
@@ -1180,8 +1183,8 @@ committee has approved so far, as one downloaded zip that a member can keep (§1
 record). Unlike an edition it is not published and not frozen in D1.
 
 **Committed text only.** Notice and Report (both in Reports) are the published record, so they refuse a package
-containing a proposal that is behind (rebased only in memory) and link each such proposal to its page, where Update works (§5; the chair's
-Update all is #41). The Combined view, Present mode and the Markdown / plain-text copies may use
+containing a proposal that is behind (rebased only in memory) and link each such proposal to its page, where Update works (§5). The chair and instance admins can use **Update all in package** from
+Reports. The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
 Set picker at `#/` once there is more than one set. With no sets, an admin sees "No body of rules yet" and a link to `#/admin`; anyone else sees a plain empty state.

@@ -277,9 +277,14 @@
   // The chair's gold button is the decision while the committee has the proposal under consideration; otherwise Comment, as for a member (DESIGN §8).
   const chairDecides = $derived(!!p && isChair && p.state === "open" && p.locked && !decided && proposing && eligibleDecided.length > 0);
   const actions = $derived.by((): Action[] => {
-    if (!inCommittee || !p) return [];
+    if (!p) return [];
     const proposal = p;
     const open = proposal.state === "open";
+    // A child cannot be updated while its parent is behind (SPEC §5).
+    const update: Action | undefined = (isAuthor || isChair || $session?.admin) && open && !proposal.locked && proposal.behind?.result === "rebased" && !parentBehind
+      ? { label: "Update to the current text", zone: 2, run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) }
+      : undefined;
+    if (!inCommittee) return update ? [update] : [];
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
     const signFirst = proposing && open && minority !== null && !redacted && mySignature === undefined && !chairDecides;
     const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides && !signFirst, run: focusComment }];
@@ -295,10 +300,7 @@
     if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
     if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
-    // A child cannot be updated while its parent is behind: the parent comes first (SPEC §5).
-    if ((isAuthor || isChair) && open && !proposal.locked && proposal.behind?.result === "rebased" && !parentBehind) {
-      list.push({ label: "Update to the current text", zone: 2, run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) });
-    }
+    if (update) list.push(update);
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
       list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => void act(`Folded into #${proposal.parentId}.`, () => send(`/api/proposal/${proposal.number}/fold`, { set: set.id, expectedRev: proposal.revision })) });
     }
@@ -696,7 +698,7 @@
         <section class="zone" aria-label="Take part and read">
           <div class="actions">
             <a class="btn" href={readIn.href}>{readIn.label}</a>
-            {#if inCommittee}
+            {#if inCommittee || $session?.admin}
               {#each actions.filter((a) => a.zone === 2) as a (a.label)}
                 <button type="button" class="btn" class:is-primary={a.primary && pagePrimary} class:is-danger={a.danger} disabled={busy || blocked} onclick={a.run}>
                   {a.label}
@@ -764,7 +766,7 @@
       </aside>
     </div>
     <div class="tray action-bar">
-      {#if inCommittee}
+      {#if inCommittee || primary}
         {#if primary}
           <button type="button" class="btn" class:is-primary={pagePrimary} bind:this={primaryBtn} disabled={busy || blocked} onclick={primary.run}>{primary.label}</button>
         {/if}
