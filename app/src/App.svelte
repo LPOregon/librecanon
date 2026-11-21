@@ -5,6 +5,7 @@
   import Icon from "./Icon.svelte";
   import Popover from "./Popover.svelte";
   import Seg from "./Seg.svelte";
+  import { roleWords } from "./core/members";
   import Combine from "./screens/Combine.svelte";
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
@@ -15,7 +16,7 @@
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
   import { DRAFT_PREFIX } from "./core/edit/draft";
-  import { ensureWorkerSession, forgetLegacyTokens, loadSession, notOnList, pendingResume, session, signOut, takeReturn } from "./core/session";
+  import { ensureWorkerSession, loadSession, notOnList, pendingResume, session, signOut, takeReturn } from "./core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
@@ -73,6 +74,8 @@
     try { drafts = Object.keys(localStorage).some((k) => k.startsWith(DRAFT_PREFIX)); } catch { /* none to lose */ }
     if (!drafts || confirm("Signing out discards your unsaved wording.")) signOut();
   }
+  // The signed-in person's role in the active set, in plain words; null on the picker, where no set is active.
+  const myRole = $derived(set && $session ? roleWords($session.roles[set.id]) : null);
   const initials = $derived(
     (storedName ?? "")
       .split(/\s+/)
@@ -94,7 +97,6 @@
   }
 
   onMount(() => {
-    forgetLegacyTokens();
     void init().then(() => {
       void loadSession();
       // An Access sign-in trip may drop the fragment: restore where it left off.
@@ -112,6 +114,17 @@
   });
 </script>
 
+{#snippet who()}
+  <span class="meta">{storedName}{#if $session?.admin}{" · Administrator"}{/if}</span>
+  {#if set}
+    {#if myRole}
+      <span class="meta">{myRole.label} in {set.config.name}.</span>
+      <span class="meta">{myRole.permits}</span>
+    {:else}
+      <span class="meta">No role in {set.config.name}.</span>
+    {/if}
+  {/if}
+{/snippet}
 <svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
   <header class="app-bar">
@@ -154,7 +167,7 @@
           {initials}
         </button>
         <Popover id="person-menu">
-          <span class="meta">{storedName}</span>
+          {@render who()}
           <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
           <button type="button" onclick={leave}>Sign out</button>
         </Popover>
@@ -166,6 +179,7 @@
       <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
       <button type="button" class="btn is-plain" class:theme-end={!set} popovertarget="theme-menu">Theme</button>
       <Popover id="theme-menu">
+        {#if storedName}{@render who()}{/if}
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
         {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}
       </Popover>

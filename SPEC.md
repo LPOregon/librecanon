@@ -1025,13 +1025,13 @@ may remember a selection in memory for the same ruleset only.
    Cloudflare Access (including on `public` or `redacted` instances where `/` is open), it navigates
    top-level to Access-gated `GET /api/login` (`303` back to `/`, restoring the route hash) rather
    than reloading ungated `/`. Write surfaces carry the §10 permanent-record notice inline.
-   Decided 2026-11-19 (#21; the banner and **Sign out** are built, the person menu's name and role line are not): a person who passes Access but is not in the tables (`403 not-on-list`)
+   Decided 2026-11-19 (#21; built, except the sandbox logout check below): a person who passes Access but is not in the tables (`403 not-on-list`)
    sees a standing banner saying the address is not on the committee's list, with **Sign out**
    (also on a private instance, where the same refusal denies the snapshot, so no "couldn't read the record" screen replaces it);
    Sign in is never a control that does nothing, and the address is never stored or shown. The
    person menu shows the roster name, the role in the active set with one line on what it permits
    (plain labels, not the role tokens; the admin flag is named separately, and on the set picker,
-   where no set is active, only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
+   where no set is active (the set picker, an unknown route), only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
    unsaved wording exists, removes the browser's
    unsaved wording (`librecanon/draft/*`) and the stored return route, then navigates top-level to
    Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Not yet

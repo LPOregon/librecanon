@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
   import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
-  import { ROLE_WORDS, ROLES } from "../core/members";
+  import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
   import Sheet from "../Sheet.svelte";
   import { ensureWorkerSession, session } from "../core/session";
   import { recoveryFocus } from "../recoveryFocus";
@@ -123,7 +123,7 @@
   let role = $state<(typeof ROLES)[number]>("member");
   let makeAdmin = $state(false);
   const roles = $derived(isAdmin ? (["chair", "member", "alternate", "nonvoting"] as const) : (["member", "alternate", "nonvoting"] as const));
-  const words = (r: string | null) => (r !== null && r in ROLE_WORDS ? ROLE_WORDS[r as keyof typeof ROLE_WORDS] : null);
+  const words = roleWords;
 
   let roster = $state<Person[] | null>(null);
   let rosterNote = $state<string | null>(null);

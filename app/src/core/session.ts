@@ -96,20 +96,6 @@ export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (
   go("/api/login");
 }
 
-/** The keys the retired token sign-in left in a browser. Drafts (`librecanon/draft/*`) are the person's own words and stay. */
-const isLegacyToken = (key: string): boolean => key.startsWith("librecanon/access/") || key === "librecanon/token" || key === "librecanon/admin-token";
-
-/** Forget any remembered personal token (SPEC §20: no browser holds a credential beyond its Access session). */
-export function forgetLegacyTokens(store: Pick<Storage, "length" | "key" | "removeItem"> | undefined = typeof localStorage === "undefined" ? undefined : localStorage): void {
-  try {
-    if (!store) return;
-    const keys = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k): k is string => k !== null && isLegacyToken(k));
-    for (const k of keys) store.removeItem(k);
-  } catch {
-    /* storage may be blocked; there is then nothing to forget */
-  }
-}
-
 /**
  * Leave: remove the browser's unsent wording and the stored return route (a shared-device privacy measure, SPEC §20), then go top-level to
  * Access's logout, a navigation so the CSP is unchanged. Each step is on its own: blocked storage (Safari private mode throws) never stops the sign-out.

@@ -17,6 +17,9 @@ export const ROLE_WORDS: Record<(typeof ROLES)[number], { label: string; permits
   nonvoting: { label: "Non-voting", permits: "Reads and comments." },
 };
 
+/** The words for a role token, or null for none or an unknown one. */
+export const roleWords = (r: string | null | undefined) => (r != null && r in ROLE_WORDS ? ROLE_WORDS[r as keyof typeof ROLE_WORDS] : null);
+
 /** HMAC-SHA-256 of the lower-cased email under the Worker's key, as 64 hex characters. */
 export async function fingerprint(email: string, key: string): Promise<string> {
   const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);

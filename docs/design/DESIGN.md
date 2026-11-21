@@ -242,8 +242,8 @@ phone (< 48rem)
 - Planned contextual help (#14): a quiet “?” button named “Help” opens the current task’s
   guide inside the app. Combined and Reports include the publishing guide.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
-  popover with name, role, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
-  and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8); when signed out, a quiet
+  popover with the name (and “Administrator” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
+  and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet
   theme control sits beside “Sign in”.
 - **Document title**: `document.title` updates with the route and set (`“#4.1 Heightened… · LPO — LibreCanon”`,
   `“Bylaws · LPO — LibreCanon”`), keeping hash routing unchanged.
