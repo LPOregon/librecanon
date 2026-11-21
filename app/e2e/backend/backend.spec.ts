@@ -69,7 +69,7 @@ test("changing the committee's list says plainly when the instance has no Access
   await page.getByLabel("Email").fill(MEMBER_EMAIL);
   await page.getByLabel("Name", { exact: true }).fill("E2E Member");
   await page.getByRole("button", { name: "Add person" }).click();
-  await expect(page.getByRole("alert")).toContainText("not set up on this instance");
+  await expect(page.getByRole("alert")).toContainText("CF_ACCESS_TOKEN");
   // Nothing was written: the person is still not on the list.
   const session = await page.request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(page.request, MEMBER_EMAIL) } });
   expect(session.status()).toBe(403);
@@ -88,7 +88,7 @@ test("an admin edits the committee settings in the form: the Worker validates an
   await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByText(/quorum\.basis is required/)).toBeVisible();
-  await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("");
+  await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule", { exact: true }).fill("");
   await page.getByLabel("Convention name").fill("");
   await page.getByLabel("Convention date").fill("");
   await page.getByRole("button", { name: "Save committee settings" }).click();

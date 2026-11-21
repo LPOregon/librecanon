@@ -420,8 +420,55 @@ describe("set-role and set-admin", () => {
     expect(await rolesOf(PAT)).toEqual({ mini: "chair" });
   });
 
-  it("refuses a person with no role in that set (404)", async () => {
-    expect((await act({ action: "set-role", email: PAT, set: "other", role: "member" })).status).toBe(404);
+  it("refuses a set that does not exist, and a person who is not on the roster (404)", async () => {
+    expect((await act({ action: "set-role", email: PAT, set: "nowhere", role: "member" })).status).toBe(404);
+    expect((await act({ action: "set-role", email: NEW, set: "mini", role: "member" })).status).toBe(404);
+  });
+
+  describe("a first role in a set, for someone already on the roster (#36)", () => {
+    it("lets an admin give any role, chair included, in any set, with no policy call", async () => {
+      for (const [role, set] of [["member", "other"], ["chair", "mini"]] as const) {
+        expect((await act({ action: "set-role", email: ROOT, set, role })).status).toBe(201);
+        expect((await rolesOf(ROOT))[set]).toBe(role);
+      }
+      expect(access.log).toEqual([]);
+    });
+
+    it("is the admin's alone: a chair gets the same 404 as for a stranger, so ids cannot be probed, and nothing is written", async () => {
+      const before = await dump();
+      const id = (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).first<{ id: number }>())!.id;
+      for (const body of [{ id }, { email: OTHER_CHAIR }, { email: ROOT }, { id: 99999 }, { email: NEW }]) {
+        expect([(await act({ action: "set-role", set: "mini", role: "member", ...body }, CHAIR)).status, "mini"]).toEqual([404, "mini"]);
+      }
+      expect((await act({ action: "set-role", email: ROOT, set: "mini", role: "chair" }, CHAIR)).status).toBe(403);
+      expect((await act({ action: "set-role", email: ROOT, set: "other", role: "member" }, CHAIR)).status).toBe(403);
+      expect((await act({ action: "set-role", email: ROOT, set: "mini", role: "member" }, PAT)).status).toBe(403);
+      expect(await dump()).toEqual(before);
+    });
+
+    it("is a conflict (409) when the person gained a role in that set after the checks, and keeps that role", async () => {
+      const gain = () => t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'chair')").bind(PAT_FP).run();
+      const res = await act({ action: "set-role", email: PAT, set: "other", role: "member" }, ROOT, withAccess({ db: afterBatch(t.db, 2, gain) }));
+      expect(res.status).toBe(409);
+      expect((await rolesOf(PAT))["other"]).toBe("chair");
+    });
+
+    it("is a conflict (409) when the person was removed and added back (a new id) after the checks", async () => {
+      const id = (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).first<{ id: number }>())!.id;
+      const reuse = async () => {
+        await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).run();
+        await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fp(OTHER_CHAIR)).run();
+        await addMember(t.db, { fingerprint: await fp(OTHER_CHAIR), name: "Olive Again" });
+      };
+      expect((await act({ action: "set-role", id, set: "mini", role: "member" }, ROOT, withAccess({ db: afterBatch(t.db, 2, reuse) }))).status).toBe(409);
+      expect(await rolesOf(OTHER_CHAIR)).toEqual({});
+    });
+
+    it("an admin demoted after the checks cannot give a role (403)", async () => {
+      const raced = afterBatch(t.db, 2, async () => void (await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fp(ROOT)).run()));
+      expect((await act({ action: "set-role", email: PAT, set: "other", role: "member" }, ROOT, withAccess({ db: raced }))).status).toBe(403);
+      expect((await rolesOf(PAT))["other"]).toBeUndefined();
+    });
   });
 
   it("is a conflict (409) when the role changed after the checks", async () => {

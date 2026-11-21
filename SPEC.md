@@ -996,7 +996,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   The restored `data_version` is the larger of this database's and the archive's, plus one: it keys the edge
   cache, so it only ever moves forward, and a restored snapshot equals the exported one except for its `revision`. The
   settings in it must pass the settings endpoint's rules (§15), and an archive that **opens** the instance (its `visibility`
-  more open than the current one) needs `confirmOpen: true` in the body, else `409 confirm-required`, as the settings endpoint does.
+  more open than the current one) needs `confirmOpen: true` in the body, else `409 confirm-required`, as the settings endpoint does. The Admin form reads the chosen file's `instanceSettings.visibility` and asks for the confirmation only then, naming both ("This backup makes the record public (anyone can read it, names included); it is private now."; `redacted`: names hidden); Restore stays off until it is ticked.
 - **A restore does not touch the Cloudflare Access policy** (§10). The archive holds fingerprints, not
   emails, so it cannot rebuild the policy: a restored member whose address is not in the policy cannot sign in until the
   chair re-adds it, and "Check sign-in list" (§10) after a restore removes policy addresses the restored roster lacks. An archive is
@@ -1498,7 +1498,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     another chair are the **admin's**. `add` always makes sure the address is on the policy, so repeating an add is how an address
     is put back; a person already on the list gains a role in another set (their name is kept, whatever name is sent), the same
     role again changes nothing in the tables (`201`, no `dataVersion`), and a different role in the same set is `409 exists`
-    (use `set-role`). Afterwards the add checks that a simultaneous change to the policy did not overwrite the address. `remove` takes the role from one set; a person left with no role
+    (use `set-role`). Afterwards the add checks that a simultaneous change to the policy did not overwrite the address. `set-role` on a person already on the roster who has **no role in that set** inserts their first one (D1 only, no policy call, since their address is already on the sign-in list; `404` only for a person not on the roster or a set that is not there) and only an admin may do it, any role in any set (a chair gets the same `404` as for a stranger, so roster ids cannot be probed). The transaction asserts they still hold none, else `409`. The admin's roster shows such a row with a **Give a role** control. `remove` takes the role from one set; a person left with no role
     and no admin flag leaves the tables and the policy. Refused: removing the caller (`409 self`, which with "the caller is an
     admin" also means the instance always keeps one), and an admin removing their own admin flag; `set-admin false` on an admin with no role is `409 no-roles` (remove
     them instead), and `set-admin` to the value already held writes nothing. `tidy` on tables with no member or no admin is
@@ -2001,7 +2001,7 @@ reason and keeps the previous state. An admin's change never touches secrets or 
   `POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?}` is admin-only (a chair is refused
   before the body is read) and one transaction: the stored three fields must equal `expected`, exactly as the form read them, and
   the stored `config_json` must be unchanged at commit, else `409`; the merged config goes through the shared validator (`400 invalid-config`
-  with the problems); any other field is `400 bad-request`. A `null` clears an optional field (`convention`, `committee_rules`; the form sends it for `convention` when both its fields are blank, and for `committee_rules` when both rules are wholly blank; one blank rule is left out of the object), and the validator then judges what is left, so the cycle cannot be cleared. The response is `{ ok, config, dataVersion }`. A config-only `import-set`
+  with the problems; the form marks the field each names (`aria-invalid`, the reason in the field's description, focus on the first: `core/fieldProblems.ts`, DESIGN §7)); any other field is `400 bad-request`. A `null` clears an optional field (`convention`, `committee_rules`; the form sends it for `convention` when both its fields are blank, and for `committee_rules` when both rules are wholly blank; one blank rule is left out of the object), and the validator then judges what is left, so the cycle cannot be cleared. The response is `{ ok, config, dataVersion }`. A config-only `import-set`
   (`files: {}` for a set that exists) is built the same way: it must list the same document ids and file names, takes each text from
   the stored document, and writes no new base text.
 - **Committee settings form (decided 2026-11-19; built in #24).** The cycle, the convention

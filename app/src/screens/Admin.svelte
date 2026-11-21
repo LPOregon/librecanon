@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
   import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
   import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
@@ -54,13 +55,26 @@
   let notice = $state<string | null>(null);
   let problems = $state<string[]>([]);
   let area = $state("");
+  // The field a refusal is about (DESIGN §7): its id -> the reason, shown beside it; the first one takes focus.
+  let fieldErr = $state<FieldErrors>({});
+  const fa = (id: string) => ({ id, "aria-invalid": fieldErr[id] ? true : undefined, "aria-describedby": fieldErr[id] ? `${id}-error` : undefined });
+  /** Typing in a marked field takes its mark off: the reason was about what was there. */
+  const unmark = (e: Event) => {
+    const id = (e.target as HTMLElement).id;
+    if (id in fieldErr) fieldErr = Object.fromEntries(Object.entries(fieldErr).filter(([k]) => k !== id));
+  };
+  // What the instance does not have yet, said to the person who can fix it (SPEC §15): an admin is told what is missing, a chair who to ask.
+  const ACCESS_ADMIN = "Adding or removing someone needs the sign-in list's Access settings, and this instance does not have them. Set the Worker's CF_ACCOUNT_ID and CF_ACCESS_POLICY_ID variables and its CF_ACCESS_TOKEN secret (SPEC §15). Changing the role of someone already on the list still works, and so does giving them a first role.";
+  const ACCESS_CHAIR = "Adding or removing someone is not set up on this instance: its Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
+  const refusedWords = (r: Parameters<typeof refusalText>[0]) => (r.error === "access-not-configured" ? (isAdmin ? ACCESS_ADMIN : ACCESS_CHAIR) : refusalText(r));
 
   /**
    * Every action goes through `saveWrite` (stale-tab guard, one POST, one snapshot read). A refusal says why and lists what the Worker
    * listed; an answer that cannot be known is never repeated for the person. Returns the Worker's answer when it accepted the request.
    */
-  const run = async (where: string, label: string, request: () => Promise<Outcome>): Promise<Record<string, unknown> | null> => {
+  const run = async (where: string, label: string, request: () => Promise<Outcome>, fields?: (problems: string[]) => FieldErrors): Promise<Record<string, unknown> | null> => {
     area = where;
+    fieldErr = {};
     error = null;
     notice = null;
     problems = [];
@@ -72,8 +86,12 @@
           error = out.message;
           return null;
         case "refused":
-          error = refusalText(out.refusal);
+          error = refusedWords(out.refusal);
           problems = out.refusal.problems ?? [];
+          if (fields) {
+            fieldErr = fields(problems);
+            if (Object.keys(fieldErr).length) void tick().then(() => document.querySelector<HTMLElement>('main.admin [aria-invalid="true"]:not([readonly])')?.focus());
+          }
           if (out.refusal.error === "signed-out") session.set(null);
           return null;
         case "uncertain":
@@ -185,7 +203,7 @@
   };
   const saveEdit = async (p: Person) => {
     const kind = editing?.kind;
-    const data = kind === "role" ? await people("set-role", { id: p.id, set: setId, role: draft }, "Role changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
+    const data = kind === "role" ? await people("set-role", { id: p.id, set: setId, role: draft }, p.role === null ? "Role given." : "Role changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
     if (data) editing = null;
     // A name is instance-wide: the Worker refuses a chair who renames someone who also sits in another committee, which the roster cannot show.
     else if (kind === "name" && error === refusalText({ status: 403, error: "forbidden" })) error = "Only an admin can rename someone who also sits on another committee.";
@@ -236,7 +254,7 @@
     try {
       const out = await send("/api/members", { action: "unmatched", set: setId });
       if (!out.ok) {
-        error = refusalText(out.refusal);
+        error = refusedWords(out.refusal);
         if (out.refusal.error === "signed-out") session.set(null);
         return;
       }
@@ -334,6 +352,7 @@
         convention: blankConv ? null : { name: convName.trim(), date: convDate.trim() },
         committee_rules: Object.keys(rules).length ? rules : null,
       }),
+      (list) => committeeFieldErrors(list, { convName, convDate }),
     );
     committeeConflict = !data && error === refusalText({ status: 409, error: "conflict" });
   };
@@ -369,6 +388,7 @@
   };
   /** Each form follows the record only after its own save or recovery, so a save in one never throws away typing in the other. A restore replaces both. */
   function refill(where: string) {
+    fieldErr = {}; // the marks were about what was typed before the form followed the record
     if (where === "settings" || where === "backup") fillSettings();
     if (where === "committee" || where === "backup") fillCommitteeForm();
   }
@@ -388,6 +408,7 @@
         branding: clean({ title: brandTitle, accent: brandAccent, logo: brandLogo }),
         minorityReport: { allowed: minAllowed, minSigners: Number(minSigners) || 1, ...(minBasis.trim() && { basis: minBasis.trim() }) },
       }),
+      settingsFieldErrors,
     );
 
   // A set and its documents (SPEC §15): the set's config.yml and each document it lists, as the files themselves.
@@ -444,6 +465,27 @@
   let restoreFile = $state<File | null>(null);
   let restoreSure = $state(false);
   let restoreOpen = $state(false);
+  // The backup's own visibility, read when the file is chosen: the confirmation to open the record is asked only when it would open it.
+  let archiveVisibility = $state<string | null>(null);
+  let parsing = $state(false);
+  let backupInput: HTMLInputElement | undefined = $state();
+  const chooseBackup = async (file: File | null) => {
+    restoreFile = file;
+    restoreOpen = false;
+    restoreSure = false;
+    archiveVisibility = null;
+    if (!file) return;
+    parsing = true;
+    try {
+      const v = (JSON.parse(await file.text()) as { instanceSettings?: { visibility?: unknown } } | null)?.instanceSettings?.visibility;
+      if (restoreFile === file && typeof v === "string") archiveVisibility = v;
+    } catch {
+      // Not a backup: the Restore button says so when it is pressed.
+    } finally {
+      if (restoreFile === file) parsing = false;
+    }
+  };
+  const opensRecord = $derived(archiveVisibility !== null && rank(archiveVisibility) > rank(snap?.visibility ?? "public"));
   const restore = async () => {
     let archive: Record<string, unknown>;
     try {
@@ -456,11 +498,13 @@
     }
     // The confirmation is the admin's tick, never a key the file itself carries.
     const { confirmOpen: _fromFile, ...body } = archive;
-    const data = await run("backup", "Restored.", () => send("/api/admin/restore", { ...body, ...(restoreOpen && { confirmOpen: true }) }));
+    const data = await run("backup", "Restored.", () => send("/api/admin/restore", { ...body, ...(opensRecord && restoreOpen && { confirmOpen: true }) }));
     if (data) {
       restoreFile = null;
       restoreSure = false;
       restoreOpen = false;
+      archiveVisibility = null;
+      if (backupInput) backupInput.value = ""; // choosing the same file again must fire a change
     }
   };
 
@@ -470,6 +514,7 @@
   const dupes = $derived(config ? duplicateCycleSlugs([config.cycle]) : []);
 </script>
 
+{#snippet why(id: string)}{#if fieldErr[id]}<!-- Out of the label's name (aria-hidden), heard as the field's description when it takes focus. --><span class="error" aria-hidden="true" id={`${id}-error`}>{fieldErr[id]}</span>{/if}{/snippet}
 {#snippet report(where: string)}
   {#if area === where && error}<p role="alert">{error}</p>{/if}
   {#if area === where && notice}<p role="status">{notice}</p>{/if}
@@ -533,7 +578,7 @@
                     <button class="btn" disabled={busy || blocked || (editing.kind === "name" && !draft.trim())} onclick={() => void saveEdit(p)}>Save</button>
                     <button class="btn is-plain" disabled={busy} onclick={() => (editing = null)}>Cancel</button>
                   {:else if mayAct(p)}
-                    {#if p.role !== null}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Change role of ${p.name}`} onclick={() => edit(p, "role")}>Change role</button>{/if}
+                    <button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`} onclick={() => edit(p, "role")}>{p.role === null ? "Give a role" : "Change role"}</button>
                     {#if unmatched?.has(p.id) && p.role !== null}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Add the address of ${p.name} again`} onclick={() => addAgain(p)}>Add address again</button>{/if}
                     <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>Rename</button>
                     {#if isAdmin}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`} onclick={() => void setAdmin(p, !p.admin)}>{p.admin ? "Remove admin" : "Make admin"}</button>{/if}
@@ -576,16 +621,16 @@
     <section>
       <h3>Committee settings</h3>
       <p class="help">{#if isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it does not set the rule.{:else}Only an admin can change these.{/if}</p>
-      <div class="fields">
-        <label class="field">Cycle <input class="input" value={cycle} readonly={!isAdmin} oninput={(e) => (cycle = e.currentTarget.value)} /></label>
-        <label class="field">Convention name <input class="input" value={convName} readonly={!isAdmin} oninput={(e) => (convName = e.currentTarget.value)} /></label>
-        <label class="field">Convention date <input class="input" type="date" value={convDate} readonly={!isAdmin} oninput={(e) => (convDate = e.currentTarget.value)} /></label>
+      <div class="fields" oninput={unmark} onchange={unmark}>
+        <label class="field">Cycle <input class="input" {...fa("committee-cycle")} value={cycle} readonly={!isAdmin} oninput={(e) => (cycle = e.currentTarget.value)} />{@render why("committee-cycle")}</label>
+        <label class="field">Convention name <input class="input" {...fa("committee-conv-name")} value={convName} readonly={!isAdmin} oninput={(e) => (convName = e.currentTarget.value)} />{@render why("committee-conv-name")}</label>
+        <label class="field">Convention date <input class="input" {...fa("committee-conv-date")} type="date" value={convDate} readonly={!isAdmin} oninput={(e) => (convDate = e.currentTarget.value)} />{@render why("committee-conv-date")}</label>
         {#each RULES as { key, title } (key)}
           <fieldset class="rule">
             <legend>{title}</legend>
-            <label class="field">Rule <input class="input" value={ruleForm[key].label} readonly={!isAdmin} oninput={(e) => (ruleForm[key].label = e.currentTarget.value)} /></label>
-            <label class="field">Detail <input class="input" value={ruleForm[key].detail} readonly={!isAdmin} oninput={(e) => (ruleForm[key].detail = e.currentTarget.value)} /></label>
-            <label class="field">Basis (the bylaws or authority it comes from) <input class="input" value={ruleForm[key].basis} readonly={!isAdmin} oninput={(e) => (ruleForm[key].basis = e.currentTarget.value)} /></label>
+            <label class="field">Rule <input class="input" {...fa(`rule-${key}-label`)} value={ruleForm[key].label} readonly={!isAdmin} oninput={(e) => (ruleForm[key].label = e.currentTarget.value)} />{@render why(`rule-${key}-label`)}</label>
+            <label class="field">Detail <input class="input" {...fa(`rule-${key}-detail`)} value={ruleForm[key].detail} readonly={!isAdmin} oninput={(e) => (ruleForm[key].detail = e.currentTarget.value)} />{@render why(`rule-${key}-detail`)}</label>
+            <label class="field">Basis (the bylaws or authority it comes from) <input class="input" {...fa(`rule-${key}-basis`)} value={ruleForm[key].basis} readonly={!isAdmin} oninput={(e) => (ruleForm[key].basis = e.currentTarget.value)} />{@render why(`rule-${key}-basis`)}</label>
           </fieldset>
         {/each}
       </div>
@@ -628,7 +673,7 @@
     <h2>Instance</h2>
     <section>
       <h3>Instance settings</h3>
-      <div class="fields">
+      <div class="fields" oninput={unmark} onchange={unmark}>
         <fieldset class="field">
           <legend>Who can read</legend>
           {#each VISIBILITY as v (v)}
@@ -639,15 +684,15 @@
           <label class="field"><span><input type="checkbox" checked={confirmOpen} onchange={(e) => (confirmOpen = e.currentTarget.checked)} /> I understand that opening this instance cannot be taken back: copies and caches may keep what was public.</span></label>
         {/if}
         <label class="field"><span><input type="checkbox" checked={easterEggs} onchange={(e) => (easterEggs = e.currentTarget.checked)} /> Small surprises in the interface</span></label>
-        <label class="field">Organization name <input class="input" value={orgName} oninput={(e) => (orgName = e.currentTarget.value)} /></label>
-        <label class="field">Short name <input class="input" value={orgShort} oninput={(e) => (orgShort = e.currentTarget.value)} /></label>
-        <label class="field">Website <input class="input" value={orgUrl} oninput={(e) => (orgUrl = e.currentTarget.value)} placeholder="https://" /></label>
-        <label class="field">Site title <input class="input" value={brandTitle} oninput={(e) => (brandTitle = e.currentTarget.value)} /></label>
-        <label class="field">Accent colour <input class="input" value={brandAccent} oninput={(e) => (brandAccent = e.currentTarget.value)} placeholder="#fed000" /></label>
-        <label class="field">Logo (a path on this site) <input class="input" value={brandLogo} oninput={(e) => (brandLogo = e.currentTarget.value)} placeholder="/logo.svg" /></label>
+        <label class="field">Organization name <input class="input" {...fa("org-name")} value={orgName} oninput={(e) => (orgName = e.currentTarget.value)} />{@render why("org-name")}</label>
+        <label class="field">Short name <input class="input" {...fa("org-short")} value={orgShort} oninput={(e) => (orgShort = e.currentTarget.value)} />{@render why("org-short")}</label>
+        <label class="field">Website <input class="input" {...fa("org-url")} value={orgUrl} oninput={(e) => (orgUrl = e.currentTarget.value)} placeholder="https://" />{@render why("org-url")}</label>
+        <label class="field">Site title <input class="input" {...fa("brand-title")} value={brandTitle} oninput={(e) => (brandTitle = e.currentTarget.value)} />{@render why("brand-title")}</label>
+        <label class="field">Accent colour <input class="input" {...fa("brand-accent")} value={brandAccent} oninput={(e) => (brandAccent = e.currentTarget.value)} placeholder="#fed000" />{@render why("brand-accent")}</label>
+        <label class="field">Logo (a path on this site) <input class="input" {...fa("brand-logo")} value={brandLogo} oninput={(e) => (brandLogo = e.currentTarget.value)} placeholder="/logo.svg" />{@render why("brand-logo")}</label>
         <label class="field"><span><input type="checkbox" checked={minAllowed} onchange={(e) => (minAllowed = e.currentTarget.checked)} /> Minority reports allowed</span></label>
-        <label class="field">Signers needed <input class="input" inputmode="numeric" size={3} value={minSigners} oninput={(e) => (minSigners = e.currentTarget.value)} /></label>
-        <label class="field">Basis (where the rule comes from) <input class="input" value={minBasis} oninput={(e) => (minBasis = e.currentTarget.value)} /></label>
+        <label class="field">Signers needed <input class="input" {...fa("min-signers")} inputmode="numeric" size={3} value={minSigners} oninput={(e) => (minSigners = e.currentTarget.value)} />{@render why("min-signers")}</label>
+        <label class="field">Basis (where the rule comes from) <input class="input" {...fa("min-basis")} value={minBasis} oninput={(e) => (minBasis = e.currentTarget.value)} />{@render why("min-basis")}</label>
       </div>
       <div class="actions"><button class="btn" disabled={busy || blocked || (opening && !confirmOpen)} onclick={() => void saveSettings()}>Save settings</button></div>
       {@render report("settings")}
@@ -680,11 +725,13 @@
       <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key.</p>
       <div class="actions"><button class="btn" disabled={busy} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
       <div class="fields">
-        <label class="field">Restore from a backup <input class="input" type="file" accept=".json,application/json" onchange={(e) => (restoreFile = e.currentTarget.files?.[0] ?? null)} /></label>
+        <label class="field">Restore from a backup <input class="input" type="file" accept=".json,application/json" bind:this={backupInput} onchange={(e) => void chooseBackup(e.currentTarget.files?.[0] ?? null)} /></label>
         <label class="field"><span><input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand this replaces the whole instance's record with the file's.</span></label>
-        <label class="field"><span><input type="checkbox" checked={restoreOpen} onchange={(e) => (restoreOpen = e.currentTarget.checked)} /> If the backup is more open than now, I confirm opening it.</span></label>
+        {#if opensRecord}
+          <label class="field"><span><input type="checkbox" checked={restoreOpen} onchange={(e) => (restoreOpen = e.currentTarget.checked)} /> This backup makes the record {archiveVisibility === "public" ? "public (anyone can read it, names included)" : "redacted (anyone can read it, names hidden)"}; it is {snap?.visibility} now. Restore it and open the record. This cannot be taken back: copies and caches may keep what was public.</span></label>
+        {/if}
       </div>
-      <div class="actions"><button class="btn is-danger" disabled={busy || blocked || !restoreFile || !restoreSure} onclick={() => void restore()}>Restore</button></div>
+      <div class="actions"><button class="btn is-danger" disabled={busy || blocked || parsing || !restoreFile || !restoreSure || (opensRecord && !restoreOpen)} onclick={() => void restore()}>Restore</button></div>
       {@render report("backup")}
     </section>
     </section>

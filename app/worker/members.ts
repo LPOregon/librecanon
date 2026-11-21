@@ -180,7 +180,9 @@ export async function members(ctx: Ctx): Promise<Response> {
   }
   // A chair may not touch a chair: only an admin changes or removes the one who holds the chair.
   if (!member.admin && held === "chair" && action !== "add") return forbidden();
-  const needsAdmin = held === "chair" || req.role === "chair" || req.admin === true;
+  // A first role (set-role on someone with none in this set) is the admin's: a chair gets the same 404 as for a stranger, so ids cannot be probed.
+  const firstRole = action === "set-role" && held === undefined;
+  const needsAdmin = held === "chair" || req.role === "chair" || req.admin === true || firstRole;
 
   if (action === "add") {
     // A second, different role in the same set is a role change (set-role). The same again is a repeat, and a repeat is how a chair puts
@@ -221,14 +223,20 @@ export async function members(ctx: Ctx): Promise<Response> {
     return result.conflict ? lost(undefined, true) : done(null, result.results);
   }
   if (action === "remove" && print === member.fingerprint) return refuse(409, "self");
-  if (set !== undefined && held === undefined) return refuse(404, "not-found"); // no role in that set
+  if (set !== undefined && held === undefined && !(firstRole && member.admin)) return refuse(404, "not-found"); // no role in that set
 
   if (action === "set-role") {
+    // A person already on the roster with no role in this set gets their first one here (an admin only): D1 only, since their address is
+    // already on the sign-in list. The transaction asserts they still hold none.
     const result = await commit(db, [
       actorGuard(set, needsAdmin),
       ...sameId(),
-      guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held),
-      db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
+      held === undefined
+        ? guard(db, "NOT EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ?)", print, set)
+        : guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held),
+      held === undefined
+        ? db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)
+        : db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
       bump(db, now),
       readVersion(db),
     ]);

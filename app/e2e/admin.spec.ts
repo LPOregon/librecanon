@@ -200,6 +200,8 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
   await expect(page.getByRole("alert")).toContainText("not a backup");
   expect(sent).toHaveLength(0);
   await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1 })) });
+  await expect(restore).toBeDisabled(); // a different file needs the tick again
+  await page.getByLabel(/replaces the whole instance/).check();
   await restore.click();
   await expect(page.getByRole("status")).toContainText("Restored.");
   expect(sent[0]!.path).toBe("/api/admin/restore");
@@ -459,4 +461,92 @@ test("typed settings survive a roster action: only a save or a recovery refills 
   await expect(page.getByRole("status")).toContainText("Made an admin.");
   await expect(page.getByLabel("Organization name")).toHaveValue("Typed, not saved");
   await expect(page.getByLabel("Convention name")).toHaveValue("Typed too");
+});
+
+// #36: a refusal that names a field marks that field, says why beside it, and moves focus to the first.
+test("a settings refusal marks the field it names, says why, takes focus, and clears when the person types", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page, [{ path: "/api/admin/settings", status: 400, json: { error: "invalid-settings", problems: ["organization.url is not valid"] } }]);
+  await page.goto("/#/lpo/admin");
+  const website = page.getByLabel("Website");
+  await website.fill("not a web address");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(website).toHaveAttribute("aria-invalid", "true");
+  await expect(website).toBeFocused();
+  await expect(website).toHaveAccessibleDescription(/full web address starting with https/);
+  await expect(page.getByLabel("Short name")).not.toHaveAttribute("aria-invalid", "true");
+  await website.fill("https://example.org");
+  await expect(website).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("a committee refusal marks the rule field it names, among two rules of the same labels", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 400, json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws or the parliamentary authority the rule comes from"] } }]);
+  await page.goto("/#/lpo/admin");
+  const quorum = page.getByRole("group", { name: "Committee quorum" });
+  await quorum.getByLabel("Rule", { exact: true }).fill("A majority");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  const basis = quorum.getByLabel(/^Basis/);
+  await expect(basis).toHaveAttribute("aria-invalid", "true");
+  await expect(basis).toBeFocused();
+  await expect(basis).toHaveAccessibleDescription(/where the rule comes from/);
+  await expect(page.getByRole("group", { name: "Recommendation" }).getByLabel(/^Basis/)).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("restore asks to open the record only when the backup is more open, and names both", async ({ page }) => {
+  await signIn(page, admin);
+  await patch(page, (json) => { json.visibility = "private"; });
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const backup = (visibility: string) => ({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, instanceSettings: { visibility } })) });
+  const restore = page.getByRole("button", { name: "Restore", exact: true });
+  await page.getByLabel("Restore from a backup").setInputFiles(backup("private"));
+  await expect(page.getByLabel(/Restore it and open the record/)).toHaveCount(0);
+  await page.getByLabel("Restore from a backup").setInputFiles(backup("redacted"));
+  await expect(page.getByLabel(/redacted \(anyone can read it, names hidden\); it is private now/)).toBeVisible();
+  await page.getByLabel("Restore from a backup").setInputFiles(backup("public"));
+  const open = page.getByLabel(/public \(anyone can read it, names included\); it is private now\. Restore it and open the record/);
+  await expect(open).toBeVisible();
+  await page.getByLabel(/replaces the whole instance/).check();
+  await expect(restore).toBeDisabled();
+  await open.check();
+  await restore.click();
+  await expect(page.getByRole("status")).toContainText("Restored.");
+  expect(sent[0]!.body).toMatchObject({ confirmOpen: true });
+});
+
+test("a missing Access policy is explained to an admin with what to set, and to a chair as a matter for an admin", async ({ page, browser }) => {
+  const refuse = [{ path: "/api/members", status: 503, json: { error: "access-not-configured" } }];
+  const add = async (p: typeof page) => {
+    await p.goto("/#/lpo/admin");
+    await p.getByLabel("Email").fill("a@example.org");
+    await p.getByLabel("Name", { exact: true }).fill("A Person");
+    await p.getByRole("button", { name: "Add person" }).click();
+  };
+  await signIn(page, admin);
+  await mockWrites(page, refuse);
+  await add(page);
+  await expect(page.getByRole("alert")).toContainText("CF_ACCOUNT_ID");
+  await expect(page.getByRole("alert")).toContainText("CF_ACCESS_TOKEN");
+  await expect(page.getByRole("alert")).toContainText("role of someone already on the list still works");
+  await expect(page.getByRole("alert")).not.toContainText("Ask an admin");
+  const chair = await browser.newPage();
+  await signIn(chair, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockWrites(chair, refuse);
+  await add(chair);
+  await expect(chair.getByRole("alert")).toContainText("Ask an admin");
+  await expect(chair.getByRole("alert")).not.toContainText("CF_ACCOUNT_ID");
+  await chair.close();
+});
+
+test("an admin gives a role in this set to someone on the roster who has none", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 8, name: "No Role", role: null }]);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await page.getByRole("button", { name: "Give a role to No Role" }).click();
+  await page.getByLabel("Role for No Role").selectOption("alternate");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Role given.");
+  expect(sent[0]!.body).toEqual({ action: "set-role", id: 8, set: "lpo", role: "alternate" });
 });
