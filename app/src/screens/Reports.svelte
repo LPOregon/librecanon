@@ -1,0 +1,153 @@
+<script lang="ts">
+  import { combineSet } from "../core/compute";
+  import { fmtDate } from "../core/format";
+  import { hashFor } from "../core/route";
+  import { behindInPackage, docTitle as docTitleOf, packageEntries } from "../core/report";
+  import type { SetSnapshot } from "../core/snapshot";
+  import { splitlines } from "../core/merge/merge";
+  import { PRINT_CSS } from "../print";
+  import ProcBadge from "../ProcBadge.svelte";
+  import Redline from "../Redline.svelte";
+  import Seg from "../Seg.svelte";
+  import StatusChip from "../StatusChip.svelte";
+
+  let { set }: { set: SetSnapshot } = $props();
+
+  let view = $state<"report" | "notice">("report");
+  const VIEWS = [
+    { value: "report" as const, label: "Report" },
+    { value: "notice" as const, label: "Notice" },
+  ];
+
+  const entries = $derived(packageEntries(set));
+  const behind = $derived(behindInPackage(set));
+  const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
+  const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
+  const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
+  const docTitle = (id: string) => docTitleOf(set, id);
+  const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
+</script>
+
+<main>
+  <style>{PRINT_CSS}</style>
+  <h1>Reports</h1>
+  <p class="meta">Live draft from the current record — not a published edition.</p>
+
+  {#if entries.length === 0}
+    <div class="empty">
+      <p class="lead">Nothing is in the committee’s package yet.</p>
+      <p>
+        {#if packageLabels.length > 0}
+          A proposal joins it when its status is {packageLabels.join(" or ")}.
+        {:else}
+          No status in this set’s configuration puts a proposal in the package.
+        {/if}
+      </p>
+      <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
+    </div>
+  {:else}
+    {#if behind.length === 0}
+      <div class="toolbar no-print">
+        <Seg label="Document" name="reports-view" options={VIEWS} bind:value={view} />
+        <span class="spacer"></span>
+        <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
+      </div>
+    {/if}
+
+    {#if behind.length > 0}
+      <section>
+        <h2>Behind the current text</h2>
+        <p>
+          {behind.length === 1 ? "1 package proposal is" : `${behind.length} package proposals are`} behind the current text. The Report and Notice show committed text only, so update {behind.length === 1 ? "it" : "them"} first:
+        </p>
+        <ul>
+          {#each behind as p (p.id)}
+            <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
+          {/each}
+        </ul>
+      </section>
+    {:else if view === "report"}
+      <section id="report">
+        <h2>Committee Report</h2>
+        <p>Each proposal is shown against the current text alone; it does not account for other proposals.</p>
+        {#each entries as { p, decision, passages } (p.id)}
+          <article>
+            <h3>#{p.id} — {p.title}</h3>
+            <p>
+              <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} />{#if decision?.date} · {fmtDate(decision.date)}{/if}
+            </p>
+            {#each passages as x, i (i)}
+              <div>
+                <h4>{docTitle(x.doc)}</h4>
+                <p>Current:</p>
+                {#each (x.current.length > 0 ? x.current : ["(insertion point)"]) as l, k (k)}<p>{l}</p>{/each}
+                <p>Proposed:</p>
+                {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
+              </div>
+            {/each}
+          </article>
+        {/each}
+      </section>
+    {:else}
+      <section id="notice">
+        <h2>Notice of proposed amendments</h2>
+        <p>
+          Scope of notice: the committee’s package below ({entries.map((e) => `#${e.p.id}`).join(", ")}). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.
+        </p>
+        {#each entries as { p, procedure, passages } (p.id)}
+          {@const single = combineSet(set, [p.id])}
+          <article>
+            <h3>#{p.id} — {p.title}</h3>
+            {#each passages as x, i (i)}
+              <div>
+                <p>{x.statement}</p>
+                <p>Current:</p>
+                {#each (x.current.length > 0 ? x.current : ["(insertion point)"]) as l, k (k)}<p>{l}</p>{/each}
+                <p>Proposed:</p>
+                {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
+              </div>
+            {/each}
+            {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
+            {#if p.alternatives.length > 0}
+              <p>
+                Alternatives:
+                {#each p.alternatives as alt, i (alt)}<span>{#if i > 0}, {/if}<a href={`#/${set.id}/p/${alt}`}>#{alt}</a></span>{/each}
+              </p>
+            {/if}
+            {#each docsOf(passages) as docId (docId)}
+              {@const doc = set.documents.find((d) => d.id === docId)}
+              {@const r = single.perDoc[docId]}
+              {#if r && doc}
+                <h4>{docTitle(docId)}</h4>
+                <Redline
+                  base={splitlines(doc.base.text)}
+                  segments={r.segments}
+                  mode="redline"
+                  literalBlanks={true}
+                  titles={titles}
+                  linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
+                />
+              {/if}
+            {/each}
+            {#if Object.keys(p.blanks).length > 0}
+              <div>
+                <h4>Blanks</h4>
+                <ul>
+                  {#each Object.entries(p.blanks) as [bname, b] (bname)}
+                    <li>{bname} ({b.label}): every candidate: {b.candidates.join(" / ") || "(none)"}</li>
+                  {/each}
+                </ul>
+              </div>
+            {/if}
+          </article>
+        {/each}
+      </section>
+    {/if}
+  {/if}
+</main>
+
+<style>
+  article {
+    margin-top: var(--s-6);
+  }
+</style>

@@ -1,0 +1,105 @@
+// The amendment stated formally, for the Notice (RONR 57:14; forms of Amend 12:8-9, 12:26, 12:46-47, 12:56). Pure: no Svelte, no app state.
+// shortcut: no paragraph forms (12:8 1(b), 2(b), 3(b) substitute); a whole paragraph or section is quoted as sentences, which is exact but not RONR's terminology, and a passage that spans headings is quoted flat. Upgrade if a committee wants "substitute" in its Notice.
+import { articlesTouched, formalCite, type Touched } from "./compute";
+import type { Edit } from "./merge/merge";
+import { diffWithBlanks, type DiffPart } from "./redline";
+
+const HEADING = /^#{1,3} /;
+const q = (s: string) => `“${s}”`;
+const partText = (p: DiffPart) => p.tokens.map((t) => ("text" in t ? t.text : `[[${t.blank}]]`)).join("");
+// Whole-word occurrences: "on" does not count inside "Section".
+const count = (hay: string, needle: string) => (needle ? (hay.match(new RegExp(`(?<!\\w)${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "g")) ?? []).length : 0);
+
+/** `the sentence “…”`, or just the quoted text when a heading is among the lines (markers removed). */
+function quoted(lines: string[]): string {
+  const text = q(lines.map((l) => l.replace(/^#{1,6} /, "")).join(" "));
+  if (lines.some((l) => HEADING.test(l))) return text;
+  return `${lines.length === 1 ? "the sentence" : "the sentences"} ${text}`;
+}
+
+/** The shortest run of at least 3 whole words next to the change that occurs once in the section; else all the text on that side of the line. */
+function unique(words: string[], section: string, fromEnd: boolean): string {
+  for (let n = Math.min(3, words.length); n <= words.length; n++) {
+    const run = (fromEnd ? words.slice(-n) : words.slice(0, n)).join(" ");
+    if (count(section, run) === 1) return run;
+  }
+  return words.join(" ");
+}
+
+export function formalStatement(base: string[], edit: Edit, docTitle: string | null): string {
+  const [i1, i2] = edit;
+  const old = base.slice(i1, i2).filter((l) => l.trim() !== "");
+  const next = edit[2].filter((l) => l.trim() !== "");
+
+  // Where: each article or section the edit reaches. An article-only entry is dropped when a section of it is also named.
+  // An edit that consumes a heading names that heading's place, not the section it started in.
+  const all = articlesTouched(base, [edit]);
+  const own = i1 < i2 && base[i1]?.startsWith("#") && all.length > 1 ? all.slice(1) : all;
+  const touched = own.filter((t) => t.article);
+  const kept: Touched[] = touched.filter((t) => t.section || !touched.some((o) => o.article === t.article && o.section));
+  const where = citeAll(kept) || docTitle || "the text";
+  const cite = kept.length > 0 && docTitle ? `${docTitle}, ${where}` : where;
+  const lead = `To amend ${cite}${kept.some((t) => t.section) ? "," : ""} by `;
+
+  // The section the change sits in, for telling whether a quoted word is ambiguous.
+  let start = i1 - 1;
+  while (start > 0 && !HEADING.test(base[start]!)) start--;
+  let end = i2;
+  while (end < base.length && !HEADING.test(base[end]!)) end++;
+  const section = base.slice(Math.max(start, 0), end).join(" ");
+
+  const body = wordForm(old, next, section) ?? wholeForm(base, i1, old, next);
+  const last = (lead + body).at(-2);
+  return `${lead}${body}${(lead + body).endsWith("”") && last && ".?!".includes(last) ? "" : "."}`;
+}
+
+/** "Article IV, Section 2"; sections of one article join as "Article IV, Sections 2 and 3"; other places join with " and ". */
+function citeAll(entries: Touched[]): string {
+  const groups = new Map<string, string[]>();
+  for (const t of entries) {
+    const m = /^(.+), Section (\S+)$/.exec(formalCite(t));
+    const key = m ? m[1]! : formalCite(t);
+    groups.set(key, [...(groups.get(key) ?? []), ...(m ? [m[2]!] : [])]);
+  }
+  return [...groups].map(([art, secs]) => {
+    if (secs.length === 0) return art;
+    const list = secs.length === 1 ? secs[0]! : `${secs.slice(0, -1).join(", ")}${secs.length > 2 ? "," : ""} and ${secs.at(-1)}`;
+    return `${art}, Section${secs.length > 1 ? "s" : ""} ${list}`;
+  }).join(" and ");
+}
+
+function wordForm(old: string[], next: string[], section: string): string | null {
+  if (old.length !== 1 || next.length !== 1 || [...old, ...next].some((l) => HEADING.test(l))) return null;
+  const parts = diffWithBlanks(old, next);
+  const first = parts.findIndex((p) => p.change !== "same");
+  if (first < 0) return null; // nothing changed
+  let last = parts.length - 1;
+  while (parts[last]!.change === "same") last--;
+  const clause = parts.slice(first, last + 1);
+  if (clause.some((p) => p.change === "same")) return null; // changes in more than one place: strike out the sentence (12:47)
+  const before = parts.slice(0, first).map(partText).join("");
+  const after = parts.slice(last + 1).map(partText).join("");
+  const D = clause.filter((p) => p.change === "del").map(partText).join("").trim();
+  const I = clause.filter((p) => p.change === "ins").map(partText).join("").trim();
+  if (!D && !I) return null; // spacing only
+  const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
+  const place = (): string => {
+    const b = words(before);
+    if (b.length > 0) return ` after the words ${q(unique(b, section, true))}`;
+    const a = words(after);
+    return a.length > 0 ? ` before the words ${q(unique(a, section, false))}` : "";
+  };
+  if (D && I) return `striking out ${q(D)} and inserting ${q(I)}${count(section, D) > 1 ? place() : ""}`;
+  if (D) return `striking out ${q(D)}${count(section, D) > 1 ? place() : ""}`;
+  // Words placed at the end of the sentence are added (12:8 1(a)).
+  return `${/^[\s.,;:!?)”"]*$/.test(after) && words(before).length > 0 ? "adding" : "inserting"} ${q(I)}${place()}`;
+}
+
+function wholeForm(base: string[], i1: number, old: string[], next: string[]): string {
+  if (old.length === 0) {
+    const prev = base.slice(0, i1).filter((l) => l.trim() !== "").at(-1);
+    return prev !== undefined && !HEADING.test(prev) ? `inserting ${quoted(next)} after the sentence ${q(prev)}` : `inserting at its beginning ${quoted(next)}`;
+  }
+  if (next.length === 0) return `striking out ${quoted(old)}`;
+  return `striking out ${quoted(old)} and inserting ${quoted(next)}`;
+}

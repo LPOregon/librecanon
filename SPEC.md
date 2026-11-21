@@ -576,7 +576,7 @@ the only conflicts are the ones our merge reports.
   is updated only after its parent is current (Update on a child whose parent is behind is refused;
   Update all handles the stack). The child's rebase revision records the SHA of its parent's current
   revision.
-- **Update all** (a package, or everything behind) is the chair's: it updates unlocked behind items in parent-first
+- **Update all** (a package, or everything behind; not built, #41) is the chair's: it updates unlocked behind items in parent-first
   order. Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
   releases a lock.
 - **Saving to an unlocked proposal that is behind** writes the edited text directly on the current base SHA in one atomic edit revision (§9).
@@ -1138,11 +1138,14 @@ may remember a selection in memory for the same ruleset only.
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest. Reports is the **official-package hub** and is always in
-   the navigation, including before the first edition (decided 2026-11-19; #26, then #13): with no edition
-   it shows the live draft preview of the `in_package` Report and Notice, the interim record
+   the navigation, including before the first edition (decided 2026-11-19; #26 built, then #13): with no edition
+   it shows the live draft preview of the `in_package` Report and Notice (a **Report** / **Notice** switch under a
+   "Live draft from the current record — not a published edition." line, with Print), the interim record
    download (#12) and, once editions can be published (#13), the chair's **Publish edition…**; the
-   Report preview is minimal until #13 adds the Interactions appendix. The Notice view lives here, not in
-   Combined's Export.
+   Report preview is minimal until #13 adds the Interactions appendix. With nothing in the package it says why
+   (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
+   is behind it shows **Behind the current text** with a link to each, instead of either document. The Notice view lives here, not in
+   Combined's Export. The screen makes no request of its own: it renders the snapshot the reader already holds (§20).
 7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set: only the Instance part, so an empty instance can import its first set; hence the set id `admin` is reserved) — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
@@ -1165,9 +1168,9 @@ the Reports screen links to the latest edition and, for the chair, to **Publish 
 the Google Doc). Markdown download and plain-text copy are disabled whenever `nConflicts > 0` (§6),
 with the reason shown in the menu.
 
-**Notice** (in Reports, decided 2026-11-19; it leaves Combined's Export in #26) is a committed-text document of the committee's package (`in_package` statuses) for the
+**Notice** (in Reports, decided 2026-11-19; built in #26, it is no longer in Combined's Export) is a committed-text document of the committee's package (`in_package` statuses) for the
 convention call: per proposal its id, title, procedure (ordinary / exceptional / delayed effect),
-current text, proposed text, redline, and raw `[[blank]]` placeholders with every candidate value
+**the amendment stated formally** (RONR 57:14, §18), current text, proposed text, redline, and raw `[[blank]]` placeholders with every candidate value
 (never substituting interactive Combined URL picks, §6). Its header notes that under RONR, floor
 amendments to a noticed bylaw amendment cannot exceed the scope of the notice, so ranges and
 alternatives the committee wants available on the floor must be in it.
@@ -1177,8 +1180,8 @@ committee has approved so far, as one downloaded zip that a member can keep (§1
 record). Unlike an edition it is not published and not frozen in D1.
 
 **Committed text only.** Notice and Report (both in Reports) are the published record, so they refuse a package
-containing a proposal that is behind (rebased only in memory) and offer "Update all in
-package" (§5). The Combined view, Present mode and the Markdown / plain-text copies may use
+containing a proposal that is behind (rebased only in memory) and link each such proposal to its page, where Update works (§5; the chair's
+Update all is #41). The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
 Set picker at `#/` once there is more than one set. With no sets, an admin sees "No body of rules yet" and a link to `#/admin`; anyone else sees a plain empty state.
@@ -2466,7 +2469,7 @@ v2:
 | Document | Reader | Contents |
 |---|---|---|
 | **Committee Report** | delegates, members | Front matter (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the latest decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section, each headed as the views of the named signers who do not concur, **not a report of the committee** (a committee report holds only what the committee agreed, RONR 51:2), opening "The undersigned, a minority of the committee…" (51:66) and noting that its presentation is by leave of the convention (51:65); the committee's own report is never called "the majority report" (51:64); **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
-| **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26); the Notice in Combined does not yet carry it. |
+| **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26). Each statement is generated from the edit: insert, add, strike out, and strike out and insert are used for a single run of words (12:8, 12:26, 12:46, 12:56), with the place named when the words are ambiguous; anything else is struck out and inserted as whole sentences (12:47). Paragraph forms and "substitute" are not generated (Provisional). An amendment in the package with its parent also carries the parent's change (§5), so the two statements overlap; each is accurate against the current text. |
 | **Composite (optional)** | delegates | Each document as it would read under the illustrated selection: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. No Composite is produced while that selection has a hard conflict. Where recommendations are alternatives, the publisher may choose an illustration and print those choices in its header, or omit the Composite. This never removes recommendations from the Report or Notice. |
 
 Front matter is edited in the app (plain section editor, same save path as proposals) and is

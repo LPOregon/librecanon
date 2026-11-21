@@ -1,0 +1,83 @@
+import { expect, test } from "@playwright/test";
+import { lpo, patch, proposal, signIn } from "./helpers";
+
+// Proposal 2 recommended by a 9-3-1 count: the smallest package.
+const pack = (json: any) => {
+  Object.assign(proposal(json, "2"), {
+    status: "recommended",
+    locked: true,
+    statusHistory: [{ id: "1", status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 3, abstain: 1 } }],
+  });
+};
+
+test("Reports is in the nav with no editions and an empty package", async ({ page }) => {
+  await page.goto("/#/lpo");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
+  await expect(page).toHaveURL(/#\/lpo\/reports$/);
+  await expect(page.getByText("Live draft from the current record — not a published edition.")).toBeVisible();
+  await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to proposals" })).toBeVisible();
+  await expect.poll(() => page.title()).toMatch(/^Reports · /);
+});
+
+test("no in_package status says so", async ({ page }) => {
+  await patch(page, (json) => { for (const s of lpo(json).config.statuses) s.in_package = false; });
+  await page.goto("/#/lpo/reports");
+  await expect(page.getByText("No status in this set’s configuration puts a proposal in the package.")).toBeVisible();
+});
+
+test("the live Report and Notice show the package", async ({ page }) => {
+  await patch(page, pack);
+  await page.goto("/#/lpo/reports");
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^#2 / })).toBeVisible();
+  await expect(page.locator("#report").getByText("Recommended").first()).toBeVisible();
+  await expect(page.locator("#report").getByText("9–3–1").first()).toBeVisible();
+  await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
+  const notice = page.locator("#notice");
+  await expect(notice.getByRole("heading", { name: "Notice of proposed amendments" })).toBeVisible();
+  await expect(notice).toContainText(/To amend .+ by /);
+  // RONR 57:14: the formal statement comes before the current and proposed columns.
+  const statement = notice.getByText(/^To amend .+ by /).first();
+  const current = notice.getByText("Current:", { exact: true }).first();
+  expect(await statement.evaluate((a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), await current.elementHandle())).toBe(true);
+});
+
+test("a behind package member blocks both documents", async ({ page }) => {
+  await patch(page, (json) => { pack(json); proposal(json, "2").behind = { onto: "adopted", result: "rebased" }; });
+  await page.goto("/#/lpo/reports");
+  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2");
+  await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
+});
+
+test("Combined's Export has no Notice", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=2");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Notice", exact: true })).toHaveCount(0);
+  for (const name of ["Markdown", "Copy as plain text", "Print"]) await expect(page.getByRole("button", { name, exact: true }).first()).toBeVisible();
+});
+
+test("Reports makes no request of its own", async ({ page }) => {
+  await patch(page, pack);
+  await page.goto("/#/lpo");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const seen: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/api/")) seen.push(r.url()); });
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  expect(seen).toEqual([]);
+});
+
+test("phone: Reports is reachable and the page does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, { roles: { lpo: "chair" } });
+  await patch(page, pack);
+  await page.goto("/#/lpo");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

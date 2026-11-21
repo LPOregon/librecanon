@@ -10,6 +10,7 @@
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
+  import Reports from "./screens/Reports.svelte";
   import { remembered, route, snapshot } from "./core/state";
   import { init } from "./core/state";
   import { hashFor } from "./core/route";
@@ -36,13 +37,13 @@
 
   // The set for set-scoped routes; null on the picker and unknown routes.
   const set = $derived(
-    snap && (r.kind === "set" || r.kind === "combine" || r.kind === "proposal" || r.kind === "text" || r.kind === "admin")
+    snap && (r.kind === "set" || r.kind === "combine" || r.kind === "proposal" || r.kind === "text" || r.kind === "reports" || r.kind === "admin")
       ? (snap.sets.find((s) => s.id === r.set) ?? null)
       : null,
   );
   // Which nav tab the current route belongs to.
   const tab = $derived(
-    r.kind === "combine" ? "combine" : r.kind === "text" ? "text" : r.kind === "admin" ? "admin" : "proposals",
+    r.kind === "combine" ? "combine" : r.kind === "text" ? "text" : r.kind === "reports" ? "reports" : r.kind === "admin" ? "admin" : "proposals",
   );
   // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
@@ -59,6 +60,7 @@
     const page =
       r.kind === "combine" ? "Combined"
       : r.kind === "text" ? textLabel
+      : r.kind === "reports" ? "Reports"
       : r.kind === "admin" ? "Admin"
       : r.kind === "proposal" ? (() => { const p = set.proposals.find((x) => x.id === r.id); return p ? `#${p.id} ${p.title}` : `#${r.id}`; })()
       : "Proposals";
@@ -151,6 +153,10 @@
         <a href={`#/${set.id}/text`} aria-current={tab === "text" ? "page" : undefined}>
           <Icon name="text" />
           {textLabel}
+        </a>
+        <a href={`#/${set.id}/reports`} aria-current={tab === "reports" ? "page" : undefined}>
+          <Icon name="reports" />
+          Reports
         </a>
         {#if canAdmin}
           <a href={`#/${set.id}/admin`} aria-current={tab === "admin" ? "page" : undefined}>
@@ -271,6 +277,8 @@
           {/key}
         {:else if r.kind === "text"}
           <Bylaws {set} doc={r.doc} />
+        {:else if r.kind === "reports"}
+          <Reports {set} />
         {:else if r.kind === "admin"}
           <Admin {set} />
         {/if}

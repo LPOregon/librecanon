@@ -44,3 +44,8 @@ it("`#/admin` is the instance page, and `#/<set>/admin` is still a set's", () =>
   expect(hashFor({ kind: "instance" })).toBe("#/admin");
   expect(parseHash("#/lpo/admin")).toEqual({ kind: "admin", set: "lpo" });
 });
+
+it("`#/<set>/reports` is the Reports screen and round-trips", () => {
+  expect(parseHash("#/lpo/reports")).toEqual({ kind: "reports", set: "lpo" });
+  expect(hashFor({ kind: "reports", set: "lpo" })).toBe("#/lpo/reports");
+});

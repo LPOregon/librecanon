@@ -10,6 +10,8 @@ export type Route =
   | { kind: "proposal"; set: string; id: string }
   | { kind: "text"; set: string; doc?: string }
   | { kind: "admin"; set: string }
+  /** The official-package hub: the live draft Report and Notice (SPEC §8 item 6). Editions (`reports/<slug>`) are #13's. */
+  | { kind: "reports"; set: string }
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
   | { kind: "instance" };
 
@@ -65,6 +67,7 @@ export function parseHash(hash: string): Route {
   if (page === "p" && arg !== undefined) return { kind: "proposal", set, id: arg };
   if (page === "text") return arg === undefined ? { kind: "text", set } : { kind: "text", set, doc: arg };
   if (page === "admin") return { kind: "admin", set };
+  if (page === "reports") return { kind: "reports", set };
   return { kind: "set", set, sel: parseQuery(query) };
 }
 
@@ -78,6 +81,7 @@ export function hashFor(route: Route): string {
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
   if (route.kind === "text") return route.doc === undefined ? `#/${route.set}/text` : `#/${route.set}/text/${route.doc}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
+  if (route.kind === "reports") return `#/${route.set}/reports`;
   if (route.kind === "instance") return "#/admin";
   const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
   return `#/${route.set}/combine?${parts.join("&")}`;

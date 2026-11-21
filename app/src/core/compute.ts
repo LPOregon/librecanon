@@ -29,14 +29,34 @@ export const articleToken = (heading: string): string => {
   return rest.split(/\s+[–—-]\s+/)[0]!.trim() || rest;
 };
 
+const SECTION_NUM = /^(?:\d+|[IVXLC]+|[A-Z])(?:\.[\dA-Za-z]+)*(?:\([\dA-Za-z]+\))*(?=[.:)]?(?:\s|$))/;
+const DASH = /\s+[–—-]\s+/;
+const isNumberedArticle = (a: string) => /^(?:[IVXLC]+|\d+)$/.test(a);
+// The "Sec." / "Section" label only when a number follows ("Secretary" is a word, not a label).
+const bareSection = (section: string) => section.replace(/^(?:Section|Sec\.?)(?=[\s\d])\s*/i, "");
+
 /** "Art. VII §4", "Rule 8 §1"; the article alone when no section was touched. */
 export const shortCite = (t: Touched): string => {
-  const art = /^(?:[IVXLC]+|\d+)$/.test(t.article) ? `Art. ${t.article}` : t.article;
-  // The "Sec." / "Section" label only when a number follows ("Secretary" is a word, not a label).
-  const bare = t.section.replace(/^(?:Section|Sec\.?)(?=[\s\d])\s*/i, "");
+  const art = isNumberedArticle(t.article) ? `Art. ${t.article}` : t.article;
+  const bare = bareSection(t.section);
   // "5. Meetings" -> "5", "4.1 Quorum" -> "4.1", "12(a) Votes" -> "12(a)", "1: Name" -> "1"; any other heading stays whole up to a dash.
-  const sec = /^(?:\d+|[IVXLC]+|[A-Z])(?:\.[\dA-Za-z]+)*(?:\([\dA-Za-z]+\))*(?=[.:)]?(?:\s|$))/.exec(bare)?.[0] ?? bare.split(/\s+[–—-]\s+/)[0]!.trim();
+  const sec = SECTION_NUM.exec(bare)?.[0] ?? bare.split(DASH)[0]!.trim();
   return sec ? `${art} §${sec}` : art;
+};
+
+/** "Article VII, Section 5", "Rule 8, Section 1"; a heading with no number is quoted; the article alone when no section was touched (RONR 57:14). */
+export const formalCite = (t: Touched): string => {
+  const art = isNumberedArticle(t.article) ? `Article ${t.article}` : t.article;
+  if (!t.section) return art;
+  const bare = bareSection(t.section);
+  const num = SECTION_NUM.exec(bare)?.[0];
+  return num ? `${art}, Section ${num}` : `${art}, “${bare.split(DASH)[0]!.trim()}”`;
+};
+
+/** Rank of an amendment-rule label within the set's documents (config order, strictest first); unknown labels sort last. */
+export const ruleRank = (set: SetSnapshot, label: string): number => {
+  const i = set.config.documents.flatMap((d) => (d.amendment_rules ?? []).map((r) => r.label)).indexOf(label);
+  return i < 0 ? Number.MAX_SAFE_INTEGER : i;
 };
 
 /** Context and headings consumed by each edit, in encounter order. */

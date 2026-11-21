@@ -451,7 +451,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
-  Print; a disabled item states its reason; Notice moves to Reports in #26), Present. Under it one summary line: the word-count chip (omitted while any
+  Print; a disabled item states its reason; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
   conflict remains: there is no merged text to count). With hard conflicts, replace the
   combined-state chip and count with one button, e.g. “Jump to conflict in Article XI” or
   “3 conflicts · Jump to first in Article XI”. Use the document title when no heading applies.
@@ -621,7 +621,13 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
   backup and validated atomic restore (`SPEC.md` §10, §15).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 
-**Reports and exports** (planned, SPEC §18, #12–13). Identify each frozen edition by
+**Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
+An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too).
+A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip
+and vote, then current and proposed text. The Notice lists each with its procedure chip, **the amendment stated
+formally first** (RONR 57:14), then current and proposed text, the redline with raw `[[blanks]]`, and every candidate.
+With nothing in the package an `.empty` block says why and offers Go to proposals; with a behind package member a
+section “Behind the current text” links each one (no button: Update is on the proposal’s page). Later, identify each frozen edition by
 designation and date. Readers can open the Report and Notice, compare editions, and open
 the optional Composite. Label the Composite as an illustration and show its choices.
 When omitted, show the recorded reason in place of its download. The Notice shows committed

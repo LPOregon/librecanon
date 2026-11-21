@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { articlesTouched, articleToken, combineSet, shortCite, softText, procedureFor, rebaseProposal, statusChipOf, wordDelta } from "./compute";
+import { articlesTouched, articleToken, combineSet, formalCite, shortCite, softText, procedureFor, rebaseProposal, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -150,4 +150,11 @@ it("articleToken and shortCite handle articles, numbered rules and bare headings
   expect(shortCite({ article: "VII", section: "Section 1: Name" })).toBe("Art. VII §1");
   expect(shortCite({ article: "VII", section: "Section 12(a) Votes" })).toBe("Art. VII §12(a)");
   expect(shortCite({ article: "VII", section: "4.1 Quorum" })).toBe("Art. VII §4.1");
+});
+
+it("formalCite names Article and Section the way a notice does (RONR 57:14)", () => {
+  expect(formalCite({ article: "VII", section: "Sec. 5. Meetings" })).toBe("Article VII, Section 5");
+  expect(formalCite({ article: "Rule 8", section: "1: Name" })).toBe("Rule 8, Section 1");
+  expect(formalCite({ article: "VII", section: "" })).toBe("Article VII");
+  expect(formalCite({ article: "VII", section: "Secretary" })).toBe("Article VII, “Secretary”");
 });

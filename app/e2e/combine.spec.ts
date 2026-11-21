@@ -282,16 +282,6 @@ test("Export > Print opens the print dialog", async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
 });
 
-test("Export > Notice shows the notice and Hide notice removes it", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=2");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
-  await page.getByRole("button", { name: "Notice", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toBeVisible();
-  await page.getByRole("button", { name: "Export", exact: true }).click();
-  await page.getByRole("button", { name: "Hide notice", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
-});
-
 test("phone: the selection opens in a sheet, edits the URL, and focus returns on Esc", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/lpo/combine?sel=2,4.1");
@@ -312,7 +302,7 @@ test("phone: the actions collapse into the More menu", async ({ page, context })
   await page.goto("/#/lpo/combine?sel=2");
   await expect(page.getByRole("button", { name: "Export", exact: true })).toBeHidden();
   await page.getByRole("button", { name: "More actions" }).click();
-  for (const name of ["Share", "Markdown", "Copy as plain text", "Print", "Notice", "Present"]) {
+  for (const name of ["Share", "Markdown", "Copy as plain text", "Print", "Present"]) {
     await expect(page.getByRole("button", { name, exact: true })).toBeVisible();
   }
   await page.getByRole("button", { name: "Share", exact: true }).click();
@@ -403,7 +393,7 @@ test("withdrawn ancestor excludes descendants", async ({ page }) => {
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeDisabled();
 });
 
-test("proposal picks remain independent across documents and Notice", async ({ page }) => {
+test("proposal picks remain independent across documents, and the Notice keeps raw blanks", async ({ page }) => {
   await patch(page, (json) => {
     const set = lpo(json);
     set.documents = [
@@ -438,15 +428,17 @@ test("proposal picks remain independent across documents and Notice", async ({ p
   expect(markdown).toContain("Base [[X]]");
   expect(markdown).toContain("A 10");
   expect(markdown).toContain("B 20");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
-  await page.getByRole("button", { name: "Notice", exact: true }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   const notice = page.locator("#notice");
   await expect(notice).toContainText("A [[X]]");
   await expect(notice).toContainText("10 / 11");
   await expect(notice.getByRole("combobox")).toHaveCount(0);
   await expect(notice).not.toContainText("picked:");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
-  await page.getByRole("button", { name: "Hide notice", exact: true }).click();
+  // The reader's picks are still there when they go back to Combined.
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ }).click();
+  await page.getByRole("group", { name: "View" }).getByText("Clean", { exact: true }).click();
   await expect(page.locator('[data-doc-id="bylaws"] .doc')).toContainText("A 10");
 });
 

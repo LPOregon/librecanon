@@ -1,7 +1,7 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
-  import { articlesTouched, combineSet, procedureFor, softText, wordDelta } from "../core/compute";
+  import { articlesTouched, combineSet, procedureFor, ruleRank, softText, wordDelta } from "../core/compute";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
   import { fillMergedBlanks, groupHunks, type RedlineMode } from "../core/redline";
@@ -18,18 +18,12 @@
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
+  import { PRINT_CSS } from "../print";
+  import { docTitle } from "../core/report";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
 
   const behindOf = (p: { behind?: { onto: string; result: "rebased" | "conflict" | "empty" } } | undefined) => p?.behind;
-  const docTitle = (set: SetSnapshot, docId: string): string =>
-    set.config.documents.find((d) => d.id === docId)?.title ?? docId;
-
-  const PRINT_CSS = `@media print {
-  .no-print, .easter-egg { display: none !important; }
-  body, main, div, span, p, li, sup, del, ins { color: #000 !important; background: #fff !important; }
-}`;
-
   const VIEWS: { value: RedlineMode; label: string }[] = [
     { value: "redline", label: "Redline" },
     { value: "clean", label: "Clean" },
@@ -40,7 +34,6 @@
   // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
   const cur = $derived(sel);
   let mode = $state<RedlineMode>("redline");
-  let notice = $state(false);
   let withdrawnNote = $state<string[]>([]);
   let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
   // Back from the sign-in trip with a selection: reopen the editor on it.
@@ -136,12 +129,7 @@
       return { def: d, base, result: r, merged, touched, proc: procedureFor(set, d.id, touched) };
     }),
   );
-  const ruleIndex = (label: string) => {
-    const all = set.config.documents.flatMap((d) => (d.amendment_rules ?? []).map((r) => r.label));
-    const i = all.indexOf(label);
-    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
-  };
-  const worst = $derived(docs.map((d) => d.proc).sort((a, b) => ruleIndex(a.label) - ruleIndex(b.label))[0]);
+  const worst = $derived(docs.map((d) => d.proc).sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0]);
   const baseAll = $derived(docs.map((d) => d.def.base.text).join("\n"));
   const mergedAll = $derived(
     docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null,
@@ -311,18 +299,6 @@
     void copy(cleanText(), "Text copied", "Couldn’t copy the text");
   };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
-  const toggleNotice = async () => {
-    notice = !notice;
-    if (!notice) return;
-    await tick();
-    document.getElementById("notice")?.scrollIntoView({ block: "start" });
-  };
-
-  // Notice print view: committed text only (SPEC.md §8). A behind package member blocks it.
-  const pkgStatuses = $derived(new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id)));
-  const pkg = $derived(set.proposals.filter((p) => pkgStatuses.has(p.status) && !isWithdrawn(p)));
-  const behind = $derived(pkg.filter((p) => behindOf(p)));
-  const singleOf = (id: string) => combineSet(set, [id]);
 </script>
 
 {#snippet porcupine()}
@@ -449,7 +425,6 @@
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={downloadMd}>Markdown</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={copyText}>Copy as plain text</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => window.print()}>Print</button>
-  <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={toggleNotice}>{notice ? "Hide notice" : "Notice"}</button>
 {/snippet}
 
 {#snippet documents()}
@@ -479,96 +454,6 @@
   {/each}
 {/snippet}
 
-{#snippet noticeView()}
-  {#if behind.length > 0}
-    <section id="notice">
-      <h2>Notice — behind package members</h2>
-      <p>
-        {behind.length} package {behind.length === 1 ? "proposal is" : "proposals are"} behind and must be updated first: {behind.map((p) => `#${p.id}`).join(", ")}.
-      </p>
-      <button type="button" class="btn" onclick={() => write({ ...cur, ids: pkg.map((p) => p.id) })}>Update all</button>
-    </section>
-  {:else}
-    <section id="notice">
-      <h2>Notice of proposed amendments</h2>
-      <p>
-        Scope of notice: exactly the adopted package below ({pkg.map((p) => `#${p.id}`).join(", ")}); text is the committed snapshot text as-is.
-      </p>
-      {#each pkg as p (p.id)}
-        {@const single = singleOf(p.id)}
-        {@const procs = Object.entries(p.edits).flatMap(([docId, tuples]) => {
-          const doc = set.documents.find((x) => x.id === docId);
-          if (!doc) return [];
-          const touched = articlesTouched(splitlines(doc.base.text), tuples as unknown as Edit[]);
-          return [procedureFor(set, docId, touched)];
-        })}
-        {@const top = procs.sort((a, b) => ruleIndex(a.label) - ruleIndex(b.label))[0]}
-        <article>
-          <h3>
-            #{p.id} — {p.title}
-          </h3>
-          {#if top?.label}<ProcBadge label={top.label} detail={top.detail} />{/if}
-          {#if p.alternatives.length > 0}
-            <p>
-              Alternatives:
-              {#each p.alternatives as alt, i (alt)}
-                <span>
-                  {#if i > 0}, {/if}
-                  <a href={`#/${set.id}/p/${alt}`}>#{alt}</a>
-                </span>
-              {/each}
-            </p>
-          {/if}
-          {#each Object.entries(p.edits) as [docId, tuples] (docId)}
-            {@const doc = set.documents.find((x) => x.id === docId)}
-            {#if doc}
-              {@const r = single.perDoc[docId]}
-              {@const b = splitlines(doc.base.text)}
-              <div>
-                <h4>{docId}</h4>
-                {#each (tuples as unknown as Edit[]) as t, i (i)}
-                  <div>
-                    <p>Current:</p>
-                    {#each (splitlines(doc.base.text).slice(t[0], t[1]).join("\n") || "(insertion point)").split("\n") as l, k (k)}
-                      <p>{l}</p>
-                    {/each}
-                    <p>Proposed:</p>
-                    {#each (t[2].join("\n") || "(deletion)").split("\n") as l, k (k)}
-                      <p>{l}</p>
-                    {/each}
-                  </div>
-                {/each}
-                {#if r}
-                  <Redline
-                    base={b}
-                    segments={r.segments}
-                    mode="redline"
-                    literalBlanks={true}
-                    titles={titles}
-                    linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
-                  />
-                {/if}
-              </div>
-            {/if}
-          {/each}
-          {#if Object.keys(p.blanks).length > 0}
-            <div>
-              <h4>Blanks</h4>
-              <ul>
-                {#each Object.entries(p.blanks) as [bname, b] (bname)}
-                  <li>
-                    {bname} ({b.label}): every candidate: {b.candidates.join(" / ") || "(none)"}
-                  </li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-        </article>
-      {/each}
-    </section>
-  {/if}
-{/snippet}
-
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
   <RecoveryBar />
@@ -590,7 +475,6 @@
     {@render warnings()}
     {@render orderNotes()}
     {#if effIds.length > 0}{@render documents()}{/if}
-    {#if notice}{@render noticeView()}{/if}
   {:else}
     <div class="workspace">
       <aside class="rail no-print" aria-label="Selection">
@@ -623,7 +507,6 @@
           <div class="only-narrow">{@render warnings()}</div>
           {@render orderNotes()}
           {@render documents()}
-          {#if notice}{@render noticeView()}{/if}
         {/if}
       </div>
     </div>
@@ -655,8 +538,5 @@
   }
   .toolbar > .only-narrow {
     margin-left: auto;
-  }
-  #notice {
-    scroll-margin-top: var(--tools-h);
   }
 </style>

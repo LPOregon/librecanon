@@ -41,6 +41,10 @@
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14H5zM8 7h4M8 10h4" /></svg>
           Bylaws
         </a>
+        <a href="#reports">
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3h10v14H5zM8 8l2 2 3-4M8 14h4" /></svg>
+          Reports
+        </a>
         <a href="#admin">
           <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3" /><path d="M4 17a6 6 0 0 1 12 0" /></svg>
           Admin
@@ -178,10 +182,10 @@
                 <button class="btn is-plain is-icon only-narrow" popovertarget="more-menu" aria-label="More actions" style="margin-left: auto"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
               </div>
               <div id="export-menu" class="menu" popover>
-                <button popovertarget="export-menu" popovertargetaction="hide">Markdown</button><button popovertarget="export-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="export-menu" popovertargetaction="hide">Print</button><button popovertarget="export-menu" popovertargetaction="hide">Notice</button>
+                <button popovertarget="export-menu" popovertargetaction="hide">Markdown</button><button popovertarget="export-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="export-menu" popovertargetaction="hide">Print</button>
               </div>
               <div id="more-menu" class="menu" popover>
-                <button popovertarget="more-menu" popovertargetaction="hide">Share</button><button popovertarget="more-menu" popovertargetaction="hide">Markdown</button><button popovertarget="more-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="more-menu" popovertargetaction="hide">Print</button><button popovertarget="more-menu" popovertargetaction="hide">Notice</button><button popovertarget="more-menu" popovertargetaction="hide">Present</button>
+                <button popovertarget="more-menu" popovertargetaction="hide">Share</button><button popovertarget="more-menu" popovertargetaction="hide">Markdown</button><button popovertarget="more-menu" popovertargetaction="hide">Copy as plain text</button><button popovertarget="more-menu" popovertargetaction="hide">Print</button><button popovertarget="more-menu" popovertargetaction="hide">Present</button>
               </div>
               <div class="summary-line">
                 <span class="chip" title="Change in word count against the current text">−12 words</span>
@@ -405,6 +409,45 @@
         </div>
         <!-- In the app this is fixed to the viewport below 48rem; static here so the reference can be read. -->
         <button class="btn sel-btn" style="position: static; margin-top: var(--s-4)">Contents</button>
+      </section>
+
+      <!-- REPORTS SCREEN -->
+      <section id="reports" class="specimen">
+        <span class="label">Screen · Reports</span>
+        <h1>Reports</h1>
+        <p class="meta">Live draft from the current record — not a published edition.</p>
+        <div class="toolbar">
+          <fieldset class="seg">
+            <legend class="visually-hidden">Document</legend>
+            <label><input type="radio" name="reports-demo" value="report" />Report</label>
+            <label><input type="radio" name="reports-demo" value="notice" checked />Notice</label>
+          </fieldset>
+          <span class="spacer"></span>
+          <button class="btn is-plain" type="button">Print</button>
+        </div>
+        <section>
+          <h2>Notice of proposed amendments</h2>
+          <p>Scope of notice: the committee’s package below (#2). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.</p>
+          <article>
+            <h3>#2 — Allow remote attendance at the annual convention</h3>
+            <p>To amend Article V, Section 2, by striking out “in person” and inserting “in person or by any means that lets every member hear and be heard” after the words “shall attend”.</p>
+            <p>Current:</p>
+            <p>Members shall attend in person.</p>
+            <p>Proposed:</p>
+            <p>Members shall attend in person or by any means that lets every member hear and be heard.</p>
+            <span class="chip">Ordinary procedure</span>
+          </article>
+        </section>
+        <div class="empty">
+          <p class="lead">Nothing is in the committee’s package yet.</p>
+          <p>A proposal joins it when its status is Recommended or Ratify.</p>
+          <a class="btn" href="#proposals">Go to proposals</a>
+        </div>
+        <section>
+          <h2>Behind the current text</h2>
+          <p>1 package proposal is behind the current text. The Report and Notice show committed text only, so update it first:</p>
+          <ul><li><a href="#proposal">#7 Count members present in person and remotely toward the quorum</a></li></ul>
+        </section>
       </section>
 
       <!-- PARTS -->
