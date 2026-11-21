@@ -670,7 +670,7 @@ type Snapshot = {
   sets: Array<{
     id: string; config: SetConfig;
     documents: Array<{ id: string; base: { sha: string; text: string } }>;  // one per config.documents entry
-    baseTexts?: Record<string, string>;  // sha → earlier adopted or parent-revision text that a bound wording needs (§5); only those, not every old text
+    baseTexts?: Record<string, string>;  // sha → earlier adopted or parent-revision text that a bound wording needs (§5); only those, not every old text. Deduplicated by sha; the snapshot grows by at most (distinct bound bases) × (document size)
     proposals: Array<{
       id: string; title: string; number: number;
       state: "open" | "withdrawn" | "closed"; folded?: boolean;
@@ -757,7 +757,7 @@ type Recorded = {
     boundRev: number;
     baseShas: Record<string, string>;   // docId → baseSha at boundRev across all affected documents (§5)
     blanks: Record<string, { label: string; candidates: string[] }>;
-    // Resolved from `proposal_revisions` at `boundRev` (§5; built with the decision UI, issue #10).
+    // Resolved from `proposal_revisions` at `boundRev` by `assembleSnapshot` (§5).
     // Bound edits are in the coordinates of the BOUND base (an earlier adopted text or a parent
     // revision), which the reader may no longer hold, so each carries its `baseSha`, and the set's
     // `baseTexts` holds the texts those hashes name. "current" only when `boundRev` is the proposal's

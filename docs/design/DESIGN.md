@@ -515,6 +515,11 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
   and blank data, not the current revision. Older unbound records say “Exact wording not recorded”.
+  As built (#10 slice 2): the button sits on each history entry that has a binding and on the stage card
+  (the standing decision; “View wording under consideration” while the wording is frozen). It opens a wide
+  sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
+  bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
+  not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
   Separately labelled help shows “Committee recommendation” and “Committee quorum”, with each
   body's configured requirement, denominator and basis; convention adoption guidance is distinct.
   Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.

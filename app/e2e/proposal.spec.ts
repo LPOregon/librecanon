@@ -860,3 +860,100 @@ test("one gold button per layer: Comment, then Post comment, then the dialog's s
   await expect(page.getByRole("dialog", { name: "Edit #4.2" })).toBeVisible();
   expect(await behind()).toBe(0);
 });
+
+// Exact wording (SPEC §5): the wording a decision bound, read from the snapshot alone.
+const BOUND = "Bound wording sentence.";
+const bound = (json: any, over: Record<string, unknown> = {}) => {
+  const d = proposal(json, "1");
+  d.locked = true;
+  d.status = "recommended";
+  d.edits = { bylaws: [[0, 1, ["Today's wording sentence."]]] };
+  const sha = lpo(json).documents[0].base.sha;
+  d.statusHistory = [{ id: "1", status: "recommended", date: "2026-11-10", boundRev: 1, tally: { yes: 3, no: 1, abstain: 0 }, wording: { boundRev: 1, baseShas: { bylaws: sha }, blanks: {}, edits: { bylaws: { baseSha: sha, edits: [[0, 1, [BOUND]]] } }, ...over } }];
+};
+
+test("a decided entry opens the wording it bound, not today's", async ({ page }) => {
+  await patch(page, (json) => bound(json));
+  await page.goto("/#/lpo/p/1");
+  await aside(page).getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
+  const dlg = page.getByRole("dialog", { name: /^Wording decided/ });
+  await expect(dlg).toContainText(BOUND);
+  await expect(dlg).not.toContainText("Today's wording sentence.");
+});
+
+test("the history entry opens the same wording", async ({ page }) => {
+  await patch(page, (json) => bound(json));
+  await page.goto("/#/lpo/p/1");
+  await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
+  await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText(BOUND);
+});
+
+test("a decision with no binding says the wording was not recorded", async ({ page }) => {
+  await patch(page, (json) => {
+    bound(json);
+    delete proposal(json, "1").statusHistory[0].boundRev;
+    delete proposal(json, "1").statusHistory[0].wording;
+  });
+  await page.goto("/#/lpo/p/1");
+  await expect(aside(page).getByText("Exact wording not recorded").first()).toBeVisible();
+  await expect(aside(page).getByRole("button", { name: /^View (wording decided|decided wording)/ })).toHaveCount(0);
+});
+
+test("a binding that cannot be resolved shows no text", async ({ page }) => {
+  await patch(page, (json) => bound(json, { edits: null }));
+  await page.goto("/#/lpo/p/1");
+  await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
+  const dlg = page.getByRole("dialog", { name: /^Wording decided/ });
+  await expect(dlg).toContainText("Exact wording unavailable");
+  await expect(dlg).not.toContainText(BOUND);
+  await expect(dlg).not.toContainText("Today's wording sentence.");
+});
+
+test("the bound blanks stay unfilled whatever the reader picked", async ({ page }) => {
+  await patch(page, (json) => bound(json, { blanks: { amt: { label: "Amount", candidates: ["$5", "$10"] } } }));
+  await page.goto("/#/lpo/p/1");
+  await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
+  await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText("Amount: $5, $10");
+});
+
+test("a proposal under consideration links the wording that was frozen", async ({ page }) => {
+  await patch(page, (json) => {
+    const d = proposal(json, "4.2");
+    d.locked = true;
+    const sha = lpo(json).documents[0].base.sha;
+    d.considerationHistory = [{ action: "begin", boundRev: 1, by: "Chair", date: "2026-11-10", wording: { boundRev: 1, baseShas: { bylaws: sha }, blanks: {}, edits: { bylaws: { baseSha: sha, edits: [[0, 1, [BOUND]]] } } } }];
+  });
+  await page.goto("/#/lpo/p/4.2");
+  await aside(page).getByRole("button", { name: "View wording under consideration" }).click();
+  await expect(page.getByRole("dialog", { name: "Wording under consideration" })).toContainText(BOUND);
+});
+
+test("a signed-out reader of a redacted instance can open the wording", async ({ page }) => {
+  await patch(page, (json) => {
+    json.visibility = "redacted";
+    bound(json);
+  });
+  await page.goto("/#/lpo/p/1");
+  await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
+  await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText(BOUND);
+});
+
+test("a reconsideration is not a decision: it never says its wording was not recorded", async ({ page }) => {
+  await patch(page, (json) => {
+    const d = proposal(json, "1");
+    d.statusHistory = [{ id: "1", status: "recommended", date: "2026-11-10" }, { id: "2", status: "recommended", date: "2026-11-11", reconsiders: "1", note: "Reopened." }];
+  });
+  await page.goto("/#/lpo/p/1");
+  await expect(aside(page).getByText("Exact wording not recorded")).toHaveCount(1);
+});
+
+test("a binding whose edits are all empty says there were no changes to the text", async ({ page }) => {
+  await patch(page, (json) => {
+    bound(json);
+    const sha = lpo(json).documents[0].base.sha;
+    proposal(json, "1").statusHistory[0].wording.edits = { bylaws: { baseSha: sha, edits: [] } };
+  });
+  await page.goto("/#/lpo/p/1");
+  await aside(page).locator(".timeline").getByRole("button", { name: /^View wording decided/ }).click();
+  await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText("No changes to the text");
+});

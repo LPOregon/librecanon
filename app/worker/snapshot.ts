@@ -5,7 +5,7 @@ import { branding as parseBranding, organization as parseOrganization } from "..
 import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import { SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
-import type { ConsiderationEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility } from "../src/core/snapshot";
+import type { ConsiderationEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility, Wording } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 
@@ -27,6 +27,8 @@ const QUERIES = [
   "SELECT set_id, proposal_id, changes_json FROM proposal_revisions WHERE (set_id, proposal_id) IN (SELECT set_id, parent_id FROM proposals WHERE parent_id IS NOT NULL)",
   // Who signed a minority report in the app; the fingerprint is never selected (SPEC §5, §20).
   "SELECT set_id, proposal_id, name FROM minority_signers ORDER BY created_at, rowid",
+  // The revisions a decision or consideration bound (SPEC §5): their wording is served beside the entry.
+  "SELECT r.set_id, r.proposal_id, r.rev, r.blanks_json, r.changes_json FROM proposal_revisions r WHERE EXISTS (SELECT 1 FROM status_events e WHERE e.set_id = r.set_id AND e.proposal_id = r.proposal_id AND e.bound_rev = r.rev)",
 ] as const;
 
 const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {
@@ -35,7 +37,7 @@ const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]
   return m;
 };
 
-function statusEntry(r: Row): StatusEntry {
+function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
   return {
     id: s(r["id"]),
     status: s(r["status_id"]),
@@ -49,14 +51,15 @@ function statusEntry(r: Row): StatusEntry {
     ...(r["as_amended"] === 1 && { asAmended: true }),
     ...(r["reconsiders_event_id"] != null && { reconsiders: s(r["reconsiders_event_id"]) }),
     ...(r["bound_rev"] != null && { boundRev: Number(r["bound_rev"]) }),
+    ...(wording && { wording }),
   };
 }
 
 const when = (r: Row): string => s(r["recorded_date"] ?? r["created_at"]);
 
-function considerationEntry(r: Row): ConsiderationEntry {
+function considerationEntry(r: Row, wording: Wording | undefined): ConsiderationEntry {
   const release = r["event_kind"] === "return_to_drafting";
-  return { action: release ? "release" : "begin", boundRev: Number(r["bound_rev"]), by: s(r["recorder_name"]), date: when(r), ...(release && { authorization: s(r["note"]) }) };
+  return { action: release ? "release" : "begin", boundRev: Number(r["bound_rev"]), ...(wording && { wording }), by: s(r["recorder_name"]), date: when(r), ...(release && { authorization: s(r["note"]) }) };
 }
 
 function stateEvent(r: Row): StateEvent {
@@ -74,7 +77,7 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
 
 export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<Snapshot> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
-  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
+  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers, boundRows] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
   const cfg = settings[0];
   if (!cfg) throw new Error("instance_settings row is missing"); // the schema inserts it; without it nothing can be trusted
 
@@ -95,6 +98,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const hashes = new WeakMap<Change, Promise<string>>();
   const hashOf = (c: Change): Promise<string> => hashes.get(c) ?? (hashes.set(c, sha256Hex(c.text)), hashes.get(c)!);
   const oldAdopted = new Map(oldBases.map((r) => [`${s(r["set_id"])}/${s(r["doc_id"])}/${s(r["sha"])}`, s(r["text"])]));
+  const boundBy = new Map(boundRows.map((r) => [`${s(r["set_id"])}/${s(r["proposal_id"])}/${s(r["rev"])}`, r]));
   const parentRevs = group(parentRevisions, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
 
   /** The text with hash `sha`, if it was ever this proposal's base: a revision of an ancestor, or an earlier adopted text. */
@@ -155,6 +159,34 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       }
       return got;
     };
+    const baseTexts = new Map<string, string>();
+    /**
+     * The wording revision `boundRev` of `p` had (SPEC §5): "current" when that is the revision readers see of a top-level proposal that is not behind; otherwise the
+     * edits it carried against the base it was written on, whose text goes into `baseTexts` unless it is a current document. Never the current wording.
+     */
+    const memo = new Map<string, Promise<Wording | undefined>>();
+    const wordingOf = (p: Row, boundRev: number, behind: boolean): Promise<Wording | undefined> => {
+      const k = `${s(p["id"])}/${boundRev}`;
+      return memo.get(k) ?? (memo.set(k, resolveWording(p, boundRev, behind)), memo.get(k)!);
+    };
+    const resolveWording = async (p: Row, boundRev: number, behind: boolean): Promise<Wording | undefined> => {
+      const row = boundBy.get(`${setId}/${s(p["id"])}/${boundRev}`);
+      if (!row) return undefined;
+      const changes = changesOf(row);
+      const baseShas = Object.fromEntries(changes.map((c) => [c.docId, c.baseSha]));
+      const blanks = json(row["blanks_json"]) as Wording["blanks"];
+      // An amendment's current edits are its effective text (its parent's changes included, SPEC §7), not what its decision bound: always explicit.
+      if (p["parent_id"] == null && boundRev === Number(p["current_rev"]) && !behind) return { boundRev, baseShas, blanks, edits: "current" };
+      const out: Array<[string, { baseSha: string; edits: Array<[number, number, string[]]> }]> = [];
+      for (const c of changes) {
+        const current = adopted.get(c.docId);
+        const base = current?.sha === c.baseSha ? current.text : await textAt(setId, p["parent_id"], c.docId, c.baseSha);
+        if (base === undefined) return { boundRev, baseShas, blanks, edits: null };
+        if (current?.sha !== c.baseSha) baseTexts.set(c.baseSha, base);
+        out.push([c.docId, { baseSha: c.baseSha, edits: editsOf(splitlines(base), splitlines(c.text)) }]);
+      }
+      return { boundRev, baseShas, blanks, edits: Object.fromEntries(out) };
+    };
     const proposalSnapshots = await Promise.all((proposalsBySet.get(setId) ?? []).map(async (p): Promise<SnapProposal> => {
       const key = `${setId}/${s(p["id"])}`;
       const state = s(p["state"]);
@@ -164,6 +196,9 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       // fromEntries, not assignment: a document id of "__proto__" must stay an ordinary key.
       const edits: SnapProposal["edits"] = Object.fromEntries([...eff.texts].map(([docId, text]) => [docId, eff.conflicted.has(docId) ? [] : editsOf(splitlines(adopted.get(docId)?.text ?? ""), splitlines(text))]));
       const behind = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
+      const entries = eventsBy.get(key) ?? [];
+      const wordings = new Map<Row, Wording | undefined>();
+      for (const e of entries) if (e["bound_rev"] != null) wordings.set(e, await wordingOf(p, Number(e["bound_rev"]), behind !== undefined));
       return {
         id: s(p["id"]),
         title: s(p["title"]),
@@ -173,8 +208,8 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         author: s(p["proposer_name"]),
         cycle: s(p["cycle"]),
         status: s(p["status_id"]),
-        statusHistory: (eventsBy.get(key) ?? []).filter((e) => e["event_kind"] === "status").map(statusEntry),
-        considerationHistory: (eventsBy.get(key) ?? []).filter((e) => e["event_kind"] === "consider" || e["event_kind"] === "return_to_drafting").map(considerationEntry),
+        statusHistory: entries.filter((e) => e["event_kind"] === "status").map((e) => statusEntry(e, wordings.get(e))),
+        considerationHistory: entries.filter((e) => e["event_kind"] === "consider" || e["event_kind"] === "return_to_drafting").map((e) => considerationEntry(e, wordings.get(e))),
         stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting"].includes(s(e["event_kind"]))).map(stateEvent),
         ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
         ...opt(p["origin_text"], (origin) => ({ origin })),
@@ -198,6 +233,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       id: setId,
       config: json(setRow["config_json"]) as SetSnapshot["config"],
       documents: docs.map((d) => ({ id: s(d["id"]), base: { sha: s(d["sha"]), text: s(d["text"]) } })),
+      ...(baseTexts.size > 0 && { baseTexts: Object.fromEntries(baseTexts) }),
       proposals: proposalSnapshots,
       editions: (editionsBySet.get(setId) ?? []).map((e): SnapEdition => ({ slug: s(e["slug"]), name: s(e["title"]), designation: s(e["designation"]) as SnapEdition["designation"], date: s(e["published_at"]), publishedBy: s(e["published_by_name"]) })),
     };

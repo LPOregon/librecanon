@@ -5,7 +5,7 @@
   import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
-  import { guidanceOf, rollTally, stageOf, standingDecision } from "../core/decision";
+  import { boundWording, guidanceOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
   import Seg from "../Seg.svelte";
   import { effectiveText, ownParent } from "../core/edit/draft";
   import { changedSeeds, type Seed } from "../core/edit/selection";
@@ -18,7 +18,7 @@
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
-  import type { SetSnapshot, StateEvent, StatusEntry } from "../core/snapshot";
+  import type { ConsiderationEntry, SetSnapshot, StateEvent, StatusEntry } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
@@ -161,6 +161,9 @@
   let withdrawOpen = $state(false);
   let releaseOpen = $state(false);
   let reconsiderOpen = $state(false);
+  // The wording a decision or consideration bound, open in a sheet (SPEC §5): read from the snapshot, never today's wording.
+  let viewing = $state<{ title: string; entry: StatusEntry | ConsiderationEntry } | null>(null);
+  let viewingOpen = $state(false);
   let toaster: { show: (text: string) => void } | undefined = $state();
 
   const labelById = $derived.by(() => {
@@ -243,7 +246,7 @@
     return list;
   });
   // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
-  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
+  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);
   const stage = $derived(p ? stageOf(set, p) : null);
@@ -257,6 +260,18 @@
   });
   const primary = $derived(actions.find((a) => a.primary) ?? actions[0]);
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
+
+  const decidedStatus = $derived(new Set(set.config.statuses.filter((d) => d.decided === true).map((d) => d.id)));
+  const viewWording = (title: string, e: StatusEntry | ConsiderationEntry): void => {
+    if (!p) return;
+    viewing = { title, entry: e };
+    viewingOpen = true;
+  };
+  // Derived, so a refresh that lands while the sheet is open updates it.
+  const viewed = $derived<BoundWording | null>(viewing && p ? boundWording(set, p, viewing.entry) : null);
+  const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decided ${fmtDate(e.date)}` : "Wording decided");
+  // The wording the committee froze, while the proposal is under consideration (a release returns it to drafting).
+  const considered = $derived(p && stage?.kind === "considering" ? p.considerationHistory.findLast((e) => e.action === "begin") : undefined);
 
   const histMeta = (s: StatusEntry): string[] => {
     const out: string[] = [];
@@ -571,6 +586,17 @@
       <aside aria-label="Actions and history">
         <section class="zone" aria-label="Stage and decision">
           <p class="stage">{stage?.text}</p>
+          {#if stage?.kind === "decided" && stage.entry}
+            {@const e = stage.entry}
+            {#if e.boundRev !== undefined}
+              <button type="button" class="btn is-plain" aria-label={e.date ? `View wording decided ${fmtDate(e.date)}` : "View decided wording"} onclick={() => viewWording(decidedTitle(e), e)}>View decided wording</button>
+            {:else}
+              <p class="meta">Exact wording not recorded</p>
+            {/if}
+          {:else if considered}
+            {@const c = considered}
+            <button type="button" class="btn is-plain" onclick={() => viewWording("Wording under consideration", c)}>View wording under consideration</button>
+          {/if}
           <div class="actions">
             {#if inCommittee}
               {#each actions.filter((a) => a.zone === 1) as a (a.label)}
@@ -610,6 +636,11 @@
                     <summary class="meta">Roll call</summary>
                     <ul>{#each s.roll as r, j (j)}<li>{r.member}: {r.vote}</li>{/each}</ul>
                   </details>
+                {/if}
+                {#if s.boundRev !== undefined}
+                  <button type="button" class="btn is-plain" aria-label={s.date ? `View wording decided ${fmtDate(s.date)}` : "View decided wording"} onclick={() => viewWording(decidedTitle(s), s)}>View decided wording</button>
+                {:else if decidedStatus.has(s.status) && s.reconsiders === undefined}
+                  <p class="meta">Exact wording not recorded</p>
                 {/if}
               </li>
             {/each}
@@ -757,6 +788,34 @@
     {#snippet reconsiderFooter()}
       <button type="button" class="btn is-plain" onclick={() => (reconsiderOpen = false)}>Cancel</button>
       <button type="button" class="btn is-primary" disabled={busy || blocked || !recNote.trim()} onclick={() => submitReconsider(proposal)}>Reconsider</button>
+    {/snippet}
+    <Sheet bind:open={viewingOpen} title={viewing?.title ?? ""} footer={viewFooter} wide>
+      {#if viewed}
+        {@const v = viewed}
+        {#if v.kind === "unrecorded"}
+          <p>Exact wording not recorded</p>
+        {:else if v.kind === "unavailable"}
+          <p>Exact wording unavailable</p>
+        {:else}
+          {#if v.docs.length === 0}<p>No changes to the text</p>{/if}
+          {#each v.docs as d (d.docId)}
+            {@const result = mergeEdits(d.base, [[proposal.id, [...d.edits]]])}
+            <section data-doc-id={d.docId}>
+              <h3>{v.docs.length > 1 ? `Changes: ${titleOf(d.docId)}` : "Changes"}</h3>
+              <Redline base={d.base} segments={result.segments} mode="changes-only" blanks={v.blanks} titles={{ [proposal.id]: proposal.title }} />
+            </section>
+          {/each}
+          {#if Object.keys(v.blanks).length > 0}
+            <section>
+              <h3>Blanks</h3>
+              <ul>{#each Object.values(v.blanks) as b (b.label)}<li>{b.label}: {b.candidates.join(", ")}</li>{/each}</ul>
+            </section>
+          {/if}
+        {/if}
+      {/if}
+    </Sheet>
+    {#snippet viewFooter()}
+      <button type="button" class="btn is-primary" onclick={() => (viewingOpen = false)}>Close</button>
     {/snippet}
     <Sheet bind:open={withdrawOpen} title="Withdraw #{proposal.id}?" footer={withdrawFooter}>
       <p>It stays in the record, marked withdrawn, and its amendments go with it.</p>

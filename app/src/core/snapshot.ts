@@ -49,6 +49,19 @@ export type DocDef = {
 /** The set's validated config (`sets.config_json`, SPEC §7). Keys the engine does not read pass through untyped. */
 export type SetConfig = { v: number; id: string; name: string; short: string; cycle: string; statuses: StatusDef[]; template: TemplateEntry[]; documents: DocDef[]; [key: string]: unknown };
 
+/**
+ * The exact wording a decision or consideration bound (SPEC §5, §7). Bound edits are in the coordinates of the BOUND base (an earlier
+ * adopted text or a parent revision), so each carries its `baseSha`; `SetSnapshot.baseTexts` holds the texts those hashes name.
+ * `edits` is "current" only when the bound revision is the current one of a top-level proposal that is not behind; null when unresolvable.
+ * `baseShas` is the audit record of what each document was written on; readers use the per-document `baseSha` inside `edits`.
+ */
+export type Wording = {
+  boundRev: number;
+  baseShas: Record<string, string>;
+  blanks: Record<string, { label: string; candidates: string[] }>;
+  edits: "current" | Record<string, { baseSha: string; edits: Array<[number, number, string[]]> }> | null;
+};
+
 export type Recorded = {
   date?: string;
   by?: string;
@@ -61,6 +74,7 @@ export type Recorded = {
   /** Stringified id of the reconsidered `status_events` row. */
   reconsiders?: string;
   boundRev?: number;
+  wording?: Wording;
 };
 
 export type StatusEntry = { /** Stringified `status_events.id`: what a reconsideration names. */ id: string; status: string } & Recorded;
@@ -68,6 +82,7 @@ export type StatusEntry = { /** Stringified `status_events.id`: what a reconside
 export type ConsiderationEntry = {
   action: "begin" | "release";
   boundRev: number;
+  wording?: Wording;
   by: string;
   date: string;
   /** The committee permission that allowed a release (`status_events.note`). */
@@ -141,6 +156,8 @@ export type SetSnapshot = {
   id: string;
   config: SetConfig;
   documents: Array<{ id: string; base: { sha: string; text: string } }>;
+  /** sha → an earlier adopted or parent-revision text that a bound wording needs (SPEC §5); only those. */
+  baseTexts?: Record<string, string>;
   proposals: SnapProposal[];
   editions: SnapEdition[];
 };

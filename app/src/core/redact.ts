@@ -2,9 +2,17 @@
 // Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
 // snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
-import type { ConsiderationEntry, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry } from "./snapshot";
+import type { ConsiderationEntry, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Wording } from "./snapshot";
 
 export const ANONYMOUS = "Committee member";
+
+/** The exact wording a decision bound (SPEC §5): edits and blanks, no names. Rebuilt field by field like the rest. */
+const wording = (w: Wording): Wording => ({
+  boundRev: w.boundRev,
+  baseShas: { ...w.baseShas },
+  blanks: blanks(w.blanks),
+  edits: w.edits === null || w.edits === "current" ? w.edits : Object.fromEntries(Object.entries(w.edits).map(([doc, d]) => [doc, { baseSha: d.baseSha, edits: edits({ [doc]: d.edits })[doc]! }])),
+});
 
 /** A recorded status. The roll call is only names, so it goes; the tally computed from it stays. */
 const status = (e: StatusEntry): StatusEntry => ({
@@ -19,11 +27,13 @@ const status = (e: StatusEntry): StatusEntry => ({
   ...(e.asAmended !== undefined && { asAmended: e.asAmended }),
   ...(e.reconsiders !== undefined && { reconsiders: e.reconsiders }),
   ...(e.boundRev !== undefined && { boundRev: e.boundRev }),
+  ...(e.wording !== undefined && { wording: wording(e.wording) }),
 });
 
 const consideration = (e: ConsiderationEntry): ConsiderationEntry => ({
   action: e.action,
   boundRev: e.boundRev,
+  ...(e.wording !== undefined && { wording: wording(e.wording) }),
   by: ANONYMOUS,
   date: e.date,
   ...(e.authorization !== undefined && { authorization: e.authorization }),
@@ -102,6 +112,7 @@ const set = (s: SetSnapshot): SetSnapshot => ({
   id: s.id,
   config: s.config,
   documents: s.documents.map((d) => ({ id: d.id, base: { sha: d.base.sha, text: d.base.text } })),
+  ...(s.baseTexts !== undefined && { baseTexts: { ...s.baseTexts } }),
   proposals: s.proposals.map(proposal),
   editions: s.editions.map(edition),
 });

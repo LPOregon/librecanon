@@ -1,7 +1,7 @@
 // Redaction (SPEC §15, Visibility): every structured name becomes "Committee member"; prose is left alone.
 import { describe, expect, it } from "vitest";
 import { ANONYMOUS, redactEdition, redactSnapshot } from "./redact";
-import type { EditionDoc, SnapProposal, Snapshot } from "./snapshot";
+import type { EditionDoc, SnapProposal, Snapshot, Wording } from "./snapshot";
 
 /** Every place a person's name can sit, each with a unique sentinel the output must never contain. */
 const NAMES = ["S-author", "S-status-by", "S-roll-voter", "S-consider-by", "S-state-by", "S-comment-by", "S-signer-1", "S-signer-2", "S-edition-by", "S-frozen-author", "S-frozen-status-by", "S-frozen-signer", "S-frozen-consider-by", "S-frozen-roll"] as const;
@@ -94,6 +94,54 @@ describe("redactSnapshot", () => {
 
   it("keeps the instance fields of the snapshot", () => {
     expect(redactSnapshot(snapshot())).toMatchObject({ v: 2, revision: 5, visibility: "redacted", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true });
+  });
+});
+
+describe("bound wording", () => {
+  const wording = (edits: Wording["edits"]): Wording => ({ boundRev: 2, baseShas: { bylaws: "s1" }, blanks: { amt: { label: "Amount", candidates: ["$5"] } }, edits });
+  const withWording = (w: Wording): Snapshot => {
+    const s = snapshot();
+    const p = s.sets[0]!.proposals[0]!;
+    p.statusHistory = [{ ...p.statusHistory[0]!, wording: w }];
+    p.considerationHistory = [{ ...p.considerationHistory[0]!, wording: w }];
+    s.sets[0]!.baseTexts = { s1: "old text" };
+    return s;
+  };
+
+  it("survives redaction as a copy, with the roll still dropped", () => {
+    const w = wording({ bylaws: { baseSha: "s1", edits: [[0, 1, ["X"]]] } });
+    const input = withWording(w);
+    const out = redactSnapshot(input);
+    const p = out.sets[0]!.proposals[0]!;
+    expect(p.statusHistory[0]!.wording).toEqual(w);
+    expect(p.statusHistory[0]!.wording).not.toBe(w);
+    expect(p.statusHistory[0]!).not.toHaveProperty("roll");
+    expect(p.considerationHistory[0]!.wording).toEqual(w);
+    expect(out.sets[0]!.baseTexts).toEqual({ s1: "old text" });
+    expect(out.sets[0]!.baseTexts).not.toBe(input.sets[0]!.baseTexts);
+  });
+
+  it("keeps \"current\" and null edits", () => {
+    for (const edits of ["current", null] as const) expect(redactSnapshot(withWording(wording(edits))).sets[0]!.proposals[0]!.statusHistory[0]!.wording!.edits).toBe(edits);
+  });
+
+  it("hides a field it does not know about inside a wording", () => {
+    const w = { ...wording("current"), secret: "S-leak" } as Wording;
+    expect(JSON.stringify(redactSnapshot(withWording(w)))).not.toContain("S-leak");
+  });
+
+  it("leaves no baseTexts key when the set has none", () => {
+    expect(redactSnapshot(snapshot()).sets[0]).not.toHaveProperty("baseTexts");
+  });
+
+  it("is kept in a frozen edition's histories", () => {
+    const e = edition();
+    const w = wording("current");
+    e.proposals[0]!.statusHistory = [{ ...e.proposals[0]!.statusHistory[0]!, wording: w }];
+    e.proposals[0]!.considerationHistory = [{ ...e.proposals[0]!.considerationHistory[0]!, wording: w }];
+    const out = redactEdition(e).proposals[0]!;
+    expect(out.statusHistory[0]!.wording).toEqual(w);
+    expect(out.considerationHistory[0]!.wording).toEqual(w);
   });
 });
 

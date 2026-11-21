@@ -187,6 +187,33 @@ test("a roll call is checked by the Worker against the real roster, and shows in
   await expect(page.locator(".timeline")).toContainText("E2E Member: yes");
 });
 
+test("an earlier decision still opens the wording it bound after a reconsideration and a later edit", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/p/1.a1");
+  await page.getByRole("button", { name: "Reconsider", exact: true }).click();
+  await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
+  await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByRole("button", { name: "Reconsider", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Reconsidered.");
+  // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
+  await as(page, MEMBER_EMAIL);
+  await page.reload();
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const editor = page.getByRole("dialog", { name: "Edit #1.a1" });
+  await editor.getByLabel("Your wording").fill("Edited after the decision.");
+  await editor.getByLabel("Justification").fill("Reworded after reconsideration.");
+  await editor.getByRole("button", { name: "Save edit" }).click();
+  await expect(editor).toBeHidden();
+  await as(page, ADMIN_EMAIL);
+  await page.reload();
+  await expect(page.getByRole("main")).toContainText("decision.");
+  await page.locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).first().click();
+  const wording = page.getByRole("dialog", { name: /^Wording decided/ });
+  // The redline interleaves words with the base line, so the two wordings are told apart by words only one of them has.
+  await expect(wording).toContainText("through");
+  await expect(wording).toContainText("Worker.");
+  await expect(wording).not.toContainText("decision.");
+});
+
 test("a decision without objection is recorded by the Worker with no count", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/lpo/p/2");

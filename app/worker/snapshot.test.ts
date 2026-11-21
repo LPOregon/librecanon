@@ -178,8 +178,8 @@ describe("a proposal", () => {
     const [p] = (await snap()).sets[0]?.proposals ?? [];
     expect(p?.statusHistory).toEqual([{ id: expect.any(String), status: "discussing", by: "Chair Person", date: "2026-11-10" }]);
     expect(p?.considerationHistory).toEqual([
-      { action: "begin", boundRev: 1, by: "Chair", date: "2026-11-11" },
-      { action: "release", boundRev: 1, by: "Chair", date: "2026-11-12", authorization: "By consent" },
+      { action: "begin", boundRev: 1, wording: expect.objectContaining({ boundRev: 1, edits: "current" }), by: "Chair", date: "2026-11-11" },
+      { action: "release", boundRev: 1, wording: expect.objectContaining({ boundRev: 1, edits: "current" }), by: "Chair", date: "2026-11-12", authorization: "By consent" },
     ]);
     expect(p?.stateHistory).toEqual([
       { event: "withdraw", by: "Pat Member", date: "2026-11-13", note: "Superseded" },
@@ -203,6 +203,110 @@ describe("a proposal", () => {
     await addProposal(t.db, { id: "A", number: 1, rev: 3, changes: { bylaws: BASE.replace("one year", "two years") } });
     await t.db.prepare("UPDATE proposal_revisions SET reason = 'rebase' WHERE proposal_id = 'A' AND rev = 3").run();
     expect((await snap()).sets[0]?.proposals[0]?.revisedAt).toBe("2026-11-16T00:00:02Z");
+  });
+
+  describe("bound wording", () => {
+    const TWO = BASE.replace("one year", "two years");
+    const decide = (proposal: string, boundRev: number | null, kind = "status") => addStatusEvent(t.db, { proposal, status: "recommended", kind, boundRev, date: "2026-11-10" });
+    const first = async () => (await snap()).sets[0]!;
+
+    it("is \"current\" for a binding to the current revision", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+      await decide("A", 1);
+      const set = await first();
+      expect(set.proposals[0]?.statusHistory[0]?.wording).toEqual({ boundRev: 1, baseShas: { bylaws: await sha256Hex(BASE) }, blanks: {}, edits: "current" });
+      expect(set.baseTexts).toBeUndefined();
+    });
+
+    it("carries its own edits for an earlier revision", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+      await decide("A", 1);
+      await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: TWO } });
+      const set = await first();
+      expect(set.proposals[0]?.statusHistory[0]?.wording?.edits).toEqual({ bylaws: { baseSha: await sha256Hex(BASE), edits: editsOf(splitlines(BASE), splitlines(edited)) } });
+      expect(set.baseTexts).toBeUndefined();
+    });
+
+    it("puts an earlier adopted base into baseTexts", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+      await decide("A", 1);
+      const newer = BASE + "\nA new line.\n";
+      await setDocument(t.db, "lpo", "bylaws", newer);
+      const set = await first();
+      const sha = await sha256Hex(BASE);
+      expect(set.proposals[0]?.statusHistory[0]?.wording?.edits).toMatchObject({ bylaws: { baseSha: sha } });
+      expect(set.baseTexts).toEqual({ [sha]: BASE });
+    });
+
+    it("is against the parent revision for an amendment", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "P", number: 1, changes: { bylaws: edited } });
+      await addProposal(t.db, { id: "B", number: 2, parent: "P", changes: { bylaws: edited.replace("The seal is D.", "The seal is E.") } });
+      await decide("B", 1);
+      await addProposal(t.db, { id: "P", number: 1, rev: 2, changes: { bylaws: TWO } });
+      const set = await first();
+      const b = set.proposals.find((p) => p.id === "B");
+      const sha = await sha256Hex(edited);
+      expect(b?.statusHistory[0]?.wording?.edits).toMatchObject({ bylaws: { baseSha: sha } });
+      expect(set.baseTexts?.[sha]).toBe(edited);
+    });
+
+    it("is explicit for an amendment even at its current revision, and shows only its own change", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "P", number: 1, changes: { bylaws: edited } });
+      const own = edited.replace("The seal is D.", "The seal is E.");
+      await addProposal(t.db, { id: "B", number: 2, parent: "P", changes: { bylaws: own } });
+      await decide("B", 1);
+      const set = await first();
+      const sha = await sha256Hex(edited);
+      const w = set.proposals.find((p) => p.id === "B")?.statusHistory[0]?.wording;
+      expect(w?.edits).toEqual({ bylaws: { baseSha: sha, edits: editsOf(splitlines(edited), splitlines(own)) } });
+      expect(set.baseTexts?.[sha]).toBe(edited);
+    });
+
+    it("is not \"current\" when the proposal is behind", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+      await decide("A", 1);
+      await setDocument(t.db, "lpo", "bylaws", BASE + "\nA new line.\n");
+      const w = (await first()).proposals[0]?.statusHistory[0]?.wording;
+      expect(typeof w?.edits).toBe("object");
+      expect(w?.edits).not.toBeNull();
+    });
+
+    it("has null edits when the base text cannot be found", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, baseShas: { bylaws: "0".repeat(64) } });
+      await decide("A", 1);
+      expect((await first()).proposals[0]?.statusHistory[0]?.wording).toEqual({ boundRev: 1, baseShas: { bylaws: "0".repeat(64) }, blanks: {}, edits: null });
+    });
+
+    it("is carried by consideration entries", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+      await decide("A", 1, "consider");
+      await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "return_to_drafting", boundRev: 1, note: "By consent" });
+      const h = (await first()).proposals[0]?.considerationHistory;
+      expect(h?.map((e) => [e.wording?.boundRev, e.wording?.edits])).toEqual([[1, "current"], [1, "current"]]);
+    });
+
+    it("has the bound revision's blanks, not the current ones", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, blanks: { amt: { label: "Amount", candidates: ["$5"] } } });
+      await decide("A", 1);
+      await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: TWO }, blanks: { amt: { label: "Amount", candidates: ["$9"] } } });
+      expect((await first()).proposals[0]?.statusHistory[0]?.wording?.blanks).toEqual({ amt: { label: "Amount", candidates: ["$5"] } });
+    });
+
+    it("is absent for an unbound entry", async () => {
+      await withSet();
+      await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+      await decide("A", null);
+      expect((await first()).proposals[0]?.statusHistory[0]).not.toHaveProperty("wording");
+    });
   });
 
   it("records status events oldest first, with the tally and roll as recorded", async () => {

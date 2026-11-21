@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { guidanceOf, mannerText, rollTally, stageOf, standingDecision } from "./decision";
-import type { SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import { boundWording, guidanceOf, mannerText, rollTally, stageOf, standingDecision } from "./decision";
+import type { SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
 
 const statuses = [
   { id: "discussing", label: "Discussing", applies_to: ["proposal"] },
@@ -90,5 +90,40 @@ describe("guidanceOf", () => {
   });
   it("is two unconfigured entries with no committee_rules", () => {
     expect(guidanceOf(set()).map((g) => g.rule)).toEqual([null, null]);
+  });
+});
+
+describe("boundWording", () => {
+  const withDocs = (baseTexts?: Record<string, string>): SetSnapshot => ({ ...set(), documents: [{ id: "d", base: { sha: "now", text: "one\ntwo\n" } }], ...(baseTexts && { baseTexts }) }) as SetSnapshot;
+  const wording = (edits: Wording["edits"], blanks: Wording["blanks"] = {}): Wording => ({ boundRev: 1, baseShas: { d: "now" }, blanks, edits });
+  const cur = prop({ edits: { d: [[1, 2, ["TWO"]]] }, blanks: { now: { label: "Current", candidates: ["x"] } } });
+
+  it("says unrecorded when nothing was bound", () => {
+    expect(boundWording(withDocs(), cur, {})).toEqual({ kind: "unrecorded" });
+  });
+  it("says unavailable for a binding with no wording or null edits", () => {
+    expect(boundWording(withDocs(), cur, { boundRev: 1 })).toEqual({ kind: "unavailable" });
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording(null) })).toEqual({ kind: "unavailable" });
+  });
+  it("uses the current edits and the bound blanks for \"current\"", () => {
+    const blanks = { b: { label: "Bound", candidates: ["y"] } };
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording("current", blanks) })).toEqual({ kind: "shown", blanks, docs: [{ docId: "d", base: ["one", "two"], edits: [[1, 2, ["TWO"]]] }] });
+  });
+  it("reads a bound base from the current document or from baseTexts", () => {
+    const edits = [[0, 1, ["ONE"]]] as Array<[number, number, string[]]>;
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording({ d: { baseSha: "now", edits } }) })).toMatchObject({ docs: [{ base: ["one", "two"], edits }] });
+    expect(boundWording(withDocs({ old: "a\nb\n" }), cur, { boundRev: 1, wording: wording({ d: { baseSha: "old", edits } }) })).toMatchObject({ docs: [{ base: ["a", "b"], edits }] });
+  });
+  it("is unavailable when the base is in neither place", () => {
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording({ d: { baseSha: "gone", edits: [[0, 1, []]] } }) })).toEqual({ kind: "unavailable" });
+  });
+  it("still shows a document the set no longer has, from baseTexts, or says unavailable", () => {
+    const edits = [[0, 1, ["X"]]] as Array<[number, number, string[]]>;
+    const w = wording({ gone: { baseSha: "old", edits } });
+    expect(boundWording(withDocs({ old: "a\nb\n" }), cur, { boundRev: 1, wording: w })).toMatchObject({ kind: "shown", docs: [{ docId: "gone", base: ["a", "b"], edits }] });
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: w })).toEqual({ kind: "unavailable" });
+  });
+  it("leaves out a document whose bound edits are empty", () => {
+    expect(boundWording(withDocs(), cur, { boundRev: 1, wording: wording({ d: { baseSha: "now", edits: [] } }) })).toMatchObject({ kind: "shown", docs: [] });
   });
 });

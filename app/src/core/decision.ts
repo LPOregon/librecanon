@@ -1,5 +1,6 @@
 // Pure helpers for the Proposal page's decision stage (SPEC §5, §8 item 3). No Svelte, no app state.
-import type { SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import { splitlines } from "./merge/merge";
+import type { SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
 
 export type Stage = { kind: "draft" | "considering" | "decided" | "withdrawn" | "closed"; text: string; entry: StatusEntry | null };
 export type Guidance = { title: string; rule: { label: string; detail?: string; basis?: string } | null };
@@ -47,4 +48,30 @@ export function guidanceOf(set: SetSnapshot): Guidance[] {
     { title: "Committee recommendation", rule: rules.recommendation ?? null },
     { title: "Committee quorum", rule: rules.quorum ?? null },
   ];
+}
+
+export type BoundWording =
+  | { kind: "unrecorded" }
+  | { kind: "unavailable" }
+  | { kind: "shown"; blanks: SnapProposal["blanks"]; docs: Array<{ docId: string; base: string[]; edits: Array<[number, number, string[]]> }> };
+
+/**
+ * What a reader sees for the wording a decision or consideration bound (SPEC §5): never today's wording in its place. No `boundRev` is
+ * "not recorded"; a binding the snapshot could not resolve is "unavailable"; otherwise the bound edits on the base they were written on.
+ */
+export function boundWording(set: SetSnapshot, p: SnapProposal, e: { boundRev?: number; wording?: Wording }): BoundWording {
+  if (e.boundRev === undefined) return { kind: "unrecorded" };
+  const w = e.wording;
+  if (!w || w.edits === null) return { kind: "unavailable" };
+  const docs: Array<{ docId: string; base: string[]; edits: Array<[number, number, string[]]> }> = [];
+  // The bound documents, not the set's current ones: a document a later import removed still has the wording it was decided on.
+  const bound: Array<[string, { baseSha: string; edits: Array<[number, number, string[]]> }]> =
+    w.edits === "current" ? set.documents.map((d) => [d.id, { baseSha: d.base.sha, edits: p.edits[d.id] ?? [] }]) : Object.entries(w.edits);
+  for (const [docId, b] of bound) {
+    const current = set.documents.find((d) => d.id === docId);
+    const text = current?.base.sha === b.baseSha ? current.base.text : set.baseTexts?.[b.baseSha];
+    if (text === undefined) return { kind: "unavailable" };
+    if (b.edits.length > 0) docs.push({ docId, base: splitlines(text), edits: b.edits });
+  }
+  return { kind: "shown", blanks: w.blanks, docs };
 }
