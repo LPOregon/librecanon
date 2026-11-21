@@ -7,7 +7,7 @@
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { boundWording, guidanceOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
   import Seg from "../Seg.svelte";
-  import { effectiveText, ownParent } from "../core/edit/draft";
+  import { effectiveText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
   import { changedSeeds, type Seed } from "../core/edit/selection";
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
@@ -159,6 +159,8 @@
   let error = $state<string | null>(null);
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
+  let wdAction = $state<"withdraw" | "restore">("withdraw");
+  let wdNote = $state(""); // why someone other than the author acts on their draft (RONR 33:12)
   let releaseOpen = $state(false);
   let reconsiderOpen = $state(false);
   // The wording a decision or consideration bound, open in a sheet (SPEC §5): read from the snapshot, never today's wording.
@@ -225,7 +227,7 @@
     const proposal = p;
     const open = proposal.state === "open";
     const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides, run: focusComment }];
-    if (proposing && open) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+    if (proposing && open && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
     if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
@@ -239,9 +241,9 @@
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
       list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => void act(`Folded into #${proposal.parentId}.`, () => send(`/api/proposal/${proposal.number}/fold`, { set: set.id, expectedRev: proposal.revision })) });
     }
-    if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", zone: 2, danger: true, run: () => (withdrawOpen = true) });
+    if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", zone: 2, danger: true, run: () => { wdAction = "withdraw"; wdNote = ""; withdrawOpen = true; } });
     if ((isAuthor || isChair) && proposal.state === "withdrawn") {
-      list.push({ label: "Restore", zone: 2, run: () => void act("Restored.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "restore", expectedRev: proposal.revision })) });
+      list.push({ label: "Restore", zone: 2, run: () => { wdAction = "restore"; wdNote = ""; withdrawOpen = true; } });
     }
     return list;
   });
@@ -725,7 +727,7 @@
             {#if g.rule}{g.rule.label}{#if g.rule.detail}. {g.rule.detail}{/if}{#if g.rule.basis}{" "}({g.rule.basis}){/if}{:else}Rule not configured{/if}
           </p>
         {/each}
-        <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum.</p>
+        <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the motion as put: yes is for the motion (RONR 51:41). A vote by email counts only if the bylaws authorize it or every member agreed (RONR 9:30, 51:2).</p>
         <label class="field">
           Status
           <select class="input" value={statusId} oninput={(e) => (stId = e.currentTarget.value)}>
@@ -780,7 +782,8 @@
       <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || (manner === "tally" && !countsOk)} onclick={() => submitDecision(proposal)}>Record decision</button>
     {/snippet}
     <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
-      <p>The decision stops standing and the wording can change again.</p>
+      <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote (RONR 37:7). It is not a draft: amend it, decide it again, or Return to drafting with the committee's permission.</p>
+      <p class="help">In a committee, any member who did not vote with the losing side may move this, at any time. It takes two-thirds unless every member who voted with the prevailing side was present or had notice, then a majority (RONR 37:35). Note who moved it and the vote.</p>
       <label class="field">
         Note <input class="input" value={recNote} oninput={(e) => (recNote = e.currentTarget.value)} />
       </label>
@@ -817,21 +820,27 @@
     {#snippet viewFooter()}
       <button type="button" class="btn is-primary" onclick={() => (viewingOpen = false)}>Close</button>
     {/snippet}
-    <Sheet bind:open={withdrawOpen} title="Withdraw #{proposal.id}?" footer={withdrawFooter}>
-      <p>It stays in the record, marked withdrawn, and its amendments go with it.</p>
+    <Sheet bind:open={withdrawOpen} title="{wdAction === 'restore' ? 'Restore' : 'Withdraw'} #{proposal.id}?" footer={withdrawFooter}>
+      {#if wdAction === "withdraw"}<p>It stays in the record, marked withdrawn, and its amendments go with it.</p>{/if}
+      {#if !isAuthor}
+        <p class="help">Before the question is stated a motion is its author's (RONR 33:12). Say why you are acting on their draft.</p>
+        <label class="field">
+          The author's request, or the committee's leave <input class="input" value={wdNote} oninput={(e) => (wdNote = e.currentTarget.value)} />
+        </label>
+      {/if}
     </Sheet>
     {#snippet withdrawFooter()}
-      <button type="button" class="btn is-plain" onclick={() => (withdrawOpen = false)}>Keep it</button>
+      <button type="button" class="btn is-plain" onclick={() => (withdrawOpen = false)}>{wdAction === "restore" ? "Cancel" : "Keep it"}</button>
       <button
         type="button"
-        class="btn is-danger"
-        disabled={busy || blocked}
+        class={wdAction === "restore" ? "btn is-primary" : "btn is-danger"}
+        disabled={busy || blocked || (!isAuthor && !wdNote.trim())}
         onclick={() => {
           withdrawOpen = false;
-          void act("Withdrawn.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: "withdraw", expectedRev: proposal.revision }));
+          void act(wdAction === "restore" ? "Restored." : "Withdrawn.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: wdAction, expectedRev: proposal.revision, ...(wdNote.trim() && { note: wdNote.trim() }) }));
         }}
       >
-        Withdraw #{proposal.id}
+        {wdAction === "restore" ? "Restore" : "Withdraw"} #{proposal.id}
       </button>
     {/snippet}
     <Sheet bind:open={releaseOpen} title="Return #{proposal.id} to drafting?" footer={releaseFooter}>

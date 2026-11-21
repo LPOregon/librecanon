@@ -34,10 +34,17 @@ describe("deriveState", () => {
     expect(run([ev("status", "recommended"), ev("status", "not-recommended")])).toEqual({ status: "recommended", lock: "decided" });
   });
 
-  it("returns to the default and unlocks only through a reconsideration of that decision", () => {
+  it("returns to the default, under consideration, only through a reconsideration of that decision (RONR 37:7, 37:19)", () => {
     const decision = ev("status", "recommended");
-    expect(run([decision, ev("status", "discussing", decision.id)])).toEqual({ status: "discussing", lock: "draft" });
+    expect(run([decision, ev("status", "discussing", decision.id)])).toEqual({ status: "discussing", lock: "considering" });
     expect(run([decision, ev("status", "discussing", 999)])).toEqual({ status: "recommended", lock: "decided" });
+  });
+
+  it("is released from a reconsideration to a draft only by return_to_drafting, and a second consider changes nothing", () => {
+    const decision = ev("status", "recommended");
+    const reopened = ev("status", "discussing", decision.id);
+    expect(run([decision, reopened, ev("consider")])).toEqual({ status: "discussing", lock: "considering" });
+    expect(run([decision, reopened, ev("return_to_drafting")])).toEqual({ status: "discussing", lock: "draft" });
   });
 
   it("ignores a reconsideration of something that is not the standing decision", () => {

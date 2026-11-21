@@ -65,7 +65,7 @@ describe("small checks", () => {
     expect(buildFileText("x\n", ["a", "b"])).toBe("a\nb\n");
     expect(buildFileText("x", ["a", "b"])).toBe("a\nb");
   });
-  it("warns before a third level of amendments", () => {
+  it("refuses a third level of amendments", () => {
     expect([0, 1, 2].map((d) => thirdDegreeWarning(d))).toEqual([false, false, true]);
   });
 });

@@ -371,13 +371,15 @@ test("the header shows when it was revised, its condition and its origin", async
 const decisionButton = (page: Page) => stageZone(page).getByRole("button", { name: "Record the committee's decision", exact: true });
 const decisionDialog = (page: Page) => page.getByRole("dialog", { name: "Record the committee's decision" });
 
-test("the decision sheet shows the committee's guidance, or says it is not configured, and never judges", async ({ page }) => {
+test("the decision sheet shows the committee's guidance, or RONR's default labelled as such, and never judges", async ({ page }) => {
   await signIn(page);
   await page.goto("/#/lpo/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
-  await expect(dlg).toContainText("Committee recommendation: Rule not configured");
-  await expect(dlg).toContainText("Committee quorum: Rule not configured");
+  await expect(dlg).toContainText("Committee recommendation: A majority of the votes cast");
+  await expect(dlg).toContainText("(RONR default: 44:1)");
+  await expect(dlg).toContainText("Committee quorum: A majority of the committee's members");
+  await expect(dlg).toContainText("RONR default: 40:5");
   await expect(dlg).not.toContainText(/passes|carried|quorum is met/i);
 });
 
@@ -389,7 +391,7 @@ test("the decision sheet shows a configured rule with its basis", async ({ page 
   await page.goto("/#/lpo/p/4.2");
   await decisionButton(page).click();
   await expect(decisionDialog(page)).toContainText("Committee quorum: A majority of members. Of those on the roster (Bylaws Art. IV)");
-  await expect(decisionDialog(page)).toContainText("Committee recommendation: Rule not configured");
+  await expect(decisionDialog(page)).toContainText("Committee recommendation: A majority of the votes cast");
 });
 
 test("a decision without objection sends no count", async ({ page }) => {

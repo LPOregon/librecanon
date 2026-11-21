@@ -20,10 +20,11 @@ export function deriveState(events: readonly StateEvent[], statuses: readonly St
   for (const e of [...events].sort((a, b) => a.id - b.id)) {
     if (e.kind === "status") {
       if (e.reconsiders !== null) {
-        // Only a reconsideration of the decision that stands returns the item to its default and releases the lock.
+        // Only a reconsideration of the decision that stands counts. It cancels that decision and puts the question before the body
+        // again as it stood before the vote (RONR 37:7, 37:19): the default status, still under consideration, not a draft.
         if (lock === "decided" && e.reconsiders === standing) {
           status = initial.id;
-          lock = "draft";
+          lock = "considering";
           standing = null;
         }
         continue;

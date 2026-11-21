@@ -81,15 +81,15 @@ describe("rollTally", () => {
 });
 
 describe("guidanceOf", () => {
-  it("shows an unconfigured rule as null and a configured one whole", () => {
+  it("shows RONR's default, labelled, for an unconfigured rule and a configured one whole", () => {
     const quorum = { label: "Majority of members", basis: "Bylaws Art. IV" };
     expect(guidanceOf(set({ committee_rules: { quorum } }))).toEqual([
-      { title: "Committee recommendation", rule: null },
+      { title: "Committee recommendation", rule: expect.objectContaining({ basis: expect.stringContaining("RONR default: 44:1") }) },
       { title: "Committee quorum", rule: quorum },
     ]);
   });
-  it("is two unconfigured entries with no committee_rules", () => {
-    expect(guidanceOf(set()).map((g) => g.rule)).toEqual([null, null]);
+  it("is two RONR defaults, never the organization's, with no committee_rules", () => {
+    expect(guidanceOf(set()).map((g) => g.rule?.basis)).toEqual([expect.stringContaining("RONR default"), expect.stringContaining("RONR default: 40:5")]);
   });
 });
 

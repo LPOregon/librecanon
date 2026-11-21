@@ -462,11 +462,11 @@ describe("restore", () => {
       await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /longer than 1000000 bytes/);
     });
     describe("a reconsideration", () => {
-      /** Event 3 reconsiders the decision (event 2) on A.a1, which returns it to its default. */
+      /** Event 3 reconsiders the decision (event 2) on A.a1, which reopens it under consideration (RONR 37:7). */
       const reconsidered = (c: Archive) => {
         const decided = find(c, "statusEvents", { proposal_id: "A.a1" });
         rowsOf(c, "statusEvents").push({ ...decided, id: 3, reconsiders_event_id: 2, tally_json: null, bound_rev: 1 });
-        Object.assign(find(c, "proposals", { id: "A.a1" }), { status_id: "pending", lock_state: "draft" });
+        Object.assign(find(c, "proposals", { id: "A.a1" }), { status_id: "pending", lock_state: "considering" });
       };
       it("is taken, and restored in id order whatever the order of the rows", async () => {
         expect((await restore(tampered(a, (c) => (reconsidered(c), rowsOf(c, "statusEvents").reverse())))).status).toBe(201);

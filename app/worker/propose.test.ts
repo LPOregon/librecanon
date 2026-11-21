@@ -229,14 +229,14 @@ describe("POST /api/propose", () => {
       let text = BASE.replace("One.", "Uno.");
       await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: text } });
       let id = "A";
-      for (let n = 2; n <= 10; n++) {
+      for (let n = 2; n <= 3; n++) {
         const next = text.replace("Two.", `Two${n}.`);
         await addProposal(t.db, { id: `${id}.a1`, number: n, parent: id, changes: { bylaws: next } });
         id = `${id}.a1`;
         text = next;
       }
-      expect(await json(await propose({ parent: 10, changes: [await change("bylaws", text.replace("Two10.", "Z."), text)] }, LEE))).toEqual({ error: "too-deep" });
-      expect(await count("proposals")).toBe(10);
+      expect(await json(await propose({ parent: 3, changes: [await change("bylaws", text.replace("Two3.", "Z."), text)] }, LEE))).toEqual({ error: "third-degree" });
+      expect(await count("proposals")).toBe(3);
     });
 
     it("answers 404 for a parent that is in another set or does not exist", async () => {
@@ -474,7 +474,8 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     await made();
     expect((await withdraw(1, {}, LEE)).status).toBe(403);
     expect((await withdraw(1, {}, ALT)).status).toBe(403);
-    expect((await withdraw(1, {}, CHAIR)).status).toBe(201);
+    expect(await json(await withdraw(1, {}, CHAIR))).toEqual({ error: "note-required" }); // RONR 33:12: not the chair's motion
+    expect((await withdraw(1, { note: "At the author's request" }, CHAIR)).status).toBe(201);
   });
 
   it("refuses with 409 once the wording is under consideration or decided", async () => {
@@ -614,7 +615,8 @@ describe("POST /api/proposal/<n>/withdraw", () => {
       await made();
       await withdraw(1);
       expect((await restore(1, LEE)).status).toBe(403);
-      expect((await restore(1, CHAIR)).status).toBe(201);
+      expect(await json(await restore(1, CHAIR))).toEqual({ error: "note-required" });
+      expect((await restore(1, CHAIR, { note: "Author asked to reopen it" })).status).toBe(201);
     });
   });
 });

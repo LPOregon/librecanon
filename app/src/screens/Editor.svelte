@@ -461,7 +461,7 @@
     <p>Comments and proposals are part of the permanent record.</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>Cancel</button>
-      <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale} onclick={save}>{saveLabel}</button>
+      <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird} onclick={save}>{saveLabel}</button>
     </div>
   </div>
 {/snippet}
@@ -478,7 +478,7 @@
 <Sheet bind:open={sheetOpen} wide {beforeClose} title={proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
 <section aria-label="Proposal editor" class="editor">
   <p class="editor-context">{docIds.map(titleOf).join(", ")}{#if proposal?.parentId} · amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0} · alternative to {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}</p>
-  {#if warnThird}<p role="alert">This would be a third-degree amendment; fold the amendment it builds on first, or amend the proposal directly.</p>{/if}
+  {#if warnThird}<p role="alert">A third-degree amendment is not permitted (RONR 12:12). Amend the proposal or the primary amendment instead; if the secondary amendment is voted down, offer another in its place.</p>{/if}
   {#if stale}<p role="alert">The text changed after you selected this passage. Cancel and select it again.</p>{/if}
   {#if !$session}<p><button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to save. Your wording is kept.</p>
   {:else if !mayWrite}<p>Your role on this committee can comment but not propose.</p>{/if}

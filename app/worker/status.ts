@@ -34,6 +34,10 @@ const MAX_TALLY = 10_000; // votes in one count: more than any committee or conv
 const EARLIEST = "2000-01-01"; // a decision date before this is a typing slip
 const ATTEMPTS = 5; // each round of simultaneous recorders lets one win; the rest look again. A committee is small.
 const bad = () => refuse(400, "bad-request");
+// RONR 12:13: one primary and one secondary amendment are pending at a time. Another amendment to the same motion under consideration (?1 set, ?2 parent, ?3 this one).
+const SIBLING_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND id <> ?3 AND state = 'open' AND lock_state = 'considering'";
+// RONR 12:7: an amendment is voted before the motion it amends. An amendment to this one under consideration (?1 set, ?2 this one).
+const CHILD_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND state = 'open' AND lock_state = 'considering'";
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 const tallyOf = (v: unknown): Tally | undefined => {
@@ -86,7 +90,7 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
 }
 
 /** What one check decided to write: who may write it, the event's columns, the state it leaves the proposal in, and what it was judged against. */
-type Plan = { roles: readonly string[]; next: Derived; statusId: string; boundRev: number | null; reconsiders: number | null; asAmended: boolean; tally: Tally | undefined; lastEvent: number; row: Row };
+type Plan = { roles: readonly string[]; next: Derived; statusId: string; boundRev: number | null; reconsiders: number | null; asAmended: boolean; tally: Tally | undefined; lastEvent: number; row: Row; opens: boolean; decides: boolean };
 
 /** POST /api/status {set, number, event, ...}: the member (or, for what is reserved and for formal consideration, the chair) records it. */
 export async function status(ctx: Ctx): Promise<Response> {
@@ -134,36 +138,50 @@ export async function status(ctx: Ctx): Promise<Response> {
     const history: StateEvent[] = events.map((e) => ({ id: e.id, kind: e.event_kind as EventKind, status: e.status_id, reconsiders: e.reconsiders_event_id }));
     const derived = deriveState(history, statuses, kind);
     const lastEvent = events.reduce((m, e) => Math.max(m, e.id), 0);
-    const plan = (over: Partial<Pick<Plan, "statusId" | "boundRev" | "reconsiders" | "asAmended" | "tally">>): { plan: Plan } => {
-      const p = { statusId: derived.status, boundRev: null, reconsiders: null, asAmended: false, tally: undefined, ...over };
+    const plan = (over: Partial<Pick<Plan, "statusId" | "boundRev" | "reconsiders" | "asAmended" | "tally" | "opens" | "decides">>): { plan: Plan } => {
+      const p = { statusId: derived.status, boundRev: null, reconsiders: null, asAmended: false, tally: undefined, opens: false, decides: false, ...over };
       const next = deriveState([...history, { id: lastEvent + 1, kind: req.event, status: p.statusId, reconsiders: p.reconsiders }], statuses, kind);
       return { plan: { roles, next, lastEvent, row, ...p } };
     };
 
     if (derived.lock === "decided" && req.reconsiders === undefined) return refuse(409, "decided");
+    // Another amendment to the same motion under consideration (RONR 12:13).
+    const sibling = row.parent_id !== null && (req.event === "consider" || req.reconsiders !== undefined) ? await db.prepare(SIBLING_CONSIDERING).bind(set, row.parent_id, row.id).first() : null;
+    // The motion this amends: decided means an amendment is now an Amend Something Previously Adopted and its vote is reconsidered with the proposal's (RONR 37:30); a secondary amendment applies to a pending primary (12:13).
+    const parent = row.parent_id !== null && (req.event === "consider" || req.reconsiders !== undefined) ? await db.prepare("SELECT lock_state, parent_id FROM proposals WHERE set_id = ? AND id = ?").bind(set, row.parent_id).first<{ lock_state: string; parent_id: string | null }>() : null;
+    const parentRefusal = parent?.lock_state === "decided" && req.reconsiders !== undefined ? "parent-decided" : parent?.parent_id != null && parent.lock_state !== "considering" && req.event === "consider" ? "parent-not-pending" : null;
+    // An amendment to this item under consideration (RONR 12:7).
+    const amending = def?.decided === true && req.reconsiders === undefined ? await db.prepare(CHILD_CONSIDERING).bind(set, row.id).first() : null;
     if (req.event === "return_to_drafting") {
       if (derived.lock !== "considering") return refuse(409, "not-considering");
-      // The wording the release concerns is the one the committee has pending, whatever the proposal's newest revision is.
-      const pending = [...events].reverse().find((e) => e.event_kind === "consider");
-      return plan({ boundRev: pending?.bound_rev ?? null });
+      // The wording the release concerns is the one the committee has pending, whatever the proposal's newest revision is: the one it was
+      // put before the committee on, or the one a reconsideration reopened (the reconsidered decision's).
+      const pending = [...events].reverse().find((e) => e.event_kind === "consider" || (e.event_kind === "status" && e.reconsiders_event_id !== null));
+      const reopened = pending?.event_kind === "consider" ? pending : events.find((e) => e.id === pending?.reconsiders_event_id);
+      return plan({ boundRev: reopened?.bound_rev ?? null });
     }
     if (req.event === "consider") {
       if (derived.lock === "considering") return refuse(409, "locked");
       if (req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
-      return unverified ? refuse(409, "base-unavailable") : plan({ boundRev: row.current_rev });
+      if (sibling) return refuse(409, "sibling-considering");
+      if (parentRefusal) return refuse(409, parentRefusal);
+      return unverified ? refuse(409, "base-unavailable") : plan({ boundRev: row.current_rev, opens: true });
     }
     if (req.reconsiders !== undefined) {
       const target = events.find((e) => e.id === req.reconsiders);
       if (!target || target.event_kind !== "status") return refuse(400, "unknown-event"); // another proposal's event looks the same as none
-      // Only the decision that stands can be reconsidered: deriveState releases the lock for it and for nothing else.
+      // Only the decision that stands can be reconsidered: deriveState reopens the question for it and for nothing else (RONR 37:7).
       const after = deriveState([...history, { id: lastEvent + 1, kind: "status", status: target.status_id, reconsiders: target.id }], statuses, kind);
-      return derived.lock === "decided" && after.lock === "draft" ? plan({ statusId: target.status_id, reconsiders: target.id }) : refuse(409, "not-standing");
+      if (derived.lock !== "decided" || after.lock !== "considering") return refuse(409, "not-standing");
+      if (parentRefusal) return refuse(409, parentRefusal);
+      return sibling ? refuse(409, "sibling-considering") : plan({ statusId: target.status_id, reconsiders: target.id, opens: true });
     }
     // A status, ordinary or decided.
     if (def?.decided === true && req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
+    if (amending) return refuse(409, "amendment-pending");
     if (def?.decided === true && unverified) return refuse(409, "base-unavailable");
     const counted = req.roll ? { yes: 0, no: 0, abstain: 0, ...Object.fromEntries(["yes", "no", "abstain"].map((v) => [v, req.roll!.filter((r) => r.vote === v).length])) } : req.tally; // a roll's own count wins over a tally sent with it
-    return plan({ statusId: req.status!, boundRev: def?.decided === true ? row.current_rev : null, asAmended: req.asAmended ?? folded !== null, tally: counted as Tally | undefined });
+    return plan({ statusId: req.status!, boundRev: def?.decided === true ? row.current_rev : null, asAmended: req.asAmended ?? folded !== null, tally: counted as Tally | undefined, decides: def?.decided === true });
   };
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -177,6 +195,9 @@ export async function status(ctx: Ctx): Promise<Response> {
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, row.id, row.current_rev),
       // No event of any kind has landed since the state was derived.
       guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, p.lastEvent),
+      // The stack rules (RONR 12:13, 12:7) across proposals: no sibling became pending, and no amendment to this item did, since they were read.
+      ...(p.opens && row.parent_id !== null ? [guard(db, `NOT EXISTS (${SIBLING_CONSIDERING})`, set, row.parent_id, row.id)] : []),
+      ...(p.decides ? [guard(db, `NOT EXISTS (${CHILD_CONSIDERING})`, set, row.id)] : []),
       db
         .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now),

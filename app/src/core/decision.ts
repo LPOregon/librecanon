@@ -41,12 +41,16 @@ export const rollTally = (roll: NonNullable<StatusEntry["roll"]>): { yes: number
   abstain: roll.filter((r) => r.vote === "abstain").length,
 });
 
-/** Committee recommendation and quorum guidance as configured; `rule: null` reads "Rule not configured". Never a default (SPEC §5). */
+/** RONR's defaults (SPEC §5), shown only where the organization configured no rule, and labelled as defaults. */
+const RONR_QUORUM: NonNullable<Guidance["rule"]> = { label: "A majority of the committee's members", detail: "The president, ex officio, is not counted; business done without a quorum is null and void", basis: "RONR default: 40:5, 50:21, 50:16, 40:6" };
+const RONR_RECOMMENDATION: NonNullable<Guidance["rule"]> = { label: "A majority of the votes cast", detail: "Abstentions and blanks are not counted; a tie is lost", basis: "RONR default: 44:1" };
+
+/** Committee recommendation and quorum guidance: the organization's own rule, else RONR's default. Never computed from a tally (SPEC §5). */
 export function guidanceOf(set: SetSnapshot): Guidance[] {
   const rules = (set.config["committee_rules"] ?? {}) as { recommendation?: Guidance["rule"]; quorum?: Guidance["rule"] };
   return [
-    { title: "Committee recommendation", rule: rules.recommendation ?? null },
-    { title: "Committee quorum", rule: rules.quorum ?? null },
+    { title: "Committee recommendation", rule: rules.recommendation ?? RONR_RECOMMENDATION },
+    { title: "Committee quorum", rule: rules.quorum ?? RONR_QUORUM },
   ];
 }
 

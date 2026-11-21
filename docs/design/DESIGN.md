@@ -524,7 +524,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   body's configured requirement, denominator and basis; convention adoption guidance is distinct.
   Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.
   The recorder confirms the applicable rule and enters the externally determined outcome;
-  tally fields never select the outcome. Missing guidance reads “Rule not configured”.
+  tally fields never select the outcome. Unconfigured guidance shows RONR’s default, labelled as such; “Rule not configured” only where RONR has none (SPEC §5).
 - **Draft versus under consideration** (SPEC §5, decided 2026-11-14). On an unlocked draft the
   author sees Edit and Withdraw. The chair has “Mark under consideration”, confirming the exact
   revision. While pending, ordinary Edit and Withdraw are absent and the aside says “The committee

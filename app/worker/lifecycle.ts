@@ -29,6 +29,8 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
     const row = await db.prepare("SELECT id, parent_id, proposer_fingerprint, state, lock_state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, Number(numberText)).first<Row>();
     if (!row) return refuse(404, "not-found");
     if (row.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
+    // Before the question is stated a motion is its maker's (RONR 33:12): someone else acting on it says why.
+    if (row.proposer_fingerprint !== member.fingerprint && note === undefined) return refuse(400, "note-required");
     if (action === "restore") {
       if (row.state !== "withdrawn") return refuse(409, "not-withdrawn");
       if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");

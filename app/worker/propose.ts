@@ -1,6 +1,7 @@
 // POST /api/propose and POST /api/proposal/<number>/edit (SPEC.md §5, §9). Each is one transaction. What a writer relied on
 // (the revision it saw, the text it was written on) is re-checked INSIDE that transaction by guards, so a write that lost a
 // race fails whole and changes nothing; the checks made beforehand only choose which refusal to explain it with.
+import { MAX_AMENDMENT_DEPTH } from "../src/core/edit/draft";
 import { deriveState, type StatusConfig } from "../src/core/deriveState";
 import { nextAmendment, nextLetter } from "../src/core/ids";
 import { inputProblems } from "../src/core/merge/blank-lines";
@@ -183,7 +184,9 @@ export async function propose(ctx: Ctx): Promise<Response> {
     const parent = parentNumber === undefined ? null : await db.prepare("SELECT id, state FROM proposals WHERE set_id = ? AND number = ?").bind(set, parentNumber).first<{ id: string; state: string }>();
     if (parentNumber !== undefined && !parent) return refuse(404, "not-found");
     const bases = await chainBases(db, set, parent?.id ?? null);
-    const refusal = (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ?? (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ?? baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
+    // RONR 12:12: no amendment of the third degree. The chain holds the parent and its ancestors, so a new amendment's degree is its length.
+    // MAX_CHAIN stays as a data-size backstop behind the RONR limit.
+    const refusal = (bases.chain.length > MAX_AMENDMENT_DEPTH ? refuse(400, "third-degree") : null) ?? (bases.chain.length >= MAX_CHAIN ? refuse(400, "too-deep") : null) ?? (parent && parent.state !== "open" ? refuse(409, "parent-closed") : null) ?? baseRefusal(draft.changes, bases) ?? (await alternativesRefusal(db, set, draft.alternatives));
     if (refusal) return refusal;
 
     const used = (await db.prepare("SELECT id FROM proposals WHERE set_id = ?").bind(set).all<{ id: string }>()).results.map((r) => r.id);
