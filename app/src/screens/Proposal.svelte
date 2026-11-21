@@ -3,6 +3,7 @@
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
   import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
+  import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { boundWording, guidanceOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
@@ -37,7 +38,7 @@
   let wordingView = $state<"proposed" | "redline">("proposed");
   let comparison = $state<"parent" | "current">("parent");
   // The editor opens on the proposal's changed passages (every document it changes); a proposal with no text yet opens the chooser first.
-  let edit = $state<{ mode: "amend" | "edit"; passages: Seed[] } | null>(null);
+  let edit = $state<{ mode: "amend" | "edit"; passages: Seed[]; parent?: SnapProposal } | null>(null);
   let choosing = $state<"amend" | "edit" | null>(null);
   // A new proposal started from wording selected here, on text this proposal does not change.
   let fresh = $state<EditOpen | null>(null);
@@ -504,8 +505,9 @@
   </main>
 {:else}
   {@const proposal = p}
+  {@const comparisonParent = comparison === "parent" ? ownParent(set, proposal) : undefined}
   <main>
-    <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: docs[0]?.def.id ?? set.documents[0]!.id, propose: (seed) => { fresh = { passages: [seed] }; }, amend: (_, passages) => { edit = { mode: "amend", passages }; } })} />
+    <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, comparisonParent, docId: docs[0]?.def.id ?? set.documents[0]!.id, propose: (seed) => { fresh = { passages: [seed] }; }, amend: (parent, passages) => { edit = { mode: "amend", parent, passages }; } })} />
     <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
       {#if minority}<p class="label">Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>#{proposal.minorityReport!.for}</a></p>{/if}
@@ -557,7 +559,7 @@
               proposalView={true}
               proposed={wordingView === "proposed"}
               omitId={proposal.id}
-              parentRelative={!!proposal.parentId && comparison === "parent"}
+              parentRelative={!!comparisonParent}
             />
           </section>
         {/each}
@@ -982,7 +984,7 @@
     {#if edit}
       <Editor
         {set}
-        parent={edit.mode === "amend" ? proposal : undefined}
+        parent={edit.mode === "amend" ? edit.parent ?? proposal : undefined}
         proposal={edit.mode === "edit" ? proposal : undefined}
         open={edit}
         onClose={() => (edit = null)}

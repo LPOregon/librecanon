@@ -65,6 +65,45 @@ test("amendment redline can compare with parent or current text", async ({ page 
   await expect(page.locator(".doc del")).toContainText("Old");
 });
 
+for (const [passage, label, hunkWording] of [
+  ["Selected passage.", "Propose a change"],
+  ["Parent insertion.", "Amend #4.0"],
+  ["Selected passage.", "Amend #4.2", "New last."],
+] as const) {
+  test(`expanded parent-relative text opens "${passage}" with "${label}"`, async ({ page }) => {
+    await signIn(page, { name: "Member", roles: { lpo: "member" } });
+    await patch(page, (json) => {
+      lpo(json).documents[0].base.text = "# Rules\n## Article\nFirst.\n\nSelected passage.\n\nLast.\n";
+      const insertion = [4, 4, ["Parent insertion.", ""]];
+      proposal(json, "4.0").edits = { bylaws: [insertion] };
+      Object.assign(proposal(json, "4.2"), {
+        parentId: "4.0",
+        edits: { bylaws: [[2, 3, ["New first."]], insertion, [6, 7, ["New last."]]] },
+      });
+    });
+    await page.goto("/#/lpo/p/4.2");
+    await page.getByText("Redline", { exact: true }).click();
+    await page.locator(".doc .gap").click();
+    const line = page.locator(".doc .line").filter({ hasText: passage });
+    if (hunkWording) {
+      await line.evaluate((el) => {
+        const hunk = [...el.closest(".doc")!.querySelectorAll(".hunk")].at(-1)!;
+        const range = document.createRange();
+        range.setStart(el, 0);
+        range.setEndAfter(hunk.querySelector("ins")!);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(range);
+        hunk.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+      });
+    } else {
+      await line.dblclick();
+    }
+    const action = page.locator(".selection-menu").getByRole("button", { name: label, exact: true });
+    await action.click({ timeout: 5000 });
+    await expect(page.getByRole("dialog", { name: label }).getByLabel("Your wording").first()).toHaveValue(hunkWording ?? passage);
+  });
+}
+
 test("a deleted passage is identified in proposed wording", async ({ page }) => {
   await patch(page, (json) => { proposal(json, "4.2").edits = { bylaws: [[300, 301, []]] }; });
   await page.goto("/#/lpo/p/4.2");

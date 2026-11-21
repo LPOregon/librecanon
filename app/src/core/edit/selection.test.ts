@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { adoptedRange, changedSeeds, mergeRanges, overlaps, proposalsTouching, touchesHunk } from "./selection";
+import { selectedParagraphRange, changedSeeds, mergeRanges, overlaps, proposalsTouching, touchesHunk } from "./selection";
 
 const TEXT = "# T\n## A\n### S\nOne.\nTwo.\nThree.\n\nFour.\n";
 const prop = (id: string, edits: SnapProposal["edits"], state = "open"): SnapProposal => ({ id, number: 1, title: id, state, edits }) as unknown as SnapProposal;
@@ -24,10 +24,10 @@ describe("touchesHunk", () => {
   });
 });
 
-describe("adoptedRange", () => {
+describe("selectedParagraphRange", () => {
   it("spans from the first paragraph's start to the last paragraph's end", () => {
-    expect(adoptedRange({ paras: [[3, 6], [7, 8]], hunks: [] })).toEqual([3, 8]);
-    expect(adoptedRange({ paras: [], hunks: [] })).toBeNull();
+    expect(selectedParagraphRange({ paras: [[3, 6], [7, 8]], hunks: [] })).toEqual([3, 8]);
+    expect(selectedParagraphRange({ paras: [], hunks: [] })).toBeNull();
   });
 });
 

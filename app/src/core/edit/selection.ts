@@ -8,7 +8,7 @@ import { effectiveText } from "./draft";
 /** A passage the editor opens on: 0-based source lines `[start, end)` of one document; `section` marks a new section inserted at `start`. */
 export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean };
 
-/** What the rendered document says a selection touched: whole paragraphs of the adopted text, and changed hunks with their owners. */
+/** What the rendered document says a selection touched: whole paragraphs of the comparison text, and changed hunks with their owners. */
 export type Hit = { paras: Array<[number, number]>; hunks: Array<{ start: number; end: number; owners: string[]; parentRelative?: boolean }> };
 
 /** What the popover reports about a selection: the passage it quotes, the document it is in, and what it touched. */
@@ -23,10 +23,22 @@ export const overlaps = (e: Edit, s: number, t: number): boolean => (e[0] === e[
 /** True when `e` is part of the changed hunk `h` that was drawn; unlike `overlaps` an insertion at the hunk's edge is its own. */
 export const touchesHunk = (e: Edit, h: { start: number; end: number }): boolean => (e[0] === e[1] ? h.start <= e[0] && e[0] <= h.end : e[0] < h.end && e[1] > h.start);
 
-/** The adopted-text range a selection covers: its first paragraph's start to its last paragraph's end, blank lines between included. */
-export function adoptedRange(hit: Hit): [number, number] | null {
+/** The comparison-text range a selection covers: its first paragraph's start to its last paragraph's end, blank lines between included. */
+export function selectedParagraphRange(hit: Hit): [number, number] | null {
   if (hit.paras.length === 0) return null;
   return [Math.min(...hit.paras.map((p) => p[0])), Math.max(...hit.paras.map((p) => p[1]))];
+}
+
+/** Map a passage in the edited text back to a contiguous, unchanged passage in the adopted text. */
+export function unchangedSourceRange([start, end]: [number, number], edits: readonly Edit[]): [number, number] | null {
+  let shift = 0;
+  for (const [from, to, replacement] of edits) {
+    const editedStart = from + shift;
+    if (editedStart >= end) break;
+    if (editedStart + replacement.length > start) return null;
+    shift += replacement.length - (to - from);
+  }
+  return [start - shift, end - shift];
 }
 
 /** Open proposals that change lines `[s, t)` of `docId`, in the order given. */

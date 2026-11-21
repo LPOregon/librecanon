@@ -159,7 +159,7 @@
     {#if b.kind === "heading"}
       {@render heading(b, focusLine === b.line, owners, source)}
     {:else}
-      {@const whole = source && !parentRelative ? paraOf.get(b.start) : undefined}
+      {@const whole = source ? paraOf.get(b.start) : undefined}
       <p data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>
         {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={source ? b.start + k : undefined}>{@render marks(lineParts(l), owners)}</span>{/each}
       </p>

@@ -1,6 +1,6 @@
 // What the selection popover offers for a selection (SPEC §9 Highlight to edit). The popover finds the lines; this decides the actions.
 import { commentOn } from "./commentOn";
-import { adoptedRange, changedSeeds, proposalsTouching, touchesHunk, type SelectionHit, type Seed } from "./core/edit/selection";
+import { selectedParagraphRange, changedSeeds, proposalsTouching, touchesHunk, unchangedSourceRange, type SelectionHit, type Seed } from "./core/edit/selection";
 import { ensureWorkerSession, mayComment, mayPropose, type Session } from "./core/session";
 import type { SetSnapshot, SnapProposal } from "./core/snapshot";
 import { effectiveText, ownParent } from "./core/edit/draft";
@@ -15,6 +15,7 @@ export function selectionActions(o: {
   pick: SelectionHit;
   /** The document shown when the selection does not name one. */
   docId: string;
+  comparisonParent?: SnapProposal;
   propose: (seed: Seed) => void;
   amend: (parent: SnapProposal, seeds: Seed[]) => void;
 }): PopoverAction[] {
@@ -37,10 +38,21 @@ export function selectionActions(o: {
     if (mayComment(who, set.id)) for (const p of owners) out.push({ label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
     return out;
   }
-  // On adopted text: Propose a change, and Comment on #x for each open proposal whose changes overlap the selected lines.
-  const range = adoptedRange(pick);
-  if (!range) return [];
+  // On an unchanged passage, use adopted coordinates when the parent preserved the wording.
+  const passage = selectedParagraphRange(pick);
+  if (!passage) return [];
   const sha = set.documents.find((d) => d.id === doc)?.base.sha;
+  const parent = o.comparisonParent;
+  const range = parent ? unchangedSourceRange(passage, parent.edits[doc] ?? []) : passage;
+  if (!range) {
+    if (!parent) return [];
+    if (!who) return [{ label: "Sign in to amend or comment", run: () => void ensureWorkerSession() }];
+    const seed: Seed = { docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) };
+    const out: PopoverAction[] = [];
+    if (parent.state === "open" && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend(parent, [seed]) });
+    if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
+    return out;
+  }
   const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
   if (!who) return [{ label: "Sign in to propose", run: () => void ensureWorkerSession(undefined, undefined, { set: set.id, seed }) }];
   const out: PopoverAction[] = [];
