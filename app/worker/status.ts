@@ -119,6 +119,10 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (req.event === "status" && req.reconsiders === undefined && ((def?.decided === true) !== (req.expectedRev !== undefined) || (def?.decided !== true && req.asAmended !== undefined))) return bad();
     const roles = chairOnly ? ["chair"] : ((def?.["roles"] as string[] | undefined) ?? ["member", "chair"]);
     if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
+    // A decision says how it was decided (RONR 4:58): a count, a roll call or general consent, never a bare outcome, and a vote with no votes cast
+    // (every count zero, or a roll of only `absent`; the roll's own count wins) is not a vote (44:1). Judged after the role, so someone who may not record it learns only that.
+    const cast = req.roll ? req.roll.some((r) => r.vote !== "absent") : req.tally ? req.tally.yes + req.tally.no + req.tally.abstain > 0 : false;
+    if (def?.decided === true && !cast && !req.withoutObjection) return refuse(400, "manner-required");
 
     if (req.roll) {
       // The roster for a roll call is the set's member and chair rows (SPEC §10).

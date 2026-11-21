@@ -39,7 +39,11 @@ const seed = async () => {
 };
 const prop = (id: string, number: number, over: Partial<SeedProposal> = {}) =>
   addProposal(t.db, { id, number, changes: { bylaws: BASE.replace("One.", "Uno.") }, status: over.parent ? "pending" : "discussing", ...over });
-const status = (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) => call(`/api/status`, { set: "lpo", number: n, event: "status", status: "on-hold", ...over }, as, d);
+// A decision (one with an expectedRev) is by consent unless a test gives it a count or a roll: the manner rule has its own tests, below.
+const status = (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) => {
+  const consent = over["expectedRev"] !== undefined && over["status"] !== undefined && !("tally" in over || "roll" in over || "withoutObjection" in over || "reconsidersEventId" in over);
+  return call(`/api/status`, { set: "lpo", number: n, event: "status", status: "on-hold", ...(consent && { withoutObjection: true }), ...over }, as, d);
+};
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
 const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
@@ -112,6 +116,64 @@ describe("POST /api/status: ordinary statuses", () => {
     await status(1, { date: "2026-11-10" });
     expect(await lastEvent()).toMatchObject({ recorded_date: "2026-11-10" });
     expect((await status(1, { date: "2026-11-18" })).status).toBe(201);
+  });
+});
+
+describe("POST /api/status: a decision records how it was decided (#37, RONR 4:58)", () => {
+  const raw = (over: Record<string, unknown> = {}) => call("/api/status", { set: "lpo", number: 1, event: "status", status: "recommended", expectedRev: 1, ...over }, CHAIR);
+  it("refuses a decided status with no count, no roll and no 'without objection' (400 manner-required), and writes nothing", async () => {
+    await seed();
+    for (const over of [{}, { note: "i like eggs", ballot: "yes" }, { asAmended: true }]) {
+      expect([(await raw(over)).status, await json(await raw(over))]).toEqual([400, { error: "manner-required" }]);
+    }
+    expect(await count("status_events")).toBe(0);
+    expect(await state()).toEqual({ status_id: "discussing", lock_state: "draft" });
+  });
+  it("refuses a count in which nobody voted, and a roll in which everyone is absent (no votes cast, RONR 44:1), unless it is by consent", async () => {
+    await seed();
+    const before = await count("status_events");
+    for (const over of [{ tally: { yes: 0, no: 0, abstain: 0 } }, { roll: [{ member: "Chris Chair", vote: "absent" }, { member: "Pat Member", vote: "absent" }] }, { roll: [{ member: "Chris Chair", vote: "absent" }], tally: { yes: 5, no: 0, abstain: 0 } }]) {
+      expect(await json(await raw(over))).toEqual({ error: "manner-required" });
+    }
+    expect(await count("status_events")).toBe(before);
+  });
+  it("accepts a count of only abstentions", async () => {
+    await seed();
+    expect((await raw({ tally: { yes: 0, no: 0, abstain: 3 } })).status).toBe(201);
+  });
+  it("accepts a roll with one abstention and the rest absent", async () => {
+    await seed();
+    expect((await raw({ roll: [{ member: "Chris Chair", vote: "abstain" }, { member: "Pat Member", vote: "absent" }] })).status).toBe(201);
+  });
+  it("tells someone who may not record it that, not that nobody voted", async () => {
+    await seed();
+    expect(await json(await call("/api/status", { set: "lpo", number: 1, event: "status", status: "recommended", expectedRev: 1, tally: { yes: 0, no: 0, abstain: 0 } }, PAT))).toEqual({ error: "forbidden" });
+  });
+  it("accepts a roll as the manner", async () => {
+    await seed();
+    expect((await raw({ roll: [{ member: "Chris Chair", vote: "yes" }] })).status).toBe(201);
+  });
+  it("accepts 'without objection' as the manner", async () => {
+    await seed();
+    expect((await raw({ withoutObjection: true })).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ without_objection: 1, tally_json: null });
+  });
+  it("treats 'without objection: false' as no manner, and asks an amendment's decision for one too", async () => {
+    await seed();
+    expect(await json(await raw({ withoutObjection: false }))).toEqual({ error: "manner-required" });
+    await prop("B", 2, { parent: "A" });
+    const amend = (over: Record<string, unknown>) => call("/api/status", { set: "lpo", number: 2, event: "status", status: "adopted", expectedRev: 1, ...over }, CHAIR);
+    expect(await json(await amend({}))).toEqual({ error: "manner-required" });
+    expect((await amend({ tally: { yes: 2, no: 1, abstain: 0 } })).status).toBe(201);
+  });
+  it("tells someone who may not record the decision that, not that a manner is missing", async () => {
+    await seed();
+    expect(await json(await call("/api/status", { set: "lpo", number: 1, event: "status", status: "recommended", expectedRev: 1 }, PAT))).toEqual({ error: "forbidden" });
+  });
+  it("does not ask an ordinary status, a consider or a reconsideration for a manner", async () => {
+    await seed();
+    expect((await status(1, { status: "on-hold" })).status).toBe(201);
+    expect((await call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 1 }, CHAIR)).status).toBe(201);
   });
 });
 

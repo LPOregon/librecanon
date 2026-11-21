@@ -89,6 +89,10 @@
   let stYes = $state("");
   let stNo = $state("");
   let stAbs = $state("");
+  // The count's fields say what is wrong once the person has begun on them (not on a sheet that has just opened).
+  let countTouched = $state(false);
+  /** Today's date as the person's own calendar has it (the Worker accepts a day ahead of UTC for this). */
+  const today = () => new Date().toLocaleDateString("en-CA");
   let relNote = $state("");
   // The decision sheet (SPEC §5): the manner of the vote, whether it was as amended, and the roll call from the roster.
   type Vote = "yes" | "no" | "abstain" | "absent";
@@ -114,7 +118,9 @@
     const offered = stId === null || (decision ? eligibleDecided : eligible).some((x) => x.id === stId);
     if (!keepStatusDraft || !offered) {
       stId = null;
-      stNote = stDate = stBallot = stYes = stNo = stAbs = "";
+      stNote = stBallot = stYes = stNo = stAbs = "";
+      stDate = today();
+      countTouched = false;
       manner = "tally";
       rollVotes = {};
       stAmended = children.some((c) => c.folded === true);
@@ -146,8 +152,14 @@
   $effect(() => {
     if (manner === "roll") untrack(() => void loadRollPeople());
   });
-  // A count is whole numbers or nothing: "abc" or "-1" is refused here rather than quietly sent as 0.
-  const countsOk = $derived([stYes, stNo, stAbs].every((n) => n.trim() === "" || /^\d+$/.test(n.trim())));
+  // A decision records how it was decided (RONR 4:58): a count needs yes and no; abstain left blank is 0.
+  const whole = (v: string) => /^\d+$/.test(v.trim());
+  const countReason = (v: string, needed: boolean): string | null => (v.trim() === "" ? (needed && countTouched ? "Enter a whole number." : null) : whole(v) ? null : "Use a whole number, such as 7.");
+  const countErr = $derived({ yes: countReason(stYes, decisionOpen), no: countReason(stNo, decisionOpen), abs: countReason(stAbs, false) });
+  const countOk = $derived(whole(stYes) && whole(stNo) && (stAbs.trim() === "" || whole(stAbs)));
+  // A vote with no votes cast is not a vote (RONR 44:1): a count of zeros, or a roll of only "absent", states no manner. The Worker refuses it too.
+  const noVotes = $derived(manner === "tally" ? countOk && Number(stYes) + Number(stNo) + (stAbs.trim() === "" ? 0 : Number(stAbs)) === 0 : manner === "roll" && rollNow.every((r) => r.vote === "absent"));
+  const decisionOk = $derived((manner !== "tally" || countOk) && !noVotes);
   const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
   const openReconsider = () => {
     recNote = "";
@@ -405,8 +417,7 @@
     const count =
       manner === "consent" ? { withoutObjection: true }
       : manner === "roll" ? { roll: rollNow }
-      : stYes.trim() !== "" || stNo.trim() !== "" || stAbs.trim() !== "" ? { tally: { yes: Number(stYes) || 0, no: Number(stNo) || 0, abstain: Number(stAbs) || 0 } }
-      : {};
+      : { tally: { yes: Number(stYes), no: Number(stNo), abstain: stAbs.trim() === "" ? 0 : Number(stAbs) } };
     void act("Decision recorded.", () =>
       send("/api/status", {
         set: set.id,
@@ -749,6 +760,26 @@
         <button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in to take part</button>
       {/if}
     </div>
+    {#snippet recordFields(dateLabel: string)}
+      <label class="field">
+        {dateLabel} <input class="input" type="date" max={today()} value={stDate} oninput={(e) => (stDate = e.currentTarget.value)} />
+      </label>
+      <label class="field">
+        Note (optional) <input class="input" value={stNote} aria-describedby="rec-note-help" oninput={(e) => (stNote = e.currentTarget.value)} />
+        <span class="help" id="rec-note-help" aria-hidden="true">Anything the record should keep: who moved it, conditions, how it was discussed.</span>
+      </label>
+      <label class="field">
+        Ballot reference (optional) <input class="input" value={stBallot} aria-describedby="rec-ballot-help" oninput={(e) => (stBallot = e.currentTarget.value)} />
+        <span class="help" id="rec-ballot-help" aria-hidden="true">Only for a vote taken outside a meeting, such as an email ballot's number.</span>
+      </label>
+    {/snippet}
+    {#snippet countFields()}
+      <div class="trio" oninput={() => (countTouched = true)}>
+        <label class="field">Yes <input class="input" id="count-yes" value={stYes} oninput={(e) => (stYes = e.currentTarget.value)} inputmode="numeric" size={3} aria-invalid={countErr.yes ? true : undefined} aria-describedby={countErr.yes ? "count-yes-error" : undefined} />{#if countErr.yes}<span class="error" id="count-yes-error" aria-hidden="true">{countErr.yes}</span>{/if}</label>
+        <label class="field">No <input class="input" id="count-no" value={stNo} oninput={(e) => (stNo = e.currentTarget.value)} inputmode="numeric" size={3} aria-invalid={countErr.no ? true : undefined} aria-describedby={countErr.no ? "count-no-error" : undefined} />{#if countErr.no}<span class="error" id="count-no-error" aria-hidden="true">{countErr.no}</span>{/if}</label>
+        <label class="field">Abstain <input class="input" id="count-abs" value={stAbs} oninput={(e) => (stAbs = e.currentTarget.value)} inputmode="numeric" size={3} aria-invalid={countErr.abs ? true : undefined} aria-describedby={countErr.abs ? "count-abs-error" : undefined} />{#if countErr.abs}<span class="error" id="count-abs-error" aria-hidden="true">{countErr.abs}</span>{/if}</label>
+      </div>
+    {/snippet}
     <Sheet bind:open={statusOpen} title="Set status" footer={statusFooter}>
       <div class="fields">
       <label class="field">
@@ -759,32 +790,13 @@
           {/each}
         </select>
       </label>
-      <label class="field">
-        Date <input class="input" value={stDate} oninput={(e) => (stDate = e.currentTarget.value)} placeholder="2026-11-08" />
-      </label>
-      <label class="field">
-        Note <input class="input" value={stNote} oninput={(e) => (stNote = e.currentTarget.value)} />
-      </label>
-      <label class="field">
-        Ballot <input class="input" value={stBallot} oninput={(e) => (stBallot = e.currentTarget.value)} />
-      </label>
-      {#if !countsOk}<p class="notice" role="alert">Counts are whole numbers.</p>{/if}
-      <div class="trio">
-      <label class="field">
-        Yes <input class="input" value={stYes} oninput={(e) => (stYes = e.currentTarget.value)} inputmode="numeric" size={3} />
-      </label>
-      <label class="field">
-        No <input class="input" value={stNo} oninput={(e) => (stNo = e.currentTarget.value)} inputmode="numeric" size={3} />
-      </label>
-      <label class="field">
-        Abstain <input class="input" value={stAbs} oninput={(e) => (stAbs = e.currentTarget.value)} inputmode="numeric" size={3} />
-      </label>
-      </div>
+      {@render recordFields("Date")}
+      {@render countFields()}
       </div>
     </Sheet>
     {#snippet statusFooter()}
       <button type="button" class="btn is-plain" onclick={() => (statusOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !countsOk} onclick={() => submitStatus(proposal)}>Set status</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !!(countErr.yes || countErr.no || countErr.abs)} onclick={() => submitStatus(proposal)}>Set status</button>
     {/snippet}
     <Sheet bind:open={decisionOpen} title="Record the committee's decision" footer={decisionFooter}>
       <div class="fields">
@@ -803,15 +815,7 @@
             {/each}
           </select>
         </label>
-        <label class="field">
-          Date <input class="input" value={stDate} oninput={(e) => (stDate = e.currentTarget.value)} placeholder="2026-11-08" />
-        </label>
-        <label class="field">
-          Note <input class="input" value={stNote} oninput={(e) => (stNote = e.currentTarget.value)} />
-        </label>
-        <label class="field">
-          Ballot <input class="input" value={stBallot} oninput={(e) => (stBallot = e.currentTarget.value)} />
-        </label>
+        {@render recordFields("Date decided")}
         <Seg
           label="How it was decided"
           name="manner"
@@ -819,13 +823,10 @@
           options={[{ value: "tally", label: "Count" }, ...(isChair ? [{ value: "roll" as const, label: "Roll call" }] : []), { value: "consent", label: "Without objection" }]}
         />
         {#if rollError}<p class="notice" role="alert">{rollError}</p>{/if}
+        {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter how many voted yes, no or abstained, a roll call with at least one member present, or record it as decided without objection.</p>{/if}
         {#if manner === "tally"}
-          {#if !countsOk}<p class="notice" role="alert">Counts are whole numbers.</p>{/if}
-      <div class="trio">
-            <label class="field">Yes <input class="input" value={stYes} oninput={(e) => (stYes = e.currentTarget.value)} inputmode="numeric" size={3} /></label>
-            <label class="field">No <input class="input" value={stNo} oninput={(e) => (stNo = e.currentTarget.value)} inputmode="numeric" size={3} /></label>
-            <label class="field">Abstain <input class="input" value={stAbs} oninput={(e) => (stAbs = e.currentTarget.value)} inputmode="numeric" size={3} /></label>
-          </div>
+          <p class="help">A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose Roll call or Without objection.</p>
+          {@render countFields()}
         {:else if manner === "roll"}
           {#each rollPeople as person (person.id)}
             <label class="field">
@@ -841,12 +842,12 @@
           {@const t = rollTally(rollNow)}
           <p class="meta">Counted from the roll: {t.yes} yes, {t.no} no, {t.abstain} abstaining.</p>
         {/if}
-        <label class="field"><span><input type="checkbox" checked={stAmended} onchange={(e) => (stAmended = e.currentTarget.checked)} /> As amended</span></label>
+        <label class="field"><span><input type="checkbox" checked={stAmended} aria-describedby="rec-amended-help" onchange={(e) => (stAmended = e.currentTarget.checked)} /> As amended</span><span class="help" id="rec-amended-help" aria-hidden="true">Ticked when the committee adopted it with amendments folded in.</span></label>
       </div>
     </Sheet>
     {#snippet decisionFooter()}
       <button type="button" class="btn is-plain" onclick={() => (decisionOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || (manner === "tally" && !countsOk)} onclick={() => submitDecision(proposal)}>Record decision</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !decisionOk} onclick={() => submitDecision(proposal)}>Record decision</button>
     {/snippet}
     <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
       <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote (RONR 37:7). It is not a draft: amend it, decide it again, or Return to drafting with the committee's permission.</p>

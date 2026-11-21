@@ -162,10 +162,15 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
   await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByLabel("Status").selectOption("adopted");
-  await dialog.getByLabel("Note").fill("Carried in the backend test.");
+  await dialog.getByLabel(/^Note \(optional\)/).fill("Carried in the backend test.");
+  // A bare outcome is not a decision: the sheet wants how it was decided (the Worker's own refusal is in status.test.ts).
+  await expect(dialog.getByRole("button", { name: "Record decision" })).toBeDisabled();
+  await dialog.getByLabel(/^Yes\b/).fill("3");
+  await dialog.getByLabel(/^No\b/).fill("1");
   await dialog.getByRole("button", { name: "Record decision" }).click();
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
   await expect(page.locator(".timeline")).toContainText("Adopted");
+  await expect(page.locator(".timeline")).toContainText("3 yes, 1 no, 0 abstaining");
   // It is locked now: wording cannot change.
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });

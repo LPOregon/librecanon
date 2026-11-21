@@ -433,6 +433,7 @@ statuses:
   draft (in practice the chair) must record in a note that the author asked; the Worker refuses it
   without one (`400 note-required`). **Provisional:** the book gives no one but the maker power over an unstated motion, so this
   note is the app's compromise for abandoned drafts, not a RONR rule.
+- **A decision says how it was decided** (RONR 4:58). A `decided` status needs a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; with none of the three the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote (RONR 44:1, a majority is of the votes cast, excluding abstentions). A count of only abstentions is accepted, and the recorder states the outcome. **Provisional:** the book does not speak to recording a decision whose count shows nobody voting; this rule is derived from 4:58 and 44:1. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in D1 `members` / `member_roles` (§10), its `member` and `chair` rows; the Worker
   refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
@@ -1314,8 +1315,7 @@ is reported as such, not as a reason to discard a saved revision.
 "Record the committee's decision" for a `decided` status, "Set status" otherwise (proposals
 and amendments alike): pick a status that applies to the kind and that the
 person's role may record (§5), then
-optionally a note, how it was decided (without objection, a tally of yes / no / abstain counts, or a
-roll call of each member's vote, §5) and a ballot reference; appends
+optionally a note and a ballot reference (only for a vote taken outside a meeting, such as an email ballot's number), and, for a `decided` status, **how it was decided**, which is required (RONR 4:58): a count (yes and no as whole numbers, abstain blank meaning 0), a roll call of each member's vote (§5), or general consent (`withoutObjection`). A `decided` status with none of the three is `400 manner-required` (§5), and the sheet keeps Record decision off until one is complete, marking the count fields that are empty or not whole numbers, and refusing a count of zeros or a roll of only absent members with the reason (Set status marks a non-numeric count the same way; its count is optional). Both sheets carry a date input, today by default and not later than today. Appends
 the status event (`bound_rev` set on `consider` and every `decided` status) in one atomic
 transaction (§5). Shows who recorded it and when, and the roll when
 there is one. The app records results; it does not run ballots.

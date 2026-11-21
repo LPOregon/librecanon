@@ -102,6 +102,7 @@ const WORDS: Record<string, string> = {
   "parent-not-pending": "The amendment it amends is not under consideration yet.",
   "sibling-considering": "Another amendment to the same wording is already under consideration.",
   "amendment-pending": "An amendment to this is under consideration; decide it first.",
+  "manner-required": "Say how it was decided: a count of yes and no, a roll call, or without objection.",
   "note-required": "Say why: the author's request, or the committee's leave.",
   "too-deep": "That would be too many levels of amendment.",
   exists: "That person already has a different role in this set.",

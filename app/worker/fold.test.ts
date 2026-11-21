@@ -41,7 +41,8 @@ const change = async (doc: string, text: string, base: string): Promise<C> => ({
 const propose = (changes: C[], over: Record<string, unknown> = {}, as = PAT) =>
   call("/api/propose", { set: "lpo", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes, ...over }, as);
 const edit = (n: number, changes: C[], expectedRev = 1) => call(`/api/proposal/${n}/edit`, { set: "lpo", expectedRev, title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes }, PAT);
-const record = (n: number, over: Record<string, unknown>, as = CHAIR) => call("/api/status", { set: "lpo", number: n, event: "status", ...over }, as);
+// A decision says how it was decided (#37): these tests are about folding, so each is by consent.
+const record = (n: number, over: Record<string, unknown>, as = CHAIR) => call("/api/status", { set: "lpo", number: n, event: "status", ...(over["expectedRev"] !== undefined && !("tally" in over || "roll" in over || "withoutObjection" in over) && { withoutObjection: true }), ...over }, as);
 const fold = (n: number, over: Record<string, unknown> = {}, as = CHAIR, d?: WriteDeps) => call(`/api/proposal/${n}/fold`, { set: "lpo", expectedRev: 1, ...over }, as, d);
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
