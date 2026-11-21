@@ -1,5 +1,7 @@
 <script lang="ts">
   import NewProposal from "./NewProposal.svelte";
+  import ReportOrder from "./ReportOrder.svelte";
+  import { conflictMap, conflictPairs, conflictsWith } from "../core/report";
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
   import { hashFor } from "../core/route";
@@ -85,6 +87,11 @@
   };
   const sections = $derived([...new Set(set.proposals.map(keyOf))]);
 
+  // Once per snapshot: filters and search never recompute the pairwise merges.
+  const conflicts = $derived(conflictMap(set));
+  const pairs = $derived(conflictPairs(conflicts));
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
   const countOf = (f: string): number => visibleProposals(set.proposals, f).length;
   const summary = $derived.by(() => {
     const total = set.proposals.filter((p) => !p.parentId && !isWithdrawn(p)).length;
@@ -94,6 +101,7 @@
       const n = countOf(s.id);
       if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
     }
+    if (pairs > 0) parts.push(plural(pairs, "conflict"));
     return parts.join(" · ");
   });
 
@@ -156,7 +164,10 @@
   {@const commentWord = `${nComments} ${nComments === 1 ? "comment" : "comments"}`}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
   {@const behindWord = !p.behind ? "" : p.behind.result === "empty" ? "already in the adopted text" : p.behind.result === "conflict" ? "behind: conflict" : "behind"}
-  {@const words = [nComments > 0 ? commentWord : "", blanks.length > 0 ? blankWord : "", behindWord].filter(Boolean).join(", ")}
+  {@const nConflicts = conflicts.get(p.id)?.length ?? 0}
+  {@const conflictWord = nConflicts > 0 ? plural(nConflicts, "conflict") : ""}
+  {@const selWord = conflictsWith(conflicts, p.id, ids) ? "conflicts with your selection" : ""}
+  {@const words = [nComments > 0 ? commentWord : "", blanks.length > 0 ? blankWord : "", behindWord, conflictWord, selWord].filter(Boolean).join(", ")}
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn}>
     <label class="check-cell">
       <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={withdrawn} onchange={() => toggle(p.id)} />
@@ -174,6 +185,7 @@
           <span title={blanks.map((b) => `[[${b}]]`).join(", ")}>{blankWord}</span>
         {/if}
         {#if p.behind}<BehindBadge short onto={p.behind.onto} result={p.behind.result} />{/if}
+        {#if conflictWord || selWord}<span class="is-conflict"><Icon name="conflict" />{[conflictWord, selWord].filter(Boolean).join(", ")}</span>{/if}
       </span>
     {/if}
     <span class="meta">
@@ -222,6 +234,7 @@
       {/each}
     </select>
     <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : noPackage}>Select package{#if !hasPackage}<span class="visually-hidden">: {noPackage}</span>{/if}</button>
+    <ReportOrder {set} />
     <NewProposal {set} />
   </div>
 

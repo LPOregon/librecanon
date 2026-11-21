@@ -988,7 +988,7 @@ may remember a selection in memory for the same ruleset only.
    citation (`Art. VII §4`; a numbered rule heading keeps its own token, `Rule 8 §1`; a heading with
    no number stays whole), proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
-   selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`; disabled with an explanation when none apply).
+   selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts conflicting pairs (among all open proposals, amendments included). The chair of the set or an admin has "Set report order" (move up/down over the open top-level proposals; §5 Report order).
    A visible, quiet **New proposal** action starts drafting without selecting text (§9), including
    when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
    without proposing rights do not see a creation action. The selection tray's action ("Read in

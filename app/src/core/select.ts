@@ -36,7 +36,7 @@ export function dropWithdrawn(byId: Map<string, SnapProposal>, ids: string[]): {
   return { ids: kept, dropped };
 }
 
-function isAncestor(byId: Map<string, SnapProposal>, id: string, other: string): boolean {
+export function isAncestor(byId: Map<string, SnapProposal>, id: string, other: string): boolean {
   const seen = new Set<string>();
   let cur = byId.get(other)?.parentId;
   while (cur && !seen.has(cur)) {

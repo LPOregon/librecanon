@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockWrites, signIn } from "./helpers";
 
 /** Rewrite the lpo set of the snapshot before the app reads it. */
 async function patchLpo(page: Page, patch: (set: { proposals: Record<string, any>[] }) => void) {
@@ -88,7 +89,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await page.goto("/#/lpo");
   const all = page.getByRole("button", { name: "All 15", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("15 proposals", { exact: true })).toBeVisible();
+  await expect(page.locator(".head .meta")).toHaveText(/^15 proposals/);
   const recommended = page.getByRole("button", { name: "Recommended 0", exact: true });
   await expect(recommended).toHaveAttribute("aria-pressed", "false");
   await recommended.click();
@@ -305,4 +306,86 @@ test("Select package is disabled, with its reason, when no open proposal is in a
   await expect(btn).toBeDisabled();
   await expect(btn).toHaveAttribute("title", "No open proposals are in a package status.");
   await expect(btn).toContainText("No open proposals are in a package status.");
+});
+
+// Two proposals that replace the same line hard-conflict; every other proposal is made inert so the counts are exact.
+async function conflictingTwoThree(page: Page) {
+  await patchLpo(page, (set) => {
+    for (const p of set.proposals) p.edits = {};
+    set.proposals.find((p) => p.id === "2")!.edits = { bylaws: [[1, 2, ["Two."]]] };
+    set.proposals.find((p) => p.id === "3")!.edits = { bylaws: [[1, 2, ["Three."]]] };
+  });
+}
+
+test("Proposals says how many conflicts a row has", async ({ page }) => {
+  await conflictingTwoThree(page);
+  await page.goto("/#/lpo");
+  await expect(rowOf(page, "2")).toContainText("1 conflict");
+  await expect(rowOf(page, "1")).not.toContainText("conflict");
+  await expect(page.locator(".head .meta")).toContainText("1 conflict");
+  await expect(page.locator(".head .meta")).not.toContainText("2 conflicts");
+});
+
+test("a row that conflicts with the selection says so", async ({ page }) => {
+  await conflictingTwoThree(page);
+  await page.goto("/#/lpo");
+  await page.getByRole("checkbox", { name: "Select #2", exact: true }).check();
+  await expect(rowOf(page, "3")).toContainText("conflicts with your selection");
+  await expect(rowOf(page, "2")).not.toContainText("conflicts with your selection");
+});
+
+test.describe("Set report order", () => {
+  test("the chair sets the report order", async ({ page }) => {
+    await signIn(page, { roles: { lpo: "chair" } });
+    const sent = await mockWrites(page);
+    await page.goto("/#/lpo");
+    await page.getByRole("button", { name: "Set report order" }).click();
+    const items = page.getByRole("dialog").getByRole("listitem");
+    const first = (await items.nth(0).locator(".title").textContent())!;
+    await items.nth(0).getByRole("button", { name: /^Move #.* down$/ }).click();
+    await expect(items.nth(1).locator(".title")).toHaveText(first);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Report order saved.")).toBeVisible();
+    const post = sent.find((s) => s.path === "/api/report-order")!;
+    expect(post.body["set"]).toBe("lpo");
+    expect(post.body["expected"]).toBeNull();
+    const sentOrder = post.body["order"] as string[];
+    expect(sentOrder.indexOf("1a")).toBe(sentOrder.indexOf("1") - 1);
+  });
+
+  test("the save names the order as it stood when the sheet opened", async ({ page }) => {
+    await signIn(page, { roles: { lpo: "chair" } });
+    await patchLpo(page, (set) => Object.assign(set, { config: { ...(set as any).config, report_order: ["3", "2"] } }));
+    const sent = await mockWrites(page);
+    await page.goto("/#/lpo");
+    await page.getByRole("button", { name: "Set report order" }).click();
+    await expect(page.getByRole("dialog").getByRole("listitem").first()).toContainText("#3");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Report order saved.")).toBeVisible();
+    expect(sent.find((s) => s.path === "/api/report-order")!.body["expected"]).toEqual(["3", "2"]);
+  });
+
+  test("a member does not see it, an admin who is not chair does", async ({ page }) => {
+    await signIn(page, { roles: { lpo: "member" } });
+    await page.goto("/#/lpo");
+    await expect(page.getByRole("button", { name: "Select package" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Set report order" })).toHaveCount(0);
+    await signIn(page, { admin: true, roles: { lpo: "member" } });
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Set report order" })).toBeVisible();
+  });
+
+  test("a refused save keeps the order and says why", async ({ page }) => {
+    await signIn(page, { roles: { lpo: "chair" } });
+    await mockWrites(page, [{ path: "/api/report-order", status: 409, json: { error: "conflict" } }]);
+    await page.goto("/#/lpo");
+    await page.getByRole("button", { name: "Set report order" }).click();
+    const items = page.getByRole("dialog").getByRole("listitem");
+    const first = (await items.nth(0).locator(".title").textContent())!;
+    await items.nth(0).getByRole("button", { name: /down$/ }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Another change landed first");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(items.nth(1).locator(".title")).toHaveText(first);
+  });
 });
