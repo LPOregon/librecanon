@@ -64,6 +64,26 @@ describe("committee settings", () => {
     expect(await stored()).toMatchObject({ cycle: "2027", convention: { name: "Spring Convention", date: "2028-04-15" }, report_order: ["2", "1"] });
   });
 
+  it("null clears an optional field (convention, committee_rules); the cycle cannot be cleared", async () => {
+    expect((await save({ convention: { name: "Spring Convention", date: "2028-04-15" }, committee_rules: { quorum: RULE } })).status).toBe(201);
+    const read = { cycle: "2027", convention: { name: "Spring Convention", date: "2028-04-15" }, committee_rules: { quorum: RULE } };
+    const res = await call("/api/admin/committee-settings", { set: "mini", expected: read, convention: null, committee_rules: null }, ROOT);
+    expect([res.status, await json(res)]).toEqual([201, { ok: true, config: { cycle: "2027" }, dataVersion: await version() }]);
+    const after = await stored();
+    expect(after).not.toHaveProperty("convention");
+    expect(after).not.toHaveProperty("committee_rules");
+    expect(after["report_order"]).toEqual(["2", "1"]);
+    const refused = await call("/api/admin/committee-settings", { set: "mini", expected: { cycle: "2027" }, cycle: null }, ROOT);
+    expect(refused.status).toBe(400);
+  });
+
+  it("null for a field the config does not hold is accepted and changes nothing", async () => {
+    const before = await stored();
+    const res = await save({ convention: null });
+    expect(res.status).toBe(201);
+    expect(await stored()).toEqual(before);
+  });
+
   it("a chair is refused (403) before the body is read, and nothing is written", async () => {
     const before = await rawConfig();
     expect((await save({ cycle: "2028" }, CHAIR)).status).toBe(403);

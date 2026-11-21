@@ -11,11 +11,19 @@
 
   const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "cycle", "convention", "report_order", "minority_report", "documents", "statuses", "template", "committee_rules"];
   const VISIBILITY = ["private", "redacted", "public"] as const;
+  const VISIBILITY_WORDS = {
+    private: { label: "Private", says: "Only people on the committee's sign-in list can read anything." },
+    redacted: { label: "Redacted", says: "Anyone can read. Names in structured fields (authors, commenters, voters, signers, recorders) are hidden; names written inside proposal text, comments and documents remain." },
+    public: { label: "Public", says: "Anyone can read everything, names included." },
+  } as const;
   const rank = (v: string) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
 
   let { set }: { set: SetSnapshot } = $props();
 
   const snap = $derived($snapshot);
+  // A primitive, so an effect that reads it re-runs when the set changes and not each time a refresh hands over a new `set` object.
+  // (The marks effect below also reads the snapshot's revision: clearing them whenever the record moves is what it is for.)
+  const setId = $derived(set.id);
   const isAdmin = $derived($session?.admin === true);
   const isChair = $derived($session?.roles[set.id] === "chair");
 
@@ -76,7 +84,7 @@
           notice = label;
           if (out.kind === "saved-refresh-failed") recoveryArea = where;
           // The form shows what the record says now: a restore or a save must not leave old values to be saved back over it.
-          if (out.kind === "saved" && (where === "settings" || where === "backup")) fillSettings();
+          if (out.kind === "saved") refill(where);
           return out.data;
       }
     } catch (e) {
@@ -97,7 +105,8 @@
         return;
       }
       // Only a settings or backup action (or a form left stale by a remount) follows the record: other recoveries keep unsaved edits.
-      if (staleForm || recoveryArea === "settings" || recoveryArea === "backup") fillSettings();
+      if (staleForm) refill("backup");
+      else refill(recoveryArea);
       recoveryArea = "";
       error = null;
     } catch {
@@ -160,6 +169,9 @@
       notice = `Added.${signInNote(data)}`;
       email = name = "";
       makeAdmin = false;
+      // The old row's address is not known: the same address puts that row back, a different one makes a second row beside it.
+      if (repairing) notice += ` If that was a different address from the one before, remove the old entry for ${repairing}: it still cannot sign in.`;
+      repairing = null;
     }
   };
 
@@ -205,6 +217,54 @@
     }
   };
 
+  // Who cannot sign in (SPEC §10; #27): roster rows whose address is not on the sign-in list, by id. The Worker reads the list for this one
+  // request and returns ids and names only; null until it has been asked, and cleared whenever the roster could have changed under it.
+  let unmatched = $state<Set<number> | null>(null);
+  $effect(() => {
+    void setId;
+    void $snapshot?.revision;
+    unmatched = null;
+  });
+  // A read that changes nothing: it goes straight to the endpoint, so an answer that cannot be had never blocks the writes with a "check the record".
+  const findUnmatched = async () => {
+    area = "people";
+    error = notice = null;
+    problems = [];
+    unmatched = null;
+    busy = true;
+    try {
+      const out = await send("/api/members", { action: "unmatched", set: set.id });
+      if (!out.ok) {
+        error = refusalText(out.refusal);
+        if (out.refusal.error === "signed-out") session.set(null);
+        return;
+      }
+      const list = out.data["unmatched"];
+      if (!Array.isArray(list)) throw new Error();
+      unmatched = new Set(list.map((p: { id: number }) => p.id));
+      notice = list.length ? `${list.length} ${list.length === 1 ? "person cannot" : "people cannot"} sign in. Add each one's address again.` : "Everyone listed can sign in.";
+    } catch {
+      error = "The sign-in list could not be read. Try again.";
+    } finally {
+      busy = false;
+    }
+  };
+  /** The repair: an address cannot be recovered from the tables, so the person is added again, with the name and role the row already has. */
+  let emailField: HTMLInputElement | undefined = $state();
+  let repairing: string | null = null;
+  const addAgain = (p: Person) => {
+    repairing = p.name;
+    name = p.name;
+    makeAdmin = isAdmin && p.admin;
+    role = (roles as readonly string[]).includes(p.role ?? "") ? (p.role as typeof role) : "member";
+    email = "";
+    area = "people";
+    error = null;
+    notice = `Type ${p.name}'s address and choose Add person.${makeAdmin ? " The instance admin box is ticked, as they are one." : ""}`;
+    problems = [];
+    emailField?.focus();
+  };
+
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
   let visibility = $state<string>("private");
   let confirmOpen = $state(false);
@@ -215,6 +275,74 @@
   let brandTitle = $state("");
   let brandAccent = $state("");
   let brandLogo = $state("");
+  // Committee settings (SPEC §15; #24): cycle, convention and the two guidance rules. `committeeRead` is exactly what the form was filled
+  // from, and travels as `expected`, so a save over a changed config is refused (409) and not merged.
+  type RuleForm = { label: string; detail: string; basis: string };
+  const RULES = [
+    { key: "quorum", title: "Committee quorum" },
+    { key: "recommendation", title: "Recommendation" },
+  ] as const;
+  type RuleKey = (typeof RULES)[number]["key"];
+  const blankRule = (): RuleForm => ({ label: "", detail: "", basis: "" });
+  let committeeRead: Record<string, unknown> = {};
+  let cycle = $state("");
+  let convName = $state("");
+  let convDate = $state("");
+  let ruleForm = $state<Record<RuleKey, RuleForm>>({ quorum: blankRule(), recommendation: blankRule() });
+  function fillCommittee(c: SetSnapshot["config"]) {
+    const conv = c.convention as { name?: string; date?: string } | undefined;
+    const rules = (c.committee_rules ?? {}) as Partial<Record<RuleKey, Partial<RuleForm>>>;
+    committeeRead = { cycle: c.cycle, ...(c.convention !== undefined && { convention: c.convention }), ...(c.committee_rules !== undefined && { committee_rules: c.committee_rules }) };
+    cycle = c.cycle;
+    convName = conv?.name ?? "";
+    convDate = conv?.date ?? "";
+    for (const { key } of RULES) ruleForm[key] = { label: rules[key]?.label ?? "", detail: rules[key]?.detail ?? "", basis: rules[key]?.basis ?? "" };
+  }
+  /** A rule left wholly blank is absent. A blank basis is left out, not sent empty, so the Worker's refusal says a basis is required. */
+  const ruleOf = (key: RuleKey) => {
+    const f = ruleForm[key];
+    if (!f.label.trim() && !f.detail.trim() && !f.basis.trim()) return undefined;
+    const articles = ((committeeRead["committee_rules"] as Record<string, { articles?: unknown }> | undefined)?.[key] ?? {}).articles;
+    return { ...(articles !== undefined && { articles }), ...(f.label.trim() && { label: f.label.trim() }), ...(f.detail.trim() && { detail: f.detail.trim() }), ...(f.basis.trim() && { basis: f.basis.trim() }) };
+  };
+  // A refused save (someone else changed the config) keeps the typing; the way back is to read the current settings, never to retry over them.
+  let committeeConflict = $state(false);
+  const loadCurrentCommittee = async () => {
+    busy = true;
+    try {
+      await refreshSnapshot();
+      if ($writeRecovery === null) {
+        refill("committee");
+        committeeConflict = false;
+        error = null;
+      } else error = "The record could not be read yet. Try again.";
+    } catch {
+      error = "Couldn't read the record. Try again.";
+    } finally {
+      busy = false;
+    }
+  };
+  const saveCommittee = async () => {
+    const rules = Object.fromEntries(RULES.flatMap(({ key }) => { const r = ruleOf(key); return r ? [[key, r]] : []; }));
+    const blankConv = !convName.trim() && !convDate.trim();
+    const data = await run("committee", "Committee settings saved.", () =>
+      send("/api/admin/committee-settings", {
+        set: set.id,
+        expected: committeeRead,
+        cycle: cycle.trim(),
+        convention: blankConv ? null : { name: convName.trim(), date: convDate.trim() },
+        committee_rules: Object.keys(rules).length ? rules : null,
+      }),
+    );
+    committeeConflict = !data && error === refusalText({ status: 409, error: "conflict" });
+  };
+  const MEANINGS: Array<[keyof SetSnapshot["config"]["statuses"][number], string]> = [
+    ["default", "the starting status"],
+    ["in_package", "goes in the committee's package"],
+    ["decided", "records a decision"],
+    ["enables_fold", "lets an amendment be folded into its parent"],
+    ["carry_forward", "carries into the next term"],
+  ];
   let minAllowed = $state(true);
   let minSigners = $state("1");
   let minBasis = $state("");
@@ -234,7 +362,19 @@
     minSigners = String(now.minorityReport.minSigners);
     minBasis = now.minorityReport.basis ?? "";
   }
-  untrack(fillSettings);
+  const fillCommitteeForm = () => {
+    const now = snapshot.get();
+    if (now) fillCommittee(now.sets.find((x) => x.id === set.id)?.config ?? set.config);
+  };
+  /** Each form follows the record only after its own save or recovery, so a save in one never throws away typing in the other. A restore replaces both. */
+  function refill(where: string) {
+    if (where === "settings" || where === "backup") fillSettings();
+    if (where === "committee" || where === "backup") fillCommitteeForm();
+  }
+  $effect(() => {
+    void setId;
+    untrack(() => refill("backup"));
+  });
   const opening = $derived(!!snap && rank(visibility) > rank(snap.visibility));
   const clean = <T extends Record<string, string>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, v.trim()]));
   const saveSettings = () =>
@@ -349,9 +489,11 @@
     <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
   {/if}
 
+  <section class="part">
+    <h2>Committee</h2>
   {#if isAdmin || isChair}
     <section>
-      <h2>People</h2>
+      <h3>People</h3>
       <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
       {#if rosterNote}<p role="alert">{rosterNote}</p>{/if}
       {#if roster === null && !rosterNote}<p class="help">Loading the people…</p>{/if}
@@ -382,6 +524,7 @@
                   {:else}
                     <span class="help">No role in {set.config.name}.</span>
                   {/if}
+                  {#if unmatched?.has(p.id)}<span class="help warn">Cannot sign in: their address is not on the sign-in list.</span>{/if}
                 </td>
                 <td data-label="Actions" class="actions">
                   {#if editing?.id === p.id}
@@ -389,6 +532,7 @@
                     <button class="btn is-plain" disabled={busy} onclick={() => (editing = null)}>Cancel</button>
                   {:else if mayAct(p)}
                     {#if p.role !== null}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Change role of ${p.name}`} onclick={() => edit(p, "role")}>Change role</button>{/if}
+                    {#if unmatched?.has(p.id) && p.role !== null}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Add the address of ${p.name} again`} onclick={() => addAgain(p)}>Add address again</button>{/if}
                     <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>Rename</button>
                     {#if isAdmin}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`} onclick={() => void setAdmin(p, !p.admin)}>{p.admin ? "Remove admin" : "Make admin"}</button>{/if}
                     <button class="btn is-plain is-danger" disabled={busy || blocked} aria-label={`Remove ${p.name}`} onclick={() => askRemove(p)}>Remove…</button>
@@ -403,11 +547,11 @@
       {/if}
       {@render report("people")}
 
-      <h3>Add person</h3>
+      <h4>Add person</h4>
       <p class="help">Name a new person by email. The address is used once to put them on the sign-in list and is never stored.</p>
       <div class="fields">
-        <label class="field">Email <input class="input" type="email" autocomplete="off" value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
-        <label class="field">Name <input class="input" value={name} oninput={(e) => (name = e.currentTarget.value)} /></label>
+        <label class="field">Email <input class="input" type="email" autocomplete="off" bind:this={emailField} value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
+        <label class="field">Name <input class="input" value={name} oninput={(e) => { name = e.currentTarget.value; if (name !== repairing) repairing = null; }} /></label>
         <label class="field">Role in {set.config.name}
           <select class="input" value={role} onchange={(e) => (role = e.currentTarget.value as typeof role)}>
             {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
@@ -418,24 +562,74 @@
       <div class="actions">
         <button class="btn" disabled={busy || blocked || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add person</button>
       </div>
-      {#if isAdmin}
-        <div class="actions">
+      <div class="actions">
+        <button class="btn is-plain" disabled={busy || blocked} onclick={() => void findUnmatched()}>Find people who cannot sign in</button>
+        {#if isAdmin}
           <button class="btn is-plain" disabled={busy || blocked} onclick={() => void tidy()}>Check sign-in list</button>
           {#if held > 0}<label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>{/if}
-        </div>
-      {/if}
+        {/if}
+      </div>
+    </section>
+
+    <section>
+      <h3>Committee settings</h3>
+      <p class="help">{#if isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it does not set the rule.{:else}Only an admin can change these.{/if}</p>
+      <div class="fields">
+        <label class="field">Cycle <input class="input" value={cycle} readonly={!isAdmin} oninput={(e) => (cycle = e.currentTarget.value)} /></label>
+        <label class="field">Convention name <input class="input" value={convName} readonly={!isAdmin} oninput={(e) => (convName = e.currentTarget.value)} /></label>
+        <label class="field">Convention date <input class="input" type="date" value={convDate} readonly={!isAdmin} oninput={(e) => (convDate = e.currentTarget.value)} /></label>
+        {#each RULES as { key, title } (key)}
+          <fieldset class="rule">
+            <legend>{title}</legend>
+            <label class="field">Rule <input class="input" value={ruleForm[key].label} readonly={!isAdmin} oninput={(e) => (ruleForm[key].label = e.currentTarget.value)} /></label>
+            <label class="field">Detail <input class="input" value={ruleForm[key].detail} readonly={!isAdmin} oninput={(e) => (ruleForm[key].detail = e.currentTarget.value)} /></label>
+            <label class="field">Basis (the bylaws or authority it comes from) <input class="input" value={ruleForm[key].basis} readonly={!isAdmin} oninput={(e) => (ruleForm[key].basis = e.currentTarget.value)} /></label>
+          </fieldset>
+        {/each}
+      </div>
+      {#if isAdmin}<div class="actions"><button class="btn" disabled={busy || blocked} onclick={() => void saveCommittee()}>Save committee settings</button></div>{/if}
+      {@render report("committee")}
+      {#if committeeConflict}<p><button type="button" class="btn is-plain" disabled={busy} onclick={() => void loadCurrentCommittee()}>Load the current settings</button> <span class="help">Your typing is kept until you do.</span></p>{/if}
+      <h4>Statuses</h4>
+      <p class="help">Changing a status mid-cycle affects proposals that already carry it, so statuses change only by importing the set's config.</p>
+      <ul class="statuses">
+        {#each config.statuses as st (st.id)}
+          <li><strong>{st.label}</strong> <span class="help">for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}</span></li>
+        {/each}
+      </ul>
     </section>
   {/if}
 
+  <section>
+    <h3>Configuration check</h3>
+    {#each statusCheck.errors as m, i (i)}
+      <p role="alert">{m}</p>
+    {/each}
+    {#each statusCheck.warnings as w, i (i)}
+      <p>{w}</p>
+    {/each}
+    {#each unknown as k (k)}
+      <p>Unknown config key (warning): {k}</p>
+    {/each}
+    {#each dupes as d (d)}
+      <p role="alert">Duplicate cycle slug: {d}</p>
+    {/each}
+    {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>Config OK.</p>{/if}
+  </section>
+  </section>
+
   {#if isAdmin}
+    <section class="part">
+    <h2>Instance</h2>
     <section>
-      <h2>Instance settings</h2>
+      <h3>Instance settings</h3>
       <div class="fields">
-        <label class="field">Who can read
-          <select class="input" value={visibility} onchange={(e) => (visibility = e.currentTarget.value as typeof visibility)}>
-            {#each VISIBILITY as v (v)}<option value={v}>{v}</option>{/each}
-          </select>
-        </label>
+        <fieldset class="field">
+          <legend>Who can read</legend>
+          {#each VISIBILITY as v (v)}
+            <div class="choice"><input id={`vis-${v}`} type="radio" name="visibility" value={v} checked={visibility === v} aria-describedby={`vis-${v}-says`} onchange={() => (visibility = v)} /> <span><label for={`vis-${v}`}><strong>{VISIBILITY_WORDS[v].label}</strong></label> <span class="help" id={`vis-${v}-says`}>{VISIBILITY_WORDS[v].says}</span></span></div>
+          {/each}
+        </fieldset>
         {#if opening}
           <label class="field"><span><input type="checkbox" checked={confirmOpen} onchange={(e) => (confirmOpen = e.currentTarget.checked)} /> I understand that opening this instance cannot be taken back: copies and caches may keep what was public.</span></label>
         {/if}
@@ -455,8 +649,8 @@
     </section>
 
     <section>
-      <h2>Import a set</h2>
-      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. A set that exists is replaced; the old text stays for rebasing.</p>
+      <h3>Import a set</h3>
+      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. A set that exists is replaced; the old text stays for rebasing. To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone: it must list the same documents, whose stored text is kept, and the committee's report order stays.</p>
       <div class="fields">
         <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
       </div>
@@ -465,7 +659,7 @@
     </section>
 
     <section>
-      <h2>Seed proposals</h2>
+      <h3>Seed proposals</h3>
       <div class="fields">
         <label class="field">Seed file (YAML)
           <textarea class="input" rows={8} value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)}></textarea>
@@ -477,7 +671,7 @@
     </section>
 
     <section>
-      <h2>Backup</h2>
+      <h3>Backup</h3>
       <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key.</p>
       <div class="actions"><button class="btn" disabled={busy} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
       <div class="fields">
@@ -488,24 +682,8 @@
       <div class="actions"><button class="btn is-danger" disabled={busy || blocked || !restoreFile || !restoreSure} onclick={() => void restore()}>Restore</button></div>
       {@render report("backup")}
     </section>
+    </section>
   {/if}
-
-  <section>
-    <h2>Configuration check</h2>
-    {#each statusCheck.errors as m, i (i)}
-      <p role="alert">{m}</p>
-    {/each}
-    {#each statusCheck.warnings as w, i (i)}
-      <p>{w}</p>
-    {/each}
-    {#each unknown as k (k)}
-      <p>Unknown config key (warning): {k}</p>
-    {/each}
-    {#each dupes as d (d)}
-      <p role="alert">Duplicate cycle slug: {d}</p>
-    {/each}
-    {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>Config OK.</p>{/if}
-  </section>
 </main>
 
 <Sheet bind:open={removeOpen} title={removing ? `Remove ${removing.name}?` : "Remove"}>
@@ -522,11 +700,20 @@
 
 <style>
   .admin { max-width: 68rem; }
+  .part { margin-top: var(--s-8); }
   section { margin-top: var(--s-7); }
-  section h2 { margin-bottom: var(--s-5); }
+  .part > h2 { margin-bottom: 0; }
+  section h3 { margin-bottom: var(--s-5); }
   section .field, section > div { margin-top: var(--s-4); max-width: 40rem; }
+  fieldset { border: 0; margin: 0; padding: 0; }
+  fieldset.rule { display: grid; gap: var(--s-3); margin-top: var(--s-4); }
+  fieldset.rule legend { font-weight: 500; }
+  .choice { display: flex; gap: var(--s-3); align-items: baseline; margin-top: var(--s-3); }
+  .choice .help { display: block; }
+  .statuses { padding-left: var(--s-5); }
+  .warn { color: var(--danger); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }
-  h3 { margin-top: var(--s-6); }
+  h4 { margin-top: var(--s-6); }
   .roster { width: 100%; max-width: none; border-collapse: collapse; font-size: var(--t-small); }
   .roster th, .roster td { text-align: left; vertical-align: top; padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); }
   .roster thead th { color: var(--muted); font-weight: normal; }

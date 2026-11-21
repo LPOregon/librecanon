@@ -63,6 +63,28 @@ test("changing the committee's list says plainly when the instance has no Access
   expect(session.status()).toBe(403);
 });
 
+test("an admin edits the committee settings in the form: the Worker validates and stores them, and a cleared convention stays cleared", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Convention name").fill("Spring Convention");
+  await page.getByLabel("Convention date").fill("2027-04-17");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  await page.reload();
+  await expect(page.getByLabel("Convention date")).toHaveValue("2027-04-17");
+  // A rule needs the bylaws or authority it comes from: the Worker's validator says so, and nothing is stored.
+  await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByText(/quorum\.basis is required/)).toBeVisible();
+  await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("");
+  await page.getByLabel("Convention name").fill("");
+  await page.getByLabel("Convention date").fill("");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  await page.reload();
+  await expect(page.getByLabel("Convention date")).toHaveValue("");
+});
+
 test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ request }) => {
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`);
   sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'lpo', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'lpo', 'chair')`);

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { failSnapshot, mockRoster, mockWrites, patch, signIn } from "./helpers";
+import { failSnapshot, lpo, mockRoster, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
 
@@ -140,7 +140,7 @@ test("opening the instance needs the admin's explicit word, and saves with it", 
   const sent = await mockWrites(page);
   await page.goto("/#/lpo/admin");
   const save = page.getByRole("button", { name: "Save settings" });
-  await page.getByLabel("Who can read").selectOption("public");
+  await page.getByRole("radio", { name: "Public" }).check();
   await expect(save).toBeDisabled();
   await page.getByLabel(/I understand that opening this instance/).check();
   await expect(save).toBeEnabled();
@@ -151,12 +151,21 @@ test("opening the instance needs the admin's explicit word, and saves with it", 
   expect(sent[0]!.body["confirmOpen"]).toBe(true);
 });
 
+test("each visibility choice says in plain words what it does, and redacted says what stays visible", async ({ page }) => {
+  await signIn(page, admin);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("radio", { name: "Private" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Private" })).toHaveAccessibleDescription(/sign-in list/);
+  await expect(page.getByRole("radio", { name: "Redacted" })).toHaveAccessibleDescription(/structured fields.*remain/);
+  await expect(page.getByRole("radio", { name: "Public" })).toHaveAccessibleDescription(/names included/);
+});
+
 test("closing the instance needs no confirmation and sends none", async ({ page }) => {
   await signIn(page, admin);
   await patch(page, (json) => { json.visibility = "public"; });
   const sent = await mockWrites(page);
   await page.goto("/#/lpo/admin");
-  await page.getByLabel("Who can read").selectOption("private");
+  await page.getByRole("radio", { name: "Private" }).check();
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
   expect(sent[0]!.body).not.toHaveProperty("confirmOpen");
@@ -280,8 +289,174 @@ test("leaving Admin after a saved setting whose read failed, then retrying, show
   await page.goto("/#/lpo");
   await page.goto("/#/lpo/admin");
   await expect(save).toBeDisabled();
+  const cycle = await page.getByLabel("Cycle").inputValue();
+  await page.getByLabel("Cycle").fill("2099"); // the committee form, filled from a record that may predate the save, is refilled too
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(save).toBeEnabled();
   await expect(page.getByLabel("Organization name")).toHaveValue("");
+  await expect(page.getByLabel("Cycle")).toHaveValue(cycle);
   expect(sent).toHaveLength(1);
+});
+
+test("a chair sees Committee only, and the committee settings read-only with a line saying an admin changes them", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("heading", { name: "Committee", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Instance", exact: true })).toHaveCount(0);
+  await expect(page.getByText("Only an admin can change these.")).toBeVisible();
+  await expect(page.getByLabel("Cycle")).not.toBeEditable();
+  await expect(page.getByLabel("Cycle")).toBeEnabled(); // read-only, not disabled: it stays readable and reachable by keyboard
+  await expect(page.getByRole("button", { name: "Save committee settings" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Statuses" })).toBeVisible();
+});
+
+test("an admin sees both parts and edits the convention date without uploading a file", async ({ page }) => {
+  await signIn(page, admin);
+  await patch(page, (json) => { lpo(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("heading", { name: "Instance", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Convention date")).toHaveValue("2027-04-17");
+  await page.getByLabel("Convention date").fill("2027-05-01");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  expect(sent[0]!.path).toBe("/api/admin/committee-settings");
+  expect(sent[0]!.body["set"]).toBe("lpo");
+  expect(sent[0]!.body["expected"]).toMatchObject({ convention: { name: "Spring Convention", date: "2027-04-17" } });
+  expect(sent[0]!.body["convention"]).toEqual({ name: "Spring Convention", date: "2027-05-01" });
+  expect(sent[0]!.body["committee_rules"]).toBeNull();
+});
+
+test("clearing the convention sends null, and a rule without a basis is refused with the Worker's reason", async ({ page }) => {
+  await signIn(page, admin);
+  await patch(page, (json) => { lpo(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
+  const sent = await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 400, times: 1, json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws"] } }]);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Convention name").fill("");
+  await page.getByLabel("Convention date").fill("");
+  await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByText("committee_rules.quorum.basis is required")).toBeVisible();
+  expect(sent[0]!.body["convention"]).toBeNull();
+  expect(sent[0]!.body["committee_rules"]).toEqual({ quorum: { label: "A majority" } });
+});
+
+test("people who cannot sign in are marked in the roster, and the repair is Add person with their name and role filled in", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }, { id: 8, name: "Cy Alternate", role: "alternate" }]);
+  const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } }]);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
+  await expect(page.getByRole("status")).toContainText("1 person cannot sign in");
+  expect(sent[0]!.body).toEqual({ action: "unmatched", set: "lpo" });
+  const rows = page.getByRole("table").getByRole("row");
+  await expect(rows.filter({ hasText: "Bea Member" })).toContainText("Cannot sign in");
+  await expect(rows.filter({ hasText: "Cy Alternate" })).not.toContainText("Cannot sign in");
+  await page.getByRole("button", { name: "Add the address of Bea Member again" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Bea Member");
+  await expect(page.getByLabel("Role in Libertarian Party of Oregon")).toHaveValue("member");
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await expect(page.getByRole("status")).toContainText("Type Bea Member's address and choose Add person.");
+  await page.getByLabel("Email").fill("bea@example.org");
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
+  await expect.poll(() => sent[1]?.body).toEqual({ action: "add", email: "bea@example.org", name: "Bea Member", set: "lpo", role: "member" });
+  await expect(page.getByRole("status")).toContainText("remove the old entry for Bea Member");
+  await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
+});
+
+test("everyone listed can sign in is said when nobody is unmatched; an unconfigured sign-in list is a plain refusal", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockWrites(page, [
+    { path: "/api/members", times: 1, json: { ok: true, unmatched: [], dataVersion: null } },
+    { path: "/api/members", status: 503, json: { error: "access-not-configured" } },
+  ]);
+  await page.goto("/#/lpo/admin");
+  await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
+  await expect(page.getByRole("status")).toContainText("Everyone listed can sign in.");
+  await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
+  await expect(page.getByRole("alert")).toContainText("not set up on this instance");
+});
+
+test("a failed sign-in list read is said plainly, clears the earlier marks, and never blocks a write", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
+  await mockWrites(page, [
+    { path: "/api/members", times: 1, json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } },
+    { path: "/api/members", times: 1, status: 409, json: { error: "tables-invalid" } },
+    { path: "/api/members", times: 1, status: 503, json: { error: "unavailable" } },
+  ]);
+  await page.goto("/#/lpo/admin");
+  const find = page.getByRole("button", { name: "Find people who cannot sign in" });
+  await find.click();
+  await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(1);
+  await find.click();
+  await expect(page.getByRole("alert")).toContainText("not in a state that is safe to change");
+  await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
+  // An answer that cannot be had is not a write that might have happened: no "Check the record", and Add person stays available.
+  await find.click();
+  await expect(page.getByRole("alert")).toContainText("could not be read");
+  await expect(page.getByRole("button", { name: "Check the record" })).toHaveCount(0);
+  await page.getByLabel("Email").fill("a@example.org");
+  await page.getByLabel("Name", { exact: true }).fill("A Person");
+  await expect(page.getByRole("button", { name: "Add person", exact: true })).toBeEnabled();
+});
+
+test("a committee save over a config someone else changed is refused, and the typing is kept", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 409, json: { error: "conflict" } }]);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Cycle").fill("2099");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByLabel("Cycle")).toHaveValue("2099");
+  // The way back is to read the current settings, which replaces the typing only when the admin asks.
+  await page.getByRole("button", { name: "Load the current settings" }).click();
+  await expect(page.getByLabel("Cycle")).not.toHaveValue("2099");
+  await expect(page.getByRole("button", { name: "Load the current settings" })).toHaveCount(0);
+});
+
+test("a committee save whose read fails refills only the committee form on Retry refresh", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const original = await page.getByLabel("Cycle").inputValue();
+  await failSnapshot(page, 1);
+  await page.getByLabel("Organization name").fill("Instance typing");
+  await page.getByLabel("Cycle").fill("2099");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
+  await page.getByRole("button", { name: "Retry refresh" }).click();
+  await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
+  await expect(page.getByLabel("Cycle")).toHaveValue(original);
+  await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
+});
+
+test("saving one form keeps what was typed in the other", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Organization name").fill("Instance typing");
+  await page.getByLabel("Cycle").fill("2099");
+  await page.getByRole("button", { name: "Save committee settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Committee settings saved.");
+  await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
+  await page.getByLabel("Cycle").fill("2098");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  await expect(page.getByLabel("Cycle")).toHaveValue("2098");
+});
+
+test("typed settings survive a roster action: only a save or a recovery refills the forms", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  await page.getByLabel("Organization name").fill("Typed, not saved");
+  await page.getByLabel("Convention name").fill("Typed too");
+  await page.getByRole("button", { name: "Make admin Bea Member" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await expect(page.getByRole("status")).toContainText("Made an admin.");
+  await expect(page.getByLabel("Organization name")).toHaveValue("Typed, not saved");
+  await expect(page.getByLabel("Convention name")).toHaveValue("Typed too");
 });

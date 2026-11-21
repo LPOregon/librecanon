@@ -1057,8 +1057,8 @@ may remember a selection in memory for the same ruleset only.
    people of the set as a **roster table** (name, plain role label and what it permits; change
    role, rename and remove act on a row, removal behind a confirmation; an email is typed only to
    add a person, §10) and the **committee settings** form (§15). **Instance** holds instance
-   settings, import, seed, backup and restore and New term. The configuration check and **Check
-   sign-in list** stay in Committee, where a chair sees them today. Visibility is
+   settings, import, seed, backup and restore and New term. The configuration check, **Find people who cannot sign in** and **Check
+   sign-in list** (admin) stay in Committee, where a chair sees them today. Visibility is
    chosen from plain-worded choices that state what `redacted` hides and keeps (§15 Visibility).
 
 The Report and formal Notice, with an optional Composite, are published as **editions** (§18);
@@ -1371,6 +1371,11 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     policy. An admin may ask for the whole roster or one set; a chair only for a set they chair (`set` required; another set, or none, is `403`);
     everyone else `403`. It is read-only and `private, no-store`, runs only on tables that read and validate (`409 tables-invalid`), holds the
     policy's addresses in memory for the request only, and returns neither an address nor a fingerprint.
+    On Admin, **Find people who cannot sign in** (a chair or an admin, for the active set) asks for it and marks those rows of the roster table
+    "Cannot sign in"; the row's **Add address again** fills Add person with the row's name and role and moves to the Email field, since the address
+    cannot be recovered. The marks are cleared whenever the set or the record changes (a person added, say), so none outlives the answer it came from.
+    The old row's address is not known: the same address puts that row back, a different one makes a second row beside it, so the notice after
+    the repair tells the chair to remove the old entry (a Worker-side "re-address by id" is tracked separately).
   - Everyone who signs in must be in the tables, admins included: tidying removes any other address
     (the first admin is written to both at setup, §15 Instance setup).
   - **Tidying never runs on doubtful tables.** It runs only when the membership reads and validates
@@ -1886,14 +1891,14 @@ reason and keeps the previous state. An admin's change never touches secrets or 
 - Per set (`sets`): id, name, `cycle`, convention name and date, `statuses`, `template`,
   `committee_rules`, and `documents` (each with id, title, `kind`, `structure`,
   `amendment_rules`, `default_rule`).
-- **Committee settings endpoint (built in #24; the Admin form and the plain-words visibility choices are not).**
+- **Committee settings endpoint (built in #24, with its Admin form and the plain-words visibility choices).**
   `POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?}` is admin-only (a chair is refused
   before the body is read) and one transaction: the stored three fields must equal `expected`, exactly as the form read them, and
   the stored `config_json` must be unchanged at commit, else `409`; the merged config goes through the shared validator (`400 invalid-config`
-  with the problems); any other field is `400 bad-request`. The response is `{ ok, config, dataVersion }`. A config-only `import-set`
+  with the problems); any other field is `400 bad-request`. A `null` clears an optional field (`convention`, `committee_rules`; the form sends it for `convention` when both its fields are blank, and for `committee_rules` when both rules are wholly blank; one blank rule is left out of the object), and the validator then judges what is left, so the cycle cannot be cleared. The response is `{ ok, config, dataVersion }`. A config-only `import-set`
   (`files: {}` for a set that exists) is built the same way: it must list the same document ids and file names, takes each text from
   the stored document, and writes no new base text.
-- **Committee settings form (decided 2026-11-19; the form is to build in #24).** The cycle, the convention
+- **Committee settings form (decided 2026-11-19; built in #24).** The cycle, the convention
   name and date, and the committee quorum and recommendation guidance (`committee_rules`) are
   edited in a form on Admin through a validated endpoint that changes only those fields of
   `sets.config_json`, guarded by the config it was read against (`409`), with the one validator

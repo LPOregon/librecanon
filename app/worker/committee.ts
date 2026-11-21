@@ -23,7 +23,8 @@ export async function patchConfig({ db, now }: Ctx, set: string, fields: readonl
   const held = JSON.parse(read) as Record<string, unknown>;
   if (fields.some((k) => canon(held[k]) !== canon(expected[k]))) return refuse(409, "conflict");
 
-  const merged = { ...held, ...patch };
+  // A null in the patch removes the field (a convention or a committee rule is optional); the validator then judges what is left, so a required field cannot be cleared.
+  const merged = Object.fromEntries(Object.entries({ ...held, ...patch }).filter(([k, v]) => !(v === null && k in patch)));
   const checked = validateSetConfig(merged);
   if (!checked.config) return problems(400, "invalid-config", checked.errors);
 

@@ -593,6 +593,11 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
   bare `chair` / `member` / `alternate` / `nonvoting` tokens; instance admin named separately), and plain action buttons
   on the row (change role, rename, remove behind a confirmation; an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
   at < 40rem the table becomes stacked rows.
+  A row whose address is not on the sign-in list says "Cannot sign in" in `--danger` text beside the name, with **Add address again** as the row's repair.
+- **Committee settings:** cycle, convention name and date, and the quorum and recommendation rules (rule, detail, and the basis it comes from), in a
+  fieldset per rule; an admin edits and saves, a chair sees the same fields disabled under “Only an admin can change these.”; the statuses follow as a
+  read-only list with each one's meaning in words.
+- **Visibility:** three radios under “Who can read”, each with a line saying what it does; `redacted` states what is hidden and what remains.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
   `texts/*.md` documents (`SPEC.md` §4, §15). The config alone is accepted when the documents are unchanged (#24).
 - **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §17) with inline validation
