@@ -61,10 +61,10 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
   shares a revision, authorized readers viewing the passage see the update without manual reload.
   Identify changed sources, preserve unsaved work and require review before replacing a draft’s
   inputs. Catch up after reconnect without displaying older revisions or exposing restricted data.
-- **Inspect the result (#47, #50).** Apply independently anchored disjoint edits within one sentence,
+- **Inspect the result (#47, #50, #51).** Apply independently anchored disjoint edits within one sentence,
   show both sources and flag the combined sentence for review. Surface incompatible changes and
   ambiguous alignment at the affected words. An unresolved passage cannot be exported as a clean
-  outcome. Flag recognizable internal citations affected by a selected deletion or numbering
+  outcome. For the citation-scanning follow-up (#51), flag recognizable internal citations affected by a selected deletion or numbering
   change and let the reader inspect the referring passage. Members decide the intended meaning.
 - **Use the procedure the committee actually followed (#45).** Anyone entitled to draft can try
   wording against a pending or decided revision without changing the record. The authorized chair
@@ -2378,6 +2378,24 @@ never attach them to today's wording by assumption.
 First committee use provides the real-user validation of navigation and efficiency; it is not
 a prerequisite to taking development further in isolation. Broader affiliate rollout still follows
 the setup and operator checks below. This changes adoption timing, not the application's scope.
+
+**First committee release (#39).** Prepare one committee’s instance and agenda before the
+meeting. The release owner rehearses live invites, deployed sign-in/sign-out, privacy, performance
+on the actual materials and isolated backup/restore (#38, #32 as deployed, #52). Members returning
+from sign-in resume their passage (#53). Keep short instructions at first use and correct misleading
+user-facing text. Check keyboard use, recovery from failed saves and occlusion on the meeting screen
+(#44). An independent person outside development must complete the §1 exercise unaided: take a real
+overlapping pair, show what passes together, change a phrase, and retrieve the exact agreed wording
+from the report. Use two sessions to check shared updates and a stale suggestion. Record the result
+on #39 before inviting volunteers.
+
+Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch filing (#46), full contextual
+help (#14), rollover (#15), optional passkeys (#30), roster re-addressing (#31), remaining #29
+follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
+release preparation, self-service installation and videos. Keep #34 deferred unless the agenda
+needs a split vote the current workflow cannot handle in rehearsal. Bring #13 and #33 forward
+together if an official edition is due, and #51 if structural edits make citation checks material.
+The milestones below still describe the broader rollout.
 
 1. **M1, read-only.** Snapshot served from D1 (`GET /api/snapshot`); Proposals, Combined,
    Proposal, Text and Present screens; both test sets; the D1 schema and a dev instance on
