@@ -1,6 +1,7 @@
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { selectSentence } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -343,4 +344,174 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await expect(page.getByRole("alert")).toContainText("not set up on this instance");
   await page.reload();
   await expect(row("Ravi Renamed")).toBeVisible();
+});
+
+// ---- live passage comparison between two members (#49) ----
+/** Select the rendered sentences from `first` to `last` (inclusive), as a reader dragging across them would, and let the selection menu see it. */
+async function selectRun(page: Page, first: string, last: string) {
+  await page.waitForFunction((t) => [...document.querySelectorAll(".doc .line")].some((l) => l.textContent!.trim() === t), last);
+  await page.evaluate(([a, b]) => {
+    const lines = [...document.querySelectorAll(".doc .line")];
+    const from = lines.find((l) => l.textContent!.trim() === a)!;
+    const to = lines.find((l) => l.textContent!.trim() === b)!;
+    const range = document.createRange();
+    range.setStartBefore(from);
+    range.setEndAfter(to);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    to.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+  }, [first, last]);
+}
+const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+test("Rule 8 live passage comparison", async ({ browser, request }) => {
+  test.setTimeout(180_000);
+  const ALICE = "alice@e2e.example";
+  const BOB = "bob@e2e.example";
+  const national = read("texts/lp-national/config.yml");
+  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config: national, files });
+  expect(imported.status(), await imported.text()).toBe(201);
+  const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", { seed: read("seed/lp-national-2026-test.yml") });
+  expect(seeded.status(), await seeded.text()).toBe(201);
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ALICE)}', 'Alice Member', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(BOB)}', 'Bob Member', 0, '2026-11-22T00:00:00Z')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ALICE)}', 'lp-national', 'member'), ('${fingerprint(BOB)}', 'lp-national', 'member')`);
+
+  const rules = files["special-rules-2024-excerpt.md"].split("\n");
+  const FLOOR = rules[18]!; // the nominations sentence of Rule 8 §2
+  const TIE = rules[29]!; // its last sentence
+  const ARTICLE = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
+  // One distinctive word: the comparison marks words inside a replaced sentence, so a whole sentence is not one run of text.
+  const COMPROMISE = "Zebracorn ballots decide the election.";
+  const WORD = "Zebracorn";
+  const tick = (group: Locator, id: string) => group.getByRole("checkbox", { name: `Select #${id}`, exact: true });
+  const as_ = async (email: string) => {
+    const context = await browser.newContext({ baseURL: "http://127.0.0.1:8788" });
+    await context.setExtraHTTPHeaders({ "cf-access-jwt-assertion": await tokenFor(request, email) });
+    return { context, page: await context.newPage() };
+  };
+  const a = await as_(ALICE);
+  const b = await as_(BOB);
+  await a.page.clock.install();
+  const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Propose a change" });
+  const sourcesOf = (page: Page) => dialogOf(page).getByRole("group", { name: "Proposed changes to this passage" });
+  const resultOf = (page: Page) => dialogOf(page).getByRole("region", { name: "With selected proposals" });
+  const fieldOf = (page: Page) => dialogOf(page).getByRole("textbox", { name: /^Your wording/ }).first();
+  const openRun = async (page: Page, doc: string, first: string, last: string) => {
+    await page.goto(`/#/lp-national/text/${doc}`);
+    await selectRun(page, first, last);
+    await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
+    await expect(dialogOf(page)).toBeVisible();
+  };
+
+  // A: Article 15, where #4 and #8 make the same change.
+  await a.page.goto("/#/lp-national/text/bylaws");
+  await selectSentence(a.page, ARTICLE);
+  await a.page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
+  await tick(sourcesOf(a.page), "4").check();
+  await tick(sourcesOf(a.page), "8").check();
+  await expect(resultOf(a.page)).toContainText("Changes from #4, #8.");
+  expect(occurrences(await resultOf(a.page).innerText(), "or cumulative voting")).toBe(1);
+  await dialogOf(a.page).getByRole("button", { name: "Cancel" }).click();
+
+  // A: Rule 8 §2, where they conflict. Each version alone is clean; together they are in conflict and each can be read.
+  await openRun(a.page, "special-rules", FLOOR, TIE);
+  const group = sourcesOf(a.page);
+  const result = resultOf(a.page);
+  await tick(group, "4").check();
+  await expect(result).toContainText("Changes from #4.");
+  await expect(result.locator(".conflict")).toHaveCount(0);
+  await tick(group, "4").uncheck();
+  await tick(group, "8").check();
+  await expect(result).toContainText("Changes from #8.");
+  await expect(result.locator(".conflict")).toHaveCount(0);
+  await tick(group, "4").check();
+  await expect(result.locator(".conflict .heading")).toHaveText("Choose a version or reword it");
+  await expect(result.locator(".conflict .version")).toHaveCount(2);
+  await expect(result.locator(".conflict .version .id")).toHaveText(["#4", "#8"]);
+  await expect(result).toContainText("no clean wording yet");
+
+  // A reconciles the procedure in their own wording, leaving the nominations sentence to the next member's edit.
+  const typed = `${FLOOR}\n${COMPROMISE}`;
+  await fieldOf(a.page).fill(typed);
+  await expect(result.locator(".conflict")).toHaveCount(0);
+  await expect(result).toContainText(WORD);
+  await fieldOf(a.page).focus();
+  await fieldOf(a.page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7));
+  const caret = () => fieldOf(a.page).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]);
+
+  // B starts from nothing of A's: their own selection, none of A's unsaved words, in the field or on the Worker.
+  await openRun(b.page, "special-rules", FLOOR, TIE);
+  await expect(tick(sourcesOf(b.page), "4")).not.toBeChecked();
+  await expect(tick(sourcesOf(b.page), "8")).not.toBeChecked();
+  await expect(fieldOf(b.page)).not.toHaveValue(new RegExp(COMPROMISE));
+  const snapshot = await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, BOB) } });
+  expect(await snapshot.text()).not.toContain(WORD);
+
+  // B shares a change to the nominations sentence.
+  await fieldOf(b.page).fill((await fieldOf(b.page).inputValue()).replace(" from the floor.", " from the floor or by petition."));
+  await dialogOf(b.page).getByLabel("Title").fill("Petition nominations");
+  await dialogOf(b.page).getByLabel("Problem").fill("Nominations should be possible by petition.");
+  await dialogOf(b.page).getByRole("button", { name: "Propose", exact: true }).click();
+  await b.page.waitForURL(/#\/lp-national\/p\//);
+  const id = new URL(b.page.url()).hash.split("/").at(-1)!;
+
+  // A discovers it without reloading; it starts unchecked and nothing A typed moved.
+  await a.page.clock.runFor(10_000);
+  await expect(tick(group, id)).toBeVisible();
+  await expect(tick(group, id)).not.toBeChecked();
+  await expect(fieldOf(a.page)).toHaveValue(typed);
+  await tick(group, id).check();
+  expect(occurrences(await result.innerText(), "petition")).toBe(1);
+  expect(occurrences(await result.innerText(), WORD)).toBe(1);
+  await fieldOf(a.page).focus();
+  await fieldOf(a.page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7));
+
+  // A goes offline; B revises the same proposal; A comes back and is told, but nothing under A has moved.
+  await a.context.setOffline(true);
+  await b.page.goto(`/#/lp-national/p/${id}`);
+  await b.page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const edit = b.page.getByRole("dialog", { name: `Edit #${id}` });
+  const second = (await edit.getByRole("textbox", { name: /^Your wording/ }).first().inputValue()).replace("or by petition", "or by signed petition");
+  await edit.getByRole("textbox", { name: /^Your wording/ }).first().fill(second);
+  await edit.getByRole("button", { name: "Save edit" }).click();
+  await expect(edit).toBeHidden();
+  await a.context.setOffline(false);
+  await expect(group.getByText(`Using revision 1 of #${id}. Revision 2 is available.`)).toBeVisible();
+  await expect(result).toContainText("petition");
+  await expect(result).not.toContainText("signed");
+  await expect(fieldOf(a.page)).toHaveValue(typed);
+  await expect(fieldOf(a.page)).toBeFocused();
+  expect(await caret()).toEqual([7, 7]);
+
+  // A inspects both versions and keeps the old one, then takes the new one: all by keyboard.
+  const review = group.getByRole("button", { name: `Review the new wording of #${id}` });
+  await review.focus();
+  await a.page.keyboard.press("Enter");
+  const panel = group.getByRole("group", { name: `Review revision 2 of #${id}` });
+  await expect(panel).toContainText("or by petition");
+  await expect(panel).toContainText("or by signed petition");
+  await panel.getByRole("button", { name: "Keep using revision 1" }).focus();
+  await a.page.keyboard.press("Enter");
+  await expect(panel).toHaveCount(0);
+  await expect(result).not.toContainText("signed");
+  await review.focus();
+  await a.page.keyboard.press("Enter");
+  await panel.getByRole("button", { name: "Use revision 2" }).focus();
+  await a.page.keyboard.press("Enter");
+  await expect(result).toContainText("signed");
+  expect(occurrences(await result.innerText(), "petition")).toBe(1);
+  expect(occurrences(await result.innerText(), WORD)).toBe(1);
+  await expect(fieldOf(a.page)).toHaveValue(typed);
+  await expect(tick(group, id)).toBeChecked();
+  await expect(tick(group, "4")).toBeChecked();
+  await expect(tick(group, "8")).toBeChecked();
+  expect(await caret()).toEqual([7, 7]);
+
+  // B's own selection never moved with A's.
+  await openRun(b.page, "special-rules", FLOOR, TIE);
+  await expect(tick(sourcesOf(b.page), "4")).not.toBeChecked();
+  await expect(tick(sourcesOf(b.page), id)).not.toBeChecked();
+  await a.context.close();
+  await b.context.close();
 });

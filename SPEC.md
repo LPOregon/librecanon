@@ -115,7 +115,7 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 | Merge | Custom overlap-only three-way merge in the browser and Worker (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. |
-| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request. Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request; an open passage editor then re-reads it every 10 seconds (§9 Shared revisions, cost in #55). Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
 
 ## 3. Repo layout
 
@@ -1357,6 +1357,28 @@ different words, so a member reconciles them in the wording field.
 - **Blanks.** Picks fill a borrowed blank as in Combined. A borrowed blank of a proposal outside the target's line that is still
   unpicked in the wording blocks Save with a message naming it.
 - **Two passages** whose spans grow into each other turn Save off, with an alert naming the two changes.
+- **Continuous comparison (#49).** Beside the field, **With selected proposals** shows what the passage would read as with the member's
+  current wording (the ticked changes of **In this motion**) and every ticked proposal together, recomputed locally on each keystroke and
+  selection change; it makes no request and stores nothing. The member's own wording is one more side of the merge, credited as **Your
+  wording**; a part of it left as the target wrote it is credited to the target, and a change they share with a proposal is credited to
+  both. A conflict the member chose a side for or reworded is theirs to settle (the sides that conflicted there are set aside); every
+  other overlap, including a ticked proposal that reaches into the member's lines, stays a conflict, shown as "Still in conflict here",
+  and until none is open there is no clean wording. In **Edit** and **Amend**, **Compare with adopted wording** shows the adopted lines
+  the passage covers. Declared alternatives ticked together warn once, in Combined's words (§5).
+- **Shared revisions (#49).** While the editor is open it reads `GET /api/snapshot` every 10 seconds while the tab is visible and the
+  browser online, and at once on return, one read at a time; the request carries nothing about the passage, the selection or the draft.
+  A ticked proposal is **pinned** at the revision (and effective inputs: edits, blanks, lineage) it was ticked at, in memory only. A newer
+  revision, or an upstream change to its effective edits, is offered as **Review revision N** with the old and new wording over the
+  passage, **Keep using revision M** and **Use revision N**; the preview changes only when the member accepts exactly the revision they
+  reviewed (a revision that lands during review must be reviewed again). Newly shared proposals that touch the passage are offered
+  unchecked as new. A withdrawn source (or one with a withdrawn ancestor) stops contributing at once and the member's wording is kept.
+  Typing, focus and caret are never moved by an arrival. A passive read never clears a pending or uncertain write; an equal revision for
+  the same audience changes nothing; a different audience (visibility) replaces the held record at once; a confirmed 401/403 removes the
+  shared record from memory and says so ("Your access has ended."), while the member's draft stays in this browser (§20). A conflict
+  choice belongs to the wording of its sides, so a side revised in place reopens it; a rewording settles only the conflicts the member
+  had in front of them while typing, so a source that joins or a revision that is accepted later reopens its conflict.
+  **Cost (#55):** on a private instance every poll builds the whole snapshot from D1 (§7, §16): about 360 reads per open editor-hour.
+  Measure it on the sandbox before the first meeting; a cheaper "has anything changed" read is the planned remedy.
 - **Which wording goes in this motion.** Under **In this motion** the editor names the target ("This motion proposes a change to the
   adopted text.", "This motion amends #x.", "This revises #x.") and, once there are two changes to tell apart, lists each change
   from the target's wording to the member's, word by word, each with **Include in this motion** (ticked by default; an Edit offers no such choice, because it replaces the proposal's whole revision). Filed changes are remembered with the draft, so a reload does not offer them again, and a proposal this editor just filed is not offered back as a source. The preview

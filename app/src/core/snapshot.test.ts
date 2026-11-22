@@ -43,3 +43,21 @@ describe("format compatibility", () => {
     expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } });
   });
 });
+
+describe("a refused snapshot read", () => {
+  it("is a typed refusal for 401 and 403 and never falls back to the fixture file", async () => {
+    const { vi } = await import("vitest");
+    const { loadSnapshot } = await import("./snapshot");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    for (const status of [401, 403]) {
+      const calls: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => (calls.push(url), new Response("no", { status })));
+      try {
+        await expect(loadSnapshot()).rejects.toBeInstanceOf(SnapshotRefused);
+        expect(calls).toEqual(["/api/snapshot"]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  });
+});

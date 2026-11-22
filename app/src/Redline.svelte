@@ -42,6 +42,7 @@
     proposalView = false,
     proposed = false,
     omitId = undefined,
+    named = undefined,
     parentRelative = false,
     conflictLabel = undefined,
     conflictActions = undefined,
@@ -65,6 +66,8 @@
     proposalView?: boolean;
     proposed?: boolean;
     omitId?: string;
+    /** Contributors that are not proposals (the member's own wording in the Editor): shown as this label, never as `#id`. */
+    named?: Record<string, string>;
     parentRelative?: boolean;
     /** The words that head a conflict block (the editor says what is left to decide); absent: "These proposals change the same text". */
     conflictLabel?: (s: Extract<Changed, { kind: "conflict" }>) => string;
@@ -196,8 +199,11 @@
   {#if ids.some((id) => id !== omitId) || (names.length > 0 && !literalBlanks && (onPick || onScopedPick))}
     <div class="note">
       {#each ids.filter((id) => id !== omitId) as id (id)}
-        {#if linkFor}<a class="id" href={linkFor(id)}>#{id}</a>{:else}<span class="id">#{id}</span>{/if}
-        <span>{titles[id] ?? id}</span>
+        {#if named?.[id] !== undefined}<span class="id">{named[id]}</span>
+        {:else}
+          {#if linkFor}<a class="id" href={linkFor(id)}>#{id}</a>{:else}<span class="id">#{id}</span>{/if}
+          <span>{titles[id] ?? id}</span>
+        {/if}
       {/each}
       {#each names as pair (JSON.stringify([pair.id, pair.name]))}
         {#if !literalBlanks && (onPick || onScopedPick)}{@render blankChip(pair.id, pair.name)}{/if}
@@ -235,7 +241,8 @@
     {#each s.sides as side (side.id)}
       {@const blocks = passageBlocks(base.slice(...s.base), side.lines)}
       <div class="version">
-        {#if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
+        {#if named?.[side.id] !== undefined}<span class="id">{named[side.id]}</span>
+        {:else if linkFor}<a class="id" href={linkFor(side.id)}>#{side.id}</a>{:else}<span class="id">#{side.id}</span>{/if}
         {#if blocks}
           {#each blocks as b, i (i)}
             {#if b.level === 2}<h2>{@render diffParts(b.parts, [side.id])}</h2>
@@ -243,7 +250,7 @@
             {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
           {/each}
         {:else}<p class="text">{@render diffParts(diffWithBlanks(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
-        {#if onDrop}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
+        {#if onDrop && named?.[side.id] === undefined}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
     {/each}
     {#if conflictActions}{@render conflictActions(s)}{/if}

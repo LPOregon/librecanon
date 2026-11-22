@@ -4,6 +4,7 @@ import { atom } from "nanostores";
 import { hashFor, parseHash, type Route } from "./route";
 import type { Selection } from "./select";
 import { loadSnapshot, type Snapshot } from "./snapshot";
+import { SnapshotRefused } from "./snapshotRefused";
 
 export const route = atom<Route>({ kind: "picker" });
 export const snapshot = atom<Snapshot | null>(null);
@@ -70,13 +71,37 @@ export function init(): Promise<void> {
   });
 }
 
+/** Reads are numbered as they begin: the record held says which read published it, so an older read of another audience cannot undo it. */
+let seq = 0;
+let heldSeq = 0;
+/** Bumped when earlier reads must be discarded (a refusal, or a change of who the record is shown to). */
+let generation = 0;
+
+/** The Worker confirmed this session may no longer read the record: nothing read before may be shown again. */
+function revoke(): void {
+  generation++;
+  snapshot.set(null);
+  accessRefused.set(true);
+}
+
 /** Read the snapshot again, after a write or on demand. `/api/snapshot` is read-after-write consistent and never cached for a private instance. */
 export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnapshot): Promise<Snapshot> {
   const recovery = writeRecovery.get();
-  const fresh = await loader();
+  const mine = ++seq;
+  const started = generation;
+  let fresh: Snapshot;
+  try {
+    fresh = await loader();
+  } catch (e) {
+    if (e instanceof SnapshotRefused && snapshot.get()) revoke();
+    throw e;
+  }
+  if (started !== generation) throw new Error("snapshot read began before access changed");
   const accepted = snapshot.get();
   if (accepted && fresh.revision < accepted.revision) return accepted;
   snapshot.set(fresh);
+  heldSeq = mine;
+  accessRefused.set(false);
   // An accepted read is the "check the record" an open recovery asks for (SPEC §7), unless a write is in flight or the recovery
   // changed while this read was out (it may predate that write's outcome).
   if (recovery !== "pending" && writeRecovery.get() === recovery) {
@@ -84,6 +109,40 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnap
     clearCommentRecovery();
   }
   return fresh;
+}
+
+/** True after the Worker confirmed (401/403) that this session may no longer read the record: the screens show how to sign in again. */
+export const accessRefused = atom(false);
+
+/**
+ * A read the editor makes in the background (#49). Unlike `refreshSnapshot` it never reads or clears a write recovery and never
+ * acknowledges a comment recovery: it only learns what others shared. Returns `updated`, `same` (nothing new for this audience),
+ * `stale` (older than what is held, begun before a refusal or audience change, or `alive()` went false) or `refused`; a failed
+ * read throws and is the caller's to retry. A refusal removes the shared record from memory: nothing read earlier may be shown again.
+ */
+export async function readPassively(loader: () => Promise<Snapshot> = loadSnapshot, alive: () => boolean = () => true): Promise<"updated" | "same" | "stale" | "refused"> {
+  const mine = ++seq;
+  const started = generation;
+  let fresh: Snapshot;
+  try {
+    fresh = await loader();
+  } catch (e) {
+    if (!(e instanceof SnapshotRefused)) throw e;
+    revoke();
+    return "refused";
+  }
+  if (started !== generation || !alive()) return "stale";
+  const held = snapshot.get();
+  if (held && fresh.revision < held.revision) return "stale";
+  if (held && fresh.revision === held.revision) {
+    if (fresh.visibility === held.visibility) return "same";
+    // Another audience's view of the same revision: only a read begun after the one held may replace it.
+    if (mine < heldSeq) return "stale";
+    generation++;
+  }
+  snapshot.set(fresh);
+  heldSeq = mine;
+  return "updated";
 }
 
 /**

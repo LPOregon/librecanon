@@ -7,8 +7,9 @@ import { adoptedRange, lineageOf, mergeIdsFor, NO_SOURCES, offersFor, targetRang
 import { combineSet, isSwappable, mergeDocument } from "../compute";
 import { splitlines, type MergeResult } from "../merge/merge";
 import { effectiveText } from "./draft";
-import { conflictStates, conflictWords, overlappingSpans, passageView, sameWording, type PassageView } from "./workbench";
+import { comparePassage, conflictStates, conflictWords, LOCAL, overlappingSpans, passageView, sameWording, type PassageView } from "./workbench";
 
+const national = (): SetSnapshot => (JSON.parse(readFileSync(fileURLToPath(new URL("../../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lp-national")!;
 const lpo = (): SetSnapshot => (JSON.parse(readFileSync(fileURLToPath(new URL("../../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
 const fake = (id: string, edits: Edit[], more: Partial<SnapProposal> = {}): SnapProposal =>
   ({ id, number: 1, title: id, state: "open", status: "discussing", depth: 0, edits: { bylaws: edits }, alternatives: [], blanks: {}, ...more }) as unknown as SnapProposal;
@@ -178,6 +179,13 @@ describe("passageView", () => {
     expect(three.conflicts[0]!.choice).toBeUndefined();
   });
 
+  it("a side revised in place under the same id and lines is a new conflict, so an earlier choice does not carry over", () => {
+    const first = view({ set: docSet(6, [fake("P", [[2, 3, ["p one"]]]), fake("Q", [[2, 3, ["q"]]])]), ids: ["P", "Q"], range: [0, 6] }).v.conflicts[0]!;
+    const revised = view({ set: docSet(6, [fake("P", [[2, 3, ["p two"]]]), fake("Q", [[2, 3, ["q"]]])]), ids: ["P", "Q"], range: [0, 6], choices: { [first.key]: "P" } }).v.conflicts[0]!;
+    expect(revised.key).not.toBe(first.key);
+    expect(revised.choice).toBeUndefined();
+  });
+
   it("the target is part of the merge: its side is the current wording and it alone does not contribute", () => {
     const t = set.proposals.find((p) => p.id === "4.2")!;
     const alone = view({ set, ids: [], range: [245, 246], target: t }).v;
@@ -322,5 +330,200 @@ describe("conflictWords", () => {
     expect(conflictWords({ ...c, choice: "P" }, "chosen")).toBe("Reconciled here: #P’s wording");
     expect(conflictWords({ ...c, choice: "T" }, "chosen")).toBe("Reconciled here: the current wording");
     expect(conflictWords({ ...c, choice: "current" }, "chosen")).toBe("Reconciled here: the current wording");
+  });
+});
+
+// ---- comparePassage (#49 Task 1) ----
+type Cmp = Opt & { docId?: string; typed?: { text: string; targetSpan: [number, number]; seen?: ReadonlySet<string> } };
+/** The editor's wiring in miniature: the sources-only view, then the comparison of the member's wording with it. */
+function cmp(o: Cmp) {
+  const docId = o.docId ?? "bylaws";
+  const doc = o.set.documents.find((d) => d.id === docId)!;
+  const base = splitlines(doc.base.text);
+  const target = splitlines(o.target ? effectiveText(o.set, o.target, docId) : doc.base.text);
+  const targetEdits = (o.target?.edits[docId] ?? []) as Edit[];
+  const ids = mergeIdsFor(o.set, o.target, { ids: o.ids, blanks: o.picks ?? {}, order: o.order });
+  const lineage = lineageOf(o.set, o.target);
+  const blanks = Object.fromEntries(o.set.proposals.map((p) => [p.id, p.blanks]));
+  const v = passageView({ docId, base, target, targetEdits, range: o.range, merged: mergeDocument(o.set, docId, ids), lineage, choices: o.choices ?? {}, picks: o.picks ?? {}, blanks });
+  return comparePassage({ docId, base, target, targetEdits, view: v, ids, lineage, ...(o.target && { targetId: o.target.id }), edits: (id) => (o.set.proposals.find((p) => p.id === id)?.edits[docId] ?? []) as Edit[], ...(o.typed && { typed: o.typed }), picks: o.picks ?? {}, blanks });
+}
+const mergedOf = (c: ReturnType<typeof cmp>) => c.view.segments.filter((s) => s.kind !== "base").map((s) => (s.kind === "edit" ? { from: s.from, lines: s.lines } : { conflict: s.sides.map((x) => x.id) }));
+/** `n` one-sentence lines "S0." … : the editor's flowing wording splits back into them. */
+const sentSet = (n: number, proposals: SnapProposal[]): SetSnapshot => noticeSet(proposals, Array.from({ length: n }, (_, i) => `S${i}.`).join("\n"));
+const noticeSet = (proposals: SnapProposal[], text = "Give notice by mail.\nAllow 30 days.") =>
+  ({ id: "s", config: { documents: [{ id: "bylaws", title: "Bylaws" }] }, editions: [], proposals, documents: [{ id: "bylaws", base: { sha: "x", text } }] }) as unknown as SetSnapshot;
+
+describe("passage comparison", () => {
+  const set = national();
+  it("with no local edit, #4 + #8 over Article 15 give one change that both are credited with", () => {
+    const c = cmp({ set, ids: ["4", "8"], range: [6, 7] });
+    expect(mergedOf(c)).toEqual([{ from: ["4", "8"], lines: ["The convention special rules of order may authorize specified forms of preferential voting or cumulative voting."] }]);
+    expect(c.wording).toBe("The convention special rules of order may authorize specified forms of preferential voting or cumulative voting.");
+    expect(c.open).toBe(0);
+    expect(c.contributors).toEqual(["4", "8"]);
+  });
+  it("over Rule 8 §2 they conflict: each version can be inspected, and there is no clean wording while it is open", () => {
+    const c = cmp({ set, docId: "special-rules", ids: ["4", "8"], range: [19, 30] });
+    expect(c.open).toBe(1);
+    expect(c.wording).toBeNull();
+    const conflict = c.view.conflicts[0]!;
+    expect(conflict.sides.map((x) => x.id)).toEqual(["4", "8"]);
+    expect(conflict.sides[0]!.lines).toEqual(["The election shall be conducted by cumulative voting."]);
+    expect(conflict.sides[1]!.lines[0]).toBe("The election shall be conducted in the following manner:");
+    // each alone is clean
+    expect(cmp({ set, docId: "special-rules", ids: ["4"], range: [19, 30] }).wording).toBe("The election shall be conducted by cumulative voting.");
+    expect(cmp({ set, docId: "special-rules", ids: ["8"], range: [19, 30] }).wording).toMatch(/^The election shall be conducted in the following manner:/);
+    // toggling back on re-creates the same conflict
+    expect(cmp({ set, docId: "special-rules", ids: ["8", "4"], range: [19, 30] }).open).toBe(1);
+  });
+
+  describe("the member's wording and the selected proposals", () => {
+    const A = fake("A", [[0, 1, ["Give notice by email."]]]);
+    const s = noticeSet([A]);
+    const range: [number, number] = [0, 2];
+    it("keeps the three readings apart: the motion's own wording, with the source, without it", () => {
+      // The member changed 30 to 50 and left the email change out of this motion: the motion holds "mail".
+      const motion = "Give notice by mail. Allow 50 days.";
+      const withSource = cmp({ set: s, ids: ["A"], range, typed: { text: motion, targetSpan: range } });
+      expect(withSource.wording).toBe("Give notice by email. Allow 50 days.");
+      expect(mergedOf(withSource)).toEqual([{ from: ["A"], lines: ["Give notice by email."] }, { from: [LOCAL], lines: ["Allow 50 days."] }]);
+      const without = cmp({ set: s, ids: [], range, typed: { text: motion, targetSpan: range } });
+      expect(without.wording).toBe("Give notice by mail. Allow 50 days.");
+      expect(without.contributors).toEqual([LOCAL]);
+    });
+    it("a change borrowed into the motion is one change credited to the source and the member; the timing is the member's alone", () => {
+      const motion = "Give notice by email. Allow 50 days.";
+      const withSource = cmp({ set: s, ids: ["A"], range, typed: { text: motion, targetSpan: range } });
+      expect(mergedOf(withSource)).toEqual([{ from: [LOCAL, "A"], lines: ["Give notice by email."] }, { from: [LOCAL], lines: ["Allow 50 days."] }]);
+      expect(withSource.wording).toBe(motion);
+      // deselecting the source keeps the email wording the motion includes
+      const without = cmp({ set: s, ids: [], range, typed: { text: motion, targetSpan: range } });
+      expect(without.wording).toBe(motion);
+    });
+    it("a motion that changes nothing is not credited with anything", () => {
+      const c = cmp({ set: s, ids: ["A"], range, typed: { text: "Give notice by mail. Allow 30 days.", targetSpan: range } });
+      expect(c.contributors).toEqual(["A"]);
+    });
+  });
+
+  it("equal sentences at different offsets stay separate changes", () => {
+    const A = fake("A", [[0, 1, ["Give written notice."]]]);
+    const s = noticeSet([A], "Give notice.\nMiddle.\nGive notice.\nEnd.");
+    const c = cmp({ set: s, ids: ["A"], range: [0, 4], typed: { text: "Give notice. Middle. Give written notice. End.", targetSpan: [0, 4] } });
+    expect(mergedOf(c)).toEqual([{ from: ["A"], lines: ["Give written notice."] }, { from: [LOCAL], lines: ["Give written notice."] }]);
+  });
+
+  it("two conflicts, only one reworded: the other stays open and there is no clean wording", () => {
+    const P = fake("P", [[2, 3, ["p."]], [6, 7, ["p2."]]]);
+    const Q = fake("Q", [[2, 3, ["q."]], [6, 7, ["q2."]]]);
+    const s = sentSet(9, [P, Q]);
+    const typed = { text: "S0. S1. Mine. S3. S4. S5. S6. S7. S8.", targetSpan: [0, 9] as [number, number] };
+    const c = cmp({ set: s, ids: ["P", "Q"], range: [0, 9], typed });
+    expect(mergedOf(c)).toEqual([{ from: [LOCAL], lines: ["Mine."] }, { conflict: ["P", "Q"] }]);
+    expect(c.open).toBe(1);
+    expect(c.wording).toBeNull();
+    // and with the second one reworded too it is clean
+    const both = cmp({ set: s, ids: ["P", "Q"], range: [0, 9], typed: { ...typed, text: "S0. S1. Mine. S3. S4. S5. Also. S7. S8." } });
+    expect(both.open).toBe(0);
+    expect(both.wording).toBe("S0. S1. Mine. S3. S4. S5. Also. S7. S8.");
+  });
+
+  it("a conflict chosen in the editor is reconciled by the member's wording, which carries the chosen version", () => {
+    const P = fake("P", [[2, 3, ["p."]]]), Q = fake("Q", [[2, 3, ["q."]]]);
+    const s = sentSet(5, [P, Q]);
+    const key = view({ set: s, ids: ["P", "Q"], range: [0, 5] }).v.conflicts[0]!.key;
+    const c = cmp({ set: s, ids: ["P", "Q"], range: [0, 5], choices: { [key]: "Q" }, typed: { text: "S0. S1. Q. S3. S4.", targetSpan: [0, 5] } });
+    expect(c.open).toBe(0);
+    expect(c.wording).toBe("S0. S1. Q. S3. S4.");
+  });
+
+  it("a newly selected source that reaches past the captured span meets the member's wording as a conflict", () => {
+    const T = fake("T", [[2, 4, ["t."]]]), S = fake("S", [[3, 6, ["s."]]]);
+    const fs = sentSet(9, [T, S]);
+    const c = cmp({ set: fs, ids: ["S"], range: [2, 3], target: T, typed: { text: "T2.", targetSpan: [2, 3] } });
+    expect(c.view.span).toEqual([2, 6]);
+    expect(c.open).toBe(1);
+    expect(c.wording).toBeNull();
+    expect(c.view.conflicts[0]!.sides.map((x) => x.id)).toEqual([LOCAL, "S"]);
+  });
+
+  it("an amendment keeps its parent's inherited change once, credited to the parent, and a selected child adds its own", () => {
+    const A = fake("A", [[1, 2, ["Alpha."]]]);
+    const A1 = fake("A.1", [[1, 2, ["Alpha."]], [4, 5, ["z."]]], { parentId: "A", depth: 1 });
+    const s = sentSet(6, [A, A1]);
+    const text = "S0. Alpha. S2. S3. S4. S5.";
+    const c = cmp({ set: s, ids: ["A.1"], range: [0, 6], target: A, typed: { text, targetSpan: [0, 6] } });
+    expect(mergedOf(c)).toEqual([{ from: ["A", "A.1"], lines: ["Alpha."] }, { from: ["A.1"], lines: ["z."] }]);
+    const alone = cmp({ set: s, ids: [], range: [0, 6], target: A, typed: { text, targetSpan: [0, 6] } });
+    expect(mergedOf(alone)).toEqual([{ from: ["A"], lines: ["Alpha."] }]);
+  });
+
+  it("an Edit replaces the proposal's own earlier wording with the member's", () => {
+    const E = fake("E", [[2, 3, ["Old."]]]);
+    const s = sentSet(5, [E]);
+    const c = cmp({ set: s, ids: [], range: [2, 3], target: E, typed: { text: "New.", targetSpan: [2, 3] } });
+    expect(mergedOf(c)).toEqual([{ from: [LOCAL], lines: ["New."] }]);
+    expect(c.wording).toBe("New.");
+    const same = cmp({ set: s, ids: [], range: [2, 3], target: E, typed: { text: "Old.", targetSpan: [2, 3] } });
+    expect(mergedOf(same)).toEqual([{ from: ["E"], lines: ["Old."] }]);
+  });
+
+  it("an empty wording is a deletion", () => {
+    const A = fake("A", [[0, 1, ["Give notice by email."]]]);
+    const c = cmp({ set: noticeSet([A]), ids: [], range: [1, 2], typed: { text: "", targetSpan: [1, 2] } });
+    expect(mergedOf(c)).toEqual([{ from: [LOCAL], lines: [] }]);
+  });
+});
+
+describe("passage comparison: sources that span several lines, and sides the member has not seen", () => {
+  it("a member who reproduces a two-line source and changes the next sentence shares the source's change instead of conflicting with it", () => {
+    const B = fake("B", [[0, 2, ["New one.", "New two."]]]);
+    const s = noticeSet([B], "Old one.\nOld two.\nAllow 30 days.");
+    const c = cmp({ set: s, ids: ["B"], range: [0, 3], typed: { text: "New one. New two. Allow 50 days.", targetSpan: [0, 3] } });
+    expect(c.open).toBe(0);
+    expect(mergedOf(c)).toEqual([{ from: [LOCAL, "B"], lines: ["New one.", "New two."] }, { from: [LOCAL], lines: ["Allow 50 days."] }]);
+  });
+  it("the same when the source adds a line (one line becomes two) and the member edits the next sentence", () => {
+    const B = fake("B", [[0, 1, ["New one.", "Extra."]]]);
+    const s = noticeSet([B], "Old one.\nAllow 30 days.");
+    const c = cmp({ set: s, ids: ["B"], range: [0, 2], typed: { text: "New one. Extra. Allow 50 days.", targetSpan: [0, 2] } });
+    expect(c.open).toBe(0);
+    expect(mergedOf(c)).toEqual([{ from: [LOCAL, "B"], lines: ["New one.", "Extra."] }, { from: [LOCAL], lines: ["Allow 50 days."] }]);
+  });
+  it("a member who rewords inside a source's change still conflicts with it", () => {
+    const B = fake("B", [[0, 2, ["New one.", "New two."]]]);
+    const s = noticeSet([B], "Old one.\nOld two.\nAllow 30 days.");
+    const c = cmp({ set: s, ids: ["B"], range: [0, 3], typed: { text: "New one. Different two. Allow 30 days.", targetSpan: [0, 3] } });
+    expect(c.open).toBe(1);
+  });
+  it("an amendment's untouched two-sentence change is credited to the parent, even beside the member's own change", () => {
+    const A = fake("A", [[0, 2, ["Alpha one.", "Alpha two."]]]);
+    const s = noticeSet([A], "Old one.\nOld two.\nAllow 30 days.");
+    const c = cmp({ set: s, ids: [], range: [0, 3], target: A, typed: { text: "Alpha one. Alpha two. Allow 50 days.", targetSpan: [0, 3] } });
+    expect(mergedOf(c)).toEqual([{ from: ["A"], lines: ["Alpha one.", "Alpha two."] }, { from: [LOCAL], lines: ["Allow 50 days."] }]);
+  });
+  it("a conflict the member reworded is settled only for the sides they saw: a source that joins later reopens it", () => {
+    const P = fake("P", [[2, 3, ["P."]]]), Q = fake("Q", [[2, 3, ["Q."]]]), C = fake("C", [[2, 3, ["C."]]]);
+    const s = sentSet(5, [P, Q, C]);
+    const typed = { text: "S0. S1. Mine. S3. S4.", targetSpan: [0, 5] as [number, number] };
+    const two = view({ set: s, ids: ["P", "Q"], range: [0, 5] }).v;
+    const seen = new Set(two.conflicts.map((x) => x.key));
+    expect(cmp({ set: s, ids: ["P", "Q"], range: [0, 5], typed: { ...typed, seen } }).open).toBe(0);
+    // C joins: the conflict has a new key the member never saw, so their rewording does not settle it for C
+    const withC = cmp({ set: s, ids: ["P", "Q", "C"], range: [0, 5], typed: { ...typed, seen } });
+    expect(withC.open).toBe(1);
+    expect(withC.wording).toBeNull();
+    // once they have seen it (they type again), it is theirs to settle
+    const seenNow = new Set([...seen, ...view({ set: s, ids: ["P", "Q", "C"], range: [0, 5] }).v.conflicts.map((x) => x.key)]);
+    expect(cmp({ set: s, ids: ["P", "Q", "C"], range: [0, 5], typed: { ...typed, seen: seenNow } }).open).toBe(0);
+  });
+  it("conflictStates without `seen` keeps the earlier behaviour", () => {
+    const P = fake("P", [[2, 3, ["P."]]]), Q = fake("Q", [[2, 3, ["Q."]]]);
+    const s = sentSet(5, [P, Q]);
+    const v = view({ set: s, ids: ["P", "Q"], range: [0, 5] }).v;
+    const target = splitlines(s.documents[0]!.base.text);
+    expect(conflictStates(v, target, { text: "S0. S1. Mine. S3. S4.", targetSpan: [0, 5] })[v.conflicts[0]!.key]).toBe("reworded");
+    expect(conflictStates(v, target, { text: "S0. S1. Mine. S3. S4.", targetSpan: [0, 5], seen: new Set() })[v.conflicts[0]!.key]).toBe("open");
   });
 });

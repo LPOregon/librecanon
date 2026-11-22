@@ -246,3 +246,125 @@ describe("route-owned, ruleset-scoped selection", () => {
     expect(state.remembered.get().lpo).toEqual(sel());
   });
 });
+
+describe("passive reads (#49)", () => {
+  it("a passive read that finishes after a newer foreground read does not regress it", async () => {
+    const { readPassively, refreshSnapshot, snapshot } = await import("./state");
+    const slow = deferred<Snapshot>();
+    const five = fixture(5);
+    const seven = fixture(7);
+    await refreshSnapshot(async () => five);
+    const passive = readPassively(() => slow.promise);
+    await refreshSnapshot(async () => seven);
+    slow.resolve(fixture(6));
+    expect(await passive).toBe("stale");
+    expect(snapshot.get()).toBe(seven);
+  });
+
+  it("an equal revision in the same scope changes nothing; a newer one is published", async () => {
+    const { readPassively, refreshSnapshot, snapshot } = await import("./state");
+    const five = fixture(5);
+    await refreshSnapshot(async () => five);
+    expect(await readPassively(async () => fixture(5, "churn"))).toBe("same");
+    expect(snapshot.get()).toBe(five);
+    const six = fixture(6);
+    expect(await readPassively(async () => six)).toBe("updated");
+    expect(snapshot.get()).toBe(six);
+  });
+
+  it("an equal revision in a different visibility scope is published at once, and reads begun before it are discarded", async () => {
+    const { readPassively, refreshSnapshot, snapshot } = await import("./state");
+    await refreshSnapshot(async () => fixture(5));
+    const old = deferred<Snapshot>();
+    const pending = readPassively(() => old.promise);
+    const redacted = { ...fixture(5, "redacted"), visibility: "redacted" as const };
+    expect(await readPassively(async () => redacted)).toBe("updated");
+    old.resolve(fixture(9));
+    expect(await pending).toBe("stale");
+    expect(snapshot.get()).toBe(redacted);
+  });
+
+  it("never touches a pending, uncertain or refresh recovery", async () => {
+    const { readPassively, refreshSnapshot, writeRecovery } = await import("./state");
+    await refreshSnapshot(async () => fixture(5));
+    for (const state of ["pending", "uncertain", "refresh"] as const) {
+      writeRecovery.set(state);
+      await readPassively(async () => fixture(6 + ["pending", "uncertain", "refresh"].indexOf(state)));
+      expect(writeRecovery.get()).toBe(state);
+    }
+  });
+
+  it("a confirmed refusal removes the shared record, and a read that was already out cannot restore it", async () => {
+    const { accessRefused, readPassively, refreshSnapshot, snapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    await refreshSnapshot(async () => fixture(5));
+    const late = deferred<Snapshot>();
+    const out = readPassively(() => late.promise);
+    expect(await readPassively(async () => { throw new SnapshotRefused(403); })).toBe("refused");
+    expect(snapshot.get()).toBeNull();
+    expect(accessRefused.get()).toBe(true);
+    late.resolve(fixture(9));
+    expect(await out).toBe("stale");
+    expect(snapshot.get()).toBeNull();
+  });
+
+  it("a transient failure keeps the record and is the caller's to retry", async () => {
+    const { readPassively, refreshSnapshot, snapshot } = await import("./state");
+    const five = fixture(5);
+    await refreshSnapshot(async () => five);
+    await expect(readPassively(async () => { throw new TypeError("offline"); })).rejects.toThrow("offline");
+    expect(snapshot.get()).toBe(five);
+  });
+
+  it("a read for a closed editor is not published", async () => {
+    const { readPassively, refreshSnapshot, snapshot } = await import("./state");
+    const five = fixture(5);
+    await refreshSnapshot(async () => five);
+    expect(await readPassively(async () => fixture(6), () => false)).toBe("stale");
+    expect(snapshot.get()).toBe(five);
+  });
+});
+
+describe("foreground and passive reads share one view of who may read (#49 review)", () => {
+  it("a foreground read begun before a confirmed refusal cannot restore the record afterwards", async () => {
+    const { accessRefused, readPassively, refreshSnapshot, snapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    await refreshSnapshot(async () => fixture(5));
+    const late = deferred<Snapshot>();
+    const foreground = refreshSnapshot(() => late.promise);
+    await readPassively(async () => { throw new SnapshotRefused(401); });
+    late.resolve(fixture(9));
+    await expect(foreground).rejects.toThrow();
+    expect(snapshot.get()).toBeNull();
+    expect(accessRefused.get()).toBe(true);
+  });
+  it("a foreground refusal removes a held record too, and a later accepted read lifts the refusal", async () => {
+    const { accessRefused, refreshSnapshot, snapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    await refreshSnapshot(async () => fixture(5));
+    await expect(refreshSnapshot(async () => { throw new SnapshotRefused(403); })).rejects.toBeInstanceOf(SnapshotRefused);
+    expect(snapshot.get()).toBeNull();
+    expect(accessRefused.get()).toBe(true);
+    const back = fixture(6);
+    await refreshSnapshot(async () => back);
+    expect(snapshot.get()).toBe(back);
+    expect(accessRefused.get()).toBe(false);
+  });
+  it("a refusal at startup, with nothing held, is just a failed read", async () => {
+    const { accessRefused, refreshSnapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    await expect(refreshSnapshot(async () => { throw new SnapshotRefused(403); })).rejects.toBeInstanceOf(SnapshotRefused);
+    expect(accessRefused.get()).toBe(false);
+  });
+  it("a passive read of one audience that was begun before a foreground read of another cannot undo it", async () => {
+    const { readPassively, refreshSnapshot, snapshot } = await import("./state");
+    await refreshSnapshot(async () => fixture(5));
+    const slow = deferred<Snapshot>();
+    const passive = readPassively(() => slow.promise);
+    const redacted = { ...fixture(5, "r"), visibility: "redacted" as const };
+    await refreshSnapshot(async () => redacted);
+    slow.resolve(fixture(5, "full"));
+    expect(await passive).toBe("stale");
+    expect(snapshot.get()).toBe(redacted);
+  });
+});

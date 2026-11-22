@@ -19,6 +19,7 @@ async function openPropose(page: Page, sentence: string) {
   return page.getByRole("dialog", { name: "Propose a change" });
 }
 const tick = (dialog: ReturnType<Page["getByRole"]>, id: string) => dialog.getByRole("checkbox", { name: `Select #${id}`, exact: true });
+const withSelected = (dialog: ReturnType<Page["getByRole"]>) => dialog.getByRole("region", { name: "With selected proposals" });
 const field = (dialog: ReturnType<Page["getByRole"]>) => dialog.getByRole("textbox", { name: /^Your wording/ }).first();
 
 test("offers the proposals that change a passage; an untouched passage drafts as before", async ({ page }) => {
@@ -40,7 +41,7 @@ test("a conflict stays highlighted, reads as the current wording and blocks Save
   const dialog = await openPropose(page, L245);
   await tick(dialog, "4.0").check();
   await tick(dialog, "4.2").check();
-  await expect(dialog.locator(".conflict .heading", { hasText: "Choose a version or reword it" })).toBeVisible();
+  await expect(dialog.locator(".editor-selected .conflict .heading", { hasText: "Choose a version or reword it" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Use #4.0’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Keep the current wording" })).toBeVisible();
@@ -106,6 +107,7 @@ test("typing is kept when the selection changes; replacing it is a choice", asyn
 });
 
 test("selection, choices and typing make no request and leave the hash alone", async ({ page }) => {
+  await page.clock.install(); // the editor's own 10 s read must not be able to land inside this test
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, L245);
   const hash = await page.evaluate(() => location.hash);
@@ -200,6 +202,11 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   const preview = dialog.getByRole("region", { name: "Preview of this motion" });
   await expect(preview).toContainText("50");
   await expect(preview).not.toContainText("email");
+  // At the filing boundary the comparison reads the same as the motion: the sources' conflict is settled by the member's wording.
+  const compared = withSelected(dialog);
+  await expect(compared.locator("ins", { hasText: "50" })).toBeVisible();
+  await expect(compared).not.toContainText("email");
+  await expect(compared).not.toContainText("Still in conflict here");
   await dialog.getByLabel("Justification").fill("Timing.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
@@ -277,6 +284,7 @@ async function selectIn(page: Page, selector: string) {
 }
 
 test("Amend from Combined carries the selection and leaves Combined alone", async ({ page }) => {
+  await page.clock.install();
   await signIn(page, CHAIR);
   await page.goto("/#/lpo/combine?sel=4.0,4.2");
   await selectIn(page, ".doc .conflict .version p.text");
@@ -284,7 +292,7 @@ test("Amend from Combined carries the selection and leaves Combined alone", asyn
   const dialog = page.getByRole("dialog", { name: "Amend #4.0" });
   await expect(tick(dialog, "4.2")).toBeChecked();
   await expect(dialog.getByText("Included with #4.0")).toBeVisible();
-  await expect(dialog.locator(".conflict")).toHaveAttribute("data-owners", "4.0 4.2");
+  await expect(dialog.locator(".editor-selected .conflict")).toHaveAttribute("data-owners", "4.0 4.2");
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
   page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
@@ -340,6 +348,7 @@ test("a restored draft from Combined keeps the typing and offers the selection",
   dialog = await open();
   await expect(field(dialog)).toHaveValue(/My own sentence\./);
   await expect(dialog.getByText("The selected changes now read differently here")).toBeVisible();
+  await expect(withSelected(dialog)).toContainText("My own sentence.");
 });
 
 // ---- second review (#43) ----
@@ -452,4 +461,215 @@ test("a reload does not offer a filed change for filing again", async ({ page })
   await page.getByRole("button", { name: "Propose a change" }).waitFor({ state: "hidden", timeout: 500 }).catch(() => {});
   dialog = await openPropose(page, NOTICE("30", "mail"));
   await expect(review(dialog).getByRole("checkbox", { name: /30.*50/ })).toBeDisabled();
+});
+
+test("compares the draft with selected proposals while typing", async ({ page }) => {
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  const hash = await page.evaluate(() => location.hash);
+  const requests: string[] = [];
+  page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
+  const result = withSelected(dialog);
+  await expect(result).toHaveCount(0);
+  await tick(dialog, "6").check();
+  await expect(result).toContainText("Candidates for public office must be present");
+  const before = await field(dialog).inputValue();
+  await field(dialog).fill(before.replace(L245, "Reworded sentence."));
+  // The redline marks the member's words inside the old sentence word by word.
+  await expect(result.locator("ins", { hasText: "Reworded" })).toBeVisible();
+  await expect(result).toContainText("Candidates for public office must be present");
+  await expect(result).toContainText("Your wording");
+  await expect(result).toContainText("#6");
+  // The typed field is the member's: toggling a source changes the result, never the field.
+  const typed = await field(dialog).inputValue();
+  await tick(dialog, "4.2").check();
+  await expect(result.locator("ins", { hasText: "Reworded" })).toBeVisible();
+  await expect(field(dialog)).toHaveValue(typed);
+  // #6's sentence was in the field when typing began, so it is now the member's wording: it stays when #6 is unticked, credited to them.
+  await tick(dialog, "6").uncheck();
+  await expect(result.getByText("Changes from your wording, #4.2.")).toBeVisible();
+  await expect(result).toContainText("Candidates for public office must be present");
+  await expect(field(dialog)).toHaveValue(typed);
+  expect(requests).toEqual([]);
+  expect(await page.evaluate(() => location.hash)).toBe(hash);
+});
+
+test("compares with adopted wording from Amend", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  const summary = dialog.getByText("Compare with adopted wording").first();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  const body = dialog.locator("details.editor-adopted").first();
+  await expect(body).toHaveAttribute("open", "");
+  expect((await body.locator(".editor-quote").first().innerText()).trim()).toContain(L245);
+  // The parent's own wording is still the target the field is written on.
+  await expect(dialog.locator(".editor-quote").first()).toContainText(P42[0]![2][0]!);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(body).toContainText(L245);
+  expect(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth)).toBe(true);
+  // and again by keyboard at this width
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(body).not.toHaveAttribute("open", "");
+  await page.keyboard.press("Enter");
+  await expect(body).toHaveAttribute("open", "");
+});
+
+test("declared alternatives warn once in the passage editor", async ({ page }) => {
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
+  const warning = group.getByText("Declared alternatives selected together: #4.0 / #4.1");
+  await expect(warning).toHaveCount(0);
+  await tick(group, "4.0").check();
+  await tick(group, "4.1").check();
+  await expect(warning).toHaveCount(1);
+  await expect(dialog.getByText(/conflict(s)? to reconcile/)).toHaveCount(0);
+  await tick(group, "4.1").uncheck();
+  await expect(warning).toHaveCount(0);
+});
+
+// ---- shared revisions while a passage is open (#49 Tasks 3-4) ----
+const OLD6 = "Candidates for public office must be present";
+const NEW6 = "Nominees must attend in person.";
+/** The snapshot as other members change it: the clock decides when this editor next reads it. */
+async function sharedRecord(page: Page) {
+  const live = { target: false, bump: 0, revision: 1, wording: `${OLD6} at the time of their nomination for the nomination to be in order.`, extra: false, withdrawn: false, refuse: false };
+  await page.route("**/data/snapshot.json", async (route) => {
+    if (live.refuse) return route.fulfill({ status: 403, json: { error: "forbidden" } });
+    const res = await route.fetch();
+    const json = await res.json();
+    json.revision += live.bump;
+    const p6 = proposal(json, "6");
+    p6.revision = live.revision;
+    p6.edits.bylaws = [[249, 249, [live.wording]]];
+    if (live.withdrawn) p6.state = "withdrawn";
+    if (live.target) { const p42 = proposal(json, "4.2"); p42.revision += 1; p42.edits.bylaws[0][2] = ["All who were members for ninety days shall be eligible to vote."]; }
+    if (live.extra) lpo(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "13", number: 113, title: "Observers", edits: { bylaws: [[246, 247, ["Observers may attend."]]] } });
+    await route.fulfill({ response: res, json });
+  });
+  return live;
+}
+const caret = (dialog: ReturnType<Page["getByRole"]>) => field(dialog).evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd]);
+
+test("a shared revision is reviewed before it is used, and typing is never disturbed", async ({ page }) => {
+  const live = await sharedRecord(page);
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
+  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  await tick(group, "6").check();
+  const result = withSelected(dialog);
+  await expect(result).toContainText(OLD6);
+  await field(dialog).focus();
+  await field(dialog).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+  const typed = await field(dialog).inputValue();
+
+  // Another member shares revision 2 of #6 and a new proposal that touches the passage.
+  Object.assign(live, { bump: 1, revision: 2, wording: NEW6, extra: true });
+  await page.clock.runFor(10_000);
+  await expect(group.getByText("Using revision 1 of #6. Revision 2 is available.")).toBeVisible();
+  await expect(group.getByText("New since you opened this")).toBeVisible();
+  await expect(tick(group, "13")).not.toBeChecked();
+  // Nothing under the member changed: the preview keeps revision 1, the field, focus and caret are as they were.
+  await expect(result).toContainText(OLD6);
+  await expect(result).not.toContainText("Nominees must attend");
+  await expect(field(dialog)).toHaveValue(typed);
+  await expect(field(dialog)).toBeFocused();
+  expect(await caret(dialog)).toEqual([3, 3]);
+
+  // Review it, keep revision 1: nothing changes, and it can be reviewed again.
+  const open = group.getByRole("button", { name: "Review the new wording of #6" });
+  await open.click();
+  const review = group.getByRole("group", { name: "Review revision 2 of #6" });
+  await expect(review).toContainText(OLD6);
+  await expect(review).toContainText(NEW6);
+  await review.getByRole("button", { name: "Keep using revision 1" }).click();
+  await expect(review).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await expect(result).toContainText(OLD6);
+  await expect(field(dialog)).toHaveValue(typed);
+
+  // A third revision lands while revision 2 is open: its Use button cannot take the newer one.
+  await open.click();
+  Object.assign(live, { bump: 2, revision: 3, wording: "Nominees must be present." });
+  await page.clock.runFor(10_000);
+  await expect(group.getByText("A newer revision arrived while you were reviewing.")).toBeVisible();
+  await expect(group.getByRole("button", { name: /^Use revision/ })).toHaveCount(0);
+  await group.getByRole("button", { name: "Review the newer wording" }).click();
+  await group.getByRole("button", { name: "Use revision 3" }).click();
+  await expect(result).toContainText("Nominees must be present.");
+  await expect(result).not.toContainText(OLD6);
+  await expect(field(dialog)).toHaveValue(typed);
+  await expect(tick(group, "13")).not.toBeChecked();
+  await expect(tick(group, "6")).toBeChecked();
+});
+
+test("a source withdrawn while the passage is open stops contributing and the wording is kept", async ({ page }) => {
+  const live = await sharedRecord(page);
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
+  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  await tick(group, "6").check();
+  await expect(withSelected(dialog)).toContainText(OLD6);
+  const typed = await field(dialog).inputValue();
+  Object.assign(live, { bump: 1, withdrawn: true });
+  await page.clock.runFor(10_000);
+  await expect(group.getByText("#6 is no longer available (withdrawn, or built on a withdrawn amendment), so it no longer contributes to this passage.")).toBeVisible();
+  await expect(withSelected(dialog)).toHaveCount(0);
+  await expect(field(dialog)).toHaveValue(typed);
+});
+
+test("a confirmed refusal ends the shared view and keeps the typed wording on this device", async ({ page }) => {
+  const live = await sharedRecord(page);
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  live.refuse = true;
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
+});
+
+test("a target revised while the editor is open stops Save, writes nothing, and the member's wording stays", async ({ page }) => {
+  const sent = await mockWrites(page);
+  const live = await sharedRecord(page);
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Amend", exact: true }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
+  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  const typed = await field(dialog).inputValue();
+  Object.assign(live, { bump: 1, target: true });
+  await page.clock.runFor(10_000);
+  await expect(dialog.getByText("The text changed after you selected this passage.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Amend #4.2", exact: true })).toBeDisabled();
+  await expect(field(dialog)).toHaveValue(typed);
+  expect(sent).toHaveLength(0);
+});
+
+test("the access-ended screen's Sign in is a working control", async ({ page }) => {
+  const live = await sharedRecord(page);
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  live.refuse = true;
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeVisible();
+  // Access still knows the person: signing in again runs in place and reads the record again.
+  live.refuse = false;
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
+  await expect(page.locator(".doc").first()).toBeVisible();
 });

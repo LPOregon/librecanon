@@ -167,30 +167,34 @@ export function isSwappable(set: SetSnapshot, docId: string, ids: readonly strin
   return JSON.stringify(mergeDocument(set, docId, alt).segments) !== JSON.stringify(segments);
 }
 
+/** One warning per pair of declared alternatives that are both in `ids` (Combined and the Editor, SPEC §5). */
+export function alternativeWarnings(set: SetSnapshot, ids: readonly string[]): string[] {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of ids) {
+    for (const alt of byId.get(id)?.alternatives ?? []) {
+      // Declared on either side: a proposal written through the Worker names its alternatives on itself only (SPEC §5).
+      if (!ids.includes(alt)) continue;
+      const key = [id, alt].sort().join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(`Declared alternatives selected together: #${id} / #${alt}`);
+    }
+  }
+  return out;
+}
+
 /**
  * Merge a selection over every document of the set. Pairs stay in selection
  * order (the soft-conflict tie-break, SPEC.md §6 step 3); `order` swaps its two ids' positions before merging.
  */
 export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, string]): CombineResult {
   const ids = orderIds(selIds, order);
-  const byId = new Map(set.proposals.map((p) => [p.id, p]));
   const perDoc: Record<string, MergeResult> = {};
   for (const doc of set.documents) perDoc[doc.id] = mergeDocument(set, doc.id, ids);
-  const warnings: string[] = [];
+  const warnings: string[] = alternativeWarnings(set, ids);
   const orderSwaps: OrderSwap[] = [];
-  const seenAlts = new Set<string>();
-  for (const id of ids) {
-    for (const alt of byId.get(id)?.alternatives ?? []) {
-      // Declared on either side: a proposal written through the Worker names its alternatives on itself only (SPEC §5).
-      if (ids.includes(alt)) {
-        const key = [id, alt].sort().join("|");
-        if (!seenAlts.has(key)) {
-          seenAlts.add(key);
-          warnings.push(`Declared alternatives selected together: #${id} / #${alt}`);
-        }
-      }
-    }
-  }
   for (const [docId, r] of Object.entries(perDoc)) {
     const title = set.config.documents.find((d) => d.id === docId)?.title ?? docId;
     for (const s of r.soft) {

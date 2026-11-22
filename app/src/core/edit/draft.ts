@@ -57,8 +57,9 @@ export async function editChanges(set: SetSnapshot, p: SnapProposal, edited: Rea
 }
 
 /** The `changes` of a new proposal or amendment: every edited document, each with the hash of the text it was written on. */
-export async function newChanges(set: SetSnapshot, parent: SnapProposal | undefined, edited: ReadonlyArray<{ doc: string; text: string }>): Promise<DraftChange[]> {
-  return Promise.all(edited.map(async (e) => ({ doc: e.doc, baseSha: await sha256Hex(newBaseText(set, parent, e.doc)), text: e.text })));
+export async function newChanges(set: SetSnapshot, parent: SnapProposal | undefined, edited: ReadonlyArray<{ doc: string; text: string }>, writtenOn?: (doc: string) => string): Promise<DraftChange[]> {
+  // `writtenOn` is the text the person actually edited (captured when the passage opened): a parent revised since must be refused, not overwritten.
+  return Promise.all(edited.map(async (e) => ({ doc: e.doc, baseSha: await sha256Hex(writtenOn ? writtenOn(e.doc) : newBaseText(set, parent, e.doc)), text: e.text })));
 }
 
 /** Rebuild the document text from edited lines, keeping the source's trailing newline. */

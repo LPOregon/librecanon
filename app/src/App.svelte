@@ -11,7 +11,7 @@
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
   import Reports from "./screens/Reports.svelte";
-  import { remembered, route, snapshot } from "./core/state";
+  import { accessRefused, refreshSnapshot, remembered, route, snapshot } from "./core/state";
   import { init } from "./core/state";
   import { hashFor } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
@@ -97,6 +97,12 @@
     }
   }
 
+  /** After a confirmed refusal the stored session is stale: forget it so sign-in really runs, and read the record again if it succeeds in place. */
+  const signInAgain = async () => {
+    session.set(null);
+    await ensureWorkerSession();
+    if (session.get()?.name) await refreshSnapshot().catch(() => { failed = true; });
+  };
   onMount(() => {
     void init().then(() => {
       void loadSession();
@@ -215,6 +221,14 @@
             <p>The snapshot didn’t load. Check your connection and try again.</p>
           {/if}
           <button class="btn" onclick={() => window.location.reload()}>Retry</button>
+        </div>
+      </main>
+    {:else if !snap && $accessRefused}
+      <main>
+        <div class="empty" role="alert">
+          <h1 class="lead">Your access has ended.</h1>
+          <p>Your session expired or your access to this committee changed. Wording you were typing is kept on this device. Sign in again to continue.</p>
+          <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
         </div>
       </main>
     {:else if !snap}

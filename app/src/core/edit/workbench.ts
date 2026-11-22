@@ -2,10 +2,11 @@
 // and in the text it is written on, and what it reads like with the chosen changes in. Pure: no Svelte, no DOM, no requests.
 import { orderIds } from "../compute";
 import { dropWithdrawn, isAncestor, selectionForMerge, type Selection } from "../select";
-import type { Edit, MergeResult, Segment, SoftConflict } from "../merge/merge";
+import { mergeEdits, type Edit, type MergeResult, type Segment, type SoftConflict } from "../merge/merge";
 import { BLANK_SRC, headingContext, mergedBlankValue, type BlankDef } from "../redline";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { linesOfWording, wordingOf } from "./split";
+import { editsOf } from "../merge/difflib";
+import { linesOfWording, spliceRange, wordingOf } from "./split";
 
 /** The member's local selection: the same shape as Combined's, without `present`. */
 export type Sources = Pick<Selection, "ids" | "blanks" | "order">;
@@ -231,7 +232,8 @@ export function passageView(o: {
     const t = targetRange(o.targetEdits, s.base);
     const current = target.slice(t[0], t[1]);
     const sides = s.sides.map((x) => ({ id: x.id, lines: x.lines, current: x.lines.length === current.length && x.lines.every((l, i) => l === current[i]) }));
-    const key = `${o.docId}:${s.base[0]}-${s.base[1]}:${s.sides.map((x) => x.id).join(",")}`;
+    // The key holds what each side says, so a side revised in place starts the conflict open again (a choice was of the old wording).
+    const key = `${o.docId}:${s.base[0]}-${s.base[1]}:${s.sides.map((x) => x.id).join(",")}:${JSON.stringify(s.sides.map((x) => x.lines))}`;
     const asked = Object.hasOwn(o.choices, key) ? o.choices[key] : undefined;
     const choice = asked === "current" || sides.some((x) => x.id === asked) ? asked : undefined;
     conflicts.push({ key, base: s.base, target: t, sides, current, heading: headingContext(base, s.base[0], s.base[1] > s.base[0]).at(-1)?.replace(/^#{2,3} /, "") ?? "", ...(choice !== undefined && { choice }) });
@@ -259,15 +261,16 @@ const occurrences = (hay: string, needle: string): number => (needle === "" ? 0 
  * Where each conflict stands. A conflict outside the span the member's wording covers is not in the motion. Otherwise it is chosen,
  * or reworded (the member's wording holds fewer copies of its current lines than the text it was written on, so a sentence that
  * also appears elsewhere does not hide the rewording), or open. A conflict with no current wording of its own has nothing to
- * reword: only a choice reconciles it.
+ * reword: only a choice reconciles it. With `seen` (the conflicts the member has had in front of them while typing), a rewording
+ * settles only a conflict they saw: one that appeared since (a source joined, a revision was accepted) is open again.
  */
-export function conflictStates(view: PassageView, target: readonly string[], typed?: { text: string; targetSpan: readonly [number, number] }): Record<string, ConflictState> {
+export function conflictStates(view: PassageView, target: readonly string[], typed?: { text: string; targetSpan: readonly [number, number]; seen?: ReadonlySet<string> }): Record<string, ConflictState> {
   const out: Record<string, ConflictState> = {};
   for (const c of view.conflicts) {
     const own = wordingOf(c.current, 0, c.current.length);
     if (typed && !(typed.targetSpan[0] <= c.target[0] && c.target[1] <= typed.targetSpan[1])) out[c.key] = "outside";
     else if (c.choice !== undefined) out[c.key] = "chosen";
-    else if (typed && occurrences(typed.text, own) < occurrences(wordingOf(target, typed.targetSpan[0], typed.targetSpan[1]), own)) out[c.key] = "reworded";
+    else if (typed && (typed.seen === undefined || typed.seen.has(c.key)) && occurrences(typed.text, own) < occurrences(wordingOf(target, typed.targetSpan[0], typed.targetSpan[1]), own)) out[c.key] = "reworded";
     else out[c.key] = "open";
   }
   return out;
@@ -289,4 +292,133 @@ export function conflictWords(c: { choice?: string; sides: Array<{ id: string; c
     return side && !side.current ? `Reconciled here: #${side.id}’s wording` : "Reconciled here: the current wording";
   }
   return state === "reworded" ? "Reconciled in your wording" : state === "outside" ? "Not in this motion" : "Choose a version or reword it";
+}
+
+/** The member's own wording in a comparison: a contributor that is never a proposal, so it never becomes a link or a save id. */
+export const LOCAL = "~mine";
+
+export type Comparison = {
+  /** The passage with the member's wording and the selected changes together. */
+  view: PassageView;
+  /** What the passage reads as when every conflict is settled; null while one is open. */
+  wording: string | null;
+  /** Conflicts still open: while any is, there is no clean wording. */
+  open: number;
+  /** Who the passage's changes come from, in order of appearance (`LOCAL` is the member). */
+  contributors: string[];
+};
+
+/**
+ * A run of lines replaced by as many lines is one change per line, as the sentence-level merge sees it: otherwise a change the member
+ * shares with a selected proposal would be swallowed by the neighbouring sentence they also changed, and read as a conflict.
+ */
+const perLine = (base: readonly string[], edits: readonly Edit[]): Edit[] =>
+  edits.flatMap(([a, b, rep]): Edit[] =>
+    b - a === rep.length && b - a > 1 ? rep.flatMap((line, i): Edit[] => (base[a + i] === line ? [] : [[a + i, a + i + 1, [line]]])) : [[a, b, rep]],
+  );
+
+/**
+ * Split each of the member's hunks wherever it reproduces another side's edit word for word, so that edit is the same change on both
+ * sides of the merge (and shared, not in conflict). The rest of a hunk is split per line (`perLine`).
+ */
+function alignTo(hunks: readonly Edit[], base: readonly string[], anchors: readonly Edit[]): Edit[] {
+  const out: Edit[] = [];
+  const place = ([a, b, rep]: Edit, left: readonly Edit[]): void => {
+    for (let i = 0; i < left.length; i++) {
+      const [x, y, r] = left[i]!;
+      if (r.length === 0 || x < a || y > b) continue;
+      const same = (q: number) => r.every((l, k) => rep[q + k] === l);
+      let p = -1;
+      for (let q = 0; q + r.length <= rep.length; q++) {
+        if (same(q) && (x !== a || q === 0) && (y !== b || q + r.length === rep.length)) { p = q; break; }
+      }
+      if (p < 0) continue;
+      const rest = left.filter((_, j) => j !== i);
+      if (x > a || p > 0) place([a, x, rep.slice(0, p)], rest);
+      out.push([x, y, [...r]]);
+      if (y < b || p + r.length < rep.length) place([y, b, rep.slice(p + r.length)], rest);
+      return;
+    }
+    out.push(...perLine(base, [[a, b, rep]]));
+  };
+  hunks.forEach((h) => place(h, anchors));
+  return out;
+}
+
+const contributorsOf = (segments: readonly Segment[]): string[] => [
+  ...new Set(segments.flatMap((s) => (s.kind === "edit" ? s.from : s.kind === "conflict" ? s.sides.map((x) => x.id) : []))),
+];
+
+/**
+ * The result of the member's wording and the selected changes together (SPEC §9 Working passage). With nothing typed the field
+ * follows the selection, so the comparison is `view` itself. Once the member has typed, their wording takes the place of the target's
+ * own changes over the lines it replaces and is merged with every selected change as one more side. A conflict the member settled
+ * (chose a side, or reworded) is theirs to settle: the sides that conflicted there are set aside and their wording stands in the
+ * field; every other overlap stays a conflict. `view` is the passage as the sources alone make it (`passageView`), whose conflicts
+ * carry those choices. A shortcut: the merge runs over the whole document on each keystroke, as the editor's own preview already
+ * does; narrow it to the passage if a long document makes typing slow.
+ */
+export function comparePassage(o: {
+  docId: string;
+  base: string[];
+  target: string[];
+  targetEdits: readonly Edit[];
+  view: PassageView;
+  /** `mergeIdsFor(...)`: the merge order, target included. */
+  ids: readonly string[];
+  lineage: ReadonlySet<string>;
+  /** The target's id, which an unchanged part of the member's wording is credited to. */
+  targetId?: string;
+  edits: (id: string) => readonly Edit[];
+  typed?: { text: string; targetSpan: readonly [number, number]; seen?: ReadonlySet<string> };
+  picks: Sources["blanks"];
+  blanks: Record<string, Record<string, BlankDef>>;
+}): Comparison {
+  const { view, base } = o;
+  if (!o.typed) {
+    const open = view.conflicts.filter((c) => c.choice === undefined).length;
+    return { view, wording: open === 0 ? view.wording : null, open, contributors: contributorsOf(view.segments) };
+  }
+  const [ts0, ts1] = o.typed.targetSpan;
+  // The lines of the adopted text the member's wording replaces: a change of the target it touches is taken whole, so the slice of
+  // the target they are written on is widened the same way.
+  const [d0, d1] = adoptedRange(o.targetEdits, [ts0, ts1]);
+  const [tt0, tt1] = targetRange(o.targetEdits, [d0, d1]);
+  const inside = (x: Ext) => (x.t[0] === x.t[1] ? ts0 < x.t[0] && x.t[0] < ts1 : x.t[0] < ts1 && ts0 < x.t[1]);
+  const ext = extents(o.targetEdits);
+  const anchors: Edit[] = [...o.targetEdits, ...o.ids.filter((id) => !o.lineage.has(id)).flatMap((id) => [...o.edits(id)])];
+  const slice = spliceRange(o.target.slice(tt0, tt1), ts0 - tt0, ts1 - tt0, o.typed.text);
+  const draft: Edit[] = [
+    ...ext.filter((x) => !inside(x) && x.a[1] <= d0).map((x) => x.edit),
+    ...alignTo(editsOf(base.slice(d0, d1), slice).map(([a, b, rep]): Edit => [a + d0, b + d0, rep]), base, anchors),
+    ...ext.filter((x) => !inside(x) && x.a[1] > d0).map((x) => x.edit),
+  ];
+  const states = conflictStates(view, o.target, { text: o.typed.text, targetSpan: [ts0, ts1], ...(o.typed.seen && { seen: o.typed.seen }) });
+  const settled = view.conflicts.filter((c) => states[c.key] === "chosen" || states[c.key] === "reworded");
+  const drafted = new Set(draft.map((e) => JSON.stringify(e)));
+  // A chosen side whose very edit is in the member's wording keeps its place (and its credit); every other side there is set aside.
+  const set = (id: string, e: Edit) => settled.some((c) => c.sides.some((x) => x.id === id) && e[0] >= c.base[0] && e[1] <= c.base[1] && !(c.choice === id && drafted.has(JSON.stringify(e))));
+  const sides: Array<[string, Edit[]]> = [];
+  let placed = false;
+  for (const id of o.ids) {
+    if (o.lineage.has(id)) {
+      if (!placed) sides.push([LOCAL, draft]);
+      placed = true;
+    } else sides.push([id, o.edits(id).filter((e) => !set(id, e))]);
+  }
+  if (!placed) sides.unshift([LOCAL, draft]);
+  const merged = mergeEdits(base, sides);
+  // What the member left as the target wrote it is the target's, not theirs.
+  const mine = new Set(o.targetId === undefined ? [] : o.targetEdits.map((e) => JSON.stringify(e)));
+  const credited: MergeResult = {
+    soft: merged.soft,
+    segments: merged.segments.map((s) =>
+      s.kind === "edit" && o.targetId !== undefined && s.from.includes(LOCAL) && mine.has(JSON.stringify([s.base[0], s.base[1], s.lines]))
+        ? { ...s, from: [...new Set(s.from.map((id) => (id === LOCAL ? o.targetId! : id)))] }
+        : s,
+    ),
+  };
+  const compared = passageView({ docId: o.docId, base, target: base, targetEdits: [], range: [d0, d1], merged: credited, lineage: new Set(), choices: {}, picks: o.picks, blanks: o.blanks });
+  const open = compared.conflicts.length;
+  return { view: compared, wording: open === 0 ? compared.wording : null, open, contributors: contributorsOf(compared.segments) };
 }

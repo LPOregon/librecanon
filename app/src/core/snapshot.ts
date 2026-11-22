@@ -1,5 +1,6 @@
 // The snapshot shape (SPEC.md §7, "Snapshot"), the version guard (§15, Format versions) and the loader. Plain data, no Svelte.
 import type { Edit } from "./merge/difflib";
+import { SnapshotRefused } from "./snapshotRefused";
 
 export type EditTuple = Edit;
 
@@ -205,6 +206,7 @@ async function published(api: string, fixture: string): Promise<Response> {
 
 export async function loadSnapshot(): Promise<Snapshot> {
   const res = await published("/api/snapshot", "./data/snapshot.json");
+  if (res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);

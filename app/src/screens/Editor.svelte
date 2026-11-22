@@ -12,12 +12,14 @@
   import { refusalText, saveWrite, send, type Outcome } from "../core/client";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { refreshSnapshot, writeRecovery } from "../core/state";
+  import { readPassively, refreshSnapshot, writeRecovery } from "../core/state";
+  import { watchPassage } from "../core/passageUpdates";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
-  import { isSwappable, mergeDocument, softText } from "../core/compute";
+  import { acceptSource, freshOffers, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
+  import { alternativeWarnings, isSwappable, mergeDocument, softText } from "../core/compute";
   import { docTitle } from "../core/report";
-  import { adoptedRange, conflictStates, conflictWords, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type ConflictState, type PassageView } from "../core/edit/workbench";
+  import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
   import Chooser from "./Chooser.svelte";
@@ -44,7 +46,7 @@
   type Conflict = Extract<Segment, { kind: "conflict" }>;
 
   let {
-    set,
+    set: liveSet,
     parent,
     proposal,
     open,
@@ -59,6 +61,15 @@
     onClose: () => void;
   } = $props();
 
+  // The proposals borrowed from stay at the revision they were ticked at; a newer one is reviewed before it is used (#49). `set` is the
+  // record as this editor reads it (pinned sources over the live proposals); `liveSet` is what is shared now.
+  // The target and its ancestors are pinned too, silently: what the motion is written on never moves under the member (a changed target is the
+  // stale banner's business), and they are never offered for review as sources are.
+  const lineageIds = untrack(() => lineageOf(liveSet, liveSet.proposals.find((x) => x.id === (proposal ?? parent)?.id) ?? proposal ?? parent));
+  const lineagePins: Pins = untrack(() => pinSources(liveSet, {}, [...lineageIds]));
+  const sourceIds = (ids: readonly string[]): string[] => ids.filter((id) => !lineageIds.has(id));
+  let pins = $state.raw<Pins>(untrack(() => pinSources(liveSet, {}, sourceIds(open.sources?.ids ?? []))));
+  const set = $derived(pinnedSet(liveSet, { ...lineagePins, ...pins }));
   const titleOf = (id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
   const mayWrite = $derived(proposal ? $session !== null : mayPropose($session, set.id));
   const mode = $derived(proposal ? "edit" : parent ? "amend" : "new");
@@ -142,6 +153,7 @@
 
   let passages = $state<Passage[]>(untrack(() => open.passages.map(makePassage)));
   const change = (key: number, patch: Partial<Pick<Passage, "text" | "heading">>) => {
+    if (patch.text !== undefined) noteSeen(key);
     passages = passages.map((p) => {
       if (p.key !== key) return p;
       const next = { ...p, ...patch };
@@ -219,14 +231,110 @@
       ]),
     ),
   );
-  const offers = $derived(
-    offersFor(set, against, seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })), sources).filter((o) => !passages.some((p) => p.filed.some((f) => f.id === o.id))),
-  );
+  const offers = $derived.by(() => {
+    const found = offersFor(set, against, seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })), sources).filter((o) => !passages.some((p) => p.filed.some((f) => f.id === o.id)));
+    // A ticked source whose accepted revision no longer touches the passage stays listed, so it can still be unticked.
+    const extra = sources.ids.filter((id) => !found.some((o) => o.id === id) && !lineageIds.has(id) && set.proposals.some((p) => p.id === id)).map((id): Offer => ({ id, state: "selectable" }));
+    const order = new Map(set.proposals.map((p, i) => [p.id, i]));
+    return extra.length === 0 ? found : [...found, ...extra].sort((x, y) => order.get(x.id)! - order.get(y.id)!);
+  });
+  const alternatives = $derived(alternativeWarnings(set, mergeIds));
+  const passageRanges = $derived(seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })));
+  const updates = $derived(sourceUpdates(liveSet, pins, passageRanges));
+  // What was on offer when the editor opened: anything offered later arrived while the member worked.
+  const knownOffers = new Set(untrack(() => liveSet.proposals.map((p) => p.id)));
+  const reviewWording = (id: string, which: "pinned" | "live"): string[] =>
+    passageRanges.map(({ docId, range }) => wordingOver(splitlines(liveSet.documents.find((d) => d.id === docId)?.base.text ?? ""), ((which === "pinned" ? pins[id] : liveSet.proposals.find((x) => x.id === id))?.edits[docId] ?? []) as unknown as Edit[], range));
+  const chooseSources = (next: Sources) => {
+    sources = next;
+    pins = pinSources(liveSet, pins, sourceIds(next.ids));
+  };
+  // A source that is withdrawn (or built on a withdrawn amendment) or gone stops contributing at once and leaves the selection, so
+  // restoring it later is a fresh choice; the member's own wording is untouched. Said once in the sources fieldset.
+  let gone = $state<string[]>([]);
+  $effect(() => {
+    const out = updates.filter((u) => u.state === "withdrawn").map((u) => u.id);
+    if (out.length === 0) return;
+    untrack(() => {
+      gone = [...new Set([...gone, ...out])];
+      sources = { ...sources, ids: sources.ids.filter((id) => !out.includes(id)) };
+      pins = pinSources(liveSet, pins, sourceIds(sources.ids));
+    });
+  });
+  /** Use exactly the revision the member reviewed. Their picks stay unless the new revision no longer offers that value. */
+  const acceptUpdate = (id: string, key: string): boolean => {
+    const got = acceptSource(liveSet, pins, id, key);
+    if (!got.accepted) return false;
+    pins = got.pins;
+    const mine = sources.blanks[id];
+    if (mine) {
+      const defs = got.pins[id]!.blanks;
+      sources = { ...sources, blanks: { ...sources.blanks, [id]: Object.fromEntries(Object.entries(mine).filter(([name, v]) => defs[name]?.candidates.includes(v))) } };
+    }
+    return true;
+  };
+  /** The member's own wording together with the selected changes, kept per sources-only view and per wording: a keystroke merges only its own passage. */
+  const compared = new WeakMap<PassageView, Map<string, Comparison>>();
+  // The conflicts the member has had in front of them while typing: rewording settles those only. One that appears afterwards (a source
+  // joined, a revision was accepted) is open again until they choose or reword it knowingly. A restored draft counts what was shown at open.
+  const seenKeys = new Map<number, Set<string>>();
+  const noteSeen = (key: number) => {
+    const set_ = seenKeys.get(key) ?? new Set<string>();
+    for (const c of views.get(key)?.conflicts ?? []) set_.add(c.key);
+    seenKeys.set(key, set_);
+  };
+  const seenFor = (p: Passage): Set<string> => {
+    if (!seenKeys.has(p.key)) noteSeen(p.key);
+    return seenKeys.get(p.key)!;
+  };
+  const compare = (p: Passage): Comparison | undefined => {
+    const v = views.get(p.key);
+    if (!v) return undefined;
+    const typed = p.text !== null ? { text: motionOf(p), targetSpan: fspan(p), seen: seenFor(p) } : undefined;
+    const key = JSON.stringify(typed ? [typed.text, typed.targetSpan, [...typed.seen]] : null);
+    let byWording = compared.get(v);
+    if (!byWording) compared.set(v, (byWording = new Map()));
+    let c = byWording.get(key);
+    if (!c) {
+      if (byWording.size > 50) byWording.clear();
+      const docId = p.seed.docId;
+      byWording.set(
+        key,
+        (c = comparePassage({
+          docId,
+          base: splitlines(set.documents.find((d) => d.id === docId)?.base.text ?? ""),
+          target: splitlines(working(docId)),
+          targetEdits: targetEditsOf(docId),
+          view: v,
+          ids: mergeIds,
+          lineage,
+          ...(against && { targetId: against.id }),
+          edits: (id) => (set.proposals.find((x) => x.id === id)?.edits[docId] ?? []) as unknown as Edit[],
+          ...(typed && { typed }),
+          picks: sources.blanks,
+          blanks: blankDefs,
+        })),
+      );
+    }
+    return c;
+  };
+  const named = { [LOCAL]: "Your wording" };
+  const credit = (c: Comparison): string => c.contributors.filter((id) => id !== against?.id).map((id) => (id === LOCAL ? "your wording" : `#${id}`)).join(", ") || "the wording you started from";
+  /** What is left to do in a comparison that still has conflicts: a conflict among the proposals is settled under Selected changes, one with the member's own wording by them. */
+  const openAdvice = (c: Comparison): string => {
+    const mine = c.view.conflicts.filter((x) => x.sides.some((y) => y.id === LOCAL));
+    const others = [...new Set(mine.flatMap((x) => x.sides.map((y) => y.id).filter((id) => id !== LOCAL && id !== against?.id)))];
+    const theirs = c.view.conflicts.length - mine.length;
+    return [
+      mine.length > 0 ? `Your wording and ${others.map((id) => `#${id}`).join(", ") || "the target"} change the same text: untick ${others.length === 1 ? "it" : "them"}, or reword it.` : "",
+      theirs > 0 ? "Choose a version under Selected changes, or reword it." : "",
+    ].filter(Boolean).join(" ");
+  };
   /** Lines of the text the passage is written on that this passage replaces. */
   const fspan = (p: Passage): [number, number] => p.span ?? views.get(p.key)?.targetSpan ?? [p.seed.start, p.seed.end];
   const shown = (p: Passage): string => p.text ?? views.get(p.key)?.wording ?? p.initial;
   const currentOf = (p: Passage): string => wordingOf(splitlines(working(p.seed.docId)), ...fspan(p));
-  const states = $derived(new Map(wordingPassages.map((p): [number, Record<string, ConflictState>] => [p.key, conflictStates(views.get(p.key)!, splitlines(working(p.seed.docId)), p.text !== null && p.span ? { text: p.text, targetSpan: p.span } : undefined)])));
+  const states = $derived(new Map(wordingPassages.map((p): [number, Record<string, ConflictState>] => [p.key, conflictStates(views.get(p.key)!, splitlines(working(p.seed.docId)), p.text !== null && p.span ? { text: p.text, targetSpan: p.span, seen: seenFor(p) } : undefined)])));
   const allConflicts = $derived(wordingPassages.flatMap((p) => (views.get(p.key)?.conflicts ?? []).map((c) => ({ p, c, state: states.get(p.key)?.[c.key] ?? "open" }))));
   const openConflicts = $derived(allConflicts.filter((x) => x.state === "open"));
   const conflictStatus = $derived(openConflicts.length > 0 ? `${openConflicts.length} ${openConflicts.length === 1 ? "conflict" : "conflicts"} to reconcile` : "All conflicts reconciled.");
@@ -248,10 +356,13 @@
 
   // The text changed after the selection (a newer adopted text, or a newer revision of the proposal under it): the line numbers no
   // longer name the same wording, so nothing is saved until the person selects again.
+  // Read from the live record by id: an amendment opened from Combined carries a captured parent object that never changes by itself.
+  const liveTarget = (p: SnapProposal | undefined) => (p ? liveSet.proposals.find((x) => x.id === p.id) : undefined);
   const stale = $derived(
-    passages.some((p) => p.seed.baseSha !== undefined && set.documents.find((d) => d.id === p.seed.docId)?.base.sha !== p.seed.baseSha) ||
-      (proposal !== undefined && proposal.revision !== openedRevision) ||
-      [...captured].some(([doc, text]) => workingText(set, parent, proposal, doc) !== text),
+    passages.some((p) => p.seed.baseSha !== undefined && liveSet.documents.find((d) => d.id === p.seed.docId)?.base.sha !== p.seed.baseSha) ||
+      (proposal !== undefined && liveTarget(proposal)?.revision !== openedRevision) ||
+      (parent !== undefined && liveTarget(parent) === undefined) ||
+      [...captured].some(([doc, text]) => workingText(liveSet, parent && liveTarget(parent), proposal && liveTarget(proposal), doc) !== text),
   );
 
   let title = $state(untrack(() => proposal?.title ?? ""));
@@ -381,6 +492,8 @@
   };
   $effect(() => { docs; void tick().then(checkFocus); });
   onMount(() => backToChange());
+  // Shared revisions arrive through the same authorized read as every screen; this editor keeps the revisions it is using until the member says otherwise.
+  onMount(() => watchPassage((alive) => readPassively(undefined, alive)));
 
   // Errors appear on Save, not on first open; required fields are only marked until then.
   let submitted = $state(false);
@@ -515,6 +628,8 @@
     const stay = !proposal && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
     // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
     const request = async (): Promise<Outcome> => {
+      // The button is off while the text is stale, but a read can land between the click and here: never write over a revision never seen.
+      if (stale) throw new Error("The text changed after you selected this passage. Cancel and select it again.");
       const edited = docs.filter((d) => d.changed).map((d) => ({ doc: d.id, text: buildFileText(working(d.id), d.built) }));
       const written = sections.filter((s) => s.text.trim()).map((s) => ({ heading: s.heading, text: s.text.trim() }));
       // Only a blank whose `[[name]]` is still in a text is kept: one the person typed away is not sent.
@@ -530,8 +645,8 @@
         throw new Error(`#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${proposal ? "edit" : "amend"}.`);
       }
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
-      const stale = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
-      if (stale) throw new Error(`#${stale.id} is behind: update it first (its author, the chair or an instance admin can), then ${proposal ? "edit" : "amend"}.`);
+      const behindParent = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
+      if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an instance admin can), then ${proposal ? "edit" : "amend"}.`);
       if (written.length === 0) throw new Error("Write at least one section, such as the rationale.");
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
@@ -554,7 +669,7 @@
             title: name,
             sections: written,
             ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
-            changes: await newChanges(set, parent, edited),
+            changes: await newChanges(set, parent, edited, working),
           });
     };
     let goTo: string | undefined;
@@ -681,7 +796,7 @@
     <p role="alert">Before saving: {#each problems as item, i (item.id)}<a href={`#${item.id}`} onclick={(e) => { e.preventDefault(); focusId(item.id); }}>{item.text}</a>{i < problems.length - 1 ? " " : ""}{/each}</p>
   {/if}
   {#if wordingPassages.length > 0}
-    <EditorSources {set} {offers} {sources} many={wordingPassages.length > 1} onChange={(next) => (sources = next)} />
+    <EditorSources {set} {offers} {sources} {alternatives} {updates} {gone} fresh={freshOffers(offers, knownOffers)} wordingFor={reviewWording} onAccept={acceptUpdate} many={wordingPassages.length > 1} onChange={chooseSources} />
   {/if}
   {#if allConflicts.length > 0}
     <div class="editor-conflicts" role="group" aria-label="Conflicts in the selected changes">
@@ -708,6 +823,13 @@
       {@const v = p.kind === "wording" ? views.get(p.key) : undefined}
       <div class="editor-passage" role="group" aria-label={many ? `Change ${n + 1}` : "Change"}>
         {#if v && v.current}<blockquote class="editor-quote">{v.current}</blockquote>{/if}
+        {#if v && against}
+          <!-- What the target's wording started from: the adopted text over the lines this passage covers. -->
+          <details class="editor-selected editor-adopted">
+            <summary>Compare with adopted wording{#if many}<span class="visually-hidden"> for change {n + 1}</span>{/if}</summary>
+            <blockquote class="editor-quote">{wordingOf(splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? ""), v.span[0], v.span[1])}</blockquote>
+          </details>
+        {/if}
         {#if v?.contributes}
           {#snippet actions(s: Conflict)}
             {@const c = conflictOf(p, s)}
@@ -760,6 +882,17 @@
               <p role="alert">Replace what you typed with the selected changes’ wording? What you typed will not be kept.
                 <button type="button" class="btn" onclick={() => useSelected(p.key)}>Replace my wording</button>
                 <button type="button" class="btn is-plain" onclick={() => { confirmUse = null; void tick().then(() => focusId(`${uid}-p${p.key}`)); }}>Keep editing</button></p>
+            {/if}
+          {/if}
+          {#if v?.contributes}
+            {@const c = compare(p)}
+            {#if c}
+              <section class="editor-compare" aria-labelledby={`${uid}-p${p.key}-compare`}>
+                <span class="label" id={`${uid}-p${p.key}-compare`}>With selected proposals</span>
+                <p class="meta">Changes from {credit(c)}.</p>
+                <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={c.view.segments} mode="redline" {titles} {named} scopedBlanks={blankDefs} scopedPicks={sources.blanks} visibleRanges={[c.view.visible]} omitId={against?.id} conflictLabel={c.view === v ? labelFor(p) : () => "Still in conflict here"} />
+                {#if c.open > 0}<p class="help">{c.open} {c.open === 1 ? "conflict is" : "conflicts are"} still open here, so there is no clean wording yet. {openAdvice(c)}</p>{/if}
+              </section>
             {/if}
           {/if}
         {/if}

@@ -58,6 +58,13 @@ describe("changes sent to the Worker", () => {
     expect(await newChanges(s, undefined, [{ doc: "rules", text: "T\n" }])).toEqual([{ doc: "rules", baseSha: await sha256Hex(RULES), text: "T\n" }]);
     expect(await newChanges(s, parent, [{ doc: "bylaws", text: "T\n" }])).toEqual([{ doc: "bylaws", baseSha: await sha256Hex(effectiveText(s, parent, "bylaws")), text: "T\n" }]);
   });
+  it("hashes the text the person edited, so a parent revised since is refused by the Worker rather than overwritten", async () => {
+    const revised = prop("A", { bylaws: [[1, 2, ["Alpha 9."]]] });
+    const seen = effectiveText(s, parent, "bylaws");
+    const [change] = await newChanges(set([revised]), revised, [{ doc: "bylaws", text: "T\n" }], () => seen);
+    expect(change!.baseSha).toBe(await sha256Hex(seen));
+    expect(change!.baseSha).not.toBe(await sha256Hex(effectiveText(set([revised]), revised, "bylaws")));
+  });
 });
 
 describe("small checks", () => {
