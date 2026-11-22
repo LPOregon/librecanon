@@ -42,13 +42,13 @@
   let wordingView = $state<"proposed" | "redline">("proposed");
   let comparison = $state<"parent" | "current">("parent");
   // The editor opens on the proposal's changed passages (every document it changes); a proposal with no text yet opens the chooser first.
-  let edit = $state<(EditOpen & { mode: "amend" | "edit"; parent?: SnapProposal }) | null>(null);
-  let choosing = $state<"amend" | "edit" | null>(null);
+  let edit = $state<(EditOpen & { mode: "amend" | "edit" | "agree"; parent?: SnapProposal }) | null>(null);
+  let choosing = $state<"amend" | "edit" | "agree" | null>(null);
   // A new proposal started from wording selected here, on text this proposal does not change.
   let fresh = $state<EditOpen | null>(null);
-  const startEdit = (mode: "amend" | "edit") => {
+  const startEdit = (mode: "amend" | "edit" | "agree") => {
     const passages = p ? docs.flatMap((d) => changedSeeds(set, p, d.def.id)) : [];
-    if (passages.length > 0) edit = { mode, passages };
+    if (passages.length > 0) edit = { mode, passages, ...(mode === "agree" && { agree: {} }) };
     else choosing = mode;
   };
   // The comment draft and an unconfirmed send live in core/state.ts (memory-only, keyed by proposal number) so they survive this
@@ -104,7 +104,7 @@
   let relNote = $state("");
   // The decision sheet (SPEC §5): the manner of the vote, whether it was as amended, and the roll call from the roster.
   type Vote = "yes" | "no" | "abstain" | "absent";
-  let manner = $state<"tally" | "roll" | "consent">("tally");
+  let manner = $state<"consensus" | "tally" | "roll" | "consent">("consensus");
   let stAmended = $state(false);
   let rollPeople = $state<Person[]>([]);
   let rollVotes = $state<Record<number, Vote>>({});
@@ -129,7 +129,7 @@
       stNote = stBallot = stYes = stNo = stAbs = "";
       stDate = today();
       countTouched = false;
-      manner = "tally";
+      manner = "consensus";
       rollVotes = {};
       stAmended = children.some((c) => c.folded === true);
     }
@@ -298,6 +298,8 @@
     if (proposing && declaredByMe) list.push({ label: "Withdraw the declaration", zone: 2, run: () => void act("Declaration withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" })) });
     if (proposing && open && rule?.allowed && !proposal.minorityReport && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
     if (proposing && open && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+    // Preview wording (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it. The chair's is a stage action.
+    if (proposing && open) list.push({ label: "Preview wording", zone: isChair && !decidedLock ? 1 : 2, run: () => startEdit("agree") });
     if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
@@ -340,7 +342,7 @@
   const viewed = $derived<BoundWording | null>(viewing && p ? boundWording(set, p, viewing.entry) : null);
   const decidedTitle = (e: StatusEntry): string => (e.date ? `Wording decided ${fmtDate(e.date)}` : "Wording decided");
   // The wording the committee froze, while the proposal is under consideration (a release returns it to drafting).
-  const considered = $derived(p && stage?.kind === "considering" ? p.considerationHistory.findLast((e) => e.action === "begin") : undefined);
+  const considered = $derived(p && stage?.kind === "considering" ? p.considerationHistory.findLast((e) => e.action === "begin" || e.action === "agree") : undefined);
 
   const histMeta = (s: StatusEntry): string[] => {
     const out: string[] = [];
@@ -430,12 +432,13 @@
     ).then((saved) => { keepStatusDraft = !saved; });
   };
 
-  // One manner per decision: a count, a roll call or unanimous consent, never two (the Worker refuses a count with consent, SPEC §5).
+  // One manner per decision: a reported consensus, a count, a roll call or unanimous consent, never two (the Worker refuses a count with consent, SPEC §5).
   const submitDecision = (proposal: { number: number; revision: number }) => {
     const status = statusId!; // read before the sheet closes: the default status follows which sheet is open
     decisionOpen = false;
     const count =
-      manner === "consent" ? { withoutObjection: true }
+      manner === "consensus" ? { consensus: true }
+      : manner === "consent" ? { withoutObjection: true }
       : manner === "roll" ? { roll: rollNow }
       : { tally: { yes: Number(stYes), no: Number(stNo), abstain: stAbs.trim() === "" ? 0 : Number(stAbs) } };
     void act("Decision recorded.", () =>
@@ -529,6 +532,17 @@
     const saved = privateDiscussion.pendingDraft.changes.find((change) => change.docId === docId);
     const parent = ownParent(set, proposal);
     return saved?.text ?? (parent ? effectiveText(set, parent, docId) : set.documents.find((doc) => doc.id === docId)?.base.text ?? "");
+  }
+
+  // The chair opens a saved suggestion in the preview (SPEC §9): the same guards as offering it, and the wording is the chair's to record or not.
+  function previewSuggestion(suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) {
+    // The review sheet's line numbers are those of the wording under consideration, and the preview opens on the current wording: they must be the same revision.
+    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision || privateDiscussion.revision !== p.revision) return;
+    const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
+    edit = {
+      mode: "agree", passages: [{ docId: range.docId, start: range.start, end: range.end, baseSha }],
+      agree: { suggestion: { suggestionId: suggestion.suggestionId, expectedRev, range, replacement: suggestion.replacement, suggestedBy: suggestion.author } },
+    };
   }
 
   function offerWording(suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) {
@@ -671,7 +685,8 @@
         {#if privateDiscussion && privateDiscussion.currentRevision === proposal.revision}
           <PassageSuggestions {set} target={{ number: proposal.number }} record={privateDiscussion} read={readDiscussion}
             textOf={(docId) => suggestionText(proposal, docId)}
-            onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined} />
+            onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
+            onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision ? previewSuggestion : undefined} />
         {/if}
         <section>
           <h2>Discussion</h2>
@@ -790,7 +805,7 @@
             {#each proposal.statusHistory as s, i (i)}
               {@const meta = histMeta(s)}
               <li>
-                <strong>{labelById(s.status)}</strong>{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no, {s.tally.abstain} abstaining{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br />
+                <strong>{labelById(s.status)}</strong>{#if s.tally}{" · "}{s.tally.yes} yes, {s.tally.no} no, {s.tally.abstain} abstaining{/if}{#if s.consensus}{" · by consensus"}{/if}{#if s.withoutObjection}{" · without objection"}{/if}{#if s.asAmended}{" · as amended"}{/if}<br />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
                 {#if s.roll}
@@ -803,6 +818,24 @@
                   <button type="button" class="btn is-plain" aria-label={s.date ? `View wording decided ${fmtDate(s.date)}` : "View decided wording"} onclick={() => viewWording(decidedTitle(s), s)}>View decided wording</button>
                 {:else if decidedStatus.has(s.status) && s.reconsiders === undefined}
                   <p class="meta">Exact wording not recorded</p>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        {/if}
+        {#if proposal.considerationHistory.length > 0}
+          <span class="label" id="wording-history">Wording</span>
+          <ol class="timeline" aria-labelledby="wording-history">
+            {#each proposal.considerationHistory as c, i (i)}
+              <li>
+                <strong>{c.action === "begin" ? `Under consideration · revision ${c.boundRev}` : c.action === "agree" ? `Wording agreed by consensus · revision ${c.fromRev} → ${c.boundRev}` : "Returned to drafting"}</strong><br />
+                <span class="meta">{[c.by, fmtDate(c.date)].join(" · ")}</span>
+                {#if c.authorization}<br /><span class="meta">{c.authorization}</span>{/if}
+                {#if c.action !== "release"}
+                  <button type="button" class="btn is-plain" aria-label={`View wording, revision ${c.boundRev}, ${fmtDate(c.date)}`} onclick={() => viewWording(c.action === "agree" ? `Wording agreed · revision ${c.boundRev}` : `Wording under consideration · revision ${c.boundRev}`, c)}>View wording</button>
+                {/if}
+                {#if c.action === "agree" && c.fromRev !== undefined}
+                  <button type="button" class="btn is-plain" aria-label={`View earlier wording, revision ${c.fromRev}`} onclick={() => viewWording(`Earlier wording · revision ${c.fromRev}`, { action: "begin", by: c.by, date: c.date, boundRev: c.fromRev!, ...(c.fromWording && { wording: c.fromWording }) })}>View earlier wording</button>
                 {/if}
               </li>
             {/each}
@@ -902,12 +935,14 @@
           label="How it was decided"
           name="manner"
           bind:value={manner}
-          options={[{ value: "tally", label: "Count" }, ...(isChair ? [{ value: "roll" as const, label: "Roll call" }] : []), { value: "consent", label: "Without objection" }]}
+          options={[{ value: "consensus", label: "By consensus" }, { value: "tally", label: "Count" }, ...(isChair ? [{ value: "roll" as const, label: "Roll call" }] : []), { value: "consent", label: "Without objection" }]}
         />
         {#if rollError}<p class="notice" role="alert">{rollError}</p>{/if}
-        {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter how many voted yes, no or abstained, a roll call with at least one member present, or record it as decided without objection.</p>{/if}
-        {#if manner === "tally"}
-          <p class="help">A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose Roll call or Without objection.</p>
+        {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter how many voted yes, no or abstained, a roll call with at least one member present, or record it as decided by consensus or without objection.</p>{/if}
+        {#if manner === "consensus"}
+          <p class="help">The committee agreed. No count or roll call is recorded.</p>
+        {:else if manner === "tally"}
+          <p class="help">A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose By consensus, Roll call or Without objection.</p>
           {@render countFields()}
         {:else if manner === "roll"}
           {#each rollPeople as person (person.id)}
@@ -1038,13 +1073,13 @@
       <Editor {set} open={fresh} onClose={() => (fresh = null)} />
     {/if}
     {#if choosing}
-      <Chooser sheet title={choosing === "edit" ? `Edit #${proposal.id}` : `Amend #${proposal.id}`} {set} textOf={(d) => effectiveText(set, proposal, d)} onChoose={(seed) => { edit = { mode: choosing!, passages: [seed] }; choosing = null; }} onCancel={() => (choosing = null)} />
+      <Chooser sheet title={choosing === "edit" ? `Edit #${proposal.id}` : choosing === "agree" ? `Preview wording · #${proposal.id}` : `Amend #${proposal.id}`} {set} textOf={(d) => effectiveText(set, proposal, d)} onChoose={(seed) => { edit = { mode: choosing!, passages: [seed], ...(choosing === "agree" && { agree: {} }) }; choosing = null; }} onCancel={() => (choosing = null)} />
     {/if}
     {#if edit}
       <Editor
         {set}
         parent={edit.mode === "amend" ? edit.parent ?? proposal : undefined}
-        proposal={edit.mode === "edit" ? proposal : undefined}
+        proposal={edit.mode === "edit" || edit.mode === "agree" ? proposal : undefined}
         open={edit}
         onClose={() => (edit = null)}
       />

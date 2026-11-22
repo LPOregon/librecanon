@@ -97,6 +97,13 @@ describe("deriveState", () => {
     expect(run([ev("status", "adopted")], "amendment")).toEqual({ status: "adopted", lock: "decided" });
   });
 
+  it("leaves status and lock alone when wording is agreed, on a draft and under consideration", () => {
+    expect(run([ev("agree")])).toEqual({ status: "discussing", lock: "draft" });
+    expect(run([ev("consider"), ev("agree")])).toEqual({ status: "discussing", lock: "considering" });
+    const decided = run([ev("status", "recommended"), ev("agree")]);
+    expect(decided).toEqual({ status: "recommended", lock: "decided" });
+  });
+
   it("reads events in id order whatever order it is given", () => {
     const a = ev("status", "tabled");
     const b = ev("status", "discussing");

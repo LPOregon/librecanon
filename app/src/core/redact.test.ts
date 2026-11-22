@@ -145,6 +145,20 @@ describe("bound wording", () => {
   });
 });
 
+describe("redactSnapshot, consensus and agreed wording", () => {
+  it("keeps the manner, both revisions and the note prose, and drops the recorder's name", () => {
+    const base = snapshot();
+    const p = base.sets[0]!.proposals[0]!;
+    const w = (boundRev: number) => ({ boundRev, baseShas: { bylaws: "x" }, blanks: {}, edits: "current" as const });
+    p.statusHistory = [{ id: "8", status: "recommended", by: "S-status-by", consensus: true, boundRev: 2 }];
+    p.considerationHistory = [{ action: "agree", boundRev: 2, wording: w(2), fromRev: 1, fromWording: w(1), by: "S-consider-by", date: "2026-11-12", authorization: "Agreed after discussion (prose stays)" }];
+    const [out] = redactSnapshot(base).sets[0]!.proposals;
+    expect(out?.statusHistory[0]).toMatchObject({ consensus: true, boundRev: 2, by: ANONYMOUS });
+    expect(out?.considerationHistory[0]).toEqual({ action: "agree", boundRev: 2, wording: w(2), fromRev: 1, fromWording: w(1), by: ANONYMOUS, date: "2026-11-12", authorization: "Agreed after discussion (prose stays)" });
+    for (const name of NAMES) expect(JSON.stringify(out), name).not.toContain(name);
+  });
+});
+
 describe("redactEdition", () => {
   it("leaves no name anywhere in a frozen edition", () => {
     const text = JSON.stringify(redactEdition(edition()));

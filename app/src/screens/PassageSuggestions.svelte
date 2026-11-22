@@ -10,7 +10,7 @@
   import Sheet from "../Sheet.svelte";
 
   type Span = { docId: string; start: number; end: number };
-  let { set, target, record, read, textOf, defaultSpan, onOffer }: {
+  let { set, target, record, read, textOf, defaultSpan, onOffer, onPreview }: {
     set: SetSnapshot;
     target: IdeaSelector;
     record: PassageRecord;
@@ -18,9 +18,11 @@
     textOf: (docId: string) => string;
     defaultSpan?: Span;
     onOffer?: (suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) => void;
+    /** The chair opens a suggestion in the wording preview, to record it as agreed or not (SPEC §9). */
+    onPreview?: (suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) => void;
   } = $props();
 
-  let form = $state<null | { revision: number; docId: string; suggestion?: WordingSuggestion; offer: boolean; id: string }>(null);
+  let form = $state<null | { revision: number; docId: string; suggestion?: WordingSuggestion; offer: boolean; preview?: boolean; id: string }>(null);
   let opened = $state(false);
   let pick = $state("");
   let replacement = $state("");
@@ -38,12 +40,13 @@
   const selected = $derived(pick ? pick.split(":").map(Number) as [number, number] : null);
   const excerpt = $derived(selected ? splitlines(source).slice(...selected).join("\n") : "");
 
-  function open(suggestion?: WordingSuggestion, offer = false) {
+  function open(suggestion?: WordingSuggestion, offer = false, preview = false) {
     const docId = suggestion?.range.docId ?? defaultSpan?.docId ?? set.documents[0]?.id;
     if (!docId) return;
-    form = { revision: record.revision, docId, offer, id: crypto.randomUUID(), ...(suggestion && { suggestion }) };
+    form = { revision: record.revision, docId, offer, ...(preview && { preview }), id: crypto.randomUUID(), ...(suggestion && { suggestion }) };
     source = textOf(docId);
-    pick = !suggestion && defaultSpan?.docId === docId ? `${defaultSpan.start}:${defaultSpan.end}` : "";
+    // A preview starts on the passage the suggestion was made on while the wording there has not moved; the fresh comparison shows below either way.
+    pick = !suggestion && defaultSpan?.docId === docId ? `${defaultSpan.start}:${defaultSpan.end}` : preview && suggestion && suggestion.sourceRev === record.revision ? `${suggestion.range.start}:${suggestion.range.end}` : "";
     replacement = suggestion?.replacement ?? "";
     message = "";
     opened = true;
@@ -70,7 +73,10 @@
       message = "The wording changed while this was open. Reopen the review against the current wording.";
       return;
     }
-    if (submission.offer && submission.suggestion) {
+    if (submission.preview && submission.suggestion) {
+      onPreview?.(submission.suggestion, range, submission.revision);
+      opened = false;
+    } else if (submission.offer && submission.suggestion) {
       onOffer?.(submission.suggestion, range, submission.revision);
       opened = false;
     } else if (submission.suggestion) {
@@ -99,6 +105,7 @@
       <p class="meta">{suggestion.author} · Revision {suggestion.sourceRev}
         {#if suggestion.offeredId}
           · Offered as <a href={`#/${set.id}/p/${suggestion.offeredId}`}>#{suggestion.offeredId}</a>
+        {:else if suggestion.disposition === "recorded"} · Used in the wording {suggestion.reviewedBy} recorded as revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "accepted"} · Accepted by {suggestion.reviewedBy} in revision {suggestion.appliedRev}
         {:else if suggestion.disposition === "dismissed"} · Dismissed by {suggestion.reviewedBy}
         {/if}
@@ -114,12 +121,15 @@
         {:else if onOffer && record.lock === "considering"}
           <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => open(suggestion, true)}>Offer as amendment</button>
         {/if}
+        {#if onPreview}
+          <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => open(suggestion, false, true)}>Open in preview</button>
+        {/if}
       {/if}
     </article>
   {/each}
 </section>
 
-<Sheet bind:open={opened} title={form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"}>
+<Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"}>
   {#if form}
     <p class="help">Visible to members of {set.config.name}.</p>
     {#if form.suggestion}
@@ -159,7 +169,7 @@
         <p class="help">Leave the replacement empty to suggest removing the selected wording.</p>
       {/if}
       {#if message}<p role="status" class="notice">{message}</p>{/if}
-      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery || !selected}>{form.offer ? "Preview amendment" : form.suggestion ? "Accept reviewed wording" : "Save suggestion"}</button>
+      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery || !selected}>{form.preview ? "Open preview" : form.offer ? "Preview amendment" : form.suggestion ? "Accept reviewed wording" : "Save suggestion"}</button>
       {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
         <button type="button" class="btn" onclick={() => void checkWriteRecord().catch(() => { message = "Couldn’t read the record. Try again."; })}>Check the record</button>
       {/if}

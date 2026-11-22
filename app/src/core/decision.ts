@@ -8,9 +8,9 @@ export type Guidance = { title: string; rule: { label: string; detail?: string; 
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 export const isDecided = (set: SetSnapshot, p: SnapProposal): boolean => p.locked && defOf(set, p.status)?.decided === true;
 
-/** "7–2–0", "without objection", or "", with " · as amended" appended when recorded. */
+/** "7–2–0", "without objection", "by consensus", or "", with " · as amended" appended when recorded. */
 export function mannerText(e: StatusEntry): string {
-  const base = e.withoutObjection ? "without objection" : e.tally ? `${e.tally.yes}–${e.tally.no}–${e.tally.abstain}` : "";
+  const base = e.consensus ? "by consensus" : e.withoutObjection ? "without objection" : e.tally ? `${e.tally.yes}–${e.tally.no}–${e.tally.abstain}` : "";
   return e.asAmended ? (base ? `${base} · as amended` : "as amended") : base;
 }
 
@@ -29,7 +29,7 @@ export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   if (p.state === "withdrawn") return { kind: "withdrawn", text: "Withdrawn", entry: null };
   if (p.state === "closed") return { kind: "closed", text: "Closed with the cycle", entry: null };
   if (!p.locked) return { kind: "draft", text: "Draft: the author may still revise", entry: null };
-  if (!isDecided(set, p)) return { kind: "considering", text: "Under consideration: the wording is frozen; propose an amendment to change it", entry: null };
+  if (!isDecided(set, p)) return { kind: "considering", text: "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment", entry: null };
   const entry = standingDecision(set, p);
   const label = defOf(set, p.status)?.label ?? p.status;
   return { kind: "decided", text: entry ? `${label} ${mannerText(entry)}`.trim() : label, entry };

@@ -38,7 +38,8 @@ export type WordingSuggestion = {
   replacement: string;
   author: string;
   at: string;
-  disposition: "open" | "accepted" | "dismissed";
+  /** `recorded`: the chair used it in agreed wording (SPEC §9); the author's own accept is `accepted`. */
+  disposition: "open" | "accepted" | "dismissed" | "recorded";
   reviewedBy: string | null;
   reviewedAt: string | null;
   appliedRev: number | null;

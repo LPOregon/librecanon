@@ -48,6 +48,7 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages }: PackageEnt
     const tally = decision.tally ?? (decision.roll ? rollTally(decision.roll) : undefined);
     lines.push(`Decision: ${status(set, decision.status)}${decision.asAmended ? " as amended" : ""}`);
     if (decision.withoutObjection) lines.push("Vote: without objection");
+    if (decision.consensus) lines.push("Manner: by consensus");
     if (tally) lines.push(`Tally: ${tally.yes} yes, ${tally.no} no, ${tally.abstain} abstain`);
     if (decision.roll?.length) lines.push("Roll call:\n\n" + decision.roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
     if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);
@@ -59,6 +60,10 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages }: PackageEnt
     lines.push("No standing decision is recorded.");
   }
 
+  for (const agreed of p.considerationHistory.filter((e) => e.action === "agree")) {
+    lines.push(`Wording agreed by consensus: revision ${agreed.fromRev} to ${agreed.boundRev}, recorded by ${inline(agreed.by)} on ${inline(agreed.date)}.`);
+    if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
+  }
   if (p.behind) lines.push(`Behind the current text: ${BEHIND[p.behind.result]}.`);
   for (const passage of passages) {
     lines.push(`${heading} ${inline(docTitle(set, passage.doc))}`, inline(passage.statement));
@@ -122,6 +127,7 @@ function proposalRevision(p: SnapProposal) {
   for (const entry of [...p.statusHistory, ...(p.considerationHistory ?? [])]) {
     const rev = entry.boundRev ?? entry.wording?.boundRev;
     if (rev !== undefined) boundRevs.add(rev);
+    if ("fromRev" in entry && entry.fromRev !== undefined) boundRevs.add(entry.fromRev);
   }
   return { id: p.id, number: p.number, revision: p.revision, boundRevs: [...boundRevs].sort((a, b) => a - b) };
 }

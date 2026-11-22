@@ -84,10 +84,10 @@ export async function addProposal(db: D1, p: SeedProposal): Promise<void> {
 export const addComment = (db: D1, c: { set?: string; proposal: string; by?: string; body: string; quote?: string | null; at?: string }) =>
   db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, quote, body, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(c.set ?? "lpo", c.proposal, c.by ?? "Pat Member", c.quote ?? null, c.body, c.at ?? NOW).run();
 
-export const addStatusEvent = (db: D1, e: { set?: string; proposal: string; status: string; kind?: string; by?: string; date?: string; note?: string; tally?: unknown; roll?: unknown; boundRev?: number | null }) =>
+export const addStatusEvent = (db: D1, e: { set?: string; proposal: string; status: string; kind?: string; by?: string; date?: string; note?: string; tally?: unknown; roll?: unknown; boundRev?: number | null; fromRev?: number; consensus?: boolean }) =>
   db
-    .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, recorded_date, note, tally_json, roll_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(e.set ?? "lpo", e.proposal, e.status, e.kind ?? "status", e.boundRev ?? null, e.by ?? "Chair Person", e.date ?? "2026-11-16", e.note ?? null, e.tally ? JSON.stringify(e.tally) : null, e.roll ? JSON.stringify(e.roll) : null, NOW)
+    .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, consensus, recorder_name, recorded_date, note, tally_json, roll_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(e.set ?? "lpo", e.proposal, e.status, e.kind ?? "status", e.boundRev ?? null, e.fromRev ?? null, e.consensus ? 1 : 0, e.by ?? "Chair Person", e.date ?? "2026-11-16", e.note ?? null, e.tally ? JSON.stringify(e.tally) : null, e.roll ? JSON.stringify(e.roll) : null, NOW)
     .run();
 
 /** Insert a published edition: the columns, and the frozen record as the Worker's publish endpoint will write it (SPEC §18). */

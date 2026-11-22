@@ -158,6 +158,31 @@ describe("POST /api/status: a decision records how it was decided (#37, RONR 4:5
     expect((await raw({ withoutObjection: true })).status).toBe(201);
     expect(await lastEvent()).toMatchObject({ without_objection: 1, tally_json: null });
   });
+  it("accepts a reported consensus as the manner, stored as its own manner and never as a count or consent", async () => {
+    await seed();
+    expect((await raw({ consensus: true })).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ event_kind: "status", status_id: "recommended", bound_rev: 1, consensus: 1, without_objection: 0, tally_json: null, roll_json: null });
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+  it("refuses a consensus beside any other manner, or on an event that decides nothing (400), and writes nothing", async () => {
+    await seed();
+    const tally = { yes: 0, no: 0, abstain: 0 };
+    for (const over of [{ consensus: true, withoutObjection: true }, { consensus: true, tally }, { consensus: true, tally: { yes: 2, no: 0, abstain: 0 } }, { consensus: true, roll: [{ member: "Chris Chair", vote: "yes" }] }, { consensus: "yes" }]) {
+      expect([over, (await raw(over)).status]).toEqual([over, 400]);
+    }
+    for (const over of [{ event: "consider", status: undefined, expectedRev: 1 }, { event: "return_to_drafting", status: undefined, expectedRev: undefined, note: "By consent" }]) {
+      expect((await raw({ consensus: true, ...over })).status).toBe(400);
+    }
+    expect(await count("status_events")).toBe(0);
+  });
+  it("accepts a consensus on an ordinary status, as withoutObjection is, and refuses it on a reconsideration", async () => {
+    await seed();
+    expect((await call("/api/status", { set: "lpo", number: 1, event: "status", status: "on-hold", consensus: true }, CHAIR)).status).toBe(201);
+    expect(await lastEvent()).toMatchObject({ consensus: 1 });
+    expect((await raw({ consensus: true })).status).toBe(201);
+    const decision = await lastEvent();
+    expect((await call("/api/status", { set: "lpo", number: 1, event: "status", reconsidersEventId: (decision as { id: number }).id, note: "Revisit", consensus: true }, CHAIR)).status).toBe(400);
+  });
   it("treats 'without objection: false' as no manner, and asks an amendment's decision for one too", async () => {
     await seed();
     expect(await json(await raw({ withoutObjection: false }))).toEqual({ error: "manner-required" });

@@ -137,9 +137,8 @@ loud "rejected" look and no red status.
 at ≥ 40rem): the label, then the outcome in tabular numerals inside the same chip, yes–no–abstain
 with en dashes: “Recommended 9–3–1”, “Recommended · without objection”, “Recommended as
 amended 11–2–0”. The date goes in the meta line or timeline, not the chip. Below 40rem the
-chip shows the label alone. The “without objection” and “as amended” forms are not built:
-they need the `without_objection` and `as_amended` fields from SPEC.md §5.
-Do not stub them in a UI slice.
+chip shows the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`.
+The decision sheet's `.seg` is By consensus (the starting choice), Count, Roll call (chair) and Without objection. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -489,11 +488,11 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, under consideration, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
-  part and read** holds Read in context (or Add to combination), Comment, Amend, Edit and
+  part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (the chair's is in the stage zone while the item is undecided), Edit and
   Withdraw. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page.
 - A header's meta line adds “Revised <date>” once the wording has changed; “origin:” and
-  “condition:” are their own `.meta` lines under it. A decision chip adds “· without objection” and
+  “condition:” are their own `.meta` lines under it. A decision chip adds “· by consensus”, “· without objection” and
   “as amended”; counts show, names never (the roll call lives in the history, under “Roll call”).
 - Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
   “Post comment” while the comment field has text); a chair's is the same, except on a
@@ -513,18 +512,24 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   `--t-body`, measure 60ch. Only the text being changed is serif.
 - **The decision is the committee's.** For a status with `decided: true`, the action reads “Record
   the committee’s decision”; otherwise “Set status”, even if chair-only. Its dialog asks, in order: the outcome
-  (the statuses the role may record, as radio rows), how it was decided (a `.seg`: Without
-  objection / Count / Roll call; Count shows three number fields, Roll call the roster with a
+  (the statuses the role may record, as radio rows), how it was decided (a `.seg`: By consensus, the starting choice /
+  Count / Roll call (chair) / Without objection; Count shows three number fields, Roll call the roster with a
   four-way `.seg` per member and a live total), the date, an optional note. The latest
   decision is shown at the top of the aside as a block: the chip with its vote, then
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
   and blank data, not the current revision. Older unbound records say “Exact wording not recorded”.
   As built (#10 slice 2): the button sits on each history entry that has a binding and on the stage card
-  (the standing decision; “View wording under consideration” while the wording is frozen). It opens a wide
+  (the standing decision; “View wording under consideration” while the wording is under consideration). It opens a wide
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
+  **Wording timeline and Preview wording (#45).** Below History, a `.timeline` named by its visible “Wording” label lists each
+  consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with by, date and note as `.meta`) and release;
+  each consideration and agreement has “View wording” (a release has none) and an agreement also “View earlier wording”, with the revision in its accessible name. “Preview wording”
+  opens the editor sheet in `agree` mode: the item's own wording to type over, the selected changes for comparison only, no title or
+  explanation, and, for the chair on an undecided item, a “Committee agreement” fieldset (note, date) with one gold “Record agreed
+  wording”. Anyone else, and anyone on a decided item, gets “Done” and nothing to record.
   Separately labelled help shows “Committee recommendation” and “Committee quorum”, with each
   body's configured requirement, denominator and basis; convention adoption guidance is distinct.
   Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.

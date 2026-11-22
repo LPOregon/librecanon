@@ -42,10 +42,10 @@ export type PassageTarget = RevisionRow & {
 type SuggestionRow = {
   suggestion_id: string; source_rev: number; doc_id: string; source_sha: string; start_line: number; end_line: number;
   excerpt: string; replacement: string; author_name: string; created_at: string; reviewed_by: string | null;
-  reviewed_at: string | null; applied_rev: number | null; offered_id: string | null;
+  reviewed_at: string | null; applied_rev: number | null; offered_id: string | null; applied_reason?: string | null;
 };
 type SummaryRow = Pick<PassageTarget, "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"> & { idea_id: string; earlier_text?: string | null };
-const PENDING_EVENT = "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind = 'consider' OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
+const PENDING_EVENT = "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
 const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
@@ -54,7 +54,7 @@ const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent
     AND r.rev = CASE WHEN p.lock_state = 'considering' THEN COALESCE(prior.bound_rev, pe.bound_rev) ELSE p.current_rev END
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
-const SUGGESTIONS = "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id FROM passage_suggestions";
+const SUGGESTIONS = "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
 
 export function storedDraft(row: RevisionRow): Draft {
   return {
@@ -90,7 +90,7 @@ function viewSuggestion(row: SuggestionRow): WordingSuggestion {
     range: { docId: row.doc_id, sha: row.source_sha, start: row.start_line, end: row.end_line },
     excerpt: row.excerpt, replacement: row.replacement, reviewedBy: row.reviewed_by, reviewedAt: row.reviewed_at,
     appliedRev: row.applied_rev, offeredId: row.offered_id,
-    disposition: row.applied_rev !== null ? "accepted" : row.reviewed_at !== null ? "dismissed" : "open",
+    disposition: row.applied_rev !== null ? (row.applied_reason === "agree" ? "recorded" : "accepted") : row.reviewed_at !== null ? "dismissed" : "open",
   };
 }
 

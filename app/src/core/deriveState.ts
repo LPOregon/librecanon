@@ -6,7 +6,7 @@
 export type Lock = "draft" | "considering" | "decided";
 export type Derived = { status: string; lock: Lock };
 export type StatusConfig = { id: string; applies_to: Array<"proposal" | "amendment">; default?: boolean; decided?: boolean; [key: string]: unknown };
-export type EventKind = "status" | "consider" | "return_to_drafting" | "withdraw" | "restore" | "fold" | "cycle-closed";
+export type EventKind = "status" | "consider" | "return_to_drafting" | "agree" | "withdraw" | "restore" | "fold" | "cycle-closed";
 /** One `status_events` row, reduced to what the derivation reads. */
 export type StateEvent = { id: number; kind: EventKind; status: string; /** `reconsiders_event_id` */ reconsiders: number | null };
 
@@ -41,7 +41,7 @@ export function deriveState(events: readonly StateEvent[], statuses: readonly St
     } else if (e.kind === "return_to_drafting") {
       if (lock === "considering") lock = "draft";
     }
-    // withdraw, restore, fold and cycle-closed change the proposal's state, not its status or lock.
+    // agree changes the wording under consideration, not the status or lock; withdraw, restore, fold and cycle-closed change the proposal's state, not its status or lock.
   }
   return { status, lock };
 }

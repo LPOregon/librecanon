@@ -228,6 +228,7 @@ test("record the committee's decision from the sheet", async ({ page }) => {
   expect((await dlg.boundingBox())!.width).toBeLessThanOrEqual(640);
   await dlg.getByLabel("Status").selectOption("recommended");
   await dlg.getByLabel(/^Note \(optional\)/).fill("After discussion.");
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await dlg.getByLabel(/^Yes\b/).fill("7");
   await dlg.getByLabel(/^No\b/).fill("2");
   await dlg.getByRole("button", { name: "Record decision" }).click();
@@ -235,6 +236,49 @@ test("record the committee's decision from the sheet", async ({ page }) => {
   await expect(page.getByRole("status")).toContainText("Decision recorded.");
   expect(sent[0]!.path).toBe("/api/status");
   expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), note: "After discussion.", tally: { yes: 7, no: 2, abstain: 0 } });
+});
+
+test("a decision is by consensus unless the chair says otherwise: no count, roll or consent is sent", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo/p/4.2");
+  await aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
+  await expect(dlg.getByRole("group", { name: "How it was decided" }).getByRole("radio", { name: "By consensus" })).toBeChecked();
+  await dlg.getByLabel("Status").selectOption("recommended");
+  await dlg.getByRole("button", { name: "Record decision" }).click();
+  await expect(dlg).toBeHidden();
+  expect(sent[0]!.path).toBe("/api/status");
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), consensus: true });
+});
+
+test("the history says a decision was by consensus, and the Wording timeline shows agreed wording with both revisions", async ({ page }) => {
+  const w = (boundRev: number) => ({ boundRev, baseShas: {}, blanks: {}, edits: null });
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "4.2"), {
+      locked: true,
+      status: "recommended",
+      revision: 2,
+      statusHistory: [{ id: "9", status: "recommended", date: "2026-11-12", by: "Chris Chair", consensus: true, boundRev: 2, wording: w(2) }],
+      considerationHistory: [
+        { action: "begin", boundRev: 1, wording: w(1), by: "Chris Chair", date: "2026-11-10" },
+        { action: "agree", boundRev: 2, wording: w(2), fromRev: 1, fromWording: w(1), by: "Chris Chair", date: "2026-11-11", authorization: "Agreed aloud." },
+      ],
+    });
+  });
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  // The chip on the status, and the history line that carries the manner.
+  await expect(page.locator(".chip", { hasText: "by consensus" }).first()).toBeVisible();
+  await expect(aside(page).getByRole("list").filter({ hasText: "Recommended · by consensus" })).toBeVisible();
+  const wording = aside(page).getByRole("list", { name: "Wording" });
+  await expect(wording.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
+  await expect(wording.getByText("Agreed aloud.")).toBeVisible();
+  await wording.getByRole("button", { name: "View earlier wording, revision 1" }).click();
+  await expect(page.getByRole("dialog", { name: "Earlier wording · revision 1" })).toBeVisible();
+  await page.getByRole("dialog", { name: "Earlier wording · revision 1" }).getByRole("button", { name: "Close" }).last().click();
+  await wording.getByRole("button", { name: /^View wording, revision 2/ }).click();
+  await expect(page.getByRole("dialog", { name: "Wording agreed · revision 2" })).toBeVisible();
 });
 
 test("the status sheet starts from the current status each time it opens", async ({ page }) => {
@@ -248,6 +292,8 @@ test("the status sheet starts from the current status each time it opens", async
   await open();
   const initial = await dlg.getByLabel("Status").inputValue();
   const empty = async () => {
+    await expect(dlg.getByText("The committee agreed. No count or roll call is recorded.")).toBeVisible(); // By consensus is where it starts
+    await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
     await expect(dlg.getByLabel("Status")).toHaveValue(initial);
     await expect(dlg.getByLabel("Date decided")).toHaveValue(today);
     for (const f of fields) await expect(dlg.getByLabel(f)).toHaveValue("");
@@ -255,6 +301,7 @@ test("the status sheet starts from the current status each time it opens", async
   const fill = async () => {
     await dlg.getByLabel("Status").selectOption("recommended");
     await dlg.getByLabel("Date decided").fill("2026-01-02");
+    await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
     for (const f of fields) await dlg.getByLabel(f).fill("1");
   };
   await fill();
@@ -390,7 +437,7 @@ test("the stage card reads the lock state", async ({ page }) => {
   await page.goto("/#/lpo/p/2");
   await expect(stageZone(page)).toContainText("Draft: the author may still revise");
   await page.goto("/#/lpo/p/4.2");
-  await expect(stageZone(page)).toContainText("Under consideration: the wording is frozen; propose an amendment to change it");
+  await expect(stageZone(page)).toContainText("Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment");
   await page.goto("/#/lpo/p/1");
   await expect(stageZone(page)).toContainText("Recommended 7–2–0");
 });
@@ -595,6 +642,7 @@ test("a refused decision's draft does not leak into Set status, or the reverse",
   await page.goto("/#/lpo/p/4.2");
   await decisionButton(page).click();
   await decisionDialog(page).getByLabel("Status").selectOption("not-recommended");
+  await decisionDialog(page).getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await decisionDialog(page).getByLabel(/^Yes\b/).fill("1");
   await decisionDialog(page).getByLabel(/^No\b/).fill("0");
   await decisionDialog(page).getByRole("button", { name: "Record decision" }).click();
@@ -614,6 +662,7 @@ test("a count that is not a whole number is refused before it is sent, and says 
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await dlg.getByLabel(/^Yes\b/).fill("-1");
   await expect(dlg.getByLabel(/^Yes\b/)).toHaveAttribute("aria-invalid", "true");
   await expect(dlg.getByLabel(/^Yes\b/)).toHaveAccessibleDescription(/whole number/);
@@ -631,6 +680,9 @@ test("a decision says how it was decided: a count needs yes and no, abstain is 0
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
+  await expect(dlg.getByText("The committee agreed. No count or roll call is recorded.")).toBeVisible();
+  await expect(record).toBeEnabled(); // by consensus is the default manner
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await expect(dlg.getByText("A count needs yes and no, as whole numbers.")).toBeVisible();
   await expect(record).toBeDisabled(); // three empty boxes are not a decision
   await dlg.getByLabel(/^Yes\b/).fill("4");
@@ -652,6 +704,7 @@ test("a count in which nobody voted is not a decision; only abstentions are (#37
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await dlg.getByLabel(/^Yes\b/).fill("0");
   await dlg.getByLabel(/^No\b/).fill("0");
   await expect(dlg.getByRole("alert")).toContainText("No votes are counted.");
@@ -802,6 +855,7 @@ test("a decision binds the revision on screen; an ordinary status carries none",
     const dlg = page.getByRole("dialog", { name: verb });
     await dlg.getByLabel("Status").selectOption(status);
     if (bound) {
+      await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
       await dlg.getByLabel(/^Yes\b/).fill("1");
       await dlg.getByLabel(/^No\b/).fill("0");
     }
@@ -822,7 +876,7 @@ test("the Worker's refusal of a decision with no manner is said in words (#37)",
   const dlg = decisionDialog(page);
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Without objection").click();
   await dlg.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByRole("alert")).toContainText("Say how it was decided: a count of yes and no, a roll call, or without objection.");
+  await expect(page.getByRole("alert")).toContainText("Say how it was decided: by consensus, a count of yes and no, a roll call, or without objection.");
 });
 
 test("the Set status sheet marks a count that is not a whole number on its field, as the decision sheet does", async ({ page }) => {

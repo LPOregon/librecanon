@@ -110,6 +110,23 @@ it("preserves free prose and exposes no structured identities in a redacted arch
   expect(JSON.parse(files["snapshot.json"]!)).toEqual(authorized);
 });
 
+it("prints a decision by consensus and each agreed wording with who recorded it, and binds both revisions", async () => {
+  const snapshot = fixture();
+  const first = snapshot.sets.find((s) => s.id === "lpo")!.proposals[0]!;
+  first.statusHistory = [{ id: "7", status: "recommended", date: "2026-11-20", by: "Recorder Hidden", boundRev: 6, consensus: true }];
+  first.considerationHistory = [{ action: "agree", fromRev: 4, boundRev: 5, by: "Consideration Hidden", date: "2026-11-19", authorization: "Agreed after a short discussion." }];
+  const files = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt));
+  expect(files["report.md"]).toContain("Manner: by consensus");
+  expect(files["report.md"]).not.toContain("Vote: without objection");
+  expect(files["report.md"]).toContain("Wording agreed by consensus: revision 4 to 5, recorded by Consideration Hidden on 2026-11-19.");
+  expect(files["report.md"]).toContain("Agreed after a short discussion.");
+  expect(JSON.parse(files["manifest.json"]!).sets[0].proposals[0].boundRevs).toEqual([4, 5, 6]);
+  snapshot.visibility = "redacted";
+  const redacted = extract(await buildInterimRecord(redactSnapshot(snapshot), "lpo", origin, generatedAt));
+  expect(redacted["report.md"]).toContain("recorded by Committee member on 2026-11-19");
+  expect(redacted["report.md"]).not.toContain("Consideration Hidden");
+});
+
 it("shows an inserted and a removed blank line as changes against the current text", async () => {
   const snapshot = fixture();
   const set = snapshot.sets.find((s) => s.id === "lpo")!;

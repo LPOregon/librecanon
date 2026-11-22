@@ -78,5 +78,5 @@ export const ownParent = (set: SetSnapshot, p: SnapProposal): SnapProposal | und
 /** Every unsent-wording key starts here; sign-out clears them by this prefix (SPEC §20). */
 export const DRAFT_PREFIX = "librecanon/draft/";
 /** Where one passage's unsent wording is kept: per set, document, thing edited, mode, line range and the text it was written on (SPEC §20). */
-export const draftKey = (k: { set: string; doc: string; target: string; mode: "new" | "amend" | "edit"; start: number; end: number; baseSha: string }): string =>
+export const draftKey = (k: { set: string; doc: string; target: string; mode: "new" | "amend" | "edit" | "agree"; start: number; end: number; baseSha: string }): string =>
   `${DRAFT_PREFIX}${k.set}/${k.doc}/${k.target}/${k.mode}/${k.start}-${k.end}/${k.baseSha}`;

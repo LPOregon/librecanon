@@ -46,6 +46,16 @@ test("the live Report and Notice show the package", async ({ page }) => {
   expect(await statement.evaluate((a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), await current.elementHandle())).toBe(true);
 });
 
+test("a package proposal decided by consensus shows that manner in the Report, not a count", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json);
+    Object.assign(proposal(json, "2"), { statusHistory: [{ id: "1", status: "recommended", date: "2026-03-03", by: "Chair", consensus: true }] });
+  });
+  await page.goto("/#/lpo/reports");
+  await expect(page.locator("#report").getByText("by consensus").first()).toBeVisible();
+  await expect(page.locator("#report").getByText("9–3–1")).toHaveCount(0);
+});
+
 test("a behind package member blocks both documents", async ({ page }) => {
   await signIn(page, { roles: { lpo: "member" } });
   await patch(page, (json) => { pack(json); proposal(json, "2").behind = { onto: "adopted", result: "rebased" }; });

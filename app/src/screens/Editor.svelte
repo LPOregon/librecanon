@@ -8,6 +8,8 @@
     sources?: Sources;
     idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
     suggestionOffer?: { suggestionId: string; expectedRev: number; range: PassageRange; replacement: string; suggestedBy: string };
+    /** Preview wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
+    agree?: { suggestion?: { suggestionId: string; expectedRev: number; range: PassageRange; replacement: string; suggestedBy: string } };
   };
 </script>
 
@@ -35,6 +37,7 @@
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import { blockingParent, buildFileText, draftKey, editChanges, newChanges, ownParent, thirdDegreeWarning, workingText } from "../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../core/edit/context";
+  import { isDecided } from "../core/decision";
   import { mergeRanges } from "../core/edit/selection";
   import { spliceRange, wordingOf } from "../core/edit/split";
 
@@ -82,8 +85,13 @@
   let pins = $state.raw<Pins>(untrack(() => pinSources(liveSet, {}, sourceIds(open.sources?.ids ?? []))));
   const set = $derived(pinnedSet(targetSet, { ...lineagePins, ...pins }));
   const titleOf = (id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
-  const mayWrite = $derived(proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
-  const mode = $derived(proposal ? "edit" : parent ? "amend" : "new");
+  // Preview wording (SPEC §9): any member or the chair may read the comparison; only the chair, on an item that is still open and undecided, may record it.
+  const agreeing = $derived(open.agree !== undefined && proposal !== undefined);
+  const undecided = (p: SnapProposal | undefined): boolean => p !== undefined && p.state === "open" && !isDecided(liveSet, p);
+  const openedUndecided = untrack(() => undecided(proposal));
+  const canRecord = $derived(agreeing && $session?.roles[set.id] === "chair" && openedUndecided);
+  const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
+  const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
   const uid = $props.id();
 
   // The text a passage is written on: the adopted text, the amended proposal's, or the edited proposal's own. Taken when the passage
@@ -137,12 +145,15 @@
   const makePassage = (seed: Seed): Passage => {
     const initial = seed.section ? "" : wordingOf(splitlines(working(seed.docId)), seed.start, seed.end);
     const draft = draftKeyOf(seed);
-    const saved = readDraft(draft, splitlines(working(seed.docId)).length);
+    // Opened from a suggestion, the editor starts on the suggestion: an earlier unsent draft on the same lines does not replace it.
+    const saved = open.agree?.suggestion ? null : readDraft(draft, splitlines(working(seed.docId)).length);
     const section = seed.section === true;
     // A restored draft counts as typing, begun from the text the passage is written on.
-    const offer = open.suggestionOffer;
+    const offer = open.suggestionOffer ?? open.agree?.suggestion;
     const suggested = !section && offer?.range.docId === seed.docId && offer.range.start === seed.start && offer.range.end === seed.end ? offer.replacement : null;
-    return { key: nextKey++, seed, kind: section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: section ? (saved?.text ?? "") : (saved?.text ?? suggested), from: initial, span: section || (!saved && suggested === null) ? null : (saved?.span ?? [seed.start, seed.end]), filed: section ? [] : (saved?.filed ?? []) };
+    // A preview starts typed from the item's own wording: the selected changes feed only the comparison, never the wording that is recorded.
+    const typedStart = open.agree !== undefined && !section;
+    return { key: nextKey++, seed, kind: section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: section ? (saved?.text ?? "") : (saved?.text ?? suggested ?? (typedStart ? initial : null)), from: initial, span: section || (!saved && suggested === null && !typedStart) ? null : (saved?.span ?? [seed.start, seed.end]), filed: section ? [] : (saved?.filed ?? []) };
   };
   const forget = (p: Passage) => {
     try {
@@ -151,11 +162,13 @@
       /* ignore */
     }
   };
+  // Opened from a suggestion, an earlier draft on the same lines was never shown or read, so it is not this editor's to delete.
+  const forgetOwn = (p: Passage) => { if (!open.agree?.suggestion) forget(p); };
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
   const persist = (p: Passage) => {
-    if (accepted || open.suggestionOffer || p.text === null) return;
+    if (accepted || open.suggestionOffer || open.agree?.suggestion || p.text === null) return;
     try {
       if (!typedDirty(p)) localStorage.removeItem(p.draft);
       else localStorage.setItem(p.draft, JSON.stringify({ heading: p.heading, text: p.text, ...(p.span && { span: p.span }), ...(p.filed.length > 0 && { filed: p.filed }) }));
@@ -380,6 +393,7 @@
   const stale = $derived(
     passages.some((p) => p.seed.baseSha !== undefined && liveSet.documents.find((d) => d.id === p.seed.docId)?.base.sha !== p.seed.baseSha) ||
       (proposal !== undefined && liveTarget(proposal)?.revision !== openedRevision) ||
+      (agreeing && openedUndecided && !undecided(liveTarget(proposal))) ||
       (open.idea !== undefined && open.idea.currentRevision() !== openedRevision) ||
       (parent !== undefined && liveTarget(parent) === undefined) ||
       [...captured].some(([doc, text]) => workingText(liveSet, parent && liveTarget(parent), proposal && liveTarget(proposal), doc) !== text),
@@ -424,6 +438,9 @@
     }
   });
   let error = $state<string | null>(null);
+  // The chair's agreement (SPEC §9): an optional note, and the day the committee agreed.
+  let agreeNote = $state("");
+  let agreeDate = $state(new Date().toLocaleDateString("en-CA"));
   let sheetOpen = $state(true);
   let confirmDiscard = $state(false);
   // Drafts are deleted only on a decision to discard (or when there is nothing typed): a close that was not asked about keeps them.
@@ -449,7 +466,7 @@
   const reviewPassages = $derived(
     wordingPassages.map((p) => ({ key: p.key, label: ordered.length > 1 ? `Changes in change ${ordered.indexOf(p) + 1}` : "Changes", changes: wordChanges(currentOf(p), shown(p)).map((c) => ({ ...c, included: isIncluded(p, c), ...(filedIdOf(p, c) !== undefined && { filedAs: filedIdOf(p, c)! }) })) })),
   );
-  const targetSentence = $derived(open.idea ? "This saves wording for your committee idea." : proposal ? `This revises #${proposal.id}.` : parent ? `This motion amends #${parent.id}.` : "This motion proposes a change to the adopted text.");
+  const targetSentence = $derived(agreeing ? (canRecord ? `Recording replaces the wording of #${proposal?.id} with what the committee agreed; it does not decide #${proposal?.id}.` : "Nothing is recorded from this preview.") : open.idea ? "This saves wording for your committee idea." : proposal ? `This revises #${proposal.id}.` : parent ? `This motion amends #${parent.id}.` : "This motion proposes a change to the adopted text.");
   const toggleChange = (passage: number, change: string, on: boolean) => (included = { ...included, [passage]: { ...included[passage], [change]: on } });
   // Cancel after a confirmed save still goes where the save leads.
   $effect(() => {
@@ -458,7 +475,7 @@
     // it can be shown; if it cannot, the recovery stays and the screen underneath says so.
     const goTo = after?.goTo;
     // Cancel forgets the unsent wording, unless a save's result is still unknown: then it is the only copy.
-    if (!accepted && $writeRecovery === null && (discarded || !passages.some(typedDirty))) passages.forEach(forget);
+    if (!accepted && $writeRecovery === null && (discarded || !passages.some(typedDirty))) passages.forEach(forgetOwn);
     onClose();
     if (goTo) void refreshSnapshot().then(() => { if ($writeRecovery === null) window.location.hash = goTo; }, () => {});
   });
@@ -529,7 +546,8 @@
       if (!p.heading.trim()) out.push({ id: `${uid}-p${p.key}-heading`, text: "The new section needs a heading." });
       if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: "The new section needs wording." });
     }
-    for (const x of openConflicts) out.push({ id: firstRadio(x.p, x.c), text: `Choose a version at the conflict in ${x.c.heading || "this passage"}, or reword it.` });
+    // A preview's selected changes are for comparison only: a conflict among them has no bearing on what the chair records.
+    if (!agreeing) for (const x of openConflicts) out.push({ id: firstRadio(x.p, x.c), text: `Choose a version at the conflict in ${x.c.heading || "this passage"}, or reword it.` });
     // A marker counts only when the motion holds more of it than the text it is written on (the target's own blank of that name is not borrowed).
     const count = (text: string, marker: string) => text.split(marker).length - 1;
     for (const p of wordingPassages) {
@@ -659,22 +677,34 @@
       const metaBlanks: Record<string, { label: string; candidates: string[] }> = {};
       for (const b of blanks) if (texts.some((t) => t.includes(`[[${b.name}]]`))) metaBlanks[b.name] = { label: tidy(b.label) || b.name, candidates: b.options.map(tidy).filter(Boolean) };
       // An edit of only the title, the explanation or the blanks is a real change; a new proposal or an amendment must change text.
-      const metaChanged = !!proposal && (title.trim() !== proposal.title || JSON.stringify(written) !== JSON.stringify(proposal.body.map((s) => ({ heading: s.heading, text: s.text }))) || JSON.stringify(metaBlanks) !== JSON.stringify(Object.fromEntries(Object.entries(proposal.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }]))));
+      const metaChanged = !!proposal && ((!agreeing && title.trim() !== proposal.title) || (!agreeing && JSON.stringify(written) !== JSON.stringify(proposal.body.map((s) => ({ heading: s.heading, text: s.text })))) || JSON.stringify(metaBlanks) !== JSON.stringify(Object.fromEntries(Object.entries(proposal.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }]))));
       if (edited.length === 0 && !metaChanged && !open.idea) throw new Error("No-op: the text is unchanged.");
       const behindTarget = proposal ? proposal.behind : parent?.behind;
       const behindId = proposal ? proposal.id : parent?.id;
       if (behindTarget?.result === "conflict") {
-        throw new Error(`#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${proposal ? "edit" : "amend"}.`);
+        throw new Error(`#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
       }
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
       const behindParent = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
-      if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an instance admin can), then ${proposal ? "edit" : "amend"}.`);
+      if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an instance admin can), then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
       const name = title.trim() || (proposal ? proposal.title : parent ? `Amendment to #${parent.id}` : fallback || "Proposed change");
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
       if (proposal) {
         const changes = await editChanges(set, proposal, edited);
+        if (agreeing) {
+          // The chair's record of what the committee agreed: wording and blanks only; title, explanation and the rest carry over (SPEC §5).
+          return send(`/api/proposal/${proposal.number}/agree`, {
+            set: set.id,
+            expectedRev: openedRevision,
+            changes,
+            ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
+            ...(agreeNote.trim() && { note: agreeNote.trim() }),
+            ...(agreeDate.trim() && { date: agreeDate.trim() }),
+            ...(open.agree?.suggestion && passages.some((p) => p.kind === "wording" && p.text !== null && p.text !== p.initial) && { suggestionId: open.agree.suggestion.suggestionId }),
+          });
+        }
         if (open.idea) {
           submittedIdeaDraft = JSON.stringify({
             title: name, sections: written, blanks: metaBlanks, alternatives: proposal.alternatives,
@@ -733,7 +763,7 @@
         // wording left out of this motion is still the person's).
         if (!stay) {
           accepted = true;
-          drafts.forEach(forget);
+          drafts.forEach(forgetOwn);
         }
         const saved = typeof data["id"] === "string" ? data["id"] : undefined;
         filedId = saved;
@@ -743,7 +773,7 @@
         const saved = fresh?.idea?.revisions.find((revision) => revision.revision === (openedRevision ?? 0) + 1);
         if (!accepted && saved && JSON.stringify(saved.draft) === submittedIdeaDraft) {
           accepted = true;
-          drafts.forEach(forget);
+          drafts.forEach(forgetOwn);
           after = {};
         }
       } : undefined);
@@ -798,15 +828,15 @@
   };
 
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
-  const saveLabel = $derived(open.idea ? "Save wording" : proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
+  const saveLabel = $derived(agreeing ? "Record agreed wording" : open.idea ? "Save wording" : proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
 </script>
 
 {#snippet footer()}
   <div class="editor-footer">
-    <p>{open.idea ? `Visible to members of ${set.config.name}.` : "Comments and proposals are part of the permanent record."}</p>
+    <p>{agreeing ? (canRecord ? "Agreed wording is part of the permanent record." : "") : open.idea ? `Visible to members of ${set.config.name}.` : "Comments and proposals are part of the permanent record."}</p>
     <div class="editor-actions">
-      <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>Cancel</button>
-      <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>
+      <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>{agreeing && !canRecord ? "Done" : "Cancel"}</button>
+      {#if !agreeing || canRecord}<button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>{/if}
     </div>
   </div>
 {/snippet}
@@ -820,12 +850,16 @@
   </label>
 {/snippet}
 
-<Sheet bind:open={sheetOpen} wide {beforeClose} title={open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
+<Sheet bind:open={sheetOpen} wide {beforeClose} title={agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
 <section aria-label="Proposal editor" class="editor">
   <p class="editor-context">{docIds.map(titleOf).join(", ")}{#if proposal?.parentId} · amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0} · alternative to {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}</p>
   {#if warnThird}<p role="alert">A third-degree amendment is not permitted (RONR 12:12). Amend the proposal or the primary amendment instead; if the secondary amendment is voted down, offer another in its place.</p>{/if}
-  {#if stale}<p role="alert">The text changed after you selected this passage. Cancel and select it again.</p>{/if}
-  {#if !$session}<p><button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to save. Your wording is kept.</p>
+  {#if stale}<p role="alert">{agreeing ? "This item or its wording changed since you opened the preview. Close it and open it again." : "The text changed after you selected this passage. Cancel and select it again."}</p>{/if}
+  {#if agreeing && proposal}<p class="meta">Revision {openedRevision} · {isDecided(liveSet, proposal) ? "decided" : proposal.locked ? "under consideration" : "draft"}</p>{/if}
+  {#if !$session}<p><button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to {agreeing ? "record or preview" : "save"}. Your wording is kept.</p>
+  {:else if agreeing}
+    {#if proposal && isDecided(liveSet, proposal)}<p class="help">This item is decided, so this is a preview only.</p>
+    {:else if !canRecord}<p class="help">Preview only: the committee's chair records agreed wording.</p>{/if}
   {:else if !mayWrite}<p>Your role on this committee can comment but not propose.</p>{/if}
   {#if confirmDiscard}
     <p role="alert">Discard what you typed? It will not be kept.
@@ -841,7 +875,7 @@
   {#if wordingPassages.length > 0}
     <EditorSources {set} {offers} {sources} {alternatives} {updates} {gone} fresh={freshOffers(offers, knownOffers)} wordingFor={reviewWording} onAccept={acceptUpdate} many={wordingPassages.length > 1} onChange={chooseSources} />
   {/if}
-  {#if allConflicts.length > 0}
+  {#if allConflicts.length > 0 && !agreeing}
     <div class="editor-conflicts" role="group" aria-label="Conflicts in the selected changes">
       <p role="status">{conflictStatus}</p>
       <ul>
@@ -890,7 +924,7 @@
           {/snippet}
           <details class="editor-selected" open>
             <summary>Selected changes</summary>
-            <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={v.segments} mode="redline" {titles} scopedBlanks={blankDefs} scopedPicks={sources.blanks} onScopedPick={pick} visibleRanges={[v.visible]} omitId={against?.id} conflictLabel={labelFor(p)} conflictActions={actions} />
+            <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={v.segments} mode="redline" {titles} scopedBlanks={blankDefs} scopedPicks={sources.blanks} onScopedPick={pick} visibleRanges={[v.visible]} omitId={against?.id} conflictLabel={labelFor(p)} conflictActions={agreeing ? undefined : actions} />
             {#each v.soft as soft (soft.a + soft.b)}
               {@const swapped = !!sources.order && sources.order.includes(soft.a) && sources.order.includes(soft.b)}
               <p class="meta">
@@ -917,7 +951,7 @@
           <label class="field" for={`${uid}-p${p.key}`}>{many ? `Your wording, change ${n + 1}` : "Your wording"}
             <textarea id={`${uid}-p${p.key}`} class="is-rule" use:track={p.key} value={shown(p)} readonly={card?.passage === p.key} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
           </label>
-          {#if v && p.text !== null && p.from !== v.wording}
+          {#if v && p.text !== null && p.from !== v.wording && !agreeing}
             <p role="status" class="help">The selected changes now read differently here.
               <button type="button" class="btn is-plain" onclick={() => (confirmUse = p.key)}>Use the selected changes’ wording</button>
               <button type="button" class="btn is-plain" onclick={() => keepMine(p.key)}>Keep my wording</button></p>
@@ -934,7 +968,7 @@
                 <span class="label" id={`${uid}-p${p.key}-compare`}>With selected proposals</span>
                 <p class="meta">Changes from {credit(c)}.</p>
                 <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={c.view.segments} mode="redline" {titles} {named} scopedBlanks={blankDefs} scopedPicks={sources.blanks} visibleRanges={[c.view.visible]} omitId={against?.id} conflictLabel={c.view === v ? labelFor(p) : () => "Still in conflict here"} />
-                {#if c.open > 0}<p class="help">{c.open} {c.open === 1 ? "conflict is" : "conflicts are"} still open here, so there is no clean wording yet. {openAdvice(c)}</p>{/if}
+                {#if c.open > 0}<p class="help">{agreeing ? `${c.open} ${c.open === 1 ? "conflict" : "conflicts"} among the selected proposals here (comparison only).` : `${c.open} ${c.open === 1 ? "conflict is" : "conflicts are"} still open here, so there is no clean wording yet. ${openAdvice(c)}`}</p>{/if}
               </section>
             {/if}
           {/if}
@@ -994,7 +1028,15 @@
       {/each}
     </div>
   </div>
-  {#if open.suggestionOffer}<p class="meta">Suggested by {open.suggestionOffer.suggestedBy}.</p>{/if}
+  {#if open.suggestionOffer ?? open.agree?.suggestion}<p class="meta">Suggested by {(open.suggestionOffer ?? open.agree?.suggestion)?.suggestedBy}.</p>{/if}
+  {#if canRecord}
+    <fieldset class="field">
+      <legend>Committee agreement</legend>
+      <label class="field">Note (optional)<input maxlength="500" value={agreeNote} oninput={(e) => (agreeNote = e.currentTarget.value)} /></label>
+      <label class="field">Date agreed<input type="date" max={new Date().toLocaleDateString("en-CA")} value={agreeDate} oninput={(e) => (agreeDate = e.currentTarget.value)} /></label>
+    </fieldset>
+  {/if}
+  {#if !agreeing}
   <label class="field">Title<input value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
   {#if missingFields.length}<p class="help">Before publication, add {missingFields.join(", ")}.</p>{/if}
   {#each sections as s, index (index)}
@@ -1007,6 +1049,7 @@
       </details>
     {/if}
   {/each}
+  {/if}
   <details bind:open={blanksOpen}>
     <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
     {#if blanks.length === 0}<p class="help">A blank lets the convention choose a value. Use Make a blank in the wording.</p>{/if}

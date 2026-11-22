@@ -15,8 +15,8 @@ describe("stageOf", () => {
   it("says a draft may still be revised", () => {
     expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Draft: the author may still revise", entry: null });
   });
-  it("says a locked proposal's wording is frozen", () => {
-    expect(stageOf(set(), prop({ locked: true })).text).toBe("Under consideration: the wording is frozen; propose an amendment to change it");
+  it("says a locked proposal cannot be edited by its author", () => {
+    expect(stageOf(set(), prop({ locked: true })).text).toBe("Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment");
   });
   it("names the decision and its tally", () => {
     const e = entry({ tally: { yes: 7, no: 2, abstain: 0 } });
@@ -39,6 +39,10 @@ describe("stageOf for a withdrawn or closed proposal", () => {
 describe("mannerText", () => {
   it("joins without objection and as amended", () => {
     expect(mannerText(entry({ withoutObjection: true, asAmended: true }))).toBe("without objection · as amended");
+  });
+  it("says a reported consensus in words, ahead of everything but as amended", () => {
+    expect(mannerText(entry({ consensus: true }))).toBe("by consensus");
+    expect(mannerText(entry({ consensus: true, asAmended: true }))).toBe("by consensus · as amended");
   });
   it("is the tally alone when nothing else is recorded", () => {
     expect(mannerText(entry({ tally: { yes: 7, no: 2, abstain: 0 } }))).toBe("7–2–0");

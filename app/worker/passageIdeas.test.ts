@@ -232,6 +232,51 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
 });
 
 
+it("follows agreed wording: the pending wording is the agreed revision, an offer made on the old one is stale, and no suggestion detail reaches a snapshot", async () => {
+  const chair = "chair@example.org";
+  await addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Chris Chair", roles: { lpo: "chair" } });
+  expect((await capture()).status).toBe(201);
+  const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
+  expect((await edit(1, saved)).status).toBe(201);
+  expect((await file(2)).status).toBe(201);
+  expect((await call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 3 }, chair)).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(saved) };
+  const suggest = (id: string, replacement: string, as: string) => call("/api/wording-suggestions", { set: "lpo", target: { number: 1 }, suggestionId: id, sourceRev: 3, range, replacement }, as);
+  expect((await suggest(FIRST, "Allow 50 days.", lee)).status).toBe(201);
+  expect((await suggest(SECOND, "Allow 60 days.", alex)).status).toBe(201);
+  const agreed = saved.replace("45 days.", "50 days.");
+  const recorded = await call("/api/proposal/1/agree", { set: "lpo", expectedRev: 3, suggestionId: FIRST, note: "Agreed", changes: [{ doc: "bylaws", baseSha: sha, text: agreed }] }, chair);
+  expect(recorded.status, await recorded.clone().text()).toBe(201);
+  // The wording under consideration is now revision 4; the suggestion used is recorded, and the other, made on revision 3, stays open.
+  expect(await json(await get("number=1", chair))).toMatchObject({
+    revision: 4, currentRevision: 4, lock: "considering",
+    suggestions: [{ suggestionId: FIRST, disposition: "recorded", reviewedBy: "Chris Chair", appliedRev: 4 }, { suggestionId: SECOND, disposition: "open", sourceRev: 3 }],
+  });
+  // A review in flight against the old wording is stale, not applied to the new.
+  const offer = await call("/api/propose", {
+    set: "lpo", parent: 1, title: "Change timing", sections: [], changes: [{ doc: "bylaws", baseSha: range.sha, text: saved.replace("45 days.", "60 days.") }],
+    suggestionOffer: { suggestionId: SECOND, expectedRev: 3, range },
+  }, lee);
+  expect(offer.status).toBe(409);
+  expect(await json(offer)).toEqual({ error: "stale-suggestion" });
+  // Nothing about the suggestions reaches a snapshot, in any visibility or for any reader.
+  const statuses: Array<[string, string, number]> = [];
+  for (const visibility of ["public", "redacted"]) {
+    expect((await call("/api/admin/settings", { visibility, confirmOpen: true })).status).toBe(201);
+    for (const reader of [undefined, lee, alex, chair]) {
+      const res = (await handleRead(new Request(`${ORIGIN}/api/snapshot`, { headers: reader ? { "x-email": reader } : {} }), { ...deps(), verify: async (r) => (r.headers.has("x-email") ? { email: r.headers.get("x-email")! } : new Response(null, { status: 401 })) }))!;
+      statuses.push([visibility, reader ?? "anonymous", res.status]);
+      if (res.status !== 200) continue;
+      const body = await res.text();
+      for (const secret of [FIRST, SECOND, "Lee Peer", "Alex Alternate", "Allow 60 days."]) expect(body, `${visibility} ${reader} ${secret}`).not.toContain(secret);
+      expect(body).toContain("Agreed");
+    }
+  }
+  // The loop above proved something: every reader's read was answered.
+  expect(statuses.filter(([, who, code]) => who === chair && code === 200)).toHaveLength(2);
+  expect(statuses.filter(([, who, code]) => who === "anonymous" && code === 200).length).toBeGreaterThan(0);
+});
+
 it("keeps private history out of cached snapshots, interim exports and frozen editions", async () => {
   await addEdition(t.db, {});
   const cached = new Map<string, Response>();

@@ -476,6 +476,41 @@ describe("restore", () => {
       const hash = await sha(text);
       await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /longer than 1000000 bytes/);
     });
+    describe("agreed wording and consensus", () => {
+      /** A (under consideration on revision 1) gets agreed wording as revision 2, event 3. */
+      const agreed = (c: Archive) => {
+        const rev = find(c, "proposalRevisions", { proposal_id: "A" });
+        rowsOf(c, "proposalRevisions").push({ ...rev, rev: 2, reason: "agree" });
+        find(c, "proposals", { id: "A" })["current_rev"] = 2;
+        const consider = find(c, "statusEvents", { proposal_id: "A" });
+        rowsOf(c, "statusEvents").push({ ...consider, id: 3, event_kind: "agree", bound_rev: 2, from_rev: 1, note: "Agreed in the meeting" });
+      };
+      it("round-trips an agreed wording and a decision by consensus", async () => {
+        const archive = tampered(a, (c) => {
+          agreed(c);
+          Object.assign(find(c, "statusEvents", { proposal_id: "A.a1" }), { tally_json: null, consensus: 1 });
+        });
+        expect((await restore(archive)).status).toBe(201);
+        const [p] = (await snapshot()).sets[0]!.proposals;
+        expect(p?.considerationHistory.map((e) => [e.action, e.boundRev, e.fromRev])).toEqual([["begin", 1, undefined], ["agree", 2, 1]]);
+        expect((await snapshot()).sets[0]!.proposals[1]?.statusHistory[0]?.consensus).toBe(true);
+      });
+      it.each([
+        ["agreed wording that names no replaced revision", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["from_rev"] = null)), /from_rev belongs to agreed wording/],
+        ["a from_rev that is no revision of the proposal", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["from_rev"] = 7)), /from_rev 7/],
+        ["a from_rev that is another proposal's revision", (c: Archive) => (rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A.a1" }), rev: 2 }), (find(c, "proposals", { id: "A.a1" })["current_rev"] = 2), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { proposal_id: "A" }), id: 3, event_kind: "agree", bound_rev: 1, from_rev: 2 })), /from_rev 2 is no revision/],
+        ["a from_rev below the revision the proposal was filed at", (c: Archive) => (agreed(c), void (find(c, "proposals", { id: "A" })["filed_rev"] = 2)), /from_rev 1/],
+        ["a from_rev on an event that is not agreed wording", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["from_rev"] = 1), /from_rev belongs to agreed wording/],
+        ["agreed wording that is not a later revision", (c: Archive) => (agreed(c), void Object.assign(find(c, "statusEvents", { id: 3 }), { bound_rev: 1 })), /names a later revision/],
+        ["agreed wording that carries a tally", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["tally_json"] = '{"yes":1,"no":0,"abstain":0}')), /carries no vote/],
+        ["a consensus with a tally", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["consensus"] = 1), /consensus belongs to a decision/],
+        ["a consensus that reconsiders a decision", (c: Archive) => (Object.assign(find(c, "statusEvents", { proposal_id: "A.a1" }), { tally_json: null, consensus: 1 }), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { proposal_id: "A.a1" }), id: 3, reconsiders_event_id: 2 })), /consensus belongs to a decision/],
+        ["agreed wording that reconsiders a decision", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["reconsiders_event_id"] = 2)), /carries no vote/],
+        ["a consensus on a consideration", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["consensus"] = 1), /consensus belongs to a decision/],
+      ])("is refused with %s", async (_, change, why) => {
+        await refused(tampered(a, change), why);
+      });
+    });
     describe("a reconsideration", () => {
       /** Event 3 reconsiders the decision (event 2) on A.a1, which reopens it under consideration (RONR 37:7). */
       const reconsidered = (c: Archive) => {

@@ -190,6 +190,37 @@ describe("a proposal", () => {
     ]);
   });
 
+  it("lists agreed wording with the revision it replaced, keeps both wordings after a later change, and leaves it out of the state history", async () => {
+    await withSet();
+    const TWO = BASE.replace("one year", "two years");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1, by: "Chair", date: "2026-11-11" });
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: TWO } });
+    await t.db.prepare("UPDATE proposal_revisions SET reason = 'agree' WHERE proposal_id = 'A' AND rev = 2").run();
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "agree", boundRev: 2, fromRev: 1, by: "Chair", date: "2026-11-12", note: "Agreed in the meeting" });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 2, by: "Chair", date: "2026-11-13", consensus: true });
+    // A later edit moves the current revision on: both wordings must still resolve.
+    await addProposal(t.db, { id: "A", number: 1, rev: 3, changes: { bylaws: TWO.replace("The name is A.", "The name is Z.") } });
+    const [p] = (await snap()).sets[0]?.proposals ?? [];
+    expect(p?.considerationHistory.map((e) => [e.action, e.boundRev, e.fromRev])).toEqual([["begin", 1, undefined], ["agree", 2, 1]]);
+    const agreed = p?.considerationHistory[1];
+    expect(agreed).toMatchObject({ by: "Chair", date: "2026-11-12", authorization: "Agreed in the meeting" });
+    expect(agreed?.wording?.edits).not.toBeNull();
+    expect(agreed?.fromWording?.edits).not.toBeNull();
+    expect(typeof agreed?.fromWording?.edits).toBe("object");
+    expect(p?.statusHistory[0]).toMatchObject({ status: "recommended", consensus: true, boundRev: 2 });
+    expect(p?.stateHistory).toEqual([]);
+  });
+
+  it("revisedAt moves on agreed wording, as it does on an edit", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    expect((await snap()).sets[0]?.proposals[0]?.revisedAt).toBeUndefined();
+    await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: BASE.replace("one year", "two years") } });
+    await t.db.prepare("UPDATE proposal_revisions SET reason = 'agree' WHERE proposal_id = 'A' AND rev = 2").run();
+    expect((await snap()).sets[0]?.proposals[0]?.revisedAt).toBe("2026-11-16T00:00:02Z");
+  });
+
   it("status entries carry their event id", async () => {
     await withSet();
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });

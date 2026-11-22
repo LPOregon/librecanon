@@ -18,9 +18,9 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number",
+  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number",
   "SELECT set_id, proposal_id, author_name, quote, body, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
-  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, as_amended, reconsiders_event_id, bound_rev FROM status_events ORDER BY id",
+  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
   "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
@@ -30,7 +30,7 @@ const QUERIES = [
   // Which proposals are declared minority reports, for what, by whom (SPEC §5); never the fingerprint.
   "SELECT set_id, proposal_id, for_id, declarer_name, created_at FROM minority_reports",
   // The revisions a decision or consideration bound (SPEC §5): their wording is served beside the entry.
-  "SELECT r.set_id, r.proposal_id, r.rev, r.blanks_json, r.changes_json FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev WHERE EXISTS (SELECT 1 FROM status_events e WHERE e.set_id = r.set_id AND e.proposal_id = r.proposal_id AND e.bound_rev = r.rev)",
+  "SELECT r.set_id, r.proposal_id, r.rev, r.blanks_json, r.changes_json FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev WHERE EXISTS (SELECT 1 FROM status_events e WHERE e.set_id = r.set_id AND e.proposal_id = r.proposal_id AND (e.bound_rev = r.rev OR e.from_rev = r.rev))",
 ] as const;
 
 const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {
@@ -50,6 +50,7 @@ function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
     ...(r["tally_json"] != null && { tally: json(r["tally_json"]) as StatusEntry["tally"] }),
     ...(r["roll_json"] != null && { roll: json(r["roll_json"]) as StatusEntry["roll"] }),
     ...(r["without_objection"] === 1 && { withoutObjection: true }),
+    ...(r["consensus"] === 1 && { consensus: true }),
     ...(r["as_amended"] === 1 && { asAmended: true }),
     ...(r["reconsiders_event_id"] != null && { reconsiders: s(r["reconsiders_event_id"]) }),
     ...(r["bound_rev"] != null && { boundRev: Number(r["bound_rev"]) }),
@@ -59,9 +60,12 @@ function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
 
 const when = (r: Row): string => s(r["recorded_date"] ?? r["created_at"]);
 
-function considerationEntry(r: Row, wording: Wording | undefined): ConsiderationEntry {
-  const release = r["event_kind"] === "return_to_drafting";
-  return { action: release ? "release" : "begin", boundRev: Number(r["bound_rev"]), ...(wording && { wording }), by: s(r["recorder_name"]), date: when(r), ...(release && { authorization: s(r["note"]) }) };
+function considerationEntry(r: Row, wording: Wording | undefined, fromWording: Wording | undefined): ConsiderationEntry {
+  const kind = r["event_kind"];
+  const action = kind === "return_to_drafting" ? "release" : kind === "agree" ? "agree" : "begin";
+  const authorization = action === "release" || (action === "agree" && r["note"] != null) ? { authorization: s(r["note"]) } : {};
+  const from = action === "agree" ? { fromRev: Number(r["from_rev"]), ...(fromWording && { fromWording }) } : {};
+  return { action, boundRev: Number(r["bound_rev"]), ...(wording && { wording }), ...from, by: s(r["recorder_name"]), date: when(r), ...authorization };
 }
 
 function stateEvent(r: Row): StateEvent {
@@ -206,7 +210,11 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       const behind = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
       const entries = eventsBy.get(key) ?? [];
       const wordings = new Map<Row, Wording | undefined>();
-      for (const e of entries) if (e["bound_rev"] != null) wordings.set(e, await wordingOf(p, Number(e["bound_rev"]), behind !== undefined));
+      const fromWordings = new Map<Row, Wording | undefined>();
+      for (const e of entries) {
+        if (e["bound_rev"] != null) wordings.set(e, await wordingOf(p, Number(e["bound_rev"]), behind !== undefined));
+        if (e["from_rev"] != null) fromWordings.set(e, await wordingOf(p, Number(e["from_rev"]), behind !== undefined));
+      }
       return {
         id: s(p["id"]),
         title: s(p["title"]),
@@ -217,8 +225,8 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         cycle: s(p["cycle"]),
         status: s(p["status_id"]),
         statusHistory: entries.filter((e) => e["event_kind"] === "status").map((e) => statusEntry(e, wordings.get(e))),
-        considerationHistory: entries.filter((e) => e["event_kind"] === "consider" || e["event_kind"] === "return_to_drafting").map((e) => considerationEntry(e, wordings.get(e))),
-        stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting"].includes(s(e["event_kind"]))).map(stateEvent),
+        considerationHistory: entries.filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map((e) => considerationEntry(e, wordings.get(e), fromWordings.get(e))),
+        stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map(stateEvent),
         ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
         ...opt(p["origin_text"], (origin) => ({ origin })),
         ...(reportBy.has(key) && { minorityReport: minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) }),

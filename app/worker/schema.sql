@@ -104,7 +104,7 @@ CREATE TABLE proposal_revisions (
   rev INTEGER NOT NULL,
   editor_fingerprint TEXT,
   editor_name TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed')),
+  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree')),
   title TEXT NOT NULL,
   sections_json TEXT NOT NULL,
   blanks_json TEXT NOT NULL,
@@ -186,8 +186,9 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'withdraw', 'restore', 'fold', 'cycle-closed')),
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed')),
   bound_rev INTEGER,
+  from_rev INTEGER,
   recorder_fingerprint TEXT,
   recorder_name TEXT NOT NULL,
   recorded_date TEXT,
@@ -196,14 +197,21 @@ CREATE TABLE status_events (
   tally_json TEXT,
   roll_json TEXT,
   without_objection INTEGER NOT NULL DEFAULT 0 CHECK (without_objection IN (0, 1)),
+  consensus INTEGER NOT NULL DEFAULT 0 CHECK (consensus IN (0, 1)),
   as_amended INTEGER NOT NULL DEFAULT 0 CHECK (as_amended IN (0, 1)),
   reconsiders_event_id INTEGER REFERENCES status_events (id),
   created_at TEXT NOT NULL,
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
   FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
+  FOREIGN KEY (set_id, proposal_id, from_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
   CHECK (event_kind <> 'consider' OR bound_rev IS NOT NULL),
   -- A release (SPEC §5, Formal consideration) names the wording it concerns, and `note` holds the committee permission that allowed it.
-  CHECK (event_kind <> 'return_to_drafting' OR (bound_rev IS NOT NULL AND length(trim(coalesce(note, ''))) > 0))
+  CHECK (event_kind <> 'return_to_drafting' OR (bound_rev IS NOT NULL AND length(trim(coalesce(note, ''))) > 0)),
+  -- A reported consensus is its own manner (SPEC §5): never with a count, a roll or without objection.
+  CHECK (consensus = 0 OR (event_kind = 'status' AND reconsiders_event_id IS NULL AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
+  -- Agreed wording names the revision it replaced and the one agreed; it carries no vote.
+  CHECK ((from_rev IS NULL) = (event_kind <> 'agree')),
+  CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL))
 ) STRICT;
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);

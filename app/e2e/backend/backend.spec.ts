@@ -5,7 +5,7 @@ import { selectSentence } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
 
 test.describe.configure({ mode: "serial" });
@@ -164,7 +164,8 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByLabel("Status").selectOption("adopted");
   await dialog.getByLabel(/^Note \(optional\)/).fill("Carried in the backend test.");
-  // A bare outcome is not a decision: the sheet wants how it was decided (the Worker's own refusal is in status.test.ts).
+  // By consensus is where the sheet starts; a count needs its numbers (the Worker's own refusal of a bare outcome is in status.test.ts).
+  await dialog.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Record decision" })).toBeDisabled();
   await dialog.getByLabel(/^Yes\b/).fill("3");
   await dialog.getByLabel(/^No\b/).fill("1");
@@ -299,7 +300,7 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await expect(page.getByRole("status")).toContainText("Restored.");
   await page.goto("/#/lpo/p/1.a1");
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
-  await expect(page.locator(".timeline")).toContainText("Adopted");
+  await expect(page.locator(".timeline").first()).toContainText("Adopted");
 });
 
 test("a chair renames and re-roles a person from the roster without typing an email; a member cannot read the roster", async ({ page, request }) => {
@@ -637,5 +638,85 @@ test("carries one passage idea from question to filing", async ({ browser, reque
   } finally {
     await author.close();
     await peer.close();
+  }
+});
+
+test("the chair records agreed wording on a pending secondary amendment from a suggestion, then an outcome by consensus", async ({ browser, request }) => {
+  test.setTimeout(120_000);
+  const AUTHOR = "agree-author@e2e.example";
+  const PEER = "agree-peer@e2e.example";
+  const CHAIR = "agree-chair@e2e.example";
+  const SET = "lp-national";
+  const config = read("texts/lp-national/config.yml");
+  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Agree Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Agree Peer', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(CHAIR)}', 'Agree Chair', 0, '2026-11-22T00:00:00Z')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', '${SET}', 'member'), ('${fingerprint(PEER)}', '${SET}', 'member'), ('${fingerprint(CHAIR)}', '${SET}', 'chair')`);
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const snapshot = async () => (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR) } })).json()) as { sets: Array<{ id: string; documents: Array<{ id: string; base: { sha: string; text: string } }>; proposals: Array<Record<string, any>> }> };
+  const doc = (await snapshot()).sets.find((s) => s.id === SET)!.documents.find((d) => d.id === "bylaws-2024-excerpt" || d.id.startsWith("bylaws"))!;
+  const lines = doc.base.text.split("\n");
+  const at = 6; // the line each amendment in the chain changes
+  const written = (n: number, word: string) => lines.map((l, i) => (i === at ? `${l} ${word}${n}` : l)).join("\n");
+  const P = written(1, "Alpha");
+  const A1 = written(2, "Alpha Beta");
+  const A2 = written(3, "Alpha Beta Gamma");
+  const propose = async (email: string, text: string, base: string, parent?: number) => {
+    const res = await post(request, email, "/api/propose", { set: SET, title: "Chain", sections: [], ...(parent !== undefined && { parent }), changes: [{ doc: doc.id, baseSha: sha(base), text }] });
+    expect(res.status(), await res.text()).toBe(201);
+    return (await res.json()) as { id: string; number: number };
+  };
+  const primary = await propose(AUTHOR, P, doc.base.text);
+  const first = await propose(AUTHOR, A1, P, primary.number);
+  const second = await propose(AUTHOR, A2, A1, first.number);
+  for (const n of [primary.number, first.number, second.number]) {
+    const res = await post(request, CHAIR, "/api/status", { set: SET, number: n, event: "consider", expectedRev: 1 });
+    expect(res.status(), await res.text()).toBe(201);
+  }
+  const SUGGESTION = "82468298-f890-4fd7-9b51-52c97dab8ac1";
+  const suggested = await post(request, PEER, "/api/wording-suggestions", { set: SET, target: { number: second.number }, suggestionId: SUGGESTION, sourceRev: 1, range: { docId: doc.id, sha: sha(A2), start: at, end: at + 1 }, replacement: `${lines[at]} Alpha Beta Gamma agreed` });
+  expect(suggested.status(), await suggested.text()).toBe(201);
+
+  const page = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  try {
+    await as(page, CHAIR);
+    await page.goto(`/#/${SET}/p/${second.id}`);
+    await page.getByRole("button", { name: "Open in preview" }).click();
+    await page.getByRole("dialog", { name: "Review suggested wording" }).getByRole("button", { name: "Open preview" }).click();
+    const preview = page.getByRole("dialog", { name: `Preview wording · #${second.id}` });
+    await expect(preview.getByText("Suggested by Agree Peer.")).toBeVisible();
+    await expect(preview.getByLabel("Your wording").first()).toHaveValue(/Alpha Beta Gamma agreed/);
+    await preview.getByLabel(/^Note \(optional\)/).fill("Agreed in the meeting.");
+    await preview.getByRole("button", { name: "Record agreed wording" }).click();
+    await expect(preview).toBeHidden();
+    const history = page.getByRole("list", { name: "Wording" });
+    await expect(history.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
+    await page.reload();
+    await expect(history.getByText("Wording agreed by consensus · revision 1 → 2")).toBeVisible();
+    await history.getByRole("button", { name: "View earlier wording, revision 1" }).click();
+    const earlier = page.getByRole("dialog", { name: "Earlier wording · revision 1" });
+    // The wording of revision 1, read from the record, not the agreed revision 2.
+    await expect(earlier).toContainText("Gamma3");
+    await expect(earlier).not.toContainText("agreed");
+    await earlier.getByRole("button", { name: "Close" }).last().click();
+    await expect(page.getByText("Used in the wording Agree Chair recorded as revision 2")).toBeVisible();
+
+    const after = (await snapshot()).sets.find((s) => s.id === SET)!.proposals;
+    const byId = (id: string) => after.find((p) => p.id === id)!;
+    expect([byId(second.id).number, byId(second.id).parentId, byId(second.id).revision, byId(second.id).status, byId(second.id).locked]).toEqual([second.number, first.id, 2, "pending", true]);
+    expect([byId(primary.id).revision, byId(first.id).revision]).toEqual([1, 1]);
+    // The author cannot record the committee's agreement.
+    const refused = await post(request, AUTHOR, `/api/proposal/${second.number}/agree`, { set: SET, expectedRev: 2, changes: [{ doc: doc.id, baseSha: sha(A1), text: written(3, "Alpha Beta Delta") }] });
+    expect(refused.status()).toBe(403);
+
+    await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Record the committee's decision" });
+    await sheet.getByLabel("Status").selectOption("adopted");
+    await sheet.getByRole("button", { name: "Record decision" }).click();
+    await expect(page.getByRole("status")).toContainText("Decision recorded.");
+    await expect(page.locator(".timeline").first()).toContainText("by consensus");
+    await expect(page.locator(".chip", { hasText: "by consensus" }).first()).toBeVisible();
+  } finally {
+    await page.close();
   }
 });

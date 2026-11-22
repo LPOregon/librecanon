@@ -181,6 +181,32 @@ describe("schema.sql", () => {
     await release("By consent", 1);
   });
 
+  it("records a reported consensus and agreed wording, each only in its own shape (SPEC §5)", async () => {
+    await set();
+    await proposal();
+    await revision("A", 2).run();
+    const ev = (kind: string, cols: { from?: number | null; bound?: number | null; consensus?: number; tally?: string | null; roll?: string | null; wo?: number }) =>
+      run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, consensus, tally_json, roll_json, without_objection, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', ?, ?, ?, ?, ?, ?, ?, 'x', ?)", kind, cols.bound ?? null, cols.from ?? null, cols.consensus ?? 0, cols.tally ?? null, cols.roll ?? null, cols.wo ?? 0, now);
+    const tally = '{"yes":1,"no":0,"abstain":0}';
+    await ev("status", { consensus: 1 });
+    await rejects(ev("status", { consensus: 1, tally }));
+    await rejects(ev("status", { consensus: 1, roll: "[]" }));
+    await rejects(ev("status", { consensus: 1, wo: 1 }));
+    await rejects(ev("consider", { consensus: 1, bound: 1 }));
+    await rejects(ev("status", { consensus: 2 }));
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, consensus, reconsiders_event_id, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'status', 1, 1, 'x', ?)", now)); // a consensus is no reconsideration
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, reconsiders_event_id, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'agree', 2, 1, 1, 'x', ?)", now));
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, as_amended, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'agree', 2, 1, 1, 'x', ?)", now));
+    await ev("agree", { from: 1, bound: 2 });
+    await rejects(ev("agree", { bound: 2 })); // names no replaced revision
+    await rejects(ev("agree", { from: 1 })); // names no agreed revision (a NULL comparison would pass a CHECK)
+    await rejects(ev("agree", { from: 2, bound: 2 })); // not a later revision
+    await rejects(ev("agree", { from: 1, bound: 2, tally }));
+    await rejects(ev("agree", { from: 1, bound: 2, wo: 1 }));
+    await rejects(ev("agree", { from: 1, bound: 9 })); // no such revision
+    await rejects(ev("status", { from: 1 })); // from_rev belongs to agreed wording only
+  });
+
   it("accepts only lower-case names for sets and editions, the ones the routes can serve", async () => {
     for (const id of ["LPO", "lp_o", "", "-x", "a b", "a/b"]) await rejects(set(id));
     for (const id of ["lpo", "lp-national", "a1"]) await set(id);

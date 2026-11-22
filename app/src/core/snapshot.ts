@@ -71,6 +71,8 @@ export type Recorded = {
   ballot?: string;
   roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
   withoutObjection?: boolean;
+  /** Recorded as a reported consensus: no count, roll call or formal consent (SPEC §5). */
+  consensus?: boolean;
   asAmended?: boolean;
   /** Stringified id of the reconsidered `status_events` row. */
   reconsiders?: string;
@@ -81,12 +83,15 @@ export type Recorded = {
 export type StatusEntry = { /** Stringified `status_events.id`: what a reconsideration names. */ id: string; status: string } & Recorded;
 
 export type ConsiderationEntry = {
-  action: "begin" | "release";
+  action: "begin" | "release" | "agree";
   boundRev: number;
   wording?: Wording;
+  /** On `agree`: the revision the agreed wording replaced, and its wording. */
+  fromRev?: number;
+  fromWording?: Wording;
   by: string;
   date: string;
-  /** The committee permission that allowed a release (`status_events.note`). */
+  /** The committee permission that allowed a release, or the note on an agreed wording (`status_events.note`). */
   authorization?: string;
 };
 

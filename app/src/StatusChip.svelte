@@ -10,7 +10,7 @@
   );
   const label = $derived(withdrawn ? "Withdrawn" : (def?.label ?? id));
   // Counts and the manner only, never names (DESIGN §3).
-  const manner = $derived(withdrawn || !entry ? "" : entry.withoutObjection ? " · without objection" : "");
+  const manner = $derived(withdrawn || !entry ? "" : entry.consensus ? " · by consensus" : entry.withoutObjection ? " · without objection" : "");
   const amended = $derived(!withdrawn && entry?.asAmended ? " as amended" : "");
   const title = $derived(`${label}${vote ? ` ${vote}` : ""}${manner}${amended}`);
 </script>

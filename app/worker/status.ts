@@ -23,6 +23,7 @@ type Req = {
   tally?: Tally;
   roll?: Roll;
   withoutObjection: boolean;
+  consensus: boolean;
   asAmended?: boolean;
   expectedRev?: number;
 };
@@ -37,9 +38,9 @@ const bad = () => refuse(400, "bad-request");
 // RONR 12:13: one primary and one secondary amendment are pending at a time. Another amendment to the same motion under consideration (?1 set, ?2 parent, ?3 this one).
 const SIBLING_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND id <> ?3 AND state = 'open' AND lock_state = 'considering'";
 // RONR 12:7: an amendment is voted before the motion it amends. An amendment to this one under consideration (?1 set, ?2 this one).
-const CHILD_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND state = 'open' AND lock_state = 'considering'";
+export const CHILD_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND state = 'open' AND lock_state = 'considering'";
 
-const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
 const tallyOf = (v: unknown): Tally | undefined => {
   if (!isObj(v) || Object.keys(v).length !== 3) return undefined;
   const { yes, no, abstain } = v;
@@ -55,6 +56,13 @@ const rollOf = (v: unknown): Roll | undefined => {
   return roll;
 };
 
+/** The date a recorder gives for what the committee did: today when absent, and a day ahead of the Worker's UTC day at most (time zones west of it). Undefined when malformed. */
+export function decisionDate(value: unknown, now: string): string | undefined {
+  if (value === undefined) return now.slice(0, 10);
+  const tomorrow = new Date(Date.parse(`${now.slice(0, 10)}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  return isDate(value) && value <= tomorrow && value >= EARLIEST ? value : undefined;
+}
+
 /** The request, or undefined when any part is malformed or a field does not belong to the event. */
 function parse(b: Record<string, unknown>, now: string): Req | undefined {
   const { set, number, event } = b;
@@ -65,23 +73,24 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
   const tally = b["tally"] === undefined ? undefined : tallyOf(b["tally"]);
   const roll = b["roll"] === undefined ? undefined : rollOf(b["roll"]);
   const expectedRev = b["expectedRev"];
-  // The decision date may be a day ahead of the Worker's UTC day, for time zones west of it.
-  const tomorrow = new Date(Date.parse(`${now.slice(0, 10)}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  if (b["date"] !== undefined && (!isDate(b["date"]) || b["date"] > tomorrow || b["date"] < EARLIEST)) return undefined;
+  const date = decisionDate(b["date"], now);
+  if (date === undefined) return undefined;
   if ((has("note") && note === undefined) || (has("ballot") && ballot === undefined) || (has("tally") && !tally) || (has("roll") && !roll)) return undefined;
   if (has("withoutObjection") && typeof b["withoutObjection"] !== "boolean") return undefined;
   if (has("asAmended") && typeof b["asAmended"] !== "boolean") return undefined;
+  if (has("consensus") && typeof b["consensus"] !== "boolean") return undefined;
   if (has("expectedRev") && (!Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1)) return undefined;
   if (b["withoutObjection"] === true && has("tally", "roll")) return undefined; // unanimous consent has no count
-  const rest = { set, number: number as number, event, date: (b["date"] as string | undefined) ?? now.slice(0, 10), ...(note !== undefined && { note }), withoutObjection: b["withoutObjection"] === true };
+  if (b["consensus"] === true && (has("tally", "roll") || b["withoutObjection"] === true)) return undefined; // a reported consensus is its own manner (SPEC §5)
+  const rest = { set, number: number as number, event, date, ...(note !== undefined && { note }), withoutObjection: b["withoutObjection"] === true, consensus: b["consensus"] === true };
   const pick = <T extends object>(r: T): Req => ({ ...rest, ...r }) as Req;
 
-  if (event === "consider") return has("status", "ballot", "tally", "roll", "withoutObjection", "asAmended", "reconsidersEventId") || expectedRev === undefined ? undefined : pick({ expectedRev });
-  if (event === "return_to_drafting") return has("status", "ballot", "tally", "roll", "withoutObjection", "asAmended", "reconsidersEventId", "expectedRev") || note === undefined ? undefined : pick({});
+  if (event === "consider") return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId") || expectedRev === undefined ? undefined : pick({ expectedRev });
+  if (event === "return_to_drafting") return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId", "expectedRev") || note === undefined ? undefined : pick({});
   if (b["reconsidersEventId"] !== undefined) {
     const id = b["reconsidersEventId"];
     // The note is the committee's authorization, as a release's is.
-    if (has("status", "tally", "roll", "withoutObjection", "asAmended", "expectedRev") || !Number.isSafeInteger(id) || (id as number) < 1 || note === undefined) return undefined;
+    if (has("status", "tally", "roll", "withoutObjection", "consensus", "asAmended", "expectedRev") || !Number.isSafeInteger(id) || (id as number) < 1 || note === undefined) return undefined;
     return pick({ reconsiders: id as number, ...(ballot !== undefined && { ballot }) });
   }
   const status = b["status"];
@@ -119,10 +128,10 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (req.event === "status" && req.reconsiders === undefined && ((def?.decided === true) !== (req.expectedRev !== undefined) || (def?.decided !== true && req.asAmended !== undefined))) return bad();
     const roles = chairOnly ? ["chair"] : ((def?.["roles"] as string[] | undefined) ?? ["member", "chair"]);
     if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
-    // A decision says how it was decided (RONR 4:58): a count, a roll call or general consent, never a bare outcome, and a vote with no votes cast
-    // (every count zero, or a roll of only `absent`; the roll's own count wins) is not a vote (44:1). Judged after the role, so someone who may not record it learns only that.
+    // A decision says how it was decided: a reported consensus, a count, a roll call or general consent, never a bare outcome, and a vote with no votes
+    // cast (every count zero, or a roll of only `absent`; the roll's own count wins) is not a vote. Judged after the role, so someone who may not record it learns only that.
     const cast = req.roll ? req.roll.some((r) => r.vote !== "absent") : req.tally ? req.tally.yes + req.tally.no + req.tally.abstain > 0 : false;
-    if (def?.decided === true && !cast && !req.withoutObjection) return refuse(400, "manner-required");
+    if (def?.decided === true && !cast && !req.withoutObjection && !req.consensus) return refuse(400, "manner-required");
 
     if (req.roll) {
       // The roster for a roll call is the set's member and chair rows (SPEC §10).
@@ -160,8 +169,9 @@ export async function status(ctx: Ctx): Promise<Response> {
       if (derived.lock !== "considering") return refuse(409, "not-considering");
       // The wording the release concerns is the one the committee has pending, whatever the proposal's newest revision is: the one it was
       // put before the committee on, or the one a reconsideration reopened (the reconsidered decision's).
-      const pending = [...events].reverse().find((e) => e.event_kind === "consider" || (e.event_kind === "status" && e.reconsiders_event_id !== null));
-      const reopened = pending?.event_kind === "consider" ? pending : events.find((e) => e.id === pending?.reconsiders_event_id);
+      // Agreed wording replaces what is pending: it is the wording under consideration from then on.
+      const pending = [...events].reverse().find((e) => e.event_kind === "consider" || e.event_kind === "agree" || (e.event_kind === "status" && e.reconsiders_event_id !== null));
+      const reopened = pending?.event_kind === "consider" || pending?.event_kind === "agree" ? pending : events.find((e) => e.id === pending?.reconsiders_event_id);
       return plan({ boundRev: reopened?.bound_rev ?? null });
     }
     if (req.event === "consider") {
@@ -203,8 +213,8 @@ export async function status(ctx: Ctx): Promise<Response> {
       ...(p.opens && row.parent_id !== null ? [guard(db, `NOT EXISTS (${SIBLING_CONSIDERING})`, set, row.parent_id, row.id)] : []),
       ...(p.decides ? [guard(db, `NOT EXISTS (${CHILD_CONSIDERING})`, set, row.id)] : []),
       db
-        .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now),
+        .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, req.consensus ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now),
       db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(p.next.status, p.next.lock, now, set, row.id),
       bump(db, now),
       readVersion(db),

@@ -53,7 +53,7 @@ export const TABLES: Record<string, Table> = {
   statusEvents: {
     sql: "status_events",
     pk: ["id"],
-    cols: { id: "i", set_id: "t", proposal_id: "t", status_id: "t", event_kind: "t", bound_rev: "i?", recorder_fingerprint: "t?", recorder_name: "t", recorded_date: "t?", note: "t?", ballot: "t?", tally_json: "t?", roll_json: "t?", without_objection: "i", as_amended: "i", reconsiders_event_id: "i?", created_at: "t" },
+    cols: { id: "i", set_id: "t", proposal_id: "t", status_id: "t", event_kind: "t", bound_rev: "i?", from_rev: "i?", recorder_fingerprint: "t?", recorder_name: "t", recorded_date: "t?", note: "t?", ballot: "t?", tally_json: "t?", roll_json: "t?", without_objection: "i", consensus: "i", as_amended: "i", reconsiders_event_id: "i?", created_at: "t" },
   },
   editions: { sql: "editions", pk: ["set_id", "slug"], cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" } },
 };
@@ -314,7 +314,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     const revs = revisions.get(key) ?? [];
     const source = revs.find((r) => r["rev"] === s["source_rev"]);
     const applied = s["applied_rev"] === null || revs.some((r) => r["rev"] === s["applied_rev"]
-      && r["reason"] === "edit" && r["editor_fingerprint"] === proposal?.["proposer_fingerprint"]);
+      && ((r["reason"] === "edit" && r["editor_fingerprint"] === proposal?.["proposer_fingerprint"]) || r["reason"] === "agree"));
     const range = parseRange({ docId: s["doc_id"], sha: s["source_sha"], start: s["start_line"], end: s["end_line"] });
     const offer = s["offered_id"] === null ? null : byKey.get(`${set}/${str(s, "offered_id")}`);
     if (!proposal || !source || !applied || !range || !IDEA_ID.test(str(s, "suggestion_id"))
@@ -384,6 +384,12 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     named(`statusEvents[${i}]: recorder_name`, e["recorder_name"]);
     if ((e["tally_json"] !== null && !tallyOk(parsed(e, "tally_json"))) || (e["roll_json"] !== null && !rollOk(parsed(e, "roll_json")))) bad(`statusEvents[${i}]: tally_json or roll_json is not a tally or a roll`);
     if (e["bound_rev"] !== null && (!revKeys.has(`${key}/${str(e, "bound_rev")}`) || Number(e["bound_rev"]) < Number(targetProposal?.["filed_rev"]))) bad(`statusEvents[${i}]: bound_rev ${str(e, "bound_rev")} is no revision of the proposal`);
+    if (e["from_rev"] !== null && (!revKeys.has(`${key}/${str(e, "from_rev")}`) || Number(e["from_rev"]) < Number(targetProposal?.["filed_rev"]))) bad(`statusEvents[${i}]: from_rev ${str(e, "from_rev")} is no revision of the proposal`);
+    // The same rules schema.sql's CHECKs hold a written row to (SPEC §5): a reported consensus carries no count, roll or consent, and agreed wording names the revision it replaced.
+    const noVote = e["tally_json"] === null && e["roll_json"] === null && e["without_objection"] === 0;
+    if (e["consensus"] === 1 && (e["event_kind"] !== "status" || e["reconsiders_event_id"] !== null || !noVote)) bad(`statusEvents[${i}]: consensus belongs to a decision recorded with no count, roll call or consent`);
+    if ((e["from_rev"] === null) !== (e["event_kind"] !== "agree")) bad(`statusEvents[${i}]: from_rev belongs to agreed wording and to nothing else`);
+    if (e["event_kind"] === "agree" && (!noVote || e["reconsiders_event_id"] !== null || e["as_amended"] !== 0 || e["bound_rev"] === null || e["from_rev"] === null || Number(e["bound_rev"]) <= Number(e["from_rev"]))) bad(`statusEvents[${i}]: agreed wording names a later revision and carries no vote`);
     const target = e["reconsiders_event_id"];
     if (target !== null && !((target as number) < (e["id"] as number) && eventProposal.get(target as number) === key)) bad(`statusEvents[${i}]: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
     eventsBy.set(key, [...(eventsBy.get(key) ?? []), e]);
