@@ -131,23 +131,6 @@
   --bar-h: 3.5rem;
   --tools-h: 10rem; /* sticky toolbar + summary line: where a jump lands a hunk below them */
   --control-h: 2.25rem;
-
-  /* Old names, kept so unconverted screens still render. Remove in slice 10. */
-  --font: var(--sans);
-  --bg: var(--paper);
-  --fg: var(--ink);
-  --muted: var(--ink-2);
-  --border: var(--line);
-  --accent: light-dark(var(--brand-black), var(--brand-gold));
-  --accent-ink: light-dark(oklch(1 0 0), var(--brand-black));
-  --radius: var(--r-1);
-  --space-1: var(--s-2);
-  --space-2: var(--s-4);
-  --space-3: var(--s-5);
-  --text-s: var(--t-small);
-  --text-m: var(--t-body);
-  --text-l: var(--t-title);
-  --text-xl: var(--t-display);
 }
 
 /* An explicit theme (a future toggle, or a host page) beats the system setting. */

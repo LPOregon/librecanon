@@ -49,9 +49,7 @@
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
   // Document-kind label for the Text tab (SPEC §8, DESIGN §6).
   const textLabel = $derived(
-    set && set.config.documents.length === 1 && set.config.documents[0].kind
-      ? set.config.documents[0].kind!
-      : "Text",
+    (set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text",
   );
   // One title per route: "<page> · <ruleset> — LibreCanon" (picker: just LibreCanon).
   $effect(() => {
@@ -288,8 +286,9 @@
 
 <style>
   .avatar {
-    width: 2rem;
-    height: 2rem;
+    width: var(--control-h);
+    height: var(--control-h);
+    flex: none; /* a crowded bar ellipsizes the set name; the avatar stays round */
     margin-left: auto;
     border: 1px solid var(--line-strong);
     border-radius: var(--r-pill);

@@ -161,10 +161,10 @@
   const countReason = (v: string, needed: boolean): string | null => (v.trim() === "" ? (needed && countTouched ? "Enter a whole number." : null) : whole(v) ? null : "Use a whole number, such as 7.");
   const countErr = $derived({ yes: countReason(stYes, decisionOpen), no: countReason(stNo, decisionOpen), abs: countReason(stAbs, false) });
   const countOk = $derived(whole(stYes) && whole(stNo) && (stAbs.trim() === "" || whole(stAbs)));
+  const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
   // A vote with no votes cast is not a vote (RONR 44:1): a count of zeros, or a roll of only "absent", states no manner. The Worker refuses it too.
   const noVotes = $derived(manner === "tally" ? countOk && Number(stYes) + Number(stNo) + (stAbs.trim() === "" ? 0 : Number(stAbs)) === 0 : manner === "roll" && rollNow.every((r) => r.vote === "absent"));
   const decisionOk = $derived((manner !== "tally" || countOk) && !noVotes);
-  const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
   const openReconsider = () => {
     recNote = "";
     reconsiderOpen = true;
@@ -231,10 +231,10 @@
   const isChair = $derived(role === "chair");
   // Names are not unique, and a redacted instance shows every author as "Committee member": this only decides what to offer. The Worker
   // checks authorship by fingerprint and refuses the rest, so on a redacted instance anyone who may propose is offered it.
+  const proposing = $derived(mayPropose($session, set.id));
   const redacted = $derived($snapshot?.visibility === "redacted");
   const isAuthor = $derived(!!p && proposing && (redacted || $session?.name === p.author));
   const parentBehind = $derived(p ? ownParent(set, p)?.behind !== undefined : false);
-  const proposing = $derived(mayPropose($session, set.id));
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
   const statusId = $derived(stId ?? (decisionOpen ? eligibleDecided[0]?.id : eligible.some((s) => s.id === p?.status) ? p?.status : eligible[0]?.id));
 

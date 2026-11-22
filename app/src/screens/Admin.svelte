@@ -768,13 +768,13 @@
   h4 { margin-top: var(--s-6); }
   .roster { width: 100%; max-width: none; border-collapse: collapse; font-size: var(--t-small); }
   .roster th, .roster td { text-align: left; vertical-align: top; padding: var(--s-3) var(--s-4) var(--s-3) 0; border-bottom: 1px solid var(--line); }
-  .roster thead th { color: var(--muted); font-weight: normal; }
-  .roster .help { display: block; color: var(--muted); }
+  .roster thead th { color: var(--ink-2); font-weight: normal; }
+  .roster .help { display: block; color: var(--ink-2); }
   .roster .chip { margin-left: var(--s-3); }
   @media (max-width: 40rem) {
     .roster thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .roster tr { display: block; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
     .roster th, .roster td { display: block; border-bottom: 0; padding: var(--s-2) 0; }
-    .roster td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); }
+    .roster td[data-label]::before { content: attr(data-label); display: block; color: var(--ink-2); }
   }
 </style>

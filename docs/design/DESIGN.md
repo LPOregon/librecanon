@@ -58,7 +58,7 @@ These stay, whatever else relaxes:
 - Text contrast at least 4.5:1 (3:1 for text 24 px and larger and for control outlines), in both themes.
 - Every control is reachable and operable by keyboard, with a visible focus ring. Use real
   `<button>`, `<a href>`, `<input>` with `<label>`, `<dialog>`. Never a clickable `<div>`.
-- Touch targets at least 44 px in either direction on touch layouts.
+- Touch targets at least 44 px in either direction on touch layouts, app-bar chrome (wordmark, set name, avatar) included; a link reaches it by stretching to the bar's height, not by a clipped pseudo-element. Only links inside running text are exempt.
 - `prefers-reduced-motion: reduce` removes all movement (opacity changes may stay).
 - No horizontal scroll of the page at 360 px wide.
 
@@ -757,7 +757,7 @@ Review checklist (builder first, then the reviewer):
 - [ ] Rule text is serif at `--t-read` within `--measure`; interface text is sans.
 - [ ] One `--t-display`; heading levels are in order (`h1` once, no skipped levels).
 - [ ] Aligned: ids in one column, titles on one left edge, numbers tabular.
-- [ ] 390 px: no horizontal scroll, nothing truncated without a way to read it, targets ≥ 44 px, bottom nav clear of content.
+- [ ] 390 px: no horizontal scroll, nothing truncated without a way to read it, targets ≥ 44 px (including the wordmark, set-name link and avatar), bottom nav clear of content.
 - [ ] Dark theme looked at, not assumed: contrast holds, gold is not garish, washes are visible.
 - [ ] Keyboard: tab order follows reading order, focus ring always visible, Esc closes overlays, focus returns.
 - [ ] Loading, empty, error and long-content states exist and were looked at (a 140-character title, 0 proposals, 60 proposals).

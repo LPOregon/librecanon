@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -12,7 +12,6 @@
     "types": []
   },
   "include": ["src"],
-  // Unported .tsx files are excluded until step 5 ports them; svelte-check
-  // is out (needs TS<=6, repo runs TS7) so vite build + Playwright gate .svelte.
+  // svelte-check-native (npm run typecheck) checks the .svelte files on TS 7.
   "exclude": ["src/**/*.test.ts", "src/**/*.tsx"]
 }
