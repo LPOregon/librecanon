@@ -40,6 +40,48 @@ plank, and both are ordinary edits to the same line-based merge (a plank is a bl
 Nothing in the engine changes for it; the document's `kind` and `structure` (§15) only choose
 the labels.
 
+### Committee drafting and live comparison (1.0 target, 2026-11-21)
+
+One passage carries the work from a member’s question to the committee’s recorded wording.
+The following requirements extend the shipped editor (#9, #43), Combined (#23) and decision
+sheet (#10, #37). They govern the 1.0 target wherever the implementation descriptions below
+still describe the earlier save gates, sentence-only merge, refresh or decision forms.
+
+- **Capture and suggest (#48).** A member can save a question anchored to adopted text before
+  supplying a change, then add wording and file the same item. Show its audience before saving.
+  Preparatory work is committee-only, including on public and redacted instances. Preserve its
+  identity, discussion and attribution through filing; internal discussion stays committee-only.
+  Members with comment access can suggest exact replacement wording against a revision. The author
+  can accept or dismiss it while drafting. If the target changes, review the suggestion again.
+  A question without wording contributes no change and cannot be decided or included in a report.
+- **Compare while typing (#49).** Keep the active passage, the member’s own edit and the selected
+  proposals together. Every keystroke or selection change recomputes the resulting wording locally,
+  before save. Distinguish what this idea changes from context supplied by other proposals. Apply a
+  shared change once. Personal what-if selections and unshared typing stay local. After someone
+  shares a revision, authorized readers viewing the passage see the update without manual reload.
+  Identify changed sources, preserve unsaved work and require review before replacing a draft’s
+  inputs. Catch up after reconnect without displaying older revisions or exposing restricted data.
+- **Inspect the result (#47, #50).** Apply independently anchored disjoint edits within one sentence,
+  show both sources and flag the combined sentence for review. Surface incompatible changes and
+  ambiguous alignment at the affected words. An unresolved passage cannot be exported as a clean
+  outcome. Flag recognizable internal citations affected by a selected deletion or numbering
+  change and let the reader inspect the referring passage. Members decide the intended meaning.
+- **Use the procedure the committee actually followed (#45).** Anyone entitled to draft can try
+  wording against a pending or decided revision without changing the record. The authorized chair
+  can record agreement to revised pending wording or record a substantive outcome by consensus.
+  These are distinct actions. Capture the actual manner, exact revision, recorder and date; a
+  wording change also retains the previous revision. Verify expected revisions and persist each
+  action atomically. Later edits never transfer an earlier decision to new words. Keep formal
+  amendment, consideration and voting actions available when used. Informal suggestions, previews
+  and consensus need no invented motion, tally or maker request. No instance-wide mode switch.
+
+**Release exercise (#39).** On one passage, save a question, add wording, accept a peer suggestion
+and compare it live with two proposals. Have a second member share a newer revision while the first
+has unsaved work. Resolve a genuine conflict, record the committee’s agreed wording and reproduce
+that exact revision and manner in its report. Complete this without re-entering the proposal or
+consulting a separate document. #25 tests the editing surface; #46 covers separate motions before
+filing and #34 division after offering. Neither is a prerequisite for trying wording.
+
 ## 2. Decisions already made
 
 | Decision | Choice |
@@ -54,7 +96,7 @@ the labels.
 | Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup-v1`) through `Admin` (§10, §11, §15). |
 | Discussion | In the app: comments are stored in D1 `comments` with the member's attested roster name and optional verbatim quote (§9, §10). |
 | Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
-| Procedure model | Robert's Rules (LPO Art. XIX adopts the current RONR). §5. |
+| Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules guidance and formal actions when used (§5). |
 | Text format | Markdown, one sentence per line (§4). |
 | Merge | Custom overlap-only three-way merge in the browser and Worker (§6), **not** git merge. |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
@@ -168,6 +210,9 @@ hand-edit without re-running the comparison.
 
 ### Mapping to Robert's Rules
 
+This table describes formal motions. Passage suggestions and committee-reported consensus use §1.
+An informal suggestion can become a formal amendment if a member chooses that action.
+
 | In the app | RONR |
 |---|---|
 | Proposal (based on adopted text) | Proposed bylaw amendment; a main motion at convention. |
@@ -225,8 +270,9 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
 `config.yml` (stored in `sets.config_json`) lists the set's explanation headings in
 `template: [{ heading, role?, required? }]`; `role` is `rationale`, `proviso` or `notes`, so the
 report export can find the proviso (the effective date) whatever the instance calls it. The editor
-offers the headings in order and warns about a missing required one, and the Worker refuses a new or
-edited proposal that lacks one (`400 missing-section`; headings match exactly; amendments are exempt);
+offers the headings in order. Under #48 a missing required heading is flagged while drafting and must
+be supplied for publication (exact heading match; amendments are exempt). This moves the existing
+`400 missing-section` draft-save gate to publication;
 a heading outside the template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
 the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 
@@ -433,7 +479,7 @@ statuses:
   draft (in practice the chair) must record in a note that the author asked; the Worker refuses it
   without one (`400 note-required`). **Provisional:** the book gives no one but the maker power over an unstated motion, so this
   note is the app's compromise for abandoned drafts, not a RONR rule.
-- **A decision says how it was decided** (RONR 4:58). A `decided` status needs a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; with none of the three the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote (RONR 44:1, a majority is of the votes cast, excluding abstentions). A count of only abstentions is accepted, and the recorder states the outcome. **Provisional:** the book does not speak to recording a decision whose count shows nobody voting; this rule is derived from 4:58 and 44:1. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
+- **A decision says how it was decided** (RONR 4:58). Under #45, recorded consensus is a distinct manner and prints as “by consensus.” The shipped form for a `decided` status needs a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; with none of the three the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote (RONR 44:1, a majority is of the votes cast, excluding abstentions). A count of only abstentions is accepted, and the recorder states the outcome. **Provisional:** the book does not speak to recording a decision whose count shows nobody voting; this rule is derived from 4:58 and 44:1. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in D1 `members` / `member_roles` (§10), its `member` and `chair` rows; the Worker
   refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
@@ -586,6 +632,8 @@ the only conflicts are the ones our merge reports.
 - **Carry-forward** (§17, §19) is this rebase onto the new cycle's adopted `documents`.
 
 ## 6. Merge and redline
+
+The sentence merge below is the shipped baseline. #50 extends it with the disjoint-word and reference checks in §1 across both Combined and the editor.
 
 All merge and redline computation is pure TypeScript (`app/src/core/merge/*`), shared between the
 browser and the Worker (`/api/snapshot`).
@@ -1264,6 +1312,8 @@ is reported as such, not as a reason to discard a saved revision.
 
 ### Working passage
 
+#49 extends this shipped workflow with the continuous draft-plus-selection comparison and shared revision updates in §1.
+
 Decided 2026-11-21 and built in #43. The Editor can start from other proposals' wording: a member ticks proposed changes to the
 passage, reads the result, edits it and files one motion. It is the one Editor (no second surface, route or stored format), and the
 merge it uses is the same sentence-level merge as Combined (§6): changes to the same sentence conflict even when they change
@@ -1352,6 +1402,8 @@ different words, so a member reconciles them in the wording field.
 
 ### Comments
 
+#48 extends proposal comments with passage questions and revision-bound wording suggestions (§1).
+
 - **Comment** (`POST /api/comment`) appends a comment row: `> quoted selection`
   (when there is one) + the comment, both stored verbatim with newlines intact, carrying the
   author's attested name from their sign-in (§10). An `alternate` or
@@ -1359,6 +1411,8 @@ different words, so a member reconciles them in the wording field.
 - Comments render through the single Markdown component, no raw HTML (§10, §20).
 
 ### Status
+
+#45 adds committee-reported consensus to the shipped forms described below (§1).
 
 "Record the committee's decision" for a `decided` status, "Set status" otherwise (proposals
 and amendments alike): pick a status that applies to the kind and that the
@@ -1937,7 +1991,7 @@ Reports reachable with no edition, and Combined's Export without Notice (#26).
 
 ## 14. Not in v1
 
-Logins for viewers on a `public` instance; real-time co-editing; automatic renumbering of sections; floor-procedure
+Logins for viewers on a `public` instance; simultaneous keystroke sharing and live cursors (local preview and shared revision refresh are in scope, §1); automatic renumbering of sections; floor-procedure
 ordering (secondary before primary, perfecting before substituting) for the convention
 itself; narrated (voice-over) videos — clips are captioned only.
 ## 15. Other organizations: engine and instances
