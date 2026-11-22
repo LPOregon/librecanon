@@ -93,6 +93,13 @@ test("typing is kept when the selection changes; replacing it is a choice", asyn
   await tick(dialog, "4.2").check();
   await expect(notice).toBeVisible();
   await dialog.getByRole("button", { name: "Use the selected changes’ wording" }).click();
+  // Replacing typed wording is asked about first, as Cancel is; nothing changes until it is confirmed.
+  await expect(dialog.getByText("Replace what you typed with the selected changes’ wording?")).toBeVisible();
+  await expect(field(dialog)).toHaveValue(/Extra sentence\./);
+  await dialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(field(dialog)).toHaveValue(/Extra sentence\./);
+  await dialog.getByRole("button", { name: "Use the selected changes’ wording" }).click();
+  await dialog.getByRole("button", { name: "Replace my wording" }).click();
   await expect(field(dialog)).not.toHaveValue(/Extra sentence\./);
   await expect(field(dialog)).toHaveValue(has(P42[0]![2][0]!));
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
@@ -398,6 +405,7 @@ test("Use the selected changes’ wording and Keep my wording leave focus in the
   await expect(field(dialog)).toBeFocused();
   await tick(dialog, "4.2").check();
   await dialog.getByRole("button", { name: "Use the selected changes’ wording" }).click();
+  await dialog.getByRole("button", { name: "Replace my wording" }).click();
   await expect(field(dialog)).toBeFocused();
 });
 

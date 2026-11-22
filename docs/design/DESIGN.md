@@ -607,7 +607,7 @@ holding Redline with Combined's conflict block, whose heading says what is left 
 …”, “Reconciled in your wording”) and a **Wording for this passage** radio group (one radio per side, plus “Keep the current wording”
 unless a side is already the current wording). A conflict summary lists each conflict with a **Go to** button and one polite status
 line (“N conflicts to reconcile”, “All conflicts reconciled.”). When the selection changes under typed wording, a quiet notice offers
-**Use the selected changes’ wording** (an explicit choice, so it replaces the typed wording without a further confirmation) and **Keep my wording**. All of it uses the existing row, check, chip and field styles, wraps at
+**Use the selected changes’ wording** (asks “Replace what you typed with the selected changes’ wording?” with **Replace my wording** / **Keep editing**, as Cancel does, before dropping typed wording) and **Keep my wording**. All of it uses the existing row, check, chip and field styles, wraps at
 360 px and reaches 44 px targets.
 Above the preview, **In this motion** names the target in one plain sentence and, when there are two or more word-level changes (or one
 is already filed), lists them with **Include in this motion** checkboxes and “Filed as #N” on those already filed; the preview is

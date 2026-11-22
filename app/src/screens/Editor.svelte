@@ -155,14 +155,18 @@
     });
     persist(passages.find((p) => p.key === key)!);
   };
-  /** Back to the selected changes' wording: what was typed here is dropped. */
+  /** The passage whose typed wording the person is being asked to replace with the selected changes' wording. */
+  let confirmUse = $state<number | null>(null);
+  /** Back to the selected changes' wording: what was typed here is dropped (after the person confirmed). */
   const useSelected = (key: number) => {
+    confirmUse = null;
     const gone = passages.find((p) => p.key === key);
     if (gone) forget(gone);
     passages = passages.map((p) => (p.key === key ? { ...p, text: null, span: null } : p));
     void tick().then(() => focusId(`${uid}-p${key}`));
   };
   const keepMine = (key: number) => {
+    confirmUse = null;
     const v = views.get(key);
     if (v) passages = passages.map((p) => (p.key === key ? { ...p, from: v.wording } : p));
     void tick().then(() => focusId(`${uid}-p${key}`));
@@ -750,8 +754,13 @@
           </label>
           {#if v && p.text !== null && p.from !== v.wording}
             <p role="status" class="help">The selected changes now read differently here.
-              <button type="button" class="btn is-plain" onclick={() => useSelected(p.key)}>Use the selected changes’ wording</button>
+              <button type="button" class="btn is-plain" onclick={() => (confirmUse = p.key)}>Use the selected changes’ wording</button>
               <button type="button" class="btn is-plain" onclick={() => keepMine(p.key)}>Keep my wording</button></p>
+            {#if confirmUse === p.key}
+              <p role="alert">Replace what you typed with the selected changes’ wording? What you typed will not be kept.
+                <button type="button" class="btn" onclick={() => useSelected(p.key)}>Replace my wording</button>
+                <button type="button" class="btn is-plain" onclick={() => { confirmUse = null; void tick().then(() => focusId(`${uid}-p${p.key}`)); }}>Keep editing</button></p>
+            {/if}
           {/if}
         {/if}
         {#if many}<button class="btn is-plain" type="button" id={`${uid}-p${p.key}-remove`} onclick={() => { removePassage(p.key); void tick().then(() => addBtn?.focus()); }}>Remove this change</button>{/if}

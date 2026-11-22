@@ -1289,7 +1289,7 @@ different words, so a member reconciles them in the wording field.
   sentence and **Swap order**.
 - **Typing wins.** Until the member types, the field follows the selection. The first keystroke makes the wording theirs, stored as a
   draft as before (§20). Nothing is stored before they type; once they do, the whole field is their wording, including any words they chose to keep from the selected changes. If the selected changes later read differently,
-  the editor says so and offers **Use the selected changes’ wording** (drops the typing) or **Keep my wording**.
+  the editor says so and offers **Use the selected changes’ wording** (drops the typing, after one confirmation, as Cancel asks) or **Keep my wording**.
 - **Blanks.** Picks fill a borrowed blank as in Combined. A borrowed blank of a proposal outside the target's line that is still
   unpicked in the wording blocks Save with a message naming it.
 - **Two passages** whose spans grow into each other turn Save off, with an alert naming the two changes.
