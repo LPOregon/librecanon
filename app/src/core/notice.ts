@@ -40,6 +40,12 @@ export function formalStatement(base: string[], edit: Edit, docTitle: string | n
   const where = citeAll(kept) || docTitle || "the text";
   const cite = kept.length > 0 && docTitle ? `${docTitle}, ${where}` : where;
   const lead = `To amend ${cite}${kept.some((t) => t.section) ? "," : ""} by `;
+  if (old.length === 0 && next.length === 0) {
+    const delta = edit[2].length - (i2 - i1);
+    const count = Math.abs(delta);
+    const blanks = count === 1 ? "a blank line" : `${count} blank lines`;
+    return lead + (delta > 0 ? `inserting ${blanks}.` : delta < 0 ? `striking out ${blanks}.` : "changing blank lines.");
+  }
 
   // The section the change sits in, for telling whether a quoted word is ambiguous.
   let start = i1 - 1;

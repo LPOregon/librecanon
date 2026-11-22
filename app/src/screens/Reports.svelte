@@ -2,9 +2,10 @@
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../core/compute";
   import { fmtDate } from "../core/format";
+  import { buildInterimRecord } from "../core/interim";
   import { hashFor } from "../core/route";
   import { behindInPackage, docTitle as docTitleOf, packageEntries } from "../core/report";
-  import type { SetSnapshot } from "../core/snapshot";
+  import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
   import { PRINT_CSS } from "../print";
   import ProcBadge from "../ProcBadge.svelte";
@@ -12,9 +13,11 @@
   import Seg from "../Seg.svelte";
   import StatusChip from "../StatusChip.svelte";
 
-  let { set }: { set: SetSnapshot } = $props();
+  let { set, snapshot }: { set: SetSnapshot; snapshot: Snapshot } = $props();
 
   let view = $state<"report" | "notice">("report");
+  let downloading = $state(false);
+  let downloadError = $state(false);
   const VIEWS = [
     { value: "report" as const, label: "Report" },
     { value: "notice" as const, label: "Notice" },
@@ -27,12 +30,44 @@
   const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
   const docTitle = (id: string) => docTitleOf(set, id);
   const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
+
+  async function downloadInterimRecord() {
+    downloading = true;
+    downloadError = false;
+    const generatedAt = new Date();
+    const setId = set.id;
+    try {
+      const zip = await buildInterimRecord(snapshot, setId, window.location.origin, generatedAt);
+      const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${setId}-interim-record-${generatedAt.toISOString().slice(0, 10)}.zip`;
+        link.click();
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch {
+      downloadError = true;
+    } finally {
+      downloading = false;
+    }
+  }
 </script>
 
 <main>
   <style>{PRINT_CSS}</style>
   <h1>Reports</h1>
   <p class="meta">Live draft from the current record — not a published edition.</p>
+
+  <p class="no-print">
+    <button type="button" class="btn" disabled={downloading} onclick={downloadInterimRecord}>
+      {downloading ? "Preparing interim record…" : "Download interim record (.zip)"}
+    </button>
+  </p>
+  {#if downloadError}
+    <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
+  {/if}
 
   <UpdateAll {set} scope="package" />
 

@@ -89,21 +89,28 @@ export type PackageEntry = {
   passages: Passage[];
 };
 
-/** One entry per package proposal: its standing decision, strictest amendment procedure and each edit with its formal statement (Notice, RONR 57:14). */
-export function packageEntries(set: SetSnapshot): PackageEntry[] {
-  return packageList(set).map((p) => {
-    const procs: { label: string; detail?: string }[] = [];
-    const passages: Passage[] = [];
-    for (const doc of set.documents) {
-      const edits = (p.edits[doc.id] ?? []) as unknown as Edit[];
-      if (edits.length === 0) continue;
-      const lines = splitlines(doc.base.text);
-      procs.push(procedureFor(set, doc.id, articlesTouched(lines, edits)));
-      const title = set.documents.length > 1 ? docTitle(set, doc.id) : null;
-      // An edit that changes nothing (after a rebase, or an unchanged save) states no amendment.
-      for (const e of edits) if (lines.slice(e[0], e[1]).join("\n") !== e[2].join("\n")) passages.push({ doc: doc.id, current: lines.slice(e[0], e[1]), proposed: e[2], statement: formalStatement(lines, e, title) });
+/** The standing decision, strictest amendment procedure and each edit with its formal statement (Notice, RONR 57:14). */
+export function proposalEntry(set: SetSnapshot, p: SnapProposal): PackageEntry {
+  const procs: { label: string; detail?: string }[] = [];
+  const passages: Passage[] = [];
+  for (const doc of set.documents) {
+    const edits = (p.edits[doc.id] ?? []) as unknown as Edit[];
+    if (edits.length === 0) continue;
+    const lines = splitlines(doc.base.text);
+    procs.push(procedureFor(set, doc.id, articlesTouched(lines, edits)));
+    const title = set.documents.length > 1 ? docTitle(set, doc.id) : null;
+    // An edit that changes nothing (after a rebase, or an unchanged save) states no amendment.
+    for (const edit of edits) {
+      const [start, end, proposed] = edit;
+      const current = lines.slice(start, end);
+      if (current.length === proposed.length && current.every((line, i) => line === proposed[i])) continue;
+      passages.push({ doc: doc.id, current, proposed, statement: formalStatement(lines, edit, title) });
     }
-    const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
-    return { p, decision: standingDecision(set, p), procedure: top?.label ? top : null, passages };
-  });
+  }
+  const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
+  return { p, decision: standingDecision(set, p), procedure: top?.label ? top : null, passages };
+}
+
+export function packageEntries(set: SetSnapshot): PackageEntry[] {
+  return packageList(set).map((p) => proposalEntry(set, p));
 }

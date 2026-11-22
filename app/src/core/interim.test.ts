@@ -1,0 +1,142 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { expect, it } from "vitest";
+import { readStoredZip as extract } from "../../test/read-zip";
+import { buildInterimRecord } from "./interim";
+import { redactSnapshot } from "./redact";
+import type { Snapshot } from "./snapshot";
+
+const generatedAt = new Date("2026-11-21T12:05:30Z");
+const origin = "https://committee.example.org";
+
+function fixture(): Snapshot {
+  const snapshot = JSON.parse(readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot;
+  snapshot.generatedAt = "2026-11-21T12:00:00.000Z";
+  snapshot.revision = 42;
+  const set = snapshot.sets.find((s) => s.id === "lpo")!;
+  set.config.report_order = ["2", "1"];
+  const first = set.proposals.find((p) => p.id === "1")!;
+  const second = set.proposals.find((p) => p.id === "2")!;
+  const minority = set.proposals.find((p) => p.id === "3")!;
+  const child = { ...minority, id: "3a", number: 999, parentId: "3", status: "draft" };
+  set.proposals = [first, second, minority, child];
+  Object.assign(first, {
+    title: "First by number",
+    status: "recommended",
+    revision: 7,
+    author: "Author Hidden",
+    locked: true,
+    behind: { onto: "adopted", result: "rebased" },
+    body: [{ heading: "Justification", text: "Lee Public proposed clearer wording." }],
+    origin: "Prior committee report",
+    condition: "If the companion proposal passes",
+    statusHistory: [{
+      id: "7", status: "recommended", date: "2026-11-20", by: "Recorder Hidden", boundRev: 6,
+      roll: [{ member: "Voter Hidden", vote: "yes" }, { member: "Absent Hidden", vote: "absent" }],
+      tally: { yes: 1, no: 0, abstain: 0 },
+    }],
+    considerationHistory: [{ action: "begin", by: "Consideration Hidden", date: "2026-11-20", boundRev: 5 }],
+    comments: [{ by: "Commenter Hidden", createdAt: "2026-11-20", quote: "clearer wording", body: "A useful change." }],
+    edits: { [set.documents[0]!.id]: [[0, 1, ["New first line."]]] },
+  });
+  Object.assign(second, { title: "First in report order", status: "recommended", behind: { onto: "adopted", result: "conflict" } });
+  Object.assign(minority, {
+    title: "Minority alternative", status: "draft",
+    minorityReport: {
+      for: "1", declaredBy: "Declarer Hidden", declaredAt: "2026-11-20",
+      signers: [{ name: "Signer Hidden", note: "Lee Public also raised this concern." }],
+    },
+  });
+  return snapshot;
+}
+
+it("records the package in report order, rebases, proceedings, and every remaining proposal", async () => {
+  const snapshot = fixture();
+  const files = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt));
+  const report = files["report.md"]!;
+  expect(report).toMatch(/## Approved package[\s\S]*### #2 .*First in report order[\s\S]*### #1 .*First by number[\s\S]*## Other proposals and amendments/);
+  expect(report).toContain("interim and unofficial");
+  expect(report).toContain(generatedAt.toISOString());
+  expect(report).toContain("5 minutes");
+  expect(report).toContain("verified sign-ins");
+  expect(report).toMatch(/#1[^\n]*rebased/);
+  expect(report).toMatch(/#2[^\n]*conflict/);
+  expect(report).toContain(snapshot.sets.find((s) => s.id === "lpo")!.documents[0]!.base.text.split("\n")[0]);
+  for (const text of [
+    "New first line.", "Recorder Hidden", "2026-11-20", "Voter Hidden", "Absent Hidden",
+    "1 yes, 0 no, 0 abstain", "Prior committee report", "If the companion proposal passes",
+    "Justification", "Lee Public proposed clearer wording.", "Commenter Hidden", "A useful change.",
+    "Minority alternative", "Signer Hidden", "Lee Public also raised this concern.",
+  ]) expect(report).toContain(text);
+  const other = report.split("## Other proposals and amendments\n")[1]!;
+  expect(other).toMatch(/#3 .*Draft/i);
+  expect(other).toMatch(/#3a .*Draft/i);
+});
+
+it("archives the exact snapshot and binds all proposal revisions and file hashes deterministically", async () => {
+  const snapshot = fixture();
+  const zip = await buildInterimRecord(snapshot, "lpo", origin, generatedAt);
+  expect(await buildInterimRecord(snapshot, "lpo", origin, generatedAt)).toEqual(zip);
+  const files = extract(zip);
+  expect(Object.keys(files)).toEqual(["report.md", "snapshot.json", "manifest.json"]);
+  expect(JSON.parse(files["snapshot.json"]!)).toEqual(snapshot);
+  const manifest = JSON.parse(files["manifest.json"]!);
+  expect(manifest).toMatchObject({
+    generatedAt: generatedAt.toISOString(),
+    snapshotGeneratedAt: snapshot.generatedAt,
+    revision: 42,
+    instance: { origin, visibility: snapshot.visibility },
+    reportSet: "lpo",
+  });
+  expect(manifest.sets.map((s: { id: string }) => s.id)).toEqual(snapshot.sets.map((s) => s.id));
+  const proposals = manifest.sets.find((s: { id: string }) => s.id === "lpo").proposals;
+  expect(proposals.map((p: { id: string }) => p.id)).toEqual(["1", "2", "3", "3a"]);
+  expect(proposals[0]).toEqual({ id: "1", number: snapshot.sets.find((s) => s.id === "lpo")!.proposals[0]!.number, revision: 7, boundRevs: [5, 6] });
+  expect(manifest.sha256).toEqual(Object.fromEntries(
+    ["report.md", "snapshot.json"].map((name) => [name, createHash("sha256").update(files[name]!).digest("hex")]),
+  ));
+});
+
+it("preserves free prose and exposes no structured identities in a redacted archive", async () => {
+  const snapshot = fixture();
+  snapshot.visibility = "redacted";
+  const authorized = redactSnapshot(snapshot);
+  const files = extract(await buildInterimRecord(authorized, "lpo", origin, generatedAt));
+  for (const file of Object.values(files)) expect(file).not.toMatch(/(?:Author|Recorder|Voter|Absent|Consideration|Commenter|Declarer|Signer) Hidden/);
+  expect(files["report.md"]).toContain("Lee Public proposed clearer wording.");
+  expect(files["report.md"]).toContain("Lee Public also raised this concern.");
+  expect(files["report.md"]).toContain("1 yes, 0 no, 0 abstain");
+  expect(JSON.parse(files["snapshot.json"]!)).toEqual(authorized);
+});
+
+it("shows an inserted and a removed blank line as changes against the current text", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "lpo")!;
+  const doc = set.documents[0]!;
+  doc.base.text = "# First\n\nA paragraph.\n";
+  set.proposals[0]!.edits = { [doc.id]: [[1, 2, []], [3, 3, [""]]] };
+  const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
+  expect(report).toContain("Current text:\n\n(blank line)\n\nProposed text:\n\n(deletion)");
+  expect(report).toContain("Current text:\n\n(insertion point)\n\nProposed text:\n\n(blank line)");
+});
+
+it("renders punctuation and carriage returns in names as literal text", async () => {
+  const snapshot = fixture();
+  snapshot.sets.find((s) => s.id === "lpo")!.proposals[0]!.comments[0]!.by = "# Chair\r## Second &copy;";
+  const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
+  expect(fromMarkdown(report).children).toContainEqual(expect.objectContaining({
+    type: "paragraph",
+    children: [expect.objectContaining({ type: "text", value: "Comment by # Chair ## Second &copy; — 2026-11-20" })],
+  }));
+});
+
+it("exports an older minority report with no declaration metadata and string signers", async () => {
+  const snapshot = fixture();
+  const minority = snapshot.sets.find((s) => s.id === "lpo")!.proposals[2]!;
+  Object.assign(minority, { minorityReport: { for: "1", signers: ["Early Signer"] } });
+  const files = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt));
+  expect(files["report.md"]).toContain("Minority report on #1.");
+  expect(files["report.md"]).toContain("- Early Signer");
+  expect(JSON.parse(files["snapshot.json"]!)).toEqual(snapshot);
+});

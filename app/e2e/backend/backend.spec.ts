@@ -142,7 +142,7 @@ test("a member edits their own amendment, which has no blanks, and the Worker ac
   await expect(dialog).toBeHidden();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("ins", { hasText: "Edited" }).first()).toBeVisible();
+  await expect(page.getByRole("main").getByText(/^Edited through the real Worker\./)).toBeVisible();
 });
 
 test("a fixture left in dist/data is never served by the Worker", async ({ request }) => {

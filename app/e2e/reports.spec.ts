@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { readStoredZip } from "../test/read-zip";
 import { lpo, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Proposal 2 recommended by a 9-3-1 count: the smallest package.
@@ -17,6 +19,7 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await expect(page.getByText("Live draft from the current record — not a published edition.")).toBeVisible();
   await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to proposals" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download interim record (.zip)" })).toBeEnabled();
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
 });
 
@@ -59,7 +62,30 @@ test("Combined's Export has no Notice", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2");
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Notice", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download interim record (.zip)" })).toHaveCount(0);
   for (const name of ["Markdown", "Copy as plain text", "Print"]) await expect(page.getByRole("button", { name, exact: true }).first()).toBeVisible();
+});
+
+test("a member downloads a valid interim record from the loaded snapshot while offline", async ({ page, context }) => {
+  await signIn(page, { roles: { lpo: "member" } });
+  await patch(page, (json) => {
+    pack(json);
+    json.revision = 1234;
+    proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
+  });
+  await page.goto("/#/lpo/reports");
+  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  await context.setOffline(true);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download interim record (.zip)" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^lpo-interim-record-.*\.zip$/);
+  const files = readStoredZip(await readFile(await download.path()));
+  expect(Object.keys(files)).toEqual(["report.md", "snapshot.json", "manifest.json"]);
+  expect(files["report.md"]).toMatch(/#2[^\n]*rebased/);
+  expect(JSON.parse(files["snapshot.json"]!).revision).toBe(1234);
+  expect(JSON.parse(files["manifest.json"]!).revision).toBe(1234);
 });
 
 test("Reports makes no request of its own", async ({ page }) => {

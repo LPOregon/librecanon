@@ -278,7 +278,7 @@
         {:else if r.kind === "text"}
           <Bylaws {set} doc={r.doc} />
         {:else if r.kind === "reports"}
-          <Reports {set} />
+          <Reports {set} snapshot={snap} />
         {:else if r.kind === "admin"}
           <Admin {set} />
         {/if}
