@@ -64,7 +64,7 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
 - **Inspect the result (#47, #50, #51).** Apply independently anchored disjoint edits within one sentence,
   show both sources and flag the combined sentence for review. Surface incompatible changes and
   ambiguous alignment at the affected words. An unresolved passage cannot be exported as a clean
-  outcome. For the citation-scanning follow-up (#51), flag recognizable internal citations affected by a selected deletion or numbering
+  outcome. For every structural selection (#51), flag recognizable internal citations affected by a selected deletion or numbering
   change and let the reader inspect the referring passage. Members decide the intended meaning.
 - **Use the procedure the committee actually followed (#45).** Anyone entitled to draft can try
   wording against a pending or decided revision without changing the record. The authorized chair
@@ -74,6 +74,20 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
   action atomically. Later edits never transfer an earlier decision to new words. Keep formal
   amendment, consideration and voting actions available when used. Informal suggestions, previews
   and consensus need no invented motion, tally or maker request. No instance-wide mode switch.
+
+**Handoffs within a passage (#48, #45, #49).** Return to a saved committee idea from another
+signed-in device. An anchored discussion can be resolved and found again with its attribution.
+Once a question is pending, a member can offer the saved suggestion as an amendment or the chair
+can open its exact wording in the pending preview and record what the committee agreed. Carry over
+the suggestion’s target, source revision and author. A newer target requires a fresh comparison;
+opening the preview never records agreement. If two people suggest wording against the same
+revision, preserve both suggestions. Accepting one leaves the other available for review.
+
+**Paste from the meeting (#25, #52).** Rehearse copying a real multi-paragraph passage from the
+committee’s shared document and a wording change from Zoom chat. Show what will be used as plain
+text, preserve meaningful paragraph breaks, and let the member correct the wording before applying
+it. If tracked-change formatting was lost on the clipboard, the member must supply or verify the
+intended wording. Never silently interpret brackets or strike markers as instructions.
 
 **Release exercise (#39).** On one passage, save a question, add wording, accept a peer suggestion
 and compare it live with two proposals. Have a second member share a newer revision while the first
@@ -1991,7 +2005,7 @@ Reports reachable with no edition, and Combined's Export without Notice (#26).
 
 ## 14. Not in v1
 
-Logins for viewers on a `public` instance; simultaneous keystroke sharing and live cursors (local preview and shared revision refresh are in scope, §1); automatic renumbering of sections; floor-procedure
+Logins for viewers on a `public` instance; simultaneous keystroke sharing and live cursors (local preview and shared revision refresh are in scope, §1); floor-procedure
 ordering (secondary before primary, perfecting before substituting) for the convention
 itself; narrated (voice-over) videos — clips are captioned only.
 ## 15. Other organizations: engine and instances
@@ -2394,7 +2408,34 @@ help (#14), rollover (#15), optional passkeys (#30), roster re-addressing (#31),
 follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
 release preparation, self-service installation and videos. Keep #34 deferred unless the agenda
 needs a split vote the current workflow cannot handle in rehearsal. Bring #13 and #33 forward
-together if an official edition is due, and #51 if structural edits make citation checks material.
+together if an official edition is due. Structural numbering and citation review (#54, #51) gate first use.
+The committee-flexibility assessment’s remaining proposals have these dispositions for first use:
+
+- A passage question and its replies serve both as a margin thread and a placeholder (#48).
+  Required rationale is checked at publication (§5). A saved preparatory item is visible to the
+  committee; show that audience before saving. Private subgroup spaces, shared edit ownership,
+  automatic merging of concurrent author edits, and live cursors can follow first use. The shared
+  proposal merge in #50 solves a different problem.
+- #49 refreshes shared revisions. Members can read the same passage on their own devices while
+  retaining their personal selections. Automatic navigation with the chair and broadcasting
+  unshared typing are outside first release. Keep private working data out of public snapshots,
+  notifications and shared caches; round-trip saved discussion and suggestions in the private backup.
+- Defer automatic interpretation of pasted redlines and hard wraps. For structural insertions or
+  deletions (#54), derive article, section and plank labels from the selected result using the
+  document’s numbering convention. Show old and new labels in comparison and resulting labels in
+  clean text. Keep each proposal attached to its original provision as labels shift. Preserve
+  adopted and historical wording and proposal IDs. Detect ambiguity, including explicit numbering in
+  older proposals, before offering a clean result. Report, Notice and Composite use the numbering
+  for their own inputs (§18); the Notice states the consequential renumbering. Flag recognizable
+  references whose original target moves or disappears, even if the old number still exists (#51).
+  Members review conforming citation changes. For #39 and #52, insert a section before §4 while
+  another proposal edits old §4 and a third passage cites it. Toggle the insertion and verify the
+  edited provision, displayed number, reference warning and printed wording both ways. Repeat for
+  deletion. Use a fixture when the first agenda contains no structural change.
+- Member ranking and authorized in-app ballots stay in §17’s v1.1 scope. The chair can order items
+  and record an external ballot under the existing rules. Transport selection for live revision
+  updates belongs to #49; keep existing D1, access, rendering and merge-parity guarantees.
+
 The milestones below still describe the broader rollout.
 
 1. **M1, read-only.** Snapshot served from D1 (`GET /api/snapshot`); Proposals, Combined,
