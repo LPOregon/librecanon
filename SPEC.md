@@ -100,7 +100,7 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: thirteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, minority-report declarations and signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: fifteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
@@ -272,7 +272,7 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
   `proposals.current_rev`. Past revision rows are never updated in place. Each revision row stores:
   - `editor_fingerprint` (server-side only) and `editor_name` (attested from the member's sign-in,
     or `'Seed import'` on seeded proposals, §10);
-  - `reason`: `'create'`, `'edit'`, `'rebase'`, `'fold'`, or `'seed'`;
+  - `reason`: `'create'`, `'edit'`, `'file'`, `'rebase'`, `'fold'`, or `'seed'`;
   - `title`, `sections_json` (array of `{ heading, text }`), `blanks_json` (map of blank name →
     `{ label, candidates }`), `alternatives_json` (symmetric array of proposal ids), optional
     `condition_text` (one line, displayed, never evaluated), optional `origin_text` (carried-over
@@ -284,10 +284,10 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
 `config.yml` (stored in `sets.config_json`) lists the set's explanation headings in
 `template: [{ heading, role?, required? }]`; `role` is `rationale`, `proviso` or `notes`, so the
 report export can find the proviso (the effective date) whatever the instance calls it. The editor
-offers the headings in order. Under #48 a missing required heading is flagged while drafting and must
-be supplied for publication (exact heading match; amendments are exempt). This moves the existing
-`400 missing-section` draft-save gate to publication;
-a heading outside the template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
+offers the headings in order. During drafting, missing required headings are flagged while save and
+filing remain available. Reports lists missing headings on included top-level proposals. Publication
+requires an exact heading match with nonblank text. Amendments are exempt. A heading outside the
+template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
 the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 
 ### Status and committee decisions
@@ -931,7 +931,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds thirteen `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds fifteen `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -958,21 +958,24 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds thirtee
    §10), `admin` (`0 | 1`), `created_at`. A backup carries `id` like every column; a restore keeps the
    archive's ids (a positive whole number, none twice) and a person added afterwards is still given a higher one.
 6. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
-7. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER NOT NULL UNIQUE`, `cycle`, `parent_id`,
+7. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER UNIQUE`, `filed_rev INTEGER DEFAULT 1`, `cycle`, `parent_id`,
    `proposer_fingerprint`, `proposer_name`, `status_id`, `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`
    (projected as `state: "closed"` for `'cycle-closed'` and `state: "closed", folded: true` for
    `'folded'` in `Snapshot`), `lock_state` (`'draft' | 'considering' | 'decided'`), `current_rev`,
    `created_at`, `updated_at`. `(set_id, id, current_rev)` is a deferred foreign key to
    `proposal_revisions`: a proposal and its revision are inserted in one batch, and the commit fails
-   if `current_rev` names no revision.
+   if `current_rev` names no revision. Preparatory rows have a reserved storage ID and null
+   `number` and `filed_rev`. Filing assigns the usual identifiers and records the first formal revision
+   in the same row. Private references follow the alias with cascading keys.
 8. **`proposal_revisions`**: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
-   `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'rebase' | 'fold' | 'seed'`),
+   `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'file' | 'rebase' | 'fold' | 'seed'`),
    `title`, `sections_json`, `blanks_json`, `alternatives_json`, `condition_text`, `origin_text`,
    `report_number`, `changes_json` (array of
-   `{ docId, baseSha, text }` across one or more documents), `created_at`.
+   `{ docId, baseSha, text }` across zero or more documents for a preparatory item), `created_at`.
 9. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`,
    `author_fingerprint`, `author_name`, `quote` (nullable, verbatim with newlines), `body`
-   (verbatim), `created_at`.
+   (verbatim), `created_at`, `committee_only` (default 0), and a private reply UUID for internal replies.
+   The snapshot selects ordinary comments.
 10. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
    `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed'`),
    `bound_rev` (populated whenever `decided = true` or `event_kind = 'consider'`),
@@ -996,12 +999,20 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds thirtee
     characters), `created_at`. The snapshot lists `{ name, note? }` per signature in the order made (names are not unique), never the
     fingerprint. A backup carries the table (`minoritySigners`) and a restore checks each row's report, fingerprint, name and note.
 
-`comments` and `status_events` are indexed by `(set_id, proposal_id)`.
+14. **`passage_ideas`** holds the stable private UUID, its proposal key, the original adopted
+    `(doc_id, base_sha, start_line, end_line)`, question and attested resolution. Earlier adopted
+    hashes remain in `base_texts`, so the original passage stays readable after import.
+15. **`passage_suggestions`** holds the submission UUID, target key and revision, exact source
+    range and hash, source excerpt, replacement and attested author. A review binds the acting name,
+    date and applied revision, if any. A pending amendment offer links to the new amendment.
+
+Comments, status events and suggestions are indexed by `(set_id, proposal_id)`.
 
 ### Immediate read-after-write consistency & portable backups
 
 Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,rebase,fold,withdraw,minority-report}`,
-`/api/comment`, `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
+`/api/comment`, `/api/passage-ideas`, `/api/wording-suggestions` and their action routes,
+`/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
 atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_version`, and returns
 the updated state immediately. There is no background snapshot Action, no rebuild delay, no receipt
 or read-back overlay reconciliation, and no GitHub API rate-limit budget to track.
@@ -1033,9 +1044,10 @@ retries the read only. Each screen owns its draft, focus and feedback.
   `same-origin` or `none`, is refused; the per-person limit applies) returns a complete,
   self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", v, exportedAt,
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
-  minorityReports, minoritySigners, comments, statusEvents, editions }`, with `Cache-Control: private, no-store` and
+  minorityReports, minoritySigners, comments, statusEvents, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
   `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
-  one `db.batch`, so the file is one moment of the instance. `instanceSettings` is the one row, the other
+  one `db.batch`, so the file is one moment of the instance. Format version 2 includes the
+  private passage record and the first filed revision. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
   `POST /api/admin/restore` takes the archive itself as its JSON body (at most 10 MB; the Worker holds the
@@ -1438,7 +1450,32 @@ different words, so a member reconciles them in the wording field.
 
 ### Comments
 
-#48 extends proposal comments with passage questions and revision-bound wording suggestions (§1).
+**Passage questions.** In Text, select adopted wording or use the section action to open **Ask a
+question**. The dialog names the ruleset membership that can read it. Save a title, question and
+zero-based, end-exclusive range pinned to the adopted SHA. The title and stable private link are
+discoverable on another signed-in device. The author or chair can resolve the thread. **Show
+resolved** on Text finds it again with its replies and attribution. A changed adopted base keeps
+the original excerpt and asks the author to select a current passage.
+
+**Develop and file.** The passage editor saves wording and explanation as revisions of the idea.
+**File proposal** confirms the saved revision and the audience for the filed portion. The Worker
+checks both, then assigns the working letter and formal number atomically. The private link,
+attributed replies and suggestions remain available to the committee. Only filed revisions can
+reach the ordinary snapshot and the formal proposal workflow.
+
+**Suggestions.** Comment-capable members can save exact replacement wording against a source
+revision and line range. The author can accept or dismiss while drafting. Acceptance appends a
+revision and records the suggestion disposition together. Concurrent suggestions retain their
+individual source wording. For a stale suggestion, select the current passage and review the
+replacement against it before applying. Pending suggestions can open an amendment preview and
+retain their provenance when offered. The committee's separate pending-wording action is #45.
+
+The committee-only read uses `GET /api/passage-ideas` with a set and a document, idea ID or formal
+number. The Worker requires a current role in the specified set in every visibility mode, serves
+`private, no-store`, and excludes fingerprints and preparatory aliases. Active private views
+check for shared updates with the passage watcher. A private write recovery checks that record
+before another submission. Export and restore carry the internal threads and suggestion history
+in the full admin archive.
 
 - **Comment** (`POST /api/comment`) appends a comment row: `> quoted selection`
   (when there is one) + the comment, both stored verbatim with newlines intact, carrying the
@@ -2678,7 +2715,10 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   other publication input: each package proposal's body sections and its status record at publish
   time (status, date, recorder, tally, roll call, ballot). Rendering reads these frozen copies,
   never live proposals, so later edits cannot change a published edition. Refuses while any
-  package proposal is behind (§5, committed text only).
+  package proposal is behind (§5, committed text only) or an included top-level recommendation
+  lacks a required report heading. Run `publicationFieldProblems` against the same proposal revisions
+  and configuration that the Worker freezes. Include the affected proposal IDs and headings in the
+  refusal. Composite omission leaves the Report and Notice checks in force.
 - **Frozen record.** `editions.snapshot_json` is `{ v, notes?, package, composite, documents, proposals }`
   (`EditionDoc` in `core/snapshot.ts`): `package` the proposal ids in report order; `composite`
   `{ included: true, choices? }` or `{ included: false, reason }`; `documents` each `{ id, sha }` (the
@@ -2854,7 +2894,7 @@ from the current `schema.sql`.
 |---|---|
 | Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the verified email. Login redirects to the fixed site root (§10). |
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. D1 changes for a write commit atomically. Access-policy updates are separate external operations (§10); a stale `expectedRev` aborts with `409` and keeps the member's draft. |
-| D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. |
+| D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |

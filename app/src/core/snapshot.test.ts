@@ -24,7 +24,7 @@ describe("format compatibility", () => {
     }
   });
   it("requires the deployed engine and both formats to match before writes", () => {
-    const manifest = { engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } };
+    const manifest = { engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 2, edition: 1 } };
     expect(checkVersion(manifest)).toBe(true);
     for (const changed of [
       { ...manifest, engine: "other" },
@@ -40,7 +40,7 @@ describe("format compatibility", () => {
     const version = JSON.parse(readFileSync("public/data/version.json", "utf8"));
     expect(snap.v).toBe(2);
     expect(snap.sets.map((set: { id: string }) => set.id)).toEqual(["lpo", "lp-national"]);
-    expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 1, edition: 1 } });
+    expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 2, edition: 1 } });
   });
 });
 

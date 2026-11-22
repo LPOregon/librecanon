@@ -16,6 +16,8 @@ import { propose, edit } from "./propose";
 import { withdraw } from "./lifecycle";
 import { fold } from "./fold";
 import { rebase } from "./rebase";
+import { captureIdea, editIdea, fileIdea, replyToIdea, resolveIdea } from "./passageIdeas";
+import { reviewSuggestion, suggestWording } from "./wordingSuggestions";
 import { status } from "./status";
 
 export type { WriteDeps };
@@ -78,8 +80,15 @@ async function comment({ db, member, body, now }: Ctx): Promise<Response> {
 
 const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
 const ROUTES: Route[] = [
+  { path: /^\/api\/passage-ideas$/, keys: ["set", "ideaId", "anchor", "title", "question"], maxBytes: 130_000, run: captureIdea },
+  { path: /^\/api\/passage-ideas\/([^/]+)\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: editIdea },
+  { path: /^\/api\/passage-ideas\/([^/]+)\/file$/, keys: ["set", "expectedRev", "expectedVisibility"], maxBytes: 10_000, run: fileIdea },
+  { path: /^\/api\/passage-ideas\/([^/]+)\/reply$/, keys: ["set", "replyId", "body"], maxBytes: 130_000, run: replyToIdea },
+  { path: /^\/api\/passage-ideas\/([^/]+)\/resolve$/, keys: ["set", "resolved"], maxBytes: 10_000, run: resolveIdea },
+  { path: /^\/api\/wording-suggestions$/, keys: ["set", "target", "suggestionId", "sourceRev", "range", "replacement"], maxBytes: 130_000, run: suggestWording },
+  { path: /^\/api\/wording-suggestions\/([^/]+)\/review$/, keys: ["set", "expectedRev", "action", "reviewedRange"], maxBytes: 10_000, run: reviewSuggestion },
   { path: /^\/api\/comment$/, keys: ["set", "number", "quote", "body"], maxBytes: 100_000, run: comment },
-  { path: /^\/api\/propose$/, keys: [...DRAFT, "parent"], maxBytes: 1_300_000, run: propose },
+  { path: /^\/api\/propose$/, keys: [...DRAFT, "parent", "suggestionOffer"], maxBytes: 1_300_000, run: propose },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev", "scope", "expectedId"], maxBytes: 10_000, run: rebase },
@@ -97,7 +106,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
   // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
-  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "minorityReports", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
+  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */

@@ -3,7 +3,7 @@
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
 import { checkVersion, loadVersion } from "./snapshot";
-import { refreshSnapshot, writeRecovery } from "./state";
+import { checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
 
 export class WriteUncertain extends Error {
   constructor() {
@@ -97,7 +97,14 @@ const WORDS: Record<string, string> = {
   "stale-base": "The text this was written on has changed. Your text is kept: reload and check it.",
   "parent-behind": "Its parent is behind the adopted text. Its author, the chair or an instance admin can update it first.",
   "confirm-required": "Opening the instance needs your explicit confirmation.",
-  "missing-section": "A required section is empty.",
+  "needs-wording": "Save wording that changes the adopted text before filing.",
+  "already-filed": "This idea has already been filed.",
+  "stale-suggestion": "The target wording changed. Review the suggestion against the current wording.",
+  "suggestion-wording-changed": "The amendment differs from the reviewed suggestion. Reopen the suggestion or start a separate amendment.",
+  "suggestion-reviewed": "This suggestion has already been reviewed.",
+  "text-unchanged": "The proposed wording is unchanged.",
+  "visibility-changed": "Who can read filed proposals changed. Review the audience before filing.",
+
   "third-degree": "A secondary amendment cannot itself be amended (RONR 12:12). Amend the first amendment or the proposal instead.",
   "parent-not-pending": "The amendment it amends is not under consideration yet.",
   "sibling-considering": "Another amendment to the same wording is already under consideration.",
@@ -163,7 +170,7 @@ type SaveOutcome =
  * Errors from `request` other than `WriteUncertain` (a screen's own preparation) propagate to the caller.
  * `writeRecovery` is `pending` for the whole span, app-wide, so no screen can start a second write while one is in flight.
  */
-export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (data: Record<string, unknown>) => void): Promise<SaveOutcome> {
+export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (data: Record<string, unknown>) => void, readPrivate?: () => Promise<unknown>): Promise<SaveOutcome> {
   // One write at a time, app-wide: a recovery or a write in flight forbids another (the screens disable their controls too).
   if (writeRecovery.get() !== null) return { kind: "preflight-failed", message: "Wait for the last change to finish, or check the record, before trying again." };
   writeRecovery.set("pending");
@@ -178,6 +185,7 @@ export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (
     out = await request();
   } catch (e) {
     if (e instanceof WriteUncertain) {
+      setPrivateRecovery(readPrivate);
       writeRecovery.set("uncertain");
       return { kind: "uncertain" };
     }
@@ -193,12 +201,15 @@ export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (
   } catch {
     /* the write is confirmed whatever the screen's callback does */
   }
+  setPrivateRecovery(readPrivate);
   try {
-    await refreshSnapshot();
+    if (readPrivate) await checkWriteRecord();
+    else await refreshSnapshot();
   } catch {
     writeRecovery.set("refresh");
     return { kind: "saved-refresh-failed", data: out.data };
   }
+  setPrivateRecovery();
   writeRecovery.set(null);
   return { kind: "saved", data: out.data };
 }

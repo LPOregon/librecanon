@@ -109,7 +109,7 @@ describe("a private instance", () => {
     const res = (await handleRead(get("/api/version", ME), deps()))!;
     expect(res.status).toBe(200);
     expectPrivate(res);
-    expect(await body(res)).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 1, edition: 1 } });
+    expect(await body(res)).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 2, edition: 1 } });
   });
 
   it("refuses the version to someone who may not read the snapshot", async () => {

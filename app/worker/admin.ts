@@ -63,7 +63,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
     // The texts are read only for a config-only import (no files uploaded), the one path that keeps them.
     db.prepare(Object.keys(files).length === 0 ? "SELECT id, sha, text, source, adopted FROM documents WHERE set_id = ?" : "SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
-    db.prepare("SELECT number, id, parent_id, status_id, lock_state FROM proposals WHERE set_id = ?").bind(set),
+    db.prepare("SELECT number, id, parent_id, status_id, lock_state FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
     db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
@@ -121,7 +121,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     guard(db, heldConfig === undefined ? "NOT EXISTS (SELECT 1 FROM sets WHERE id = ?)" : "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, ...(heldConfig === undefined ? [] : [heldConfig])),
     // A config-only import writes back the texts it read: each must still be that text (an import that changed only a text leaves the config as it was).
     ...(configOnly ? docs.map((d) => guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, d.id, texts.get(d.id)!.sha)) : []),
-    guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ?) = ? AND (SELECT COUNT(*) FROM proposals WHERE set_id = ?) = ?", set, eventRows.reduce((m, e) => Math.max(m, Number(e["id"])), 0), set, proposalRows.length),
+    guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ?) = ? AND (SELECT COUNT(*) FROM proposals WHERE set_id = ? AND number IS NOT NULL) = ?", set, eventRows.reduce((m, e) => Math.max(m, Number(e["id"])), 0), set, proposalRows.length),
     db
       .prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM sets), ?, ?) ON CONFLICT (id) DO UPDATE SET config_json = excluded.config_json, updated_at = excluded.updated_at")
       .bind(set, JSON.stringify(config), now),
@@ -162,7 +162,7 @@ export async function seed(ctx: Ctx): Promise<Response> {
   const [setRow, docs, ids] = (await db.batch([
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
     db.prepare("SELECT id, text, sha FROM documents WHERE set_id = ?").bind(set),
-    db.prepare("SELECT id FROM proposals WHERE set_id = ?").bind(set),
+    db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
   ])) as Array<{ results: Array<Record<string, string>> }>;
   const configJson = setRow?.results[0]?.["config_json"];
   if (configJson === undefined) return refuse(404, "not-found"); // import the set first
@@ -191,7 +191,7 @@ export async function seed(ctx: Ctx): Promise<Response> {
     // Declarations after every proposal, so a report may answer one listed after it. An import has no declarer (SPEC §5).
     ...plan.filter((p) => p.minority !== null).map((p) => db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES (?, ?, ?, NULL, NULL, ?)").bind(set, p.id, p.minority, now)),
     bump(db, now),
-    db.prepare("SELECT id, number FROM proposals WHERE set_id = ? ORDER BY number").bind(set),
+    db.prepare("SELECT id, number FROM proposals WHERE set_id = ? AND number IS NOT NULL ORDER BY number").bind(set),
     readVersion(db),
   ]);
   if (done.conflict) return lost(db, member.fingerprint);

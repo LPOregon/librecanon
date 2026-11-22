@@ -1,12 +1,14 @@
 // Route helpers: hash <-> Route mapping.
 // Framework-neutral (step 1 of the Svelte migration): screens import this,
 // never React.
+import { IDEA_ID } from "./passageIdeas";
 import type { Selection } from "./select";
 
 export type Route =
   | { kind: "picker" }
   | { kind: "set"; set: string; sel?: Selection }
   | { kind: "combine"; set: string; sel: Selection }
+  | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string }
   | { kind: "text"; set: string; doc?: string }
   | { kind: "admin"; set: string }
@@ -64,6 +66,7 @@ export function parseHash(hash: string): Route {
   const page = path[1];
   const arg = path[2];
   if (page === "combine") return { kind: "combine", set, sel: parseQuery(query) };
+  if (page === "idea" && arg !== undefined && IDEA_ID.test(arg) && path.length === 3) return { kind: "idea", set, ideaId: arg };
   if (page === "p" && arg !== undefined) return { kind: "proposal", set, id: arg };
   if (page === "text") return arg === undefined ? { kind: "text", set } : { kind: "text", set, doc: arg };
   if (page === "admin") return { kind: "admin", set };
@@ -78,6 +81,7 @@ export function hashFor(route: Route): string {
     const parts = sel && sel.ids.length > 0 ? [`sel=${sel.ids.join(",")}`, ...extraParts(sel)] : [];
     return parts.length > 0 ? `#/${route.set}?${parts.join("&")}` : `#/${route.set}`;
   }
+  if (route.kind === "idea") return `#/${route.set}/idea/${route.ideaId}`;
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
   if (route.kind === "text") return route.doc === undefined ? `#/${route.set}/text` : `#/${route.set}/text/${route.doc}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;

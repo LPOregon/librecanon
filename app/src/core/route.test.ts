@@ -49,3 +49,10 @@ it("`#/<set>/reports` is the Reports screen and round-trips", () => {
   expect(parseHash("#/lpo/reports")).toEqual({ kind: "reports", set: "lpo" });
   expect(hashFor({ kind: "reports", set: "lpo" })).toBe("#/lpo/reports");
 });
+
+it("round-trips the stable committee idea link", () => {
+  const ideaId = "82468298-f890-4fd7-9b51-52c97dab8aba";
+  const hash = `#/lpo/idea/${ideaId}`;
+  expect(parseHash(hash)).toEqual({ kind: "idea", set: "lpo", ideaId });
+  expect(hashFor(parseHash(hash))).toBe(hash);
+});

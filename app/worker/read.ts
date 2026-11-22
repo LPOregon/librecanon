@@ -3,10 +3,12 @@
 // no database error text, email address or fingerprint ever reaches the caller.
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type VersionInfo, type Visibility } from "../src/core/snapshot";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
+import { readPassageIdeas } from "./passageIdeas";
 import { assembleSnapshot } from "./snapshot";
-import { SET_ID, memberOf, type Member } from "./writeKit";
+import { PROPOSAL_ID } from "./propose";
+import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
 
 /** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
 export type EdgeCache = { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> };
@@ -94,10 +96,17 @@ const matches = (header: string | null, etag: string): boolean => (header ?? "")
 /** A built body, with the visibility and `data_version` it was actually built from (not the ones read a moment earlier). */
 type Built = { body: string; revision: number; visibility: Visibility } | Response;
 
+const FROZEN_PROPOSAL_FIELDS = new Set<string>([
+  "id", "title", "number", "author", "cycle", "status", "statusHistory", "considerationHistory",
+  "reportNumber", "origin", "minorityReport", "condition", "revision", "blanks", "body", "edits",
+] satisfies (keyof FrozenProposal)[]);
+
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (typeof f !== "object" || f === null || typeof f["v"] !== "number" || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
+  if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
+      || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field)))) throw new Error("edition has unsupported proposal fields");
   return {
     v: f["v"],
     set,
@@ -236,6 +245,7 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
 async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
   const path = new URL(request.url).pathname;
   // Only the read of /api/members is here; its POST is the write route's.
+  if (path === "/api/passage-ideas" && (request.method === "GET" || request.method === "HEAD")) return readPassageIdeas(request, deps);
   if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;
   if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {
     if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });

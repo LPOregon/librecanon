@@ -12,7 +12,7 @@ export const ENGINE_VERSION = typeof __ENGINE_VERSION__ === "undefined" ? "0.0.0
 /** The `v` of each written format (SPEC §15, Format versions); `GET /api/version` reports them. */
 export const SNAPSHOT_FORMAT_V = 2;
 export const CONFIG_FORMAT_V = 2;
-export const BACKUP_FORMAT_V = 1;
+export const BACKUP_FORMAT_V = 2;
 export const EDITION_FORMAT_V = 1;
 export type VersionInfo = { engine: string; formats: { snapshot: number; config: number; backup: number; edition: number } };
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   // For screens with no write of their own that can still open the Editor: if a save left a recovery behind (and the sheet was
   // closed), say so and offer the read. Only a read, never a write; the screens that write carry their own copy beside their controls.
-  import { refreshSnapshot, writeRecovery } from "./core/state";
+  import { checkWriteRecord, writeRecovery } from "./core/state";
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -9,7 +9,7 @@
     busy = true;
     error = null;
     try {
-      await refreshSnapshot();
+      await checkWriteRecord();
       if ($writeRecovery !== null) error = "The record could not be read yet. Try again.";
     } catch {
       error = "Couldn't read the record. Try again.";

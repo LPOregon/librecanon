@@ -515,3 +515,127 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   await a.context.close();
   await b.context.close();
 });
+
+test("carries one passage idea from question to filing", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const AUTHOR = "idea-author@e2e.example";
+  const PEER = "idea-peer@e2e.example";
+  const config = read("texts/lp-national/config.yml");
+  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Idea Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Idea Peer', 0, '2026-11-22T00:00:00Z')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', 'lp-national', 'member'), ('${fingerprint(PEER)}', 'lp-national', 'member')`);
+  const author = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  const peer = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 360, height: 800 } });
+  try {
+    await as(author, AUTHOR);
+    await as(peer, PEER);
+    await author.goto("/#/lp-national/text/bylaws");
+    await expect(author.getByRole("button", { name: /signed in as idea author/i })).toBeVisible();
+    await selectSentence(author, files["bylaws-2024-excerpt.md"].split("\n")[6]!);
+    await author.getByRole("button", { name: "Ask a question", exact: true }).click();
+    const capture = author.getByRole("dialog", { name: "Ask a question" });
+    await expect(capture.getByText(/Visible to members of/)).toBeVisible();
+    await capture.getByLabel("Title").fill("Notice timing");
+    await capture.getByLabel("Question").fill("Should this rule change?");
+    await capture.getByRole("button", { name: "Save question" }).click();
+    await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
+    const ideaUrl = author.url();
+    await peer.goto(ideaUrl);
+    await expect(peer.getByText("Should this rule change?")).toBeVisible();
+    await peer.getByLabel("Reply").fill("Peer reply stays internal.");
+    await peer.getByRole("button", { name: "Post reply" }).click();
+    await expect(peer.getByText("Peer reply stays internal.")).toBeVisible();
+    await author.reload();
+    await author.getByRole("button", { name: "Resolve thread" }).click();
+    await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
+    await author.goto("/#/lp-national/text/bylaws");
+    await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(0);
+    await author.getByRole("button", { name: "Show resolved" }).click();
+    await author.getByRole("link", { name: "Notice timing" }).click();
+    await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
+    await author.getByRole("button", { name: "Develop wording" }).click();
+    const editor = author.getByRole("dialog", { name: "Develop wording" });
+    await expect(editor.getByRole("group", { name: "Proposed changes to this passage" })).not.toContainText(ideaUrl.split("/").at(-1)!);
+    await editor.getByLabel(/^Your wording/).first().fill("Give notice at least 45 days before the meeting.");
+    const editPath = "**/api/passage-ideas/*/edit";
+    await author.route(editPath, async (route) => {
+      const response = await route.fetch();
+      expect(response.status(), await response.text()).toBe(201);
+      await route.abort();
+    });
+    await editor.getByRole("button", { name: "Save wording" }).click();
+    await editor.getByRole("button", { name: "Check the record" }).click();
+    await expect(editor).toBeHidden();
+    await author.unroute(editPath);
+    await author.getByRole("button", { name: "Develop wording" }).click();
+    await expect(editor.getByRole("group", { name: "Proposed changes to this passage" })).not.toContainText(ideaUrl.split("/").at(-1)!);
+    await editor.getByRole("button", { name: "Close" }).click();
+    await peer.reload();
+    for (const replacement of ["Give notice 50 days before the meeting.", "Give notice 60 days before the meeting."]) {
+      await peer.getByRole("button", { name: "Suggest wording" }).click();
+      await peer.getByLabel("Replacement wording").fill(replacement);
+      await peer.getByRole("button", { name: "Save suggestion" }).click();
+      await expect(peer.getByLabel("Replacement wording")).toBeHidden();
+    }
+    expect(await peer.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await author.reload();
+    await author.getByRole("button", { name: "Accept suggestion" }).first().click();
+    await expect(author.getByText("Accepted by Idea Author in revision 3", { exact: false })).toBeVisible();
+    const review = author.getByRole("button", { name: "Review against current wording" });
+    await expect(review).toHaveCount(1);
+    await review.click();
+    const comparison = author.getByRole("dialog", { name: "Review against current wording" });
+    await expect(comparison.getByText("Original suggestion · revision 2")).toBeVisible();
+    const span = await comparison.getByRole("option", { name: /Give notice 50 days/ }).getAttribute("value");
+    await comparison.getByLabel("Passage").selectOption(span!);
+    await expect(comparison.getByText("On revision 3")).toBeVisible();
+    await comparison.getByRole("button", { name: "Close" }).click();
+    await author.getByRole("button", { name: "File proposal", exact: true }).click();
+    const filing = author.getByRole("dialog", { name: "File proposal" });
+    let filings = 0;
+    await author.route("**/api/passage-ideas/*/file", async (route) => {
+      filings++;
+      const response = await route.fetch();
+      expect(response.status(), await response.text()).toBe(201);
+      await route.abort();
+    });
+    await filing.getByRole("button", { name: "File proposal" }).click();
+    await filing.getByRole("button", { name: "Check the record" }).click();
+    await expect(author.getByRole("link", { name: /Open proposal/ })).toBeVisible();
+    expect(filings).toBe(1);
+    await expect(author.getByText("Peer reply stays internal.")).toBeVisible();
+    expect(author.url()).toBe(ideaUrl);
+
+    const exported = await request.get("/api/admin/export", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
+    expect(exported.status()).toBe(200);
+    const restored = await post(request, ADMIN_EMAIL, "/api/admin/restore", await exported.json());
+    expect(restored.status(), await restored.text()).toBe(201);
+    await peer.reload();
+    await expect(peer.getByText("Peer reply stays internal.")).toBeVisible();
+    await expect(peer.getByRole("link", { name: /Open proposal/ })).toBeVisible();
+
+    for (const visibility of ["public", "redacted"]) {
+      const setting = await post(request, ADMIN_EMAIL, "/api/admin/settings", { visibility, confirmOpen: true });
+      expect(setting.status()).toBe(201);
+      const shared = await request.get("/api/snapshot");
+      expect(shared.status()).toBe(200);
+      const body = await shared.text();
+      expect(body).toContain("Notice timing");
+      expect(body).not.toContain("Peer reply stays internal.");
+      expect(body).not.toContain("Should this rule change?");
+      expect(body.includes("Idea Author")).toBe(visibility === "public");
+      const denied = await request.get(`/api/passage-ideas?set=lp-national&idea=${ideaUrl.split("/").at(-1)}`);
+      expect(denied.status()).toBe(401);
+    }
+
+    sql(`DELETE FROM member_roles WHERE set_id = 'lp-national' AND fingerprint = '${fingerprint(PEER)}'`);
+    await peer.bringToFront();
+    await peer.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(peer.getByRole("heading", { name: "Passage idea unavailable" })).toBeVisible();
+    await expect(peer.getByText("Peer reply stays internal.")).toHaveCount(0);
+  } finally {
+    await author.close();
+    await peer.close();
+  }
+});

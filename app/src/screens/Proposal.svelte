@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { loadPassages } from "../core/passageClient";
+  import { watchPassage } from "../core/passageUpdates";
+  import type { PassageRange, PassageRecord, WordingSuggestion } from "../core/passageIdeas";
+  import PassageSuggestions from "./PassageSuggestions.svelte";
   import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
@@ -14,7 +18,7 @@
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
-  import { ensureWorkerSession, mayPropose, session } from "../core/session";
+  import { ensureWorkerSession, mayComment, mayPropose, session } from "../core/session";
   import { fmtDate, fmtDateTime, fmtRelative } from "../core/format";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import { editsOf } from "../core/merge/difflib";
@@ -38,7 +42,7 @@
   let wordingView = $state<"proposed" | "redline">("proposed");
   let comparison = $state<"parent" | "current">("parent");
   // The editor opens on the proposal's changed passages (every document it changes); a proposal with no text yet opens the chooser first.
-  let edit = $state<{ mode: "amend" | "edit"; passages: Seed[]; parent?: SnapProposal } | null>(null);
+  let edit = $state<(EditOpen & { mode: "amend" | "edit"; parent?: SnapProposal }) | null>(null);
   let choosing = $state<"amend" | "edit" | null>(null);
   // A new proposal started from wording selected here, on text this proposal does not change.
   let fresh = $state<EditOpen | null>(null);
@@ -495,6 +499,51 @@
     }
   }
 
+
+  let privateDiscussion = $state.raw<PassageRecord | null>(null);
+  let readDiscussion = $state<() => Promise<unknown>>(async () => {});
+  $effect(() => {
+    const who = $session, setId = set.id, number = p?.number;
+    privateDiscussion = null;
+    if (number === undefined || !mayComment(who, setId)) return;
+    let mounted = true;
+    let issued = 0;
+    let version = -1;
+    const read = async (alive = () => mounted) => {
+      const seq = ++issued;
+      const next = await loadPassages(setId, { number });
+      if (!mounted || !alive() || seq !== issued || session.get() !== who) return;
+      if (!next) { privateDiscussion = null; return; }
+      if (next.dataVersion < version) return;
+      version = next.dataVersion;
+      privateDiscussion = next;
+    };
+    readDiscussion = read;
+    void read().catch(() => {});
+    const stop = watchPassage(read);
+    return () => { mounted = false; stop(); };
+  });
+
+  function suggestionText(proposal: SnapProposal, docId: string): string {
+    if (!privateDiscussion?.pendingDraft) return effectiveText(set, proposal, docId);
+    const saved = privateDiscussion.pendingDraft.changes.find((change) => change.docId === docId);
+    const parent = ownParent(set, proposal);
+    return saved?.text ?? (parent ? effectiveText(set, parent, docId) : set.documents.find((doc) => doc.id === docId)?.base.text ?? "");
+  }
+
+  function offerWording(suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) {
+    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision) return;
+    const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
+    const parent: SnapProposal = {
+      ...p, behind: undefined, blanks: privateDiscussion.pendingDraft?.blanks ?? p.blanks,
+      edits: Object.fromEntries(set.documents.map((doc) => [doc.id, editsOf(splitlines(doc.base.text), splitlines(suggestionText(p!, doc.id)))])),
+    };
+    edit = {
+      mode: "amend", parent, passages: [{ docId: range.docId, start: range.start, end: range.end, baseSha }],
+      suggestionOffer: { suggestionId: suggestion.suggestionId, expectedRev, range, replacement: suggestion.replacement, suggestedBy: suggestion.author },
+    };
+  }
+
 </script>
 
 {#if !p}
@@ -565,7 +614,7 @@
             />
           </section>
         {/each}
-        {#each proposal.body as s (s.heading)}
+        {#each proposal.body as s}
           <section class="argument">
             <h2>{s.heading}</h2>
             <Markdown text={s.text} />
@@ -615,6 +664,14 @@
               {/each}
             </ul>
           </section>
+        {/if}
+        {#if privateDiscussion?.idea}
+          <p class="note no-print"><a href={hashFor({ kind: "idea", set: set.id, ideaId: privateDiscussion.idea.ideaId })}>Committee passage discussion</a></p>
+        {/if}
+        {#if privateDiscussion && privateDiscussion.currentRevision === proposal.revision}
+          <PassageSuggestions {set} target={{ number: proposal.number }} record={privateDiscussion} read={readDiscussion}
+            textOf={(docId) => suggestionText(proposal, docId)}
+            onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined} />
         {/if}
         <section>
           <h2>Discussion</h2>

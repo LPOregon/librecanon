@@ -148,7 +148,7 @@ describe("POST /api/propose", () => {
     ["a bad sha", { changes: [{ doc: "bylaws", baseSha: "xyz", text: "# T\n" }] }], ["a carriage return", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "# T\r\nOne.\r\n" }] }],
     ["a leading blank line", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "\n# T\n" }] }], ["two blank lines in a row", { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: "# T\n\n\nOne.\n" }] }],
     ["no title", { title: "" }], ["a multi-line title", { title: "a\nb" }], ["a too-long title", { title: "x".repeat(121) }],
-    ["no sections", { sections: [] }], ["a section with a # heading", { sections: [{ heading: "# Hack", text: "x" }] }], ["an extra section key", { sections: [{ heading: "H", text: "x", extra: 1 }] }],
+    ["a section with a # heading", { sections: [{ heading: "# Hack", text: "x" }] }], ["an extra section key", { sections: [{ heading: "H", text: "x", extra: 1 }] }],
     ["a bad blank name", { blanks: { "1bad": { label: "x", candidates: ["a"] } } }], ["a blank with no candidates", { blanks: { Fee: { label: "x", candidates: [] } } }],
     ["a bad set name", { set: "LPO" }], ["an unknown field", { proposer: "Someone Else" }], ["a non-number parent", { parent: "1" }], ["alternatives that are not ids", { alternatives: [5] }],
     ...["\u2028", "\u2029", "\v", "\f", "\u0085", "\u001c"].map((ch): [string, Record<string, unknown>] => [`a line-break character U+${ch.charCodeAt(0).toString(16).padStart(4, "0")} in the text`, { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: `# T\n\nOne${ch}two.\n` }] }]),
@@ -386,11 +386,11 @@ describe("the set template's required sections", () => {
     await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json(?))").bind(JSON.stringify(TEMPLATE)).run();
   };
 
-  it("refuses a new proposal that lacks a required heading, and writes nothing", async () => {
+  it("saves a proposal while required headings are missing", async () => {
     await withTemplate();
-    expect(await json(await propose({ sections: sections("Justification") }))).toEqual({ error: "missing-section" });
-    expect(await json(await propose({ sections: sections("Problems", "Effective date") }))).toEqual({ error: "missing-section" });
-    expect(await count("proposals")).toBe(0);
+    expect((await propose({ sections: sections("Justification") })).status).toBe(201);
+    expect((await propose({ sections: [] })).status).toBe(201);
+    expect(await count("proposals")).toBe(2);
   });
 
   it("accepts every required heading, in any order, with optional ones left out and unlisted ones kept as written", async () => {
@@ -400,9 +400,9 @@ describe("the set template's required sections", () => {
     expect(JSON.parse((await one<{ s: string }>("SELECT sections_json AS s FROM proposal_revisions")).s).map((x: { heading: string }) => x.heading)).toEqual(["Effective date", "Why this matters", "Justification"]);
   });
 
-  it("matches a heading exactly: another capitalisation is a different heading", async () => {
+  it("preserves a differently capitalized heading during drafting", async () => {
     await withTemplate();
-    expect(await json(await propose({ sections: sections("justification", "Effective date") }))).toEqual({ error: "missing-section" });
+    expect((await propose({ sections: sections("justification", "Effective date") })).status).toBe(201);
   });
 
   it("asks nothing of an amendment, new or edited: the template is for proposals", async () => {
@@ -414,12 +414,11 @@ describe("the set template's required sections", () => {
     expect((await edit(2, { sections: sections("Still because"), changes }, LEE)).status).toBe(201);
   });
 
-  it("is enforced on an edit too: an edit cannot drop a required heading", async () => {
+  it("allows an edit to leave a required heading empty", async () => {
     await withTemplate();
     await propose({ sections: sections("Justification", "Effective date") });
-    expect(await json(await edit(1, { sections: sections("Justification") }))).toEqual({ error: "missing-section" });
-    expect(await count("proposal_revisions")).toBe(1);
-    expect((await edit(1, { sections: sections("Effective date", "Justification", "Problems") })).status).toBe(201);
+    expect((await edit(1, { sections: [] })).status).toBe(201);
+    expect(await count("proposal_revisions")).toBe(2);
   });
 
   it("asks nothing of a set whose template lists none, and tolerates a set with no template at all", async () => {

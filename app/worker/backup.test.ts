@@ -115,7 +115,7 @@ describe("the archive's columns", () => {
 });
 
 describe("export", () => {
-  it("is a download: the whole instance in twelve tables, uncacheable, named by date", async () => {
+  it("is a download: the whole instance, uncacheable, named by date", async () => {
     await build();
     const res = await get();
     expect(res.status).toBe(200);
@@ -123,7 +123,7 @@ describe("export", () => {
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
     const a = JSON.parse(await res.text()) as Archive;
-    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
+    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
     expect(a["format"]).toBe("librecanon-backup-v1");
     expect(a["exportedAt"]).toBe(NOW);
     expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
@@ -292,7 +292,7 @@ describe("restore", () => {
 
     it("must name its format and version", async () => {
       await refused(tampered(a, (c) => void (c["format"] = "librecanon-backup-v2")), /format/);
-      await refused(tampered(a, (c) => void (c["v"] = 2)), /format/);
+      await refused(tampered(a, (c) => void (c["v"] = 1)), /format/);
     });
     it("must hold every table, as a list", async () => {
       await refused(tampered(a, (c) => void delete c["comments"]), /comments/);
@@ -353,8 +353,8 @@ describe("restore", () => {
       ["a proposal whose parent comes after it", (c: Archive) => void (find(c, "proposals", { id: "A" })["parent_id"] = "A.a1"), /parent/],
       ["a proposal whose current revision is missing", (c: Archive) => void (find(c, "proposals", { id: "A" })["current_rev"] = 7), /current_rev/],
       ["a revision of no proposal", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["proposal_id"] = "Z"), /proposalRevisions.*no proposal/],
-      ["a comment on no proposal", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["proposal_id"] = "Z"), /comments.*no proposal/],
-      ["an event on no proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["proposal_id"] = "Z"), /statusEvents.*no proposal/],
+      ["a comment on no proposal", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["proposal_id"] = "Z"), /comments.*no filed proposal/],
+      ["an event on no proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["proposal_id"] = "Z"), /statusEvents.*no filed proposal/],
       ["an event bound to a revision that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["bound_rev"] = 5), /bound_rev/],
       ["an event reconsidering one that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 99), /reconsiders/],
       ["a base text of no document", (c: Archive) => void (rowsOf(c, "baseTexts")[0]!["doc_id"] = "ghost"), /baseTexts.*no document/],

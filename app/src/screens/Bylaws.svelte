@@ -1,12 +1,17 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
-  import { mayPropose, pendingResume, session } from "../core/session";
+  import { mayComment, mayPropose, pendingResume, session } from "../core/session";
   import { selectionActions } from "../popoverActions";
+  import type { Seed } from "../core/edit/selection";
+  import type { IdeaSummary } from "../core/passageIdeas";
+  import { loadPassages, savePassage } from "../core/passageClient";
+  import { watchPassage } from "../core/passageUpdates";
+  import { checkWriteRecord, navigate, writeRecovery } from "../core/state";
   import NewProposal from "./NewProposal.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
@@ -53,6 +58,82 @@
   const showDoc = (id: string) => {
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id });
   };
+
+  let ideas = $state.raw<IdeaSummary[]>([]);
+  let showResolved = $state(false);
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
+
+  $effect(() => {
+    const who = $session;
+    const setId = set.id;
+    const docId = cur.id;
+    ideas = [];
+    if (!mayComment(who, setId)) return;
+    let mounted = true;
+    let version = -1;
+    let issued = 0;
+    const read = async (alive = () => mounted) => {
+      const request = ++issued;
+      const fresh = await loadPassages(setId, { docId });
+      if (!mounted || !alive() || request !== issued || session.get() !== who) return;
+      if (!fresh) { ideas = []; clearCapture(); return; }
+      if (fresh.dataVersion < version) return;
+      version = fresh.dataVersion;
+      ideas = fresh.ideas;
+    };
+    void read().catch(() => {});
+    const stop = watchPassage(read);
+    return () => { mounted = false; stop(); };
+  });
+
+  let ask = $state<Seed | null>(null);
+  let captureOpen = $state(false);
+  let captureId = $state("");
+  let captureTitle = $state("");
+  let question = $state("");
+  let captureMessage = $state("");
+  function askAt(seed: Seed) {
+    if (!seed.baseSha || seed.start >= seed.end) return;
+    ask = seed;
+    captureId = crypto.randomUUID();
+    captureTitle = "";
+    question = "";
+    captureMessage = "";
+    captureOpen = true;
+  }
+  async function saveQuestion() {
+    if (!ask?.baseSha) return;
+    const setId = set.id;
+    const id = captureId;
+    const docId = cur.id;
+    const who = session.get();
+    captureMessage = await savePassage("/api/passage-ideas", {
+      set: setId, ideaId: id, title: captureTitle, question,
+      anchor: { docId: ask.docId, sha: ask.baseSha, start: ask.start, end: ask.end },
+    }, async () => {
+      const found = !!(await loadPassages(setId, { ideaId: id }));
+      if (found && mounted && cur.id === docId && who === session.get() && captureId === id) {
+        captureOpen = false;
+        navigate({ kind: "idea", set: setId, ideaId: id });
+      }
+    });
+  }
+  function clearCapture() {
+    captureOpen = false;
+    ask = null;
+    captureId = "";
+    question = "";
+    captureTitle = "";
+  }
+  $effect(() => {
+    const who = $session, docId = cur.id;
+    if (!mayPropose(who, set.id) || (ask && ask.docId !== docId)) clearCapture();
+  });
+  const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt));
+  const currentSha = $derived(set.documents.find((d) => d.id === cur.id)?.base.sha);
+  const atPassage = (start: number, end: number) => visibleIdeas.filter((idea) =>
+    idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end);
 
   let sheetOpen = $state(false);
   let current = $state(-1);
@@ -129,9 +210,21 @@
   </div>
 {/snippet}
 
+{#snippet ideaLinks(items: IdeaSummary[])}
+  {#if items.length > 0}
+    <ul class="no-print">
+      {#each items as idea (idea.ideaId)}
+        <li><a href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}>{idea.title}</a> <span class="meta">· {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>
+          {#if idea.earlierExcerpt}<blockquote>{idea.earlierExcerpt}</blockquote>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{/snippet}
+
 <main>
   <RecoveryBar />
-  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {} })} />
+  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
   {#if edit}
     <Editor {set} open={edit} onClose={() => { edit = null; }} />
   {/if}
@@ -152,6 +245,10 @@
         <h1>{titleOf(cur.id)}</h1>
         <p class="meta">{statusLine}</p>
         <div class="new-proposal"><NewProposal {set} docId={cur.id} /></div>
+        {#if ideas.some((idea) => idea.resolvedAt)}
+          <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>{showResolved ? "Hide resolved" : "Show resolved"}</button>
+        {/if}
+        {@render ideaLinks(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha))}
       </div>
       <article class="doc" data-doc-id={cur.id}>
         {#each blocks as b, i (i)}
@@ -159,6 +256,10 @@
             <div class="sec-head">
               {#if b.level === 2}<h2 id={`h-${b.line}`} tabindex="-1">{b.text}</h2>
               {:else}<h3 id={`h-${b.line}`} tabindex="-1">{b.text}</h3>{/if}
+              {#if mayPropose($session, set.id)}
+                <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
+              {/if}
+              {@render ideaLinks(atPassage(b.line, b.line + 1))}
               {#if touched.get(b.line)?.length}
                 <p class="note"><span class="label">Proposals</span>
                   {#each touched.get(b.line)! as id (id)}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id })} title={titles.get(id)}>#{id}</a>{/each}
@@ -167,6 +268,7 @@
             </div>
           {:else}
             <p data-para={`${b.start}-${b.start + b.lines.length}`}>{#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}</p>
+            {@render ideaLinks(atPassage(b.start, b.start + b.lines.length))}
           {/if}
         {/each}
       </article>
@@ -174,6 +276,18 @@
   </div>
   <button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
+  <Sheet bind:open={captureOpen} title="Ask a question">
+    <p class="help">Visible to members of {set.config.name}.</p>
+    <form onsubmit={(event) => { event.preventDefault(); void saveQuestion(); }}>
+      <label class="field">Title<input bind:value={captureTitle} maxlength={120} required /></label>
+      <label class="field">Question<textarea bind:value={question} maxlength={20000} required rows={4}></textarea></label>
+      {#if captureMessage}<p role="status" class="notice">{captureMessage}</p>{/if}
+      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery}>Save question</button>
+      {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
+        <button class="btn" type="button" onclick={() => void checkWriteRecord().catch(() => { captureMessage = "Couldn’t read the record. Try again."; })}>Check the record</button>
+      {/if}
+    </form>
+  </Sheet>
 </main>
 
 <style>

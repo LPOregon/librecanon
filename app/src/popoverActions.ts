@@ -17,6 +17,7 @@ export function selectionActions(o: {
   docId: string;
   comparisonParent?: SnapProposal;
   propose: (seed: Seed) => void;
+  ask?: (seed: Seed) => void;
   amend: (parent: SnapProposal, seeds: Seed[]) => void;
 }): PopoverAction[] {
   const { set, who, pick } = o;
@@ -56,7 +57,10 @@ export function selectionActions(o: {
   const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
   if (!who) return [{ label: "Sign in to propose", run: () => void ensureWorkerSession(undefined, undefined, { set: set.id, seed }) }];
   const out: PopoverAction[] = [];
-  if (mayPropose(who, set.id)) out.push({ label: "Propose a change", run: () => o.propose(seed) });
+  if (mayPropose(who, set.id)) {
+    out.push({ label: "Propose a change", run: () => o.propose(seed) });
+    if (o.ask) out.push({ label: "Ask a question", run: () => o.ask?.(seed) });
+  }
   if (mayComment(who, set.id)) for (const p of proposalsTouching(set, doc, range[0], range[1])) out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
   return out;
 }

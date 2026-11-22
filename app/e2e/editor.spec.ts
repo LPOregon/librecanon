@@ -32,24 +32,20 @@ test("amend and save", async ({ page }) => {
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "parent", "sections", "set", "title"]);
 });
 
-test("required fields are marked quietly, errors wait for Save, then link to the field", async ({ page }) => {
+test("shows required fields for publication and lets the author save without them", async ({ page }) => {
+  const writes = await mockWrites(page);
   await signIn(page, MEMBER);
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   await expect(dialog.getByLabel("Justification")).toBeVisible();
-  await expect(dialog.getByText("Before saving:")).toHaveCount(0);
+  await expect(dialog.getByText("Before publication, add Justification.")).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByLabel(/^Your wording/).first().fill("One-third of the members of the Executive Committee shall constitute a quorum.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  const link = dialog.getByText("Before saving:").getByRole("link").first();
-  await expect(link).toBeVisible();
-  await expect(dialog.getByLabel("Justification")).toBeFocused();
-  await dialog.getByLabel("Title", { exact: true }).focus();
-  await link.click();
-  await expect(page).toHaveURL(/#\/lpo\/text$/);
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("Justification")).toBeFocused();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]?.body["sections"]).toEqual([]);
 });
 
 for (const dismissal of ["Close", "Cancel", "Escape"]) {
@@ -569,4 +565,30 @@ test("Cancel after a confirmed new proposal whose refresh fails reads the record
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/#\/lpo\/p\/A$/);
   expect(sent).toHaveLength(1);
+});
+
+test("preserves repeated explanation headings and counts any nonempty required match", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await patch(page, (snapshot) => {
+    proposal(snapshot, "4.0").body = [
+      { heading: "Justification", text: "" },
+      { heading: "Justification", text: "The second occurrence supplies the reason." },
+      { heading: "Extra", text: "First detail." },
+      { heading: "Extra", text: "Second detail." },
+    ];
+  });
+  await page.goto("/#/lpo/p/4.0");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit #4.0" });
+  await expect(dialog.getByText("Before publication, add Justification.")).toHaveCount(0);
+  await expect(dialog.getByRole("textbox", { name: "Extra", exact: true })).toHaveCount(2);
+  await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Updated title");
+  await dialog.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["sections"]).toEqual([
+    { heading: "Justification", text: "The second occurrence supplies the reason." },
+    { heading: "Extra", text: "First detail." },
+    { heading: "Extra", text: "Second detail." },
+  ]);
 });

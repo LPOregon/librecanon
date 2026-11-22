@@ -22,7 +22,7 @@ export async function textAt(db: D1, set: string, doc: string, sha: string, base
   if (adopted) return adopted.text;
   // One ancestor at a time, newest revision first, and only this document's text: a long stack of large revisions is not read whole.
   for (const a of bases.chain) {
-    const texts = (await db.prepare("SELECT json_extract(j.value, '$.text') AS text FROM proposal_revisions r, json_each(r.changes_json) j WHERE r.set_id = ? AND r.proposal_id = ? AND json_extract(j.value, '$.docId') = ? ORDER BY r.rev DESC").bind(set, a.id, doc).all<{ text: string }>()).results;
+    const texts = (await db.prepare("SELECT json_extract(j.value, '$.text') AS text FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev, json_each(r.changes_json) j WHERE r.set_id = ? AND r.proposal_id = ? AND json_extract(j.value, '$.docId') = ? ORDER BY r.rev DESC").bind(set, a.id, doc).all<{ text: string }>()).results;
     for (const { text } of texts) if ((await sha256Hex(text)) === sha) return text;
   }
   return undefined;

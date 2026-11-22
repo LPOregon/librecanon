@@ -5,7 +5,7 @@ import type { Edit } from "./merge/merge";
 import { splitlines } from "./merge/merge";
 import { formalStatement } from "./notice";
 import { isAncestor, isWithdrawn } from "./select";
-import type { SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
 export function reportList(set: SetSnapshot): SnapProposal[] {
@@ -73,6 +73,21 @@ export function packageList(set: SetSnapshot): SnapProposal[] {
   const under = (t: SnapProposal) => kids.filter((k) => top(k).id === t.id);
   const placed = new Set(tops.flatMap((t) => under(t).map((k) => k.id)));
   return [...tops.flatMap((t) => [t, ...under(t)]), ...kids.filter((k) => !placed.has(k.id))];
+}
+
+/** Missing report fields in the order the committee configured them. */
+export function missingRequiredHeadings(template: SetConfig["template"], body: SnapProposal["body"]): string[] {
+  return template.filter((field) => field.required && !body.some((section) => section.heading === field.heading && section.text.trim()))
+    .map(({ heading }) => heading);
+}
+
+/** Run on the same package revisions the edition will freeze. Amendments use the parent's template. */
+export function publicationFieldProblems(set: SetSnapshot): Array<{ id: string; headings: string[] }> {
+  return packageList(set).flatMap((p) => {
+    if (p.parentId) return [];
+    const headings = missingRequiredHeadings(set.config.template, p.body);
+    return headings.length ? [{ id: p.id, headings }] : [];
+  });
 }
 
 /** The package members that are behind the current text: the Report and Notice refuse while any exist (committed text only, SPEC §8). */

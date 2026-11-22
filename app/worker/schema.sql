@@ -74,7 +74,8 @@ CREATE TABLE member_roles (
 CREATE TABLE proposals (
   set_id TEXT NOT NULL REFERENCES sets (id),
   id TEXT NOT NULL,
-  number INTEGER NOT NULL UNIQUE,
+  number INTEGER UNIQUE,
+  filed_rev INTEGER DEFAULT 1,
   cycle TEXT NOT NULL,
   parent_id TEXT,
   proposer_fingerprint TEXT,
@@ -87,6 +88,10 @@ CREATE TABLE proposals (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (set_id, id),
   CHECK (parent_id IS NULL OR parent_id <> id),
+  CHECK (
+    (number IS NULL AND filed_rev IS NULL AND id LIKE '~%' AND parent_id IS NULL AND state = 'open' AND lock_state = 'draft')
+    OR (number IS NOT NULL AND filed_rev IS NOT NULL AND filed_rev BETWEEN 1 AND current_rev AND id NOT LIKE '~%')
+  ),
   FOREIGN KEY (set_id, parent_id) REFERENCES proposals (set_id, id),
   -- Deferred: a proposal and its revision are inserted in one batch, and the check runs at commit.
   FOREIGN KEY (set_id, id, current_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) DEFERRABLE INITIALLY DEFERRED
@@ -99,7 +104,7 @@ CREATE TABLE proposal_revisions (
   rev INTEGER NOT NULL,
   editor_fingerprint TEXT,
   editor_name TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'rebase', 'fold', 'seed')),
+  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed')),
   title TEXT NOT NULL,
   sections_json TEXT NOT NULL,
   blanks_json TEXT NOT NULL,
@@ -110,7 +115,24 @@ CREATE TABLE proposal_revisions (
   changes_json TEXT NOT NULL,
   created_at TEXT NOT NULL,
   PRIMARY KEY (set_id, proposal_id, rev),
-  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id)
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id) ON UPDATE CASCADE
+) STRICT;
+
+CREATE TABLE passage_ideas (
+  idea_id TEXT PRIMARY KEY,
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  doc_id TEXT NOT NULL,
+  base_sha TEXT NOT NULL,
+  start_line INTEGER NOT NULL CHECK (start_line >= 0),
+  end_line INTEGER NOT NULL CHECK (end_line > start_line),
+  question TEXT NOT NULL,
+  resolved_by TEXT,
+  resolved_at TEXT,
+  CHECK ((resolved_by IS NULL) = (resolved_at IS NULL)),
+  UNIQUE (set_id, proposal_id),
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id) ON UPDATE CASCADE,
+  FOREIGN KEY (set_id, doc_id, base_sha) REFERENCES base_texts (set_id, doc_id, sha)
 ) STRICT;
 
 CREATE TABLE comments (
@@ -121,11 +143,43 @@ CREATE TABLE comments (
   author_name TEXT NOT NULL,
   quote TEXT,
   body TEXT NOT NULL,
+  committee_only INTEGER NOT NULL DEFAULT 0 CHECK (committee_only IN (0, 1)),
+  reply_id TEXT UNIQUE,
   created_at TEXT NOT NULL,
-  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id)
+  CHECK ((committee_only = 1) = (reply_id IS NOT NULL)),
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id) ON UPDATE CASCADE
 ) STRICT;
 
 CREATE INDEX comments_by_proposal ON comments (set_id, proposal_id);
+
+CREATE TABLE passage_suggestions (
+  suggestion_id TEXT PRIMARY KEY,
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  source_rev INTEGER NOT NULL,
+  doc_id TEXT NOT NULL,
+  source_sha TEXT NOT NULL,
+  start_line INTEGER NOT NULL CHECK (start_line >= 0),
+  end_line INTEGER NOT NULL CHECK (end_line > start_line),
+  excerpt TEXT NOT NULL,
+  replacement TEXT NOT NULL,
+  author_fingerprint TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  applied_rev INTEGER,
+  offered_id TEXT,
+  FOREIGN KEY (set_id, proposal_id, source_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE,
+  FOREIGN KEY (set_id, proposal_id, applied_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE,
+  FOREIGN KEY (set_id, doc_id) REFERENCES documents (set_id, id),
+  FOREIGN KEY (set_id, offered_id) REFERENCES proposals (set_id, id),
+  CHECK ((reviewed_by IS NULL) = (reviewed_at IS NULL)),
+  CHECK (applied_rev IS NULL OR (reviewed_by IS NOT NULL AND applied_rev > source_rev)),
+  CHECK (offered_id IS NULL OR reviewed_at IS NULL)
+) STRICT;
+
+CREATE INDEX passage_suggestions_by_proposal ON passage_suggestions (set_id, proposal_id);
 
 CREATE TABLE status_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

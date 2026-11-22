@@ -26,10 +26,10 @@ const proposal = (id = "A", number = 1, extra: Record<string, unknown> = {}) =>
   ]);
 
 describe("schema.sql", () => {
-  it("creates the thirteen tables of the spec, all STRICT", async () => {
+  it("creates the tables of the spec, all STRICT", async () => {
     const { results } = await t.db.prepare("PRAGMA table_list").all<{ name: string; strict: number }>();
     const mine = results.filter((r) => !r.name.startsWith("sqlite_") && !r.name.startsWith("_cf_")).sort((a, b) => a.name.localeCompare(b.name));
-    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_reports", "minority_signers", "proposal_revisions", "proposals", "sets", "status_events"]);
+    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_reports", "minority_signers", "passage_ideas", "passage_suggestions", "proposal_revisions", "proposals", "sets", "status_events"]);
     expect(mine.filter((r) => !r.strict)).toEqual([]);
   });
 

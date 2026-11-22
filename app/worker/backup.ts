@@ -1,18 +1,20 @@
 // GET /api/admin/export and POST /api/admin/restore (SPEC.md §7, Portable backups; §10, §20). Admin only (a route flag in write.ts).
-// The archive is the twelve tables as they are, with the columns they have, so a restore is a replacement and never a migration.
+// The archive is the tables as they are, with the columns they have, so a restore is a replacement and never a migration.
 // Restore checks the whole archive in memory first (shape, hashes, keys between tables, the status and lock each proposal's events
 // derive) and then replaces the instance in ONE db.batch: a request refused by a check changes nothing, and a lost race fails whole.
 import { deriveState, type EventKind, type StatusConfig } from "../src/core/deriveState";
 import { branding, minorityRule, organization } from "../src/core/instanceSettings";
 import { isSafeName } from "../src/core/members";
 import { validateSetConfig } from "../src/core/setConfig";
+import { IDEA_ID } from "../src/core/passageIdeas";
+import { excerptOf, parseRange } from "./passageIdeas";
 import { BACKUP_FORMAT_V } from "../src/core/snapshot";
 import { adminGuard, lost, problems } from "./admin";
 import type { D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
-import { byteLength, commit, created, guard, isObj, oneLine, readVersion, type Ctx } from "./writeKit";
+import { byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
 
 export const BACKUP_FORMAT = "librecanon-backup-v1";
 const MAX_PROBLEMS = 50;
@@ -37,15 +39,17 @@ export const TABLES: Record<string, Table> = {
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
   members: { sql: "members", pk: ["fingerprint"], order: ["id"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t" } },
   memberRoles: { sql: "member_roles", pk: ["fingerprint", "set_id"], cols: { fingerprint: "t", set_id: "t", role: "t" } },
-  proposals: { sql: "proposals", pk: ["set_id", "id"], order: ["number"], cols: { set_id: "t", id: "t", number: "i", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", created_at: "t", updated_at: "t" } },
+  proposals: { sql: "proposals", pk: ["set_id", "id"], order: ["number"], cols: { set_id: "t", id: "t", number: "i?", filed_rev: "i?", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", created_at: "t", updated_at: "t" } },
   proposalRevisions: {
     sql: "proposal_revisions",
     pk: ["set_id", "proposal_id", "rev"],
     cols: { set_id: "t", proposal_id: "t", rev: "i", editor_fingerprint: "t?", editor_name: "t", reason: "t", title: "t", sections_json: "t", blanks_json: "t", alternatives_json: "t", condition_text: "t?", origin_text: "t?", report_number: "t?", changes_json: "t", created_at: "t" },
   },
+  passageIdeas: { sql: "passage_ideas", pk: ["idea_id"], cols: { idea_id: "t", set_id: "t", proposal_id: "t", doc_id: "t", base_sha: "t", start_line: "i", end_line: "i", question: "t", resolved_by: "t?", resolved_at: "t?" } },
+  passageSuggestions: { sql: "passage_suggestions", pk: ["suggestion_id"], order: ["rowid"], cols: { suggestion_id: "t", set_id: "t", proposal_id: "t", source_rev: "i", doc_id: "t", source_sha: "t", start_line: "i", end_line: "i", excerpt: "t", replacement: "t", author_fingerprint: "t", author_name: "t", created_at: "t", reviewed_by: "t?", reviewed_at: "t?", applied_rev: "i?", offered_id: "t?" } },
   minorityReports: { sql: "minority_reports", pk: ["set_id", "proposal_id"], cols: { set_id: "t", proposal_id: "t", for_id: "t", declarer_fingerprint: "t?", declarer_name: "t?", created_at: "t" } },
   minoritySigners: { sql: "minority_signers", pk: ["set_id", "proposal_id", "fingerprint"], cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", note: "t?", created_at: "t" } },
-  comments: { sql: "comments", pk: ["id"], cols: { id: "i", set_id: "t", proposal_id: "t", author_fingerprint: "t?", author_name: "t", quote: "t?", body: "t", created_at: "t" } },
+  comments: { sql: "comments", pk: ["id"], cols: { id: "i", set_id: "t", proposal_id: "t", author_fingerprint: "t?", author_name: "t", quote: "t?", body: "t", committee_only: "i", reply_id: "t?", created_at: "t" } },
   statusEvents: {
     sql: "status_events",
     pk: ["id"],
@@ -148,6 +152,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   }
   const numbers = new Set<unknown>();
   for (const p of R("proposals")) {
+    if (p["number"] === null) continue;
     if (numbers.has(p["number"])) bad(`proposals: number ${str(p, "number")} is used twice`);
     numbers.add(p["number"]);
   }
@@ -182,12 +187,12 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   // A set holds exactly the documents its config lists (import-set never removes one).
   for (const [set, ids] of configDocs) for (const id of ids) documents.has(`${set}/${id}`) || bad(`documents: ${set}/${id} is listed by the set's config and missing`);
   for (const key of documents.keys()) (configDocs.get(key.split("/")[0]!) ?? []).includes(key.slice(key.indexOf("/") + 1)) || bad(`documents: ${key} is not listed by the set's config`);
-  const baseKeys = new Set<string>();
+  const baseKeys = new Map<string, string>();
   for (const b of R("baseTexts")) {
     const id = idOf(b, TABLES["baseTexts"]!.pk);
     if (!documents.has(idOf(b, ["set_id", "doc_id"]))) bad(`baseTexts: ${id} belongs to no document`);
     if ((await sha256Hex(str(b, "text"))) !== b["sha"]) bad(`baseTexts: ${id} text does not match its hash`);
-    baseKeys.add(id);
+    baseKeys.set(id, str(b, "text"));
   }
   for (const [id, d] of documents) baseKeys.has(`${id}/${str(d, "sha")}`) || bad(`baseTexts: ${id} has no entry for its current text`);
 
@@ -210,7 +215,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     hasSet(`editions[${i}]`, e["set_id"]);
     named(`editions[${i}]: published_by_name`, e["published_by_name"]);
     try {
-      editionDoc(e, str(e, "set_id"), str(e, "slug")); // the reader's own check: a frozen record it could not read would fail that edition
+      editionDoc(e, str(e, "set_id"), str(e, "slug"));
     } catch {
       bad(`editions[${i}]: snapshot_json is not a frozen edition the reader can open`);
     }
@@ -225,12 +230,17 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   for (const p of proposals) {
     const key = idOf(p, ["set_id", "id"]);
     hasSet(`proposals: ${key}`, p["set_id"]);
-    if (!PROPOSAL_ID.test(str(p, "id")) || (p["parent_id"] !== null && !PROPOSAL_ID.test(str(p, "parent_id")))) bad(`proposals: ${key} is not an id a proposal can have`);
-    if ((p["number"] as number) < 1 || (p["number"] as number) > MAX_NUMBER) bad(`proposals: ${key} has number ${str(p, "number")}, which no route can reach`);
+    if (p["number"] === null) {
+      if (!str(p, "id").startsWith("~") || !IDEA_ID.test(str(p, "id").slice(1)) || p["filed_rev"] !== null || p["parent_id"] !== null || p["state"] !== "open" || p["lock_state"] !== "draft") bad(`proposals: ${key} is not a preparatory item`);
+    } else {
+      if (!PROPOSAL_ID.test(str(p, "id")) || (p["parent_id"] !== null && !PROPOSAL_ID.test(str(p, "parent_id")))) bad(`proposals: ${key} is not an id a proposal can have`);
+      if ((p["number"] as number) < 1 || (p["number"] as number) > MAX_NUMBER) bad(`proposals: ${key} has number ${str(p, "number")}, which no route can reach`);
+      if (p["filed_rev"] === null || Number(p["filed_rev"]) < 1 || Number(p["filed_rev"]) > Number(p["current_rev"])) bad(`proposals: ${key} has an invalid filing revision`);
+    }
     named(`proposals: ${key} proposer_name`, p["proposer_name"]);
     depth.set(key, p["parent_id"] === null ? 0 : (depth.get(`${str(p, "set_id")}/${str(p, "parent_id")}`) ?? 0) + 1);
     if (depth.get(key)! > MAX_CHAIN) bad(`proposals: ${key} is an amendment more than ${MAX_CHAIN} deep`);
-    if (p["parent_id"] !== null && !byKey.has(`${str(p, "set_id")}/${str(p, "parent_id")}`)) bad(`proposals: ${key} has parent ${str(p, "parent_id")}, which is not an earlier proposal of the set`);
+    if (p["parent_id"] !== null && byKey.get(`${str(p, "set_id")}/${str(p, "parent_id")}`)?.["number"] == null) bad(`proposals: ${key} has parent ${str(p, "parent_id")}, which is not an earlier proposal of the set`);
     // The writers add current_rev + 1: revisions are 1..n with the last current, or the next edit would collide and fail for ever.
     const revs = (revisions.get(key) ?? []).map((r) => r["rev"] as number).sort((x, y) => x - y);
     if (revs.length === 0 || revs.some((n, i) => n !== i + 1) || p["current_rev"] !== revs.length) bad(`proposals: ${key} has current_rev ${str(p, "current_rev")}, but its revisions are [${revs.join(", ")}] (they must be 1..n with n current)`);
@@ -264,11 +274,70 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
       let found = false;
       for (let anc = byKey.get(pkey)!["parent_id"], n = 0; anc !== null && !found && n < 100; n++) {
         const up = byKey.get(`${str(r, "set_id")}/${String(anc)}`);
-        for (const rev of revisions.get(`${str(r, "set_id")}/${String(anc)}`) ?? []) for (const ac of safeChanges(rev)) found ||= ac.docId === c.docId && (await hashOf(ac.text)) === c.baseSha;
+        for (const rev of revisions.get(`${str(r, "set_id")}/${String(anc)}`) ?? []) {
+          if (Number(rev["rev"]) < Number(up?.["filed_rev"])) continue;
+          for (const ac of safeChanges(rev)) found ||= ac.docId === c.docId && (await hashOf(ac.text)) === c.baseSha;
+        }
         anc = up ? up["parent_id"] : null;
       }
       found || bad(`proposalRevisions: ${who} was written on baseSha ${c.baseSha.slice(0, 8)} of ${c.docId}, which is no base text, document or ancestor revision`);
     }
+  }
+
+  const ideaKeys = new Set<string>();
+  for (const [i, idea] of R("passageIdeas").entries()) {
+    const key = idOf(idea, ["set_id", "proposal_id"]);
+    const proposal = byKey.get(key);
+    const uuid = str(idea, "idea_id");
+    const range = parseRange({ docId: idea["doc_id"], sha: idea["base_sha"], start: idea["start_line"], end: idea["end_line"] });
+    const original = range && baseKeys.get(`${str(idea, "set_id")}/${range.docId}/${range.sha}`);
+    if (!proposal || proposal["parent_id"] !== null || !IDEA_ID.test(uuid) || ideaKeys.has(key)
+        || (proposal["number"] === null ? proposal["id"] !== `~${uuid}` : Number(proposal["filed_rev"]) < 2)
+        || !text(idea["question"], 20_000) || !range || original === undefined || !excerptOf(original, range)) {
+      bad(`passageIdeas[${i}]: invalid proposal, identity or adopted anchor`);
+    }
+    if (idea["resolved_by"] !== null) named(`passageIdeas[${i}]: resolved_by`, idea["resolved_by"]);
+    ideaKeys.add(key);
+  }
+  for (const [key, proposal] of byKey) {
+    const filed = proposal["filed_rev"];
+    if (!ideaKeys.has(key) && filed !== 1) bad(`proposals: ${key} has no passage idea for its private history`);
+    if (filed !== null && filed !== 1) {
+      const first = (revisions.get(key) ?? []).find((r) => r["rev"] === filed);
+      if (first?.["reason"] !== "file" || safeChanges(first).length === 0) bad(`proposals: ${key} has no wording at filing`);
+    }
+  }
+  for (const [i, s] of R("passageSuggestions").entries()) {
+    const set = str(s, "set_id");
+    const key = idOf(s, ["set_id", "proposal_id"]);
+    const proposal = byKey.get(key);
+    const revs = revisions.get(key) ?? [];
+    const source = revs.find((r) => r["rev"] === s["source_rev"]);
+    const applied = s["applied_rev"] === null || revs.some((r) => r["rev"] === s["applied_rev"]
+      && r["reason"] === "edit" && r["editor_fingerprint"] === proposal?.["proposer_fingerprint"]);
+    const range = parseRange({ docId: s["doc_id"], sha: s["source_sha"], start: s["start_line"], end: s["end_line"] });
+    const offer = s["offered_id"] === null ? null : byKey.get(`${set}/${str(s, "offered_id")}`);
+    if (!proposal || !source || !applied || !range || !IDEA_ID.test(str(s, "suggestion_id"))
+        || !HEX64.test(str(s, "author_fingerprint")) || str(s, "replacement").length > 20_000 || str(s, "replacement").includes("\u0000")
+        || (offer !== null && (offer?.["number"] == null || offer["parent_id"] !== s["proposal_id"] || s["reviewed_at"] !== null))) {
+      bad(`passageSuggestions[${i}]: invalid target or revision references`);
+      continue;
+    }
+    named(`passageSuggestions[${i}]: author_name`, s["author_name"]);
+    if (s["reviewed_by"] !== null) named(`passageSuggestions[${i}]: reviewed_by`, s["reviewed_by"]);
+    const own = safeChanges(source).find((c) => c.docId === range.docId);
+    const adopted = baseKeys.get(`${set}/${range.docId}/${range.sha}`);
+    let original = own ? (await hashOf(own.text) === range.sha ? own.text : undefined) : adopted;
+    for (let ancestor = proposal["parent_id"], depth = 0; !own && !original && typeof ancestor === "string" && depth < MAX_CHAIN; depth++) {
+      const up = byKey.get(`${set}/${ancestor}`);
+      if (!up) break;
+      for (const rev of revisions.get(`${set}/${ancestor}`) ?? []) {
+        if (Number(rev["rev"]) < Number(up["filed_rev"])) continue;
+        for (const c of safeChanges(rev)) if (c.docId === range.docId && await hashOf(c.text) === range.sha) original = c.text;
+      }
+      ancestor = up["parent_id"];
+    }
+    if (!original || excerptOf(original, range) !== s["excerpt"]) bad(`passageSuggestions[${i}]: source excerpt does not match the archived text`);
   }
 
   // A declaration belongs to a proposal and answers another top-level proposal of the same set that is not itself a minority report (SPEC §5);
@@ -276,10 +345,10 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   const declared = new Set(R("minorityReports").map((m) => idOf(m, ["set_id", "proposal_id"])));
   for (const [i, m] of R("minorityReports").entries()) {
     const key = idOf(m, ["set_id", "proposal_id"]);
-    byKey.has(key) || bad(`minorityReports[${i}]: belongs to no proposal`);
+    byKey.get(key)?.["number"] != null || bad(`minorityReports[${i}]: belongs to no proposal`);
     const forKey = idOf({ set_id: m["set_id"], proposal_id: m["for_id"] }, ["set_id", "proposal_id"]);
     const target = byKey.get(forKey);
-    (m["for_id"] !== m["proposal_id"] && target !== undefined && target["parent_id"] === null && !declared.has(forKey)) || bad(`minorityReports[${i}]: for_id is no other top-level proposal of its set that is not itself a minority report`);
+    (m["for_id"] !== m["proposal_id"] && target?.["number"] != null && target["parent_id"] === null && !declared.has(forKey)) || bad(`minorityReports[${i}]: for_id is no other top-level proposal of its set that is not itself a minority report`);
     const print = m["declarer_fingerprint"];
     if (print === null) m["declarer_name"] === null || bad(`minorityReports[${i}]: declarer_name without a declarer_fingerprint`);
     else {
@@ -298,7 +367,11 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   }
   const revKeys = new Set(R("proposalRevisions").map((r) => idOf(r, TABLES["proposalRevisions"]!.pk)));
   for (const [i, c] of R("comments").entries()) {
-    byKey.has(idOf(c, ["set_id", "proposal_id"])) || bad(`comments[${i}]: belongs to no proposal`);
+    const key = idOf(c, ["set_id", "proposal_id"]);
+    const target = byKey.get(key);
+    if (c["committee_only"] === 1) {
+      if (!ideaKeys.has(key) || !IDEA_ID.test(str(c, "reply_id")) || !text(c["body"], 20_000) || c["quote"] !== null) bad(`comments[${i}]: invalid private reply`);
+    } else if (target?.["number"] == null) bad(`comments[${i}]: belongs to no filed proposal`);
     named(`comments[${i}]: author_name`, c["author_name"]);
   }
   const eventsBy = new Map<string, Row[]>();
@@ -306,16 +379,18 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   for (const e of R("statusEvents")) eventProposal.set(e["id"] as number, idOf(e, ["set_id", "proposal_id"]));
   for (const [i, e] of R("statusEvents").entries()) {
     const key = idOf(e, ["set_id", "proposal_id"]);
-    if (!byKey.has(key)) bad(`statusEvents[${i}]: belongs to no proposal`);
+    const targetProposal = byKey.get(key);
+    if (targetProposal?.["number"] == null) bad(`statusEvents[${i}]: belongs to no filed proposal`);
     named(`statusEvents[${i}]: recorder_name`, e["recorder_name"]);
     if ((e["tally_json"] !== null && !tallyOk(parsed(e, "tally_json"))) || (e["roll_json"] !== null && !rollOk(parsed(e, "roll_json")))) bad(`statusEvents[${i}]: tally_json or roll_json is not a tally or a roll`);
-    if (e["bound_rev"] !== null && !revKeys.has(`${key}/${str(e, "bound_rev")}`)) bad(`statusEvents[${i}]: bound_rev ${str(e, "bound_rev")} is no revision of the proposal`);
+    if (e["bound_rev"] !== null && (!revKeys.has(`${key}/${str(e, "bound_rev")}`) || Number(e["bound_rev"]) < Number(targetProposal?.["filed_rev"]))) bad(`statusEvents[${i}]: bound_rev ${str(e, "bound_rev")} is no revision of the proposal`);
     const target = e["reconsiders_event_id"];
     if (target !== null && !((target as number) < (e["id"] as number) && eventProposal.get(target as number) === key)) bad(`statusEvents[${i}]: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
     eventsBy.set(key, [...(eventsBy.get(key) ?? []), e]);
   }
   // The status and lock a proposal holds are what its events give (SPEC §5): the one function every writer uses.
   for (const p of proposals) {
+    if (p["number"] === null) continue;
     const config = statuses.get(str(p, "set_id"));
     if (!config) continue;
     const events = eventsBy.get(idOf(p, ["set_id", "id"])) ?? [];
@@ -385,6 +460,8 @@ export async function restore(ctx: Ctx): Promise<Response> {
     ...[...rows("proposals")]
       .sort((x, y) => Number(x["number"]) - Number(y["number"]))
       .flatMap((p) => [insert(t("proposals"), p), ...(revisions.get(idOf(p, ["set_id", "id"])) ?? []).map((r) => insert(t("proposalRevisions"), r))]),
+    ...rows("passageIdeas").map((r) => insert(t("passageIdeas"), r)),
+    ...rows("passageSuggestions").map((r) => insert(t("passageSuggestions"), r)),
     ...rows("minorityReports").map((r) => insert(t("minorityReports"), r)),
     ...rows("minoritySigners").map((r) => insert(t("minoritySigners"), r)),
     ...rows("comments").map((r) => insert(t("comments"), r)),

@@ -4,7 +4,7 @@
   import { fmtDate } from "../core/format";
   import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
-  import { behindInPackage, docTitle as docTitleOf, packageEntries } from "../core/report";
+  import { behindInPackage, docTitle as docTitleOf, packageEntries, publicationFieldProblems } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
   import { PRINT_CSS } from "../print";
@@ -24,6 +24,7 @@
   ];
 
   const entries = $derived(packageEntries(set));
+  const missingFields = $derived(publicationFieldProblems(set));
   const behind = $derived(behindInPackage(set));
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
@@ -77,6 +78,16 @@
   {/if}
 
   <UpdateAll {set} scope="package" />
+  {#if missingFields.length}
+    <section class="no-print" aria-label="Fields needed for publication">
+      <h2>Fields needed for publication</h2>
+      <ul>
+        {#each missingFields as { id, headings } (id)}
+          <li><a href={hashFor({ kind: "proposal", set: set.id, id })}>#{id} {titles[id]}</a> · {headings.join(", ")}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   {#if entries.length === 0}
     <div class="empty">

@@ -163,3 +163,15 @@ test("a chair updates the package and sees both the result and the restored repo
     ["/api/proposal/5/rebase", { set: "lpo", expectedRev: 1, expectedId: "2", scope: "package" }],
   ]);
 });
+
+test("shows required fields before publication", async ({ page }) => {
+  await patch(page, (json) => {
+    pack(json);
+    proposal(json, "2").body = [{ heading: "justification", text: "Heading case matters." }];
+  });
+  await page.goto("/#/lpo/reports");
+  const fields = page.getByRole("region", { name: "Fields needed for publication" });
+  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2");
+  await expect(fields).toContainText("Justification");
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+});

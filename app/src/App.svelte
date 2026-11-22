@@ -10,6 +10,7 @@
   import Proposal from "./screens/Proposal.svelte";
   import Proposals from "./screens/Proposals.svelte";
   import NotFound from "./screens/NotFound.svelte";
+  import PassageIdea from "./screens/PassageIdea.svelte";
   import Reports from "./screens/Reports.svelte";
   import { accessRefused, refreshSnapshot, remembered, route, snapshot } from "./core/state";
   import { init } from "./core/state";
@@ -37,13 +38,13 @@
 
   // The set for set-scoped routes; null on the picker and unknown routes.
   const set = $derived(
-    snap && (r.kind === "set" || r.kind === "combine" || r.kind === "proposal" || r.kind === "text" || r.kind === "reports" || r.kind === "admin")
+    snap && "set" in r
       ? (snap.sets.find((s) => s.id === r.set) ?? null)
       : null,
   );
   // Which nav tab the current route belongs to.
   const tab = $derived(
-    r.kind === "combine" ? "combine" : r.kind === "text" ? "text" : r.kind === "reports" ? "reports" : r.kind === "admin" ? "admin" : "proposals",
+    r.kind === "combine" ? "combine" : (r.kind === "text" || r.kind === "idea") ? "text" : r.kind === "reports" ? "reports" : r.kind === "admin" ? "admin" : "proposals",
   );
   // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
@@ -58,6 +59,7 @@
     const page =
       r.kind === "combine" ? "Combined"
       : r.kind === "text" ? textLabel
+      : r.kind === "idea" ? "Passage idea"
       : r.kind === "reports" ? "Reports"
       : r.kind === "admin" ? "Admin"
       : r.kind === "proposal" ? (() => { const p = set.proposals.find((x) => x.id === r.id); return p ? `#${p.id} ${p.title}` : `#${r.id}`; })()
@@ -289,6 +291,8 @@
           {/key}
         {:else if r.kind === "text"}
           <Bylaws {set} doc={r.doc} />
+        {:else if r.kind === "idea"}
+          {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
         {:else if r.kind === "reports"}
           <Reports {set} snapshot={snap} />
         {:else if r.kind === "admin"}

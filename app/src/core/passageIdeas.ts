@@ -1,0 +1,60 @@
+import type { Lock } from "./deriveState";
+
+export const IDEA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export type PassageRange = { docId: string; sha: string; start: number; end: number };
+export type IdeaSelector = { ideaId: string } | { number: number };
+export type PassageDraft = {
+  title: string;
+  sections: { heading: string; text: string }[];
+  blanks: Record<string, { label: string; candidates: string[] }>;
+  alternatives: string[];
+  condition?: string;
+  changes: { docId: string; baseSha: string; text: string }[];
+};
+export type IdeaSummary = {
+  ideaId: string;
+  anchor: PassageRange;
+  title: string;
+  author: string;
+  resolvedAt: string | null;
+  earlierExcerpt?: string;
+  filed: { id: string; number: number } | null;
+};
+export type IdeaRevision = { revision: number; editor: string; reason: string; at: string; draft: PassageDraft };
+export type IdeaDetail = IdeaSummary & {
+  question: string;
+  excerpt: string;
+  resolvedBy: string | null;
+  revision: number;
+  draft: PassageDraft;
+  revisions: IdeaRevision[];
+};
+export type IdeaReply = { replyId: string; author: string; body: string; at: string };
+export type WordingSuggestion = {
+  suggestionId: string;
+  sourceRev: number;
+  range: PassageRange;
+  excerpt: string;
+  replacement: string;
+  author: string;
+  at: string;
+  disposition: "open" | "accepted" | "dismissed";
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  appliedRev: number | null;
+  offeredId: string | null;
+};
+export type PassageRecord = {
+  dataVersion: number;
+  idea: IdeaDetail | null;
+  revision: number;
+  currentRevision: number;
+  pendingDraft?: PassageDraft;
+  lock: Lock;
+  canEdit: boolean;
+  canResolve: boolean;
+  canSuggest: boolean;
+  replies: IdeaReply[];
+  suggestions: WordingSuggestion[];
+};
+export type PassageList = { dataVersion: number; ideas: IdeaSummary[] };

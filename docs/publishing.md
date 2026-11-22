@@ -47,9 +47,18 @@ Omission is an explicit publishing choice with a recorded reason, not a way to h
 
 - Confirm the package and report order reflect the committee's decisions.
 - Check each recommendation's wording, recorded outcome and any applicable minority report.
+- Complete the headings listed under **Fields needed for publication** in Reports. A required
+  heading must match the committee template and contain text. Included top-level proposals and
+  minority reports use the template. Amendments are exempt.
+
 - Check the notice against the organization's governing requirements, including the candidates or alternatives it must contain.
 - Decide whether the edition includes a Composite. If so, review its printed illustrative choices and confirm the illustrated selection has no hard conflict. Otherwise, record why it is omitted.
 - Review all included documents, their edition name and date, and their draft or final designation.
+
+The edition publisher (#13) must call `publicationFieldProblems` on the same package revisions
+and set configuration it freezes. An incomplete package is refused with the proposal IDs and
+missing headings before any edition row is written. This check also applies when the publisher
+omits the Composite. The frozen record uses filed content and formal histories.
 
 These checks do not certify quorum, voting eligibility, floor admissibility or compliance with notice requirements. Those determinations remain with the organization under its governing rules.
 

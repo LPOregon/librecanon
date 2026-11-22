@@ -1,3 +1,4 @@
+import { setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
 import { DRAFT_PREFIX } from "./edit/draft";
 import type { Seed } from "./edit/selection";
@@ -127,6 +128,8 @@ export function signOut(
     tab?.removeItem(RETURN_KEY);
   } catch { /* as above */ }
   session.set(null);
+  setPrivateRecovery();
+  writeRecovery.set(null);
   notOnList.set(false);
   go("/cdn-cgi/access/logout");
 }

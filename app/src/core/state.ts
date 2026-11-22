@@ -85,7 +85,7 @@ function revoke(): void {
 }
 
 /** Read the snapshot again, after a write or on demand. `/api/snapshot` is read-after-write consistent and never cached for a private instance. */
-export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnapshot): Promise<Snapshot> {
+export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnapshot, checkedPrivate = false): Promise<Snapshot> {
   const recovery = writeRecovery.get();
   const mine = ++seq;
   const started = generation;
@@ -104,8 +104,9 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnap
   accessRefused.set(false);
   // An accepted read is the "check the record" an open recovery asks for (SPEC §7), unless a write is in flight or the recovery
   // changed while this read was out (it may predate that write's outcome).
-  if (recovery !== "pending" && writeRecovery.get() === recovery) {
+  if (recovery !== "pending" && writeRecovery.get() === recovery && (!privateRecovery || checkedPrivate)) {
     writeRecovery.set(null);
+    privateRecovery = undefined;
     clearCommentRecovery();
   }
   return fresh;
@@ -151,6 +152,18 @@ export async function readPassively(loader: () => Promise<Snapshot> = loadSnapsh
  * while it is set; `saveWrite` clears `pending`, and only an accepted snapshot read clears the other two.
  */
 export const writeRecovery = atom<null | "pending" | "uncertain" | "refresh">(null);
+let privateRecovery: (() => Promise<unknown>) | undefined;
+
+export function setPrivateRecovery(read?: () => Promise<unknown>): void {
+  privateRecovery = read;
+}
+
+export async function checkWriteRecord(): Promise<Snapshot> {
+  const read = privateRecovery;
+  if (read) await read();
+  return refreshSnapshot(loadSnapshot, read === privateRecovery);
+}
+
 
 // `refreshPending`: the comment was saved but the snapshot read failed; only a read is offered.
 type CommentFormState = { body: string; mode: "idle" | "sending" | "uncertain"; refreshPending: boolean };

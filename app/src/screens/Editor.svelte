@@ -1,8 +1,14 @@
 <script module lang="ts">
   import type { Seed } from "../core/edit/selection";
+  import type { PassageRange, PassageRecord } from "../core/passageIdeas";
   import type { Sources } from "../core/edit/workbench";
   /** What the editor opens on: the passages (source-line ranges of a document's text) it starts with, and the changes already chosen to borrow from (Combined's selection). */
-  export type EditOpen = { passages: Seed[]; sources?: Sources };
+  export type EditOpen = {
+    passages: Seed[];
+    sources?: Sources;
+    idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
+    suggestionOffer?: { suggestionId: string; expectedRev: number; range: PassageRange; replacement: string; suggestedBy: string };
+  };
 </script>
 
 <script lang="ts">
@@ -12,13 +18,13 @@
   import { refusalText, saveWrite, send, type Outcome } from "../core/client";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { readPassively, refreshSnapshot, writeRecovery } from "../core/state";
+  import { checkWriteRecord, readPassively, refreshSnapshot, writeRecovery } from "../core/state";
   import { watchPassage } from "../core/passageUpdates";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
   import { acceptSource, freshOffers, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
   import { alternativeWarnings, isSwappable, mergeDocument, softText } from "../core/compute";
-  import { docTitle } from "../core/report";
+  import { docTitle, missingRequiredHeadings } from "../core/report";
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
@@ -65,13 +71,18 @@
   // record as this editor reads it (pinned sources over the live proposals); `liveSet` is what is shared now.
   // The target and its ancestors are pinned too, silently: what the motion is written on never moves under the member (a changed target is the
   // stale banner's business), and they are never offered for review as sources are.
-  const lineageIds = untrack(() => lineageOf(liveSet, liveSet.proposals.find((x) => x.id === (proposal ?? parent)?.id) ?? proposal ?? parent));
-  const lineagePins: Pins = untrack(() => pinSources(liveSet, {}, [...lineageIds]));
+  const targetSet = $derived(open.idea && proposal
+    ? { ...liveSet, proposals: [...liveSet.proposals, proposal] }
+    : open.suggestionOffer && parent
+    ? { ...liveSet, proposals: liveSet.proposals.map((item) => item.id === parent?.id ? parent : item) }
+    : liveSet);
+  const lineageIds = untrack(() => lineageOf(targetSet, liveSet.proposals.find((x) => x.id === (proposal ?? parent)?.id) ?? proposal ?? parent));
+  const lineagePins: Pins = untrack(() => pinSources(targetSet, {}, [...lineageIds]));
   const sourceIds = (ids: readonly string[]): string[] => ids.filter((id) => !lineageIds.has(id));
   let pins = $state.raw<Pins>(untrack(() => pinSources(liveSet, {}, sourceIds(open.sources?.ids ?? []))));
-  const set = $derived(pinnedSet(liveSet, { ...lineagePins, ...pins }));
+  const set = $derived(pinnedSet(targetSet, { ...lineagePins, ...pins }));
   const titleOf = (id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
-  const mayWrite = $derived(proposal ? $session !== null : mayPropose($session, set.id));
+  const mayWrite = $derived(proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
   const mode = $derived(proposal ? "edit" : parent ? "amend" : "new");
   const uid = $props.id();
 
@@ -129,7 +140,9 @@
     const saved = readDraft(draft, splitlines(working(seed.docId)).length);
     const section = seed.section === true;
     // A restored draft counts as typing, begun from the text the passage is written on.
-    return { key: nextKey++, seed, kind: section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: section ? (saved?.text ?? "") : (saved?.text ?? null), from: initial, span: section || !saved ? null : (saved.span ?? [seed.start, seed.end]), filed: section ? [] : (saved?.filed ?? []) };
+    const offer = open.suggestionOffer;
+    const suggested = !section && offer?.range.docId === seed.docId && offer.range.start === seed.start && offer.range.end === seed.end ? offer.replacement : null;
+    return { key: nextKey++, seed, kind: section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: section ? (saved?.text ?? "") : (saved?.text ?? suggested), from: initial, span: section || (!saved && suggested === null) ? null : (saved?.span ?? [seed.start, seed.end]), filed: section ? [] : (saved?.filed ?? []) };
   };
   const forget = (p: Passage) => {
     try {
@@ -142,7 +155,7 @@
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
   const persist = (p: Passage) => {
-    if (accepted || p.text === null) return;
+    if (accepted || open.suggestionOffer || p.text === null) return;
     try {
       if (!typedDirty(p)) localStorage.removeItem(p.draft);
       else localStorage.setItem(p.draft, JSON.stringify({ heading: p.heading, text: p.text, ...(p.span && { span: p.span }), ...(p.filed.length > 0 && { filed: p.filed }) }));
@@ -232,7 +245,7 @@
     ),
   );
   const offers = $derived.by(() => {
-    const found = offersFor(set, against, seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })), sources).filter((o) => !passages.some((p) => p.filed.some((f) => f.id === o.id)));
+    const found = offersFor(set, against, seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })), sources).filter((o) => (!open.idea || o.id !== proposal?.id) && !passages.some((p) => p.filed.some((f) => f.id === o.id)));
     // A ticked source whose accepted revision no longer touches the passage stays listed, so it can still be unticked.
     const extra = sources.ids.filter((id) => !found.some((o) => o.id === id) && !lineageIds.has(id) && set.proposals.some((p) => p.id === id)).map((id): Offer => ({ id, state: "selectable" }));
     const order = new Map(set.proposals.map((p, i) => [p.id, i]));
@@ -357,24 +370,35 @@
   // The text changed after the selection (a newer adopted text, or a newer revision of the proposal under it): the line numbers no
   // longer name the same wording, so nothing is saved until the person selects again.
   // Read from the live record by id: an amendment opened from Combined carries a captured parent object that never changes by itself.
-  const liveTarget = (p: SnapProposal | undefined) => (p ? liveSet.proposals.find((x) => x.id === p.id) : undefined);
+  const liveTarget = (p: SnapProposal | undefined) => {
+    if (!p) return undefined;
+    if (open.idea) return p;
+    const live = liveSet.proposals.find((x) => x.id === p.id);
+    if (open.suggestionOffer && p === parent) return live?.locked && live.revision === p.revision ? p : undefined;
+    return live;
+  };
   const stale = $derived(
     passages.some((p) => p.seed.baseSha !== undefined && liveSet.documents.find((d) => d.id === p.seed.docId)?.base.sha !== p.seed.baseSha) ||
       (proposal !== undefined && liveTarget(proposal)?.revision !== openedRevision) ||
+      (open.idea !== undefined && open.idea.currentRevision() !== openedRevision) ||
       (parent !== undefined && liveTarget(parent) === undefined) ||
       [...captured].some(([doc, text]) => workingText(liveSet, parent && liveTarget(parent), proposal && liveTarget(proposal), doc) !== text),
   );
 
   let title = $state(untrack(() => proposal?.title ?? ""));
-  let sections = $state<Section[]>(
-    untrack(() => [
-      ...set.config.template.map((t) => ({ heading: t.heading, text: proposal?.body.find((s) => s.heading === t.heading)?.text ?? "" })),
-      // A heading the template does not list (the set's template changed since) is kept as it is, never dropped on an edit.
-      ...(proposal?.body.filter((s) => !set.config.template.some((t) => t.heading === s.heading)) ?? []),
-    ]),
-  );
+  let sections = $state<Section[]>(untrack(() => {
+    const saved = proposal?.body ?? [];
+    return [
+      ...set.config.template.flatMap(({ heading }) => {
+        const matches = saved.filter((section) => section.heading === heading);
+        return matches.length ? matches : [{ heading, text: "" }];
+      }),
+      ...saved.filter((section) => !set.config.template.some((field) => field.heading === section.heading)),
+    ];
+  }));
+  const missingFields = $derived(parent || proposal?.parentId ? [] : missingRequiredHeadings(set.config.template, sections));
   const isRequired = (heading: string) => set.config.template.some((t) => t.heading === heading && t.required);
-  let openSection = $state<Record<string, boolean>>(untrack(() => Object.fromEntries(sections.map((s) => [s.heading, s.text.trim() !== ""]))));
+  let openSection = $state(untrack(() => sections.map((s) => s.text.trim() !== "")));
   let blanks = $state<Blank[]>(untrack(() => Object.entries(proposal?.blanks ?? {}).map(([name, b]) => ({ name, label: b.label, options: [...b.candidates] }))));
   let blanksOpen = $state(untrack(() => blanks.length > 0));
   let busy = $state(false);
@@ -425,7 +449,7 @@
   const reviewPassages = $derived(
     wordingPassages.map((p) => ({ key: p.key, label: ordered.length > 1 ? `Changes in change ${ordered.indexOf(p) + 1}` : "Changes", changes: wordChanges(currentOf(p), shown(p)).map((c) => ({ ...c, included: isIncluded(p, c), ...(filedIdOf(p, c) !== undefined && { filedAs: filedIdOf(p, c)! }) })) })),
   );
-  const targetSentence = $derived(proposal ? `This revises #${proposal.id}.` : parent ? `This motion amends #${parent.id}.` : "This motion proposes a change to the adopted text.");
+  const targetSentence = $derived(open.idea ? "This saves wording for your committee idea." : proposal ? `This revises #${proposal.id}.` : parent ? `This motion amends #${parent.id}.` : "This motion proposes a change to the adopted text.");
   const toggleChange = (passage: number, change: string, on: boolean) => (included = { ...included, [passage]: { ...included[passage], [change]: on } });
   // Cancel after a confirmed save still goes where the save leads.
   $effect(() => {
@@ -501,9 +525,6 @@
   const problems = $derived.by((): Problem[] => {
     if (!submitted) return [];
     const out: Problem[] = [];
-    set.config.template.forEach((t, i) => {
-      if (t.required && !sections.find((s) => s.heading === t.heading)?.text.trim()) out.push({ id: `${uid}-section-${i}`, text: `${t.heading} is required.` });
-    });
     for (const p of ordered.filter((x) => x.kind === "section")) {
       if (!p.heading.trim()) out.push({ id: `${uid}-p${p.key}-heading`, text: "The new section needs a heading." });
       if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: "The new section needs wording." });
@@ -627,6 +648,7 @@
     const sectionsFiled = passages.filter((p) => p.kind === "section" && dirty(p));
     const stay = !proposal && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
     // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
+    let submittedIdeaDraft: string | undefined;
     const request = async (): Promise<Outcome> => {
       // The button is off while the text is stale, but a read can land between the click and here: never write over a revision never seen.
       if (stale) throw new Error("The text changed after you selected this passage. Cancel and select it again.");
@@ -638,7 +660,7 @@
       for (const b of blanks) if (texts.some((t) => t.includes(`[[${b.name}]]`))) metaBlanks[b.name] = { label: tidy(b.label) || b.name, candidates: b.options.map(tidy).filter(Boolean) };
       // An edit of only the title, the explanation or the blanks is a real change; a new proposal or an amendment must change text.
       const metaChanged = !!proposal && (title.trim() !== proposal.title || JSON.stringify(written) !== JSON.stringify(proposal.body.map((s) => ({ heading: s.heading, text: s.text }))) || JSON.stringify(metaBlanks) !== JSON.stringify(Object.fromEntries(Object.entries(proposal.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }]))));
-      if (edited.length === 0 && !metaChanged) throw new Error("No-op: the text is unchanged.");
+      if (edited.length === 0 && !metaChanged && !open.idea) throw new Error("No-op: the text is unchanged.");
       const behindTarget = proposal ? proposal.behind : parent?.behind;
       const behindId = proposal ? proposal.id : parent?.id;
       if (behindTarget?.result === "conflict") {
@@ -647,25 +669,38 @@
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
       const behindParent = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
       if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an instance admin can), then ${proposal ? "edit" : "amend"}.`);
-      if (written.length === 0) throw new Error("Write at least one section, such as the rationale.");
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
       const name = title.trim() || (proposal ? proposal.title : parent ? `Amendment to #${parent.id}` : fallback || "Proposed change");
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
-      return proposal
-        ? send(`/api/proposal/${proposal.number}/edit`, {
-            set: set.id,
-            expectedRev: openedRevision,
-            title: name,
-            sections: written,
-            ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
-            alternatives: proposal.alternatives,
+      if (proposal) {
+        const changes = await editChanges(set, proposal, edited);
+        if (open.idea) {
+          submittedIdeaDraft = JSON.stringify({
+            title: name, sections: written, blanks: metaBlanks, alternatives: proposal.alternatives,
             ...(proposal.condition !== undefined && { condition: proposal.condition }),
-            changes: await editChanges(set, proposal, edited),
-          })
-        : send("/api/propose", {
+            changes: changes.map(({ doc, baseSha, text }) => ({ docId: doc, baseSha, text })),
+          });
+        }
+        return send(open.idea ? `/api/passage-ideas/${open.idea.ideaId}/edit` : `/api/proposal/${proposal.number}/edit`, {
+          set: set.id,
+          expectedRev: openedRevision,
+          title: name,
+          sections: written,
+          ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
+          alternatives: proposal.alternatives,
+          ...(proposal.condition !== undefined && { condition: proposal.condition }),
+          changes,
+        });
+      }
+      return send("/api/propose", {
             set: set.id,
             ...(parent && { parent: parent.number }),
+            ...(open.suggestionOffer && { suggestionOffer: {
+              suggestionId: open.suggestionOffer.suggestionId,
+              expectedRev: open.suggestionOffer.expectedRev,
+              range: open.suggestionOffer.range,
+            } }),
             title: name,
             sections: written,
             ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
@@ -703,7 +738,15 @@
         const saved = typeof data["id"] === "string" ? data["id"] : undefined;
         filedId = saved;
         goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
-      });
+      }, open.idea ? async () => {
+        const fresh = await open.idea?.read();
+        const saved = fresh?.idea?.revisions.find((revision) => revision.revision === (openedRevision ?? 0) + 1);
+        if (!accepted && saved && JSON.stringify(saved.draft) === submittedIdeaDraft) {
+          accepted = true;
+          drafts.forEach(forget);
+          after = {};
+        }
+      } : undefined);
       switch (out.kind) {
         case "preflight-failed":
           error = out.message;
@@ -736,7 +779,7 @@
   const checkRecord = async () => {
     busy = true;
     try {
-      await refreshSnapshot();
+      await checkWriteRecord();
       if ($writeRecovery !== null) {
         error = "The record could not be read yet. Try again.";
         return;
@@ -755,12 +798,12 @@
   };
 
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
-  const saveLabel = $derived(proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
+  const saveLabel = $derived(open.idea ? "Save wording" : proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
 </script>
 
 {#snippet footer()}
   <div class="editor-footer">
-    <p>Comments and proposals are part of the permanent record.</p>
+    <p>{open.idea ? `Visible to members of ${set.config.name}.` : "Comments and proposals are part of the permanent record."}</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>Cancel</button>
       <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>
@@ -768,16 +811,16 @@
   </div>
 {/snippet}
 
-{#snippet sectionField(s: Section)}
-  {@const id = `${uid}-section-${sections.findIndex((x) => x.heading === s.heading)}`}
+{#snippet sectionField(s: Section, index: number)}
+  {@const id = `${uid}-section-${index}`}
   {@const problem = problemFor(id)}
-  <label class="field" for={id}>{s.heading}{#if isRequired(s.heading)} <span class="help" aria-hidden="true">required</span>{/if}
-    <textarea {id} value={s.text} aria-required={isRequired(s.heading) ? true : undefined} aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-error` : undefined} oninput={(e) => (sections = sections.map((x) => (x.heading === s.heading ? { ...x, text: e.currentTarget.value } : x)))} rows={3}></textarea>
+  <label class="field" for={id}>{s.heading}{#if !parent && !proposal?.parentId && isRequired(s.heading)} <span class="help" aria-hidden="true">required for publication</span>{/if}
+    <textarea {id} value={s.text} aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${id}-error` : undefined} oninput={(e) => (sections = sections.map((x, i) => (i === index ? { ...x, text: e.currentTarget.value } : x)))} rows={3}></textarea>
     {#if problem}<span class="help" id={`${id}-error`}>{problem.text}</span>{/if}
   </label>
 {/snippet}
 
-<Sheet bind:open={sheetOpen} wide {beforeClose} title={proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
+<Sheet bind:open={sheetOpen} wide {beforeClose} title={open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
 <section aria-label="Proposal editor" class="editor">
   <p class="editor-context">{docIds.map(titleOf).join(", ")}{#if proposal?.parentId} · amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0} · alternative to {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}</p>
   {#if warnThird}<p role="alert">A third-degree amendment is not permitted (RONR 12:12). Amend the proposal or the primary amendment instead; if the secondary amendment is voted down, offer another in its place.</p>{/if}
@@ -951,14 +994,16 @@
       {/each}
     </div>
   </div>
+  {#if open.suggestionOffer}<p class="meta">Suggested by {open.suggestionOffer.suggestedBy}.</p>{/if}
   <label class="field">Title<input value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
-  {#each sections as s (s.heading)}
+  {#if missingFields.length}<p class="help">Before publication, add {missingFields.join(", ")}.</p>{/if}
+  {#each sections as s, index (index)}
     {#if isRequired(s.heading)}
-      {@render sectionField(s)}
+      {@render sectionField(s, index)}
     {:else}
-      <details open={openSection[s.heading]} ontoggle={(e) => (openSection[s.heading] = e.currentTarget.open)}>
+      <details open={openSection[index]} ontoggle={(e) => (openSection[index] = e.currentTarget.open)}>
         <summary>{s.heading}</summary>
-        {@render sectionField(s)}
+        {@render sectionField(s, index)}
       </details>
     {/if}
   {/each}

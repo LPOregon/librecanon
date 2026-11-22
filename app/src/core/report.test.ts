@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
-import { behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportList } from "./report";
+import { behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportList, publicationFieldProblems } from "./report";
 
 const lpo = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
@@ -126,4 +126,25 @@ describe("the package", () => {
       }
     }
   });
+});
+
+
+it("requires exact nonempty report headings only on top-level package entries", () => {
+  const set = lpo();
+  set.config.template = [{ heading: "Justification", required: true }];
+  set.config.statuses = [{ ...set.config.statuses[0]!, id: "included", in_package: true }];
+  const included = (id: string, number: number, body: SnapProposal["body"], parentId?: string) =>
+    mk(set, id, number, "Allow 45 days.", { status: "included", body, ...(parentId && { parentId }) });
+  const pending = included("A", 1, [{ heading: "justification", text: "Text" }]);
+  const blank = included("B", 2, [{ heading: "Justification", text: " " }]);
+  const complete = included("C", 3, [
+    { heading: "Justification", text: "" },
+    { heading: "Justification", text: "Because." },
+    { heading: "Extra", text: "Keep this." },
+  ]);
+  const amendment = included("B.a1", 4, [], "B");
+  const outside = mk(set, "D", 5, "Other.", { body: [] });
+  expect(publicationFieldProblems(withProposals(set, [pending, blank, complete, amendment, outside], ["B", "A"]))).toEqual([
+    { id: "B", headings: ["Justification"] }, { id: "A", headings: ["Justification"] },
+  ]);
 });
