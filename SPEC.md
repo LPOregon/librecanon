@@ -706,10 +706,10 @@ the same control. Activation scrolls to the conflict and moves keyboard focus th
 Each hard conflict stacks the competing proposals' versions under their `#id`s as inline
 `<del>`/`<ins>` redlines against the shared base passage (DESIGN.md §7), with actions:
 - **Drop #x** from the selection;
-- **Write a reconciling amendment** (members): creates an amendment to one side, opened in the
-  editor with that hunk pre-filled from the other side. This is the 4.0 → 4.2 case: result
-  would read "All who have been registered members at least forty-five days prior to the
-  convention shall be eligible to vote for all offices."
+- **Write a reconciling amendment** (members): selecting the conflict's text offers **Amend #x** for each side. The editor opens
+  on the working passage (§9 Working passage) with a local copy of the selection, so the other side is already ticked and the
+  conflict is there to reconcile. This is the 4.0 → 4.2 case: result would read "All who have been registered members at least
+  forty-five days prior to the convention shall be eligible to vote for all offices."
 
 Adjacent insertions at the same base line (`soft`) show a plain-language ordering notice using
 the document's `title`, with **Swap order** offered only when selection order breaks the tie
@@ -1092,7 +1092,7 @@ may remember a selection in memory for the same ruleset only.
 2. **Combined** `#/<set>/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10` — the main
    workspace. Selection rail; document in Redline / Clean / Changes-only; conflict panel;
    procedure summary; Share link (the URL); Export; **Present** toggle (large type, chrome
-   hidden, `n`/`p` jump between changes). Combined is the **what-if workspace** (decided 2026-11-19; #23): it works from the reader's own selection and Export covers only that combination, saying why when conflicts disable merged text; official outputs that ignore the selection (Report, Notice, interim record, editions) live in Reports. It has the same contents list as Text for long documents, its empty state offers **Load recommended package** (the "Select package" rule), and its summary is headed **Convention adoption** and leads with the configured rule `detail`, the configured `label` second (both are organization data, never engine text). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9).
+   hidden, `n`/`p` jump between changes). Combined is the **what-if workspace** (decided 2026-11-19; #23): it works from the reader's own selection and Export covers only that combination, saying why when conflicts disable merged text; official outputs that ignore the selection (Report, Notice, interim record, editions) live in Reports. It has the same contents list as Text for long documents, its empty state offers **Load recommended package** (the "Select package" rule), and its summary is headed **Convention adoption** and leads with the configured rule `detail`, the configured `label` second (both are organization data, never engine text). Adjacent insertions at the same base line explain their order in plain words using the document's `title`, offer **Swap order** only when selection order breaks the tie (§6; plain text before headings is fixed), and toggle back to default order when clicked again. Text is selectable for highlight-to-edit (§9): **Propose a change** and **Amend #x** open the editor with a local copy of the selection, blank picks and insertion order as its starting sources (§9 Working passage); the editor never writes them back.
 3. **Proposal** `#/<set>/p/<id>` — directly below the title and metadata, show **Proposed wording**
    before justification, problems and notes. Show each affected passage as it would read in
    the proposal's current revision, with its governing heading. For a deletion with no
@@ -1179,8 +1179,8 @@ amendments to a noticed bylaw amendment cannot exceed the scope of the notice, s
 alternatives the committee wants available on the floor must be in it.
 
 **Interim record** (any member, any time): Reports also offers the record of everything the
-committee has approved so far, as one downloaded zip that a member can keep (§18, Interim
-record). Unlike an edition it is not published and not frozen in D1.
+committee has approved so far, as a Word document (`.docx`) for reading, or as the full zip a
+member can keep (§18, Interim record). Unlike an edition it is not published and not frozen in D1.
 
 **Committed text only.** Notice and Report (both in Reports) are the published record, so they refuse a package
 containing a proposal that is behind (rebased only in memory) and link each such proposal to its page, where Update works (§5). The chair and instance admins can use **Update all in package** from
@@ -1261,6 +1261,48 @@ Existing front-matter, text, blank and permission checks apply across the whole 
 All document texts land in that one revision row; there are no independently visible partial
 saves. New proposals are created only after the complete revision exists. A later-step failure
 is reported as such, not as a reason to discard a saved revision.
+
+### Working passage
+
+Decided 2026-11-21 and built in #43. The Editor can start from other proposals' wording: a member ticks proposed changes to the
+passage, reads the result, edits it and files one motion. It is the one Editor (no second surface, route or stored format), and the
+merge it uses is the same sentence-level merge as Combined (§6): changes to the same sentence conflict even when they change
+different words, so a member reconciles them in the wording field.
+
+- **Target.** Fixed by how the editor was opened: the adopted text (Text, or Combined without Amend), the proposal under **Amend #x**, or
+  the proposal under **Edit**. The target is always part of the merge and selecting sources never changes it, so wording borrowed from a
+  secondary amendment never makes that secondary a parent (§5, RONR 12:12). Changing target means cancelling and choosing Amend elsewhere.
+- **Sources.** A fieldset lists every open proposal, not withdrawn and with no withdrawn ancestor, that changes the passage (a
+  replacement overlapping it, or an insertion inside it or at its edge that does not begin a new section). The target and its
+  ancestors read "Included with #x" and cannot be ticked; a proposal behind the current text and in conflict with it is listed and
+  disabled. Select all and Clear are offered. Opened from Combined, the editor starts with a **local copy** of Combined's selection,
+  blank picks and insertion order; otherwise nothing is ticked. The selection is browser-local: ticking, choosing, swapping order and
+  typing make no request, change no route and never write Combined's saved selection.
+- **Same coordinates as Combined.** The passage is merged with Combined's own merge, so before any local edit its segments equal
+  Combined's segments over the same lines. The passage grows to cover every change that crosses its edge, so a source is never
+  half-applied.
+- **Conflicts.** A conflict stays highlighted in **Selected changes** and the wording field reads the current wording there, as
+  Combined's Clean view does. It is reconciled by choosing one version (**Use #x’s wording**, **Keep the current wording**) or by
+  rewording it in the field, and its heading says which ("Choose a version or reword it", "Reconciled here: …", "Reconciled in
+  your wording"). Save is refused with a linked problem while any conflict in the filed passage is unreconciled. A summary lists every
+  conflict with **Go to** buttons, and one polite status line gives the count left. Adjacent insertions that tie show Combined's
+  sentence and **Swap order**.
+- **Typing wins.** Until the member types, the field follows the selection. The first keystroke makes the wording theirs, stored as a
+  draft as before (§20). Nothing is stored before they type; once they do, the whole field is their wording, including any words they chose to keep from the selected changes. If the selected changes later read differently,
+  the editor says so and offers **Use the selected changes’ wording** (drops the typing) or **Keep my wording**.
+- **Blanks.** Picks fill a borrowed blank as in Combined. A borrowed blank of a proposal outside the target's line that is still
+  unpicked in the wording blocks Save with a message naming it.
+- **Two passages** whose spans grow into each other turn Save off, with an alert naming the two changes.
+- **Which wording goes in this motion.** Under **In this motion** the editor names the target ("This motion proposes a change to the
+  adopted text.", "This motion amends #x.", "This revises #x.") and, once there are two changes to tell apart, lists each change
+  from the target's wording to the member's, word by word, each with **Include in this motion** (ticked by default; an Edit offers no such choice, because it replaces the proposal's whole revision). Filed changes are remembered with the draft, so a reload does not offer them again, and a proposal this editor just filed is not offered back as a source. The preview
+  and the filed text hold only the ticked changes, so "timing alone" files "50 days’ notice by mail" while the field keeps "by
+  email". This word-level step works on the member's own wording only; Combined's merge stays sentence-level.
+- **After filing.** A new proposal or amendment that left a change out keeps the editor open: it says "Filed as #N." with **Go to #N**,
+  marks the filed changes "Filed as #N" (they stay out of the next motion), empties the title and explanation, and keeps the
+  passage, the member's wording, the selection and the stored draft, so the next motion can be filed against the same target. When
+  every change was filed, and always for an Edit, it closes and goes to the proposal as before. A refused or uncertain save keeps
+  everything.
 
 ### Highlight to edit
 
@@ -2526,7 +2568,10 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   time from the Reports screen, built in the browser from the snapshot the page
   already holds (no publishing step), so it works at a meeting and still
   works if the site is unreachable the next hour. A member keeps the file; nothing about the
-  committee's work then depends on the system staying up or staying honest. It is a zip:
+  committee's work then depends on the system staying up or staying honest. Most members only want
+  to read it, so the primary download is the **report alone as a `.docx`** (the same content as
+  `report.md`, with real headings, bullets and monospace passages; Word does not render Markdown).
+  The **full record** is a zip:
   - `report.md` (and a print view to PDF): first the **approved package** (proposals whose status has
     `in_package`, in report order), each with its id, title, status, the vote with its roll call and
     tally, who recorded it and when, the full text of its change against the current text, its

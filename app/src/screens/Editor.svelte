@@ -1,7 +1,8 @@
 <script module lang="ts">
   import type { Seed } from "../core/edit/selection";
-  /** What the editor opens on: the passages (source-line ranges of a document's text) it starts with. */
-  export type EditOpen = { passages: Seed[] };
+  import type { Sources } from "../core/edit/workbench";
+  /** What the editor opens on: the passages (source-line ranges of a document's text) it starts with, and the changes already chosen to borrow from (Combined's selection). */
+  export type EditOpen = { passages: Seed[]; sources?: Sources };
 </script>
 
 <script lang="ts">
@@ -13,10 +14,16 @@
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { refreshSnapshot, writeRecovery } from "../core/state";
   import { editsOf } from "../core/merge/difflib";
-  import { mergeEdits, splitlines } from "../core/merge/merge";
+  import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
+  import { isSwappable, mergeDocument, softText } from "../core/compute";
+  import { docTitle } from "../core/report";
+  import { adoptedRange, conflictStates, conflictWords, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type ConflictState, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
   import Chooser from "./Chooser.svelte";
+  import EditorSources from "./EditorSources.svelte";
+  import EditorReview from "./EditorReview.svelte";
+  import { applyChanges, filedBy, wordChanges, type WordChange } from "../core/edit/changes";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import { blockingParent, buildFileText, draftKey, editChanges, newChanges, ownParent, thirdDegreeWarning, workingText } from "../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../core/edit/context";
@@ -26,8 +33,15 @@
   type Section = { heading: string; text: string };
   /** `name` is the stored `[[name]]`; it is assigned here and never shown or typed. */
   type Blank = { name: string; label: string; options: string[] };
-  /** One passage being changed: wording for `[start, end)` of a document, or a new section inserted at `start`. */
-  type Passage = { key: number; seed: Seed; kind: "wording" | "section"; text: string; heading: string; initial: string; draft: string };
+  /**
+   * One passage being changed: wording for `[start, end)` of a document, or a new section inserted at `start`. A wording passage's
+   * field follows the selected changes until the person types; then `text` is theirs, `from` is the wording it began from and `span`
+   * the lines of the text it was written on that it replaces (fixed when typing begins).
+   */
+  type Passage = { key: number; seed: Seed; kind: "wording" | "section"; text: string | null; from: string; span: [number, number] | null; filed: Filed[]; heading: string; initial: string; draft: string };
+  /** A word-level piece of this passage already filed in an earlier motion from this editor, and the proposal it went into. */
+  type Filed = { before: string; after: string; id: string };
+  type Conflict = Extract<Segment, { kind: "conflict" }>;
 
   let {
     set,
@@ -53,10 +67,16 @@
   // The text a passage is written on: the adopted text, the amended proposal's, or the edited proposal's own. Taken when the passage
   // is opened and kept: line numbers and the revision belong to what the person saw, not to whatever a later refresh brings.
   const captured = new Map<string, string>();
+  // The target's edits are taken with its text: line numbers and edits must describe the same text, whatever a later refresh brings.
+  const capturedEdits = new Map<string, Edit[]>();
   const working = (doc: string): string => {
-    if (!captured.has(doc)) captured.set(doc, untrack(() => workingText(set, parent, proposal, doc)));
+    if (!captured.has(doc)) {
+      captured.set(doc, untrack(() => workingText(set, parent, proposal, doc)));
+      capturedEdits.set(doc, untrack(() => [...((proposal ?? parent)?.edits[doc] ?? [])] as unknown as Edit[]));
+    }
     return captured.get(doc)!;
   };
+  const targetEditsOf = (doc: string): Edit[] => (working(doc), capturedEdits.get(doc) ?? []);
   const openedRevision = untrack(() => proposal?.revision);
 
   // A draft survives a refused save, a stale tab and a signed-out session. It is kept per passage (set, document, thing edited, mode, lines
@@ -72,12 +92,21 @@
       end: seed.end,
       baseSha: set.documents.find((d) => d.id === seed.docId)?.base.sha ?? "",
     });
-  const readDraft = (key: string): { heading?: string; text: string } | null => {
+  const readDraft = (key: string, lines: number): { heading?: string; text: string; span?: [number, number]; filed: Filed[] } | null => {
     try {
       const raw = localStorage.getItem(key);
       if (raw === null) return null;
       const v: unknown = JSON.parse(raw);
-      return v && typeof v === "object" ? { heading: String((v as { heading?: unknown }).heading ?? ""), text: String((v as { text?: unknown }).text ?? "") } : null;
+      if (!v || typeof v !== "object") return null;
+      const span = (v as { span?: unknown }).span;
+      const filed = (v as { filed?: unknown }).filed;
+      return {
+        heading: String((v as { heading?: unknown }).heading ?? ""),
+        text: String((v as { text?: unknown }).text ?? ""),
+        // A span that does not fit the text it was written on is not trusted: the passage falls back to its own lines.
+        ...(Array.isArray(span) && span.length === 2 && span.every((n) => Number.isInteger(n) && n >= 0) && span[0] <= span[1] && span[1] <= lines && { span: [span[0], span[1]] as [number, number] }),
+        filed: Array.isArray(filed) ? filed.flatMap((f): Filed[] => (f && typeof f.before === "string" && typeof f.after === "string" && typeof f.id === "string" ? [{ before: f.before, after: f.after, id: f.id }] : [])) : [],
+      };
     } catch {
       return null;
     }
@@ -86,8 +115,10 @@
   const makePassage = (seed: Seed): Passage => {
     const initial = seed.section ? "" : wordingOf(splitlines(working(seed.docId)), seed.start, seed.end);
     const draft = draftKeyOf(seed);
-    const saved = readDraft(draft);
-    return { key: nextKey++, seed, kind: seed.section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: saved?.text ?? initial };
+    const saved = readDraft(draft, splitlines(working(seed.docId)).length);
+    const section = seed.section === true;
+    // A restored draft counts as typing, begun from the text the passage is written on.
+    return { key: nextKey++, seed, kind: section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: section ? (saved?.text ?? "") : (saved?.text ?? null), from: initial, span: section || !saved ? null : (saved.span ?? [seed.start, seed.end]), filed: section ? [] : (saved?.filed ?? []) };
   };
   const forget = (p: Passage) => {
     try {
@@ -97,12 +128,13 @@
     }
   };
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
+  // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
   const persist = (p: Passage) => {
-    if (accepted) return;
+    if (accepted || p.text === null) return;
     try {
-      if (!dirty(p)) localStorage.removeItem(p.draft);
-      else localStorage.setItem(p.draft, JSON.stringify({ heading: p.heading, text: p.text }));
+      if (!typedDirty(p)) localStorage.removeItem(p.draft);
+      else localStorage.setItem(p.draft, JSON.stringify({ heading: p.heading, text: p.text, ...(p.span && { span: p.span }), ...(p.filed.length > 0 && { filed: p.filed }) }));
     } catch {
       /* ignore */
     }
@@ -110,8 +142,30 @@
 
   let passages = $state<Passage[]>(untrack(() => open.passages.map(makePassage)));
   const change = (key: number, patch: Partial<Pick<Passage, "text" | "heading">>) => {
-    passages = passages.map((p) => (p.key === key ? { ...p, ...patch } : p));
+    passages = passages.map((p) => {
+      if (p.key !== key) return p;
+      const next = { ...p, ...patch };
+      // The first keystroke makes the wording the person's: it no longer follows the selection.
+      if (p.kind === "wording" && p.text === null && patch.text !== undefined) {
+        const v = views.get(key);
+        next.from = v?.wording ?? p.initial;
+        next.span = v?.targetSpan ?? [p.seed.start, p.seed.end];
+      }
+      return next;
+    });
     persist(passages.find((p) => p.key === key)!);
+  };
+  /** Back to the selected changes' wording: what was typed here is dropped. */
+  const useSelected = (key: number) => {
+    const gone = passages.find((p) => p.key === key);
+    if (gone) forget(gone);
+    passages = passages.map((p) => (p.key === key ? { ...p, text: null, span: null } : p));
+    void tick().then(() => focusId(`${uid}-p${key}`));
+  };
+  const keepMine = (key: number) => {
+    const v = views.get(key);
+    if (v) passages = passages.map((p) => (p.key === key ? { ...p, from: v.wording } : p));
+    void tick().then(() => focusId(`${uid}-p${key}`));
   };
   const removePassage = (key: number) => {
     const gone = passages.find((p) => p.key === key);
@@ -120,6 +174,73 @@
   };
   const order = (a: Passage, b: Passage) => set.documents.findIndex((d) => d.id === a.seed.docId) - set.documents.findIndex((d) => d.id === b.seed.docId) || a.seed.start - b.seed.start || a.seed.end - b.seed.end;
   const ordered = $derived([...passages].sort(order));
+
+  // The proposals borrowed from: a local copy, so choosing, ticking and typing here never touch Combined's selection or the route
+  // (SPEC §9 Working passage). The target is what the motion is written against; it is always part of the merge.
+  const against = $derived(proposal ?? parent);
+  let sources = $state<Sources>(untrack(() => ({ ids: [...(open.sources?.ids ?? [])], blanks: structuredClone($state.snapshot(open.sources?.blanks ?? {})), ...(open.sources?.order && { order: [...open.sources.order] as [string, string] }) })));
+  let choices = $state<Record<string, string>>({});
+  // Which of the changes from the target's wording to the person's go in this motion (D9): all, unless unticked; a change already
+  // filed in an earlier motion from this editor stays out of the next one.
+  let included = $state<Record<number, Record<string, boolean>>>({});
+  // Filed pieces are matched by content, because typing next to a filed change gives it a new key.
+  const filedIdOf = (p: Passage, c: WordChange): string | undefined => (filedBy(c, p.filed) ? p.filed.find((f) => c.parts.some((x) => x.before === f.before && x.after === f.after))!.id : undefined);
+  const isIncluded = (p: Passage, c: WordChange): boolean => filedIdOf(p, c) === undefined && (included[p.key]?.[c.key] ?? true);
+  const wordingPassages = $derived(ordered.filter((p) => p.kind === "wording"));
+  // Typing replaces `passages` on every keystroke, so everything that merges is built from this string, which only changes when a
+  // passage is added, removed or moved: a keystroke recomputes no merge (SPEC §15 budget).
+  const seedKey = $derived(JSON.stringify(wordingPassages.map((p) => [p.key, p.seed.docId, p.seed.start, p.seed.end])));
+  const seeds = $derived(JSON.parse(seedKey) as Array<[number, string, number, number]>);
+  const mergeIds = $derived(mergeIdsFor(set, against, sources));
+  const mergedBy = $derived(new Map([...new Set(seeds.map(([, doc]) => doc))].map((id) => [id, mergeDocument(set, id, mergeIds)])));
+  const lineage = $derived(lineageOf(set, against));
+  const blankDefs = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.blanks])));
+  const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
+  const views = $derived(
+    new Map(
+      seeds.map(([key, docId, start, end]): [number, PassageView] => [
+        key,
+        passageView({
+          docId,
+          base: splitlines(set.documents.find((d) => d.id === docId)?.base.text ?? ""),
+          target: splitlines(working(docId)),
+          targetEdits: targetEditsOf(docId),
+          range: [start, end],
+          merged: mergedBy.get(docId)!,
+          lineage,
+          choices,
+          picks: sources.blanks,
+          blanks: blankDefs,
+        }),
+      ]),
+    ),
+  );
+  const offers = $derived(
+    offersFor(set, against, seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })), sources).filter((o) => !passages.some((p) => p.filed.some((f) => f.id === o.id))),
+  );
+  /** Lines of the text the passage is written on that this passage replaces. */
+  const fspan = (p: Passage): [number, number] => p.span ?? views.get(p.key)?.targetSpan ?? [p.seed.start, p.seed.end];
+  const shown = (p: Passage): string => p.text ?? views.get(p.key)?.wording ?? p.initial;
+  const currentOf = (p: Passage): string => wordingOf(splitlines(working(p.seed.docId)), ...fspan(p));
+  const states = $derived(new Map(wordingPassages.map((p): [number, Record<string, ConflictState>] => [p.key, conflictStates(views.get(p.key)!, splitlines(working(p.seed.docId)), p.text !== null && p.span ? { text: p.text, targetSpan: p.span } : undefined)])));
+  const allConflicts = $derived(wordingPassages.flatMap((p) => (views.get(p.key)?.conflicts ?? []).map((c) => ({ p, c, state: states.get(p.key)?.[c.key] ?? "open" }))));
+  const openConflicts = $derived(allConflicts.filter((x) => x.state === "open"));
+  const conflictStatus = $derived(openConflicts.length > 0 ? `${openConflicts.length} ${openConflicts.length === 1 ? "conflict" : "conflicts"} to reconcile` : "All conflicts reconciled.");
+  const overlaps = $derived(overlappingSpans(wordingPassages.map((p) => ({ key: p.key, docId: p.seed.docId, span: fspan(p) }))));
+  const firstRadio = (p: Passage, c: { base: [number, number]; sides: Array<{ id: string }> }) => `${uid}-p${p.key}-c${c.base[0]}-${c.sides[0]!.id}`;
+  const conflictOf = (p: Passage, s: Conflict) => views.get(p.key)?.conflicts.find((c) => c.base[0] === s.base[0] && c.base[1] === s.base[1]);
+  const labelFor = (p: Passage) => (s: Conflict): string => {
+    const c = conflictOf(p, s);
+    const st = c ? states.get(p.key)?.[c.key] : undefined;
+    return c && st ? conflictWords(c, st) : conflictWords({ sides: [] }, "open");
+  };
+  const pick = (owner: string, name: string, candidate: string) => {
+    sources = { ...sources, blanks: { ...sources.blanks, [owner]: { ...sources.blanks[owner], [name]: candidate } } };
+  };
+  const goToConflict = (p: Passage, c: { base: [number, number]; sides: Array<{ id: string }> }) => {
+    focusId(firstRadio(p, c));
+    document.getElementById(firstRadio(p, c))?.scrollIntoView({ block: "center" });
+  };
 
   // The text changed after the selection (a newer adopted text, or a newer revision of the proposal under it): the line numbers no
   // longer name the same wording, so nothing is saved until the person selects again.
@@ -148,6 +269,8 @@
   // The write was confirmed but the snapshot read failed: `after` is what closing does once a read succeeds. Save stays off.
   const refreshFailed = $derived($writeRecovery === "refresh");
   let after = $state<{ goTo?: string } | null>(null);
+  /** The motion this editor last filed while staying open (SPEC §9 Working passage). */
+  let filedNote = $state<{ id: string; href: string } | null>(null);
   let recoverBtn: HTMLButtonElement | undefined = $state();
   let saveBtn: HTMLButtonElement | undefined = $state();
   // When a recovery appears its button takes focus: the control that was just clicked is now disabled.
@@ -169,12 +292,26 @@
   let keepBtn: HTMLButtonElement | undefined = $state();
   // Cancel, Close and Escape on typed wording ask first: the draft is deleted with the editor (unless a save's result is unknown).
   const beforeClose = (): boolean => {
-    if (accepted || $writeRecovery !== null || !passages.some(dirty)) return true;
+    if (accepted || $writeRecovery !== null || !passages.some(typedDirty)) return true;
     confirmDiscard = true;
     void tick().then(() => keepBtn?.focus());
     return false;
   };
-  const dirty = (p: Passage): boolean => (p.kind === "section" ? p.heading !== "" || p.text !== "" : p.text !== p.initial);
+  /** The person has typed something that differs from the wording it replaces. */
+  const typedDirty = (p: Passage): boolean => (p.kind === "section" ? p.heading !== "" || p.text !== "" : p.text !== null && p.text !== currentOf(p));
+  /** The wording of this passage that goes in this motion: the person's, with any change they left out kept as it was. */
+  const motionOf = (p: Passage): string => {
+    const now = shown(p);
+    const all = wordChanges(currentOf(p), now);
+    return all.every((c) => isIncluded(p, c)) ? now : applyChanges(currentOf(p), now, (c) => isIncluded(p, c));
+  };
+  /** The passage changes the text this motion is written on: typed, or borrowed from the selected changes. */
+  const dirty = (p: Passage): boolean => (p.kind === "section" ? typedDirty(p) : !sameWording(motionOf(p), currentOf(p)));
+  const reviewPassages = $derived(
+    wordingPassages.map((p) => ({ key: p.key, label: ordered.length > 1 ? `Changes in change ${ordered.indexOf(p) + 1}` : "Changes", changes: wordChanges(currentOf(p), shown(p)).map((c) => ({ ...c, included: isIncluded(p, c), ...(filedIdOf(p, c) !== undefined && { filedAs: filedIdOf(p, c)! }) })) })),
+  );
+  const targetSentence = $derived(proposal ? `This revises #${proposal.id}.` : parent ? `This motion amends #${parent.id}.` : "This motion proposes a change to the adopted text.");
+  const toggleChange = (passage: number, change: string, on: boolean) => (included = { ...included, [passage]: { ...included[passage], [change]: on } });
   // Cancel after a confirmed save still goes where the save leads.
   $effect(() => {
     if (sheetOpen) return;
@@ -182,7 +319,7 @@
     // it can be shown; if it cannot, the recovery stays and the screen underneath says so.
     const goTo = after?.goTo;
     // Cancel forgets the unsent wording, unless a save's result is still unknown: then it is the only copy.
-    if (!accepted && $writeRecovery === null && (discarded || !passages.some(dirty))) passages.forEach(forget);
+    if (!accepted && $writeRecovery === null && (discarded || !passages.some(typedDirty))) passages.forEach(forget);
     onClose();
     if (goTo) void refreshSnapshot().then(() => { if ($writeRecovery === null) window.location.hash = goTo; }, () => {});
   });
@@ -190,17 +327,18 @@
   // One section of preview per document, grouped; the selected change's own section first, widening on request.
   const sectionWording = (p: Passage): string => {
     const h = p.heading.replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
-    const t = p.text.trim();
+    const t = (p.text ?? "").trim();
     return h ? `### ${h}${t ? `\n\n${t}` : ""}` : "";
   };
-  const wordingFor = (p: Passage): string => (p.kind === "section" ? sectionWording(p) : p.text);
+  const wordingFor = (p: Passage): string => (p.kind === "section" ? sectionWording(p) : motionOf(p));
   const docIds = $derived([...new Set(ordered.map((p) => p.seed.docId))]);
   const docs = $derived(
     docIds.map((id) => {
       const base = splitlines(working(id));
       // Bottom-up, so an earlier passage's line numbers stay true while a later one is spliced.
       let built = base;
-      for (const p of ordered.filter((x) => x.seed.docId === id && dirty(x)).reverse()) built = spliceRange(built, p.seed.start, p.seed.end, wordingFor(p));
+      const here = ordered.filter((x) => x.seed.docId === id && dirty(x)).sort((a, b) => fspan(a)[0] - fspan(b)[0] || fspan(a)[1] - fspan(b)[1]);
+      for (const p of here.reverse()) built = spliceRange(built, fspan(p)[0], fspan(p)[1], wordingFor(p));
       const changed = built.length !== base.length || built.some((l, i) => l !== base[i]);
       return { id, base, built, changed, preview: changed ? mergeEdits(base, [["draft", editsOf(base, built)]]) : null };
     }),
@@ -251,7 +389,16 @@
     });
     for (const p of ordered.filter((x) => x.kind === "section")) {
       if (!p.heading.trim()) out.push({ id: `${uid}-p${p.key}-heading`, text: "The new section needs a heading." });
-      if (!p.text.trim()) out.push({ id: `${uid}-p${p.key}-text`, text: "The new section needs wording." });
+      if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: "The new section needs wording." });
+    }
+    for (const x of openConflicts) out.push({ id: firstRadio(x.p, x.c), text: `Choose a version at the conflict in ${x.c.heading || "this passage"}, or reword it.` });
+    // A marker counts only when the motion holds more of it than the text it is written on (the target's own blank of that name is not borrowed).
+    const count = (text: string, marker: string) => text.split(marker).length - 1;
+    for (const p of wordingPassages) {
+      const text = motionOf(p);
+      for (const b of views.get(p.key)?.borrowed ?? []) {
+        if (count(text, `[[${b.name}]]`) > count(currentOf(p), `[[${b.name}]]`)) out.push({ id: `${uid}-p${p.key}`, text: `The wording uses #${b.owner}’s blank “${b.label}” without a value. Choose its value under Selected changes, or reword it.` });
+      }
     }
     blanks.forEach((b, i) => {
       const options = b.options.map(tidy).filter(Boolean);
@@ -263,7 +410,13 @@
     return out;
   });
   const problemFor = (id: string) => problems.find((p) => p.id === id);
-  const focusId = (id: string) => document.getElementById(id)?.focus();
+  /** Focus an element, opening a collapsed `details` around it first (a hidden control cannot take focus). */
+  const focusId = (id: string) => {
+    const el = document.getElementById(id);
+    const closed = el?.closest("details");
+    if (closed && !closed.open) closed.open = true;
+    el?.focus();
+  };
 
   // Make a blank: at the cursor or on a selection of whichever wording field was last used; the name is assigned, never typed.
   let cursor: { passage: number; start: number; end: number } | null = null;
@@ -277,8 +430,9 @@
   const openCard = async () => {
     const target = (cursor && passages.find((p) => p.key === cursor!.passage)) ?? passages.find((p) => p.kind === "wording") ?? passages[0];
     if (!target) return;
-    const at = cursor && cursor.passage === target.key ? cursor : { passage: target.key, start: target.text.length, end: target.text.length };
-    const selected = target.text.slice(at.start, at.end).trim();
+    const text = shown(target);
+    const at = cursor && cursor.passage === target.key ? cursor : { passage: target.key, start: text.length, end: text.length };
+    const selected = text.slice(at.start, at.end).trim();
     card = { passage: target.key, start: at.start, end: at.end, label: "", options: selected ? [selected, ""] : [""], error: "" };
     await tick();
     focusId(`${uid}-card-label`);
@@ -288,7 +442,7 @@
     const used = new Set([
       ...blanks.map((b) => b.name),
       ...Object.keys(parent?.blanks ?? {}),
-      ...passages.flatMap((p) => names(p.text)),
+      ...passages.flatMap((p) => names(shown(p))),
       ...set.documents.flatMap((d) => names(working(d.id))),
     ]);
     let n = 1;
@@ -309,7 +463,8 @@
     const target = passages.find((p) => p.key === card!.passage);
     if (!target) { card = null; return; }
     const name = blankName();
-    change(target.key, { text: `${target.text.slice(0, card.start)}[[${name}]]${target.text.slice(card.end)}` });
+    const text = shown(target);
+    change(target.key, { text: `${text.slice(0, card.start)}[[${name}]]${text.slice(card.end)}` });
     blanks = [...blanks, { name, label, options }];
     blanksOpen = true;
     card = null;
@@ -349,6 +504,11 @@
     }
     busy = true;
     const drafts = passages; // the drafts this save submits, whatever the snapshot does to the keys later
+    // A new proposal or an amendment that leaves a change out keeps the editor open on the same passage (D11); an edit always closes.
+    // Both are read here, from the screen the person saw, before the request: the refresh inside saveWrite can change what follows.
+    const filing = reviewPassages.flatMap((r) => r.changes.filter((c) => c.included).flatMap((c) => c.parts.map((part) => ({ passage: r.key, ...part }))));
+    const sectionsFiled = passages.filter((p) => p.kind === "section" && dirty(p));
+    const stay = !proposal && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
     // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
     const request = async (): Promise<Outcome> => {
       const edited = docs.filter((d) => d.changed).map((d) => ({ doc: d.id, text: buildFileText(working(d.id), d.built) }));
@@ -394,12 +554,35 @@
           });
     };
     let goTo: string | undefined;
+    let filedId: string | undefined;
+    // This motion is filed: its changes are marked, and the next one starts empty over the same passage.
+    const enterFiled = () => {
+      if (filedId === undefined) return false;
+      // The new sections this motion filed are done: gone from the editor, drafts included. The wording passages stay.
+      for (const gone of sectionsFiled) forget(gone);
+      passages = passages.filter((p) => !sectionsFiled.includes(p)).map((p) => ({ ...p, filed: [...p.filed, ...filing.filter((f) => f.passage === p.key).map((f) => ({ before: f.before, after: f.after, id: filedId! }))] }));
+      passages.forEach(persist);
+      included = {};
+      title = "";
+      sections = sections.map((x) => ({ ...x, text: "" }));
+      // A blank only the filed change used is not carried into the next motion.
+      const texts = docs.map((d) => d.built.join("\n"));
+      blanks = blanks.filter((b) => texts.some((t) => t.includes(`[[${b.name}]]`)));
+      submitted = false;
+      error = null;
+      filedNote = { id: filedId, href: hashFor({ kind: "proposal", set: set.id, id: filedId }) };
+      return true;
+    };
     try {
       const out = await saveWrite(request, (data) => {
-        // Before the refresh can change the snapshot: stop persisting and drop only these drafts.
-        accepted = true;
-        drafts.forEach(forget);
+        // Before the refresh can change the snapshot: stop persisting and drop only these drafts (not when the editor stays: the
+        // wording left out of this motion is still the person's).
+        if (!stay) {
+          accepted = true;
+          drafts.forEach(forget);
+        }
         const saved = typeof data["id"] === "string" ? data["id"] : undefined;
+        filedId = saved;
         goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
       });
       switch (out.kind) {
@@ -415,12 +598,12 @@
           error = "The result could not be confirmed. Check the record before trying again.";
           break;
         case "saved-refresh-failed":
-          after = { goTo };
+          if (!(stay && enterFiled())) after = { goTo };
           recoveryNote = true;
           error = "Saved, but the page could not refresh.";
           break;
         case "saved":
-          finish(goTo);
+          if (!(stay && enterFiled())) finish(goTo);
           break;
       }
     } catch (e) {
@@ -461,7 +644,7 @@
     <p>Comments and proposals are part of the permanent record.</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>Cancel</button>
-      <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird} onclick={save}>{saveLabel}</button>
+      <button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>
     </div>
   </div>
 {/snippet}
@@ -493,12 +676,63 @@
   {#if problems.length}
     <p role="alert">Before saving: {#each problems as item, i (item.id)}<a href={`#${item.id}`} onclick={(e) => { e.preventDefault(); focusId(item.id); }}>{item.text}</a>{i < problems.length - 1 ? " " : ""}{/each}</p>
   {/if}
+  {#if wordingPassages.length > 0}
+    <EditorSources {set} {offers} {sources} many={wordingPassages.length > 1} onChange={(next) => (sources = next)} />
+  {/if}
+  {#if allConflicts.length > 0}
+    <div class="editor-conflicts" role="group" aria-label="Conflicts in the selected changes">
+      <p role="status">{conflictStatus}</p>
+      <ul>
+        {#each allConflicts as x (`${x.p.key}|${x.c.key}`)}
+          <li>
+            <button type="button" class="btn is-plain" onclick={() => goToConflict(x.p, x.c)}>Go to {x.c.heading || "the conflict"}</button>
+            <span class="meta">{conflictWords(x.c, x.state)}</span>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+  {#each overlaps as [a, b] (`${a}-${b}`)}
+    {@const same = (key: number) => ordered.findIndex((x) => x.key === key) + 1}
+    <p role="alert"><a href={`#${uid}-p${b}-remove`} onclick={(e) => { e.preventDefault(); focusId(`${uid}-p${b}-remove`); }}>Changes {same(a)} and {same(b)} now cover the same wording. Remove one of them.</a></p>
+  {/each}
   {#each docIds as id (id)}
     {#if docIds.length > 1}<h3 class="label editor-doc">{titleOf(id)}</h3>{/if}
-    {#each ordered.filter((p) => p.seed.docId === id) as p, n (p.key)}
+    {#each ordered.filter((p) => p.seed.docId === id) as p (p.key)}
       {@const many = passages.length > 1}
+      {@const n = ordered.indexOf(p)}
+      {@const v = p.kind === "wording" ? views.get(p.key) : undefined}
       <div class="editor-passage" role="group" aria-label={many ? `Change ${n + 1}` : "Change"}>
-        {#if p.kind === "wording" && p.initial}<blockquote class="editor-quote">{p.initial}</blockquote>{/if}
+        {#if v && v.current}<blockquote class="editor-quote">{v.current}</blockquote>{/if}
+        {#if v?.contributes}
+          {#snippet actions(s: Conflict)}
+            {@const c = conflictOf(p, s)}
+            {#if c}
+              <fieldset class="editor-choice">
+                <legend>Wording for this passage</legend>
+                {#each c.sides as side (side.id)}
+                  <label><input type="radio" id={`${uid}-p${p.key}-c${c.base[0]}-${side.id}`} name={`${uid}-p${p.key}-${c.key}`} checked={c.choice === side.id} onchange={() => (choices = { ...choices, [c.key]: side.id })} /> Use #{side.id}’s wording{side.current ? " (current wording)" : ""}</label>
+                {/each}
+                {#if !c.sides.some((side) => side.current)}
+                  <label><input type="radio" name={`${uid}-p${p.key}-${c.key}`} checked={c.choice === "current"} onchange={() => (choices = { ...choices, [c.key]: "current" })} /> Keep the current wording</label>
+                {/if}
+              </fieldset>
+            {/if}
+          {/snippet}
+          <details class="editor-selected" open>
+            <summary>Selected changes</summary>
+            <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={v.segments} mode="redline" {titles} scopedBlanks={blankDefs} scopedPicks={sources.blanks} onScopedPick={pick} visibleRanges={[v.visible]} omitId={against?.id} conflictLabel={labelFor(p)} conflictActions={actions} />
+            {#each v.soft as soft (soft.a + soft.b)}
+              {@const swapped = !!sources.order && sources.order.includes(soft.a) && sources.order.includes(soft.b)}
+              <p class="meta">
+                {softText(docTitle(set, p.seed.docId), soft.a, soft.b)}
+                {#if isSwappable(set, p.seed.docId, mergeIds, soft, mergedBy.get(p.seed.docId)!.segments)}
+                  <button type="button" class="btn is-plain" onclick={() => (sources = { ...sources, order: swapped ? undefined : [soft.a, soft.b] })}>{swapped ? "Restore order" : "Swap order"}</button>
+                {/if}
+              </p>
+            {/each}
+          </details>
+        {/if}
         {#if p.kind === "section"}
           {@const hp = problemFor(`${uid}-p${p.key}-heading`)}
           {@const tp = problemFor(`${uid}-p${p.key}-text`)}
@@ -507,15 +741,20 @@
             {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
           </label>
           <label class="field" for={`${uid}-p${p.key}-text`}>Section wording <span class="help" aria-hidden="true">required</span>
-            <textarea id={`${uid}-p${p.key}-text`} class="is-rule" use:track={p.key} value={p.text} readonly={card?.passage === p.key} aria-required="true" aria-invalid={tp ? true : undefined} aria-describedby={tp ? `${uid}-p${p.key}-text-error` : undefined} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
+            <textarea id={`${uid}-p${p.key}-text`} class="is-rule" use:track={p.key} value={p.text ?? ""} readonly={card?.passage === p.key} aria-required="true" aria-invalid={tp ? true : undefined} aria-describedby={tp ? `${uid}-p${p.key}-text-error` : undefined} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
             {#if tp}<span class="help" id={`${uid}-p${p.key}-text-error`}>{tp.text}</span>{/if}
           </label>
         {:else}
           <label class="field" for={`${uid}-p${p.key}`}>{many ? `Your wording, change ${n + 1}` : "Your wording"}
-            <textarea id={`${uid}-p${p.key}`} class="is-rule" use:track={p.key} value={p.text} readonly={card?.passage === p.key} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
+            <textarea id={`${uid}-p${p.key}`} class="is-rule" use:track={p.key} value={shown(p)} readonly={card?.passage === p.key} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
           </label>
+          {#if v && p.text !== null && p.from !== v.wording}
+            <p role="status" class="help">The selected changes now read differently here.
+              <button type="button" class="btn is-plain" onclick={() => useSelected(p.key)}>Use the selected changes’ wording</button>
+              <button type="button" class="btn is-plain" onclick={() => keepMine(p.key)}>Keep my wording</button></p>
+          {/if}
         {/if}
-        {#if many}<button class="btn is-plain" type="button" onclick={() => { removePassage(p.key); void tick().then(() => addBtn?.focus()); }}>Remove this change</button>{/if}
+        {#if many}<button class="btn is-plain" type="button" id={`${uid}-p${p.key}-remove`} onclick={() => { removePassage(p.key); void tick().then(() => addBtn?.focus()); }}>Remove this change</button>{/if}
       </div>
     {/each}
   {/each}
@@ -551,8 +790,10 @@
       </div>
     </div>
   {/if}
+  {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
+  <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
   <div class="editor-preview">
-    <span class="label">Preview of change</span>
+    <span class="label">Preview of this motion</span>
     <div class="editor-scope">
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>Show affected section</button>{/if}
       {#if scoped && widerArticle}<button class="btn is-plain" type="button" aria-pressed={scope === "article"} onclick={() => changeScope("article")}>Show full article</button>{/if}
@@ -560,7 +801,7 @@
       {#if away}<button class="btn is-plain" type="button" onclick={backToChange}>Back to change</button>{/if}
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex: keyboard users need access to the scrollable region -->
-    <div class="editor-preview-pane" role="region" aria-label="Preview of change" tabindex="0" bind:this={previewPane} onscroll={checkFocus}>
+    <div class="editor-preview-pane" role="region" aria-label="Preview of this motion" tabindex="0" bind:this={previewPane} onscroll={checkFocus}>
       {#if !anyChange}<p class="editor-preview-notice">No changes yet.</p>{/if}
       {#each docs as d (d.id)}
         {#if docs.length > 1}<h3 class="label editor-doc">{titleOf(d.id)}</h3>{/if}

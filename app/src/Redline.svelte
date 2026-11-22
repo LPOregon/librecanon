@@ -19,6 +19,7 @@
   } from "./core/redline";
   import type { Segment } from "./core/merge/merge";
   import { blocksOf, textBlocks, type TextBlock } from "./core/outline";
+  import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -42,6 +43,8 @@
     proposed = false,
     omitId = undefined,
     parentRelative = false,
+    conflictLabel = undefined,
+    conflictActions = undefined,
   }: {
     base: string[];
     segments: Segment[];
@@ -63,6 +66,10 @@
     proposed?: boolean;
     omitId?: string;
     parentRelative?: boolean;
+    /** The words that head a conflict block (the editor says what is left to decide); absent: "These proposals change the same text". */
+    conflictLabel?: (s: Extract<Changed, { kind: "conflict" }>) => string;
+    /** What follows a conflict block's versions (the editor's choice of a version). */
+    conflictActions?: Snippet<[Extract<Changed, { kind: "conflict" }>]>;
   } = $props();
 
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
@@ -222,8 +229,9 @@
 {/snippet}
 
 {#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>)}
-  <div class="conflict" role="group" aria-label="These proposals change the same text" tabindex="-1" data-owners={s.sides.map((side) => side.id).join(" ")}>
-    <div class="heading"><Icon name="conflict" />These proposals change the same text</div>
+  {@const label = conflictLabel ? conflictLabel(s) : "These proposals change the same text"}
+  <div class="conflict" role="group" aria-label={label} tabindex="-1" data-owners={s.sides.map((side) => side.id).join(" ")}>
+    <div class="heading"><Icon name="conflict" />{label}</div>
     {#each s.sides as side (side.id)}
       {@const blocks = passageBlocks(base.slice(...s.base), side.lines)}
       <div class="version">
@@ -238,6 +246,7 @@
         {#if onDrop}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
     {/each}
+    {#if conflictActions}{@render conflictActions(s)}{/if}
   </div>
 {/snippet}
 

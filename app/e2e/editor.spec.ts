@@ -250,7 +250,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   const value = await wording.inputValue();
-  const preview = dialog.getByRole("region", { name: "Preview of change" });
+  const preview = dialog.getByRole("region", { name: "Preview of this motion" });
   await expect(preview.getByText("No changes yet.")).toBeVisible();
   await expect(preview.locator("h2").first()).toBeVisible();
   await expect(preview.locator("h3").first()).toBeVisible();
@@ -288,7 +288,7 @@ test("preview navigation preserves reading position while wording changes", asyn
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
-  const pane = dialog.getByRole("region", { name: "Preview of change" });
+  const pane = dialog.getByRole("region", { name: "Preview of this motion" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toBeVisible();
   await expect.poll(() => marker.evaluate(el => { const p = el.closest("[role=region]")!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);
@@ -318,7 +318,7 @@ test("an amendment opens on the proposal's changed passage, never an empty selec
   const wording = dialog.getByLabel("Your wording").first();
   await expect(wording).not.toHaveValue("");
   await wording.fill(`${await wording.inputValue()} An appended change.`);
-  const pane = dialog.getByRole("region", { name: "Preview of change" });
+  const pane = dialog.getByRole("region", { name: "Preview of this motion" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toContainText("An appended change.");
   await expect.poll(() => marker.evaluate(el => { const p = el.closest('[role=region]')!.getBoundingClientRect(), r = el.getBoundingClientRect(); return r.bottom > p.top && r.top < p.bottom; })).toBe(true);

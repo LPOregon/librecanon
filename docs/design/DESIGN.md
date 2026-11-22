@@ -600,6 +600,18 @@ not a separate wizard. Open existing optional content and controls for blanks us
 validation opens sections with errors. Collapsing a section never discards its content.
 Every configured section remains available; working ids stay automatic, with no Id field.
 Cancel, Close and Escape on typed wording ask “Discard what you typed?” (Discard wording / Keep editing) before closing.
+**Working passage** (#43; SPEC §9). Above the passages a **Proposed changes to this passage** fieldset lists the proposals that change
+it as compact rows (checkbox, `#id`, title, status; “Included with #x” for the target and its ancestors; “Behind the current text and in conflict with it. Update it first.” on a disabled row), with **Select all** and **Clear** (Clear unticks and keeps blank picks and order); with none it says “No
+other proposal changes this passage.”. When a ticked proposal contributes, the passage gains a **Selected changes** `details`
+holding Redline with Combined's conflict block, whose heading says what is left (“Choose a version or reword it”, “Reconciled here:
+…”, “Reconciled in your wording”) and a **Wording for this passage** radio group (one radio per side, plus “Keep the current wording”
+unless a side is already the current wording). A conflict summary lists each conflict with a **Go to** button and one polite status
+line (“N conflicts to reconcile”, “All conflicts reconciled.”). When the selection changes under typed wording, a quiet notice offers
+**Use the selected changes’ wording** (an explicit choice, so it replaces the typed wording without a further confirmation) and **Keep my wording**. All of it uses the existing row, check, chip and field styles, wraps at
+360 px and reaches 44 px targets.
+Above the preview, **In this motion** names the target in one plain sentence and, when there are two or more word-level changes (or one
+is already filed), lists them with **Include in this motion** checkboxes and “Filed as #N” on those already filed; the preview is
+headed “Preview of this motion”. An Edit shows the target sentence only: it replaces the whole revision, so no change is left out. After a filing that left changes out, a status line reads “Filed as #N.” with **Go to #N**.
 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and

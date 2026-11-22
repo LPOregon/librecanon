@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { expect, it } from "vitest";
 import { readStoredZip as extract } from "../../test/read-zip";
-import { buildInterimRecord } from "./interim";
+import { buildInterimRecord, buildInterimReport } from "./interim";
 import { redactSnapshot } from "./redact";
 import type { Snapshot } from "./snapshot";
 
@@ -139,4 +139,18 @@ it("exports an older minority report with no declaration metadata and string sig
   expect(files["report.md"]).toContain("Minority report on #1.");
   expect(files["report.md"]).toContain("- Early Signer");
   expect(JSON.parse(files["snapshot.json"]!)).toEqual(snapshot);
+});
+
+it("the Word report is a well-formed document with real headings and no raw Markdown marks", async () => {
+  const snapshot = fixture();
+  snapshot.sets[0]!.proposals[0]!.comments[0]!.body = "Bad \u0001 char & <tag> *not bold*";
+  const files = extract(buildInterimReport(snapshot, "lpo", generatedAt));
+  expect(Object.keys(files)).toEqual(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/styles.xml", "word/document.xml"]);
+  const doc = files["word/document.xml"]!;
+  expect(doc).toContain('w:val="Heading1"');
+  expect(doc).toContain("interim and unofficial");
+  expect(doc).toContain("&amp; &lt;tag&gt; *not bold*");
+  expect(doc).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
+  expect(doc).toContain("•\t#3a — Remove");
+  expect(doc).not.toMatch(/<w:t[^>]*>- /);
 });

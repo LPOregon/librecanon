@@ -1,4 +1,4 @@
-import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult } from "./merge/merge";
+import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult, type Segment, type SoftConflict } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
@@ -131,13 +131,16 @@ export function wordDelta(baseText: string, mergedText: string): number {
   return countWords(mergedText) - countWords(baseText);
 }
 
-/**
- * Merge a selection over every document of the set. Pairs stay in selection
- * order (the soft-conflict tie-break, SPEC.md §6 step 3); proposals that leave
- * a document alone contribute an empty edit list so order positions hold.
- * `order` swaps its two ids' positions before merging.
- */
-export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, string]): CombineResult {
+const byIdCache = new WeakMap<SetSnapshot, Map<string, SnapProposal>>();
+/** The set's proposals by id, built once per snapshot (the editor merges the same set again for every passage and swap check). */
+const proposalsById = (set: SetSnapshot): Map<string, SnapProposal> => {
+  let m = byIdCache.get(set);
+  if (!m) byIdCache.set(set, (m = new Map(set.proposals.map((p) => [p.id, p]))));
+  return m;
+};
+
+/** `order` swaps its two ids' positions; a pair that is not both selected leaves the list alone. */
+export function orderIds(selIds: readonly string[], order?: [string, string]): string[] {
   const ids = [...selIds];
   if (order) {
     const [x, y] = order;
@@ -145,11 +148,34 @@ export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, 
     const yi = ids.indexOf(y);
     if (xi >= 0 && yi >= 0) [ids[xi], ids[yi]] = [ids[yi]!, ids[xi]!];
   }
+  return ids;
+}
+
+/** One document merged over `ids`, already in selection order (proposals that leave it alone contribute an empty edit list so order positions hold). */
+export function mergeDocument(set: SetSnapshot, docId: string, ids: readonly string[]): MergeResult {
+  const byId = proposalsById(set);
+  const text = set.documents.find((d) => d.id === docId)!.base.text;
+  return mergeEdits(splitlines(text), ids.map((id) => [id, ((byId.get(id)?.edits[docId] ?? []) as unknown as Edit[])]));
+}
+
+/** Re-merge with the pair's positions exchanged: if nothing moves, order cannot break this tie. */
+export function isSwappable(set: SetSnapshot, docId: string, ids: readonly string[], soft: SoftConflict, segments: Segment[]): boolean {
+  const alt = [...ids];
+  const ai = alt.indexOf(soft.a);
+  const bi = alt.indexOf(soft.b);
+  [alt[ai], alt[bi]] = [alt[bi]!, alt[ai]!];
+  return JSON.stringify(mergeDocument(set, docId, alt).segments) !== JSON.stringify(segments);
+}
+
+/**
+ * Merge a selection over every document of the set. Pairs stay in selection
+ * order (the soft-conflict tie-break, SPEC.md §6 step 3); `order` swaps its two ids' positions before merging.
+ */
+export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, string]): CombineResult {
+  const ids = orderIds(selIds, order);
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   const perDoc: Record<string, MergeResult> = {};
-  const mergeDoc = (docId: string, text: string, order: string[]) =>
-    mergeEdits(splitlines(text), order.map((id) => [id, ((byId.get(id)?.edits[docId] ?? []) as unknown as Edit[])]));
-  for (const doc of set.documents) perDoc[doc.id] = mergeDoc(doc.id, doc.base.text, ids);
+  for (const doc of set.documents) perDoc[doc.id] = mergeDocument(set, doc.id, ids);
   const warnings: string[] = [];
   const orderSwaps: OrderSwap[] = [];
   const seenAlts = new Set<string>();
@@ -167,16 +193,9 @@ export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, 
   }
   for (const [docId, r] of Object.entries(perDoc)) {
     const title = set.config.documents.find((d) => d.id === docId)?.title ?? docId;
-    const base = set.documents.find((d) => d.id === docId)!.base.text;
     for (const s of r.soft) {
       warnings.push(softText(title, s.a, s.b));
-      // Re-merge with the pair's positions exchanged: if nothing moves, order cannot break this tie.
-      const alt = [...ids];
-      const ai = alt.indexOf(s.a);
-      const bi = alt.indexOf(s.b);
-      [alt[ai], alt[bi]] = [alt[bi]!, alt[ai]!];
-      const swappable = JSON.stringify(mergeDoc(docId, base, alt).segments) !== JSON.stringify(r.segments);
-      orderSwaps.push({ doc: docId, a: s.a, b: s.b, swappable });
+      orderSwaps.push({ doc: docId, a: s.a, b: s.b, swappable: isSwappable(set, docId, ids, s, r.segments) });
     }
   }
   return { perDoc, status: combinedStatus(Object.values(perDoc)), warnings, orderSwaps };

@@ -2,7 +2,7 @@
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../core/compute";
   import { fmtDate } from "../core/format";
-  import { buildInterimRecord } from "../core/interim";
+  import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
   import { behindInPackage, docTitle as docTitleOf, packageEntries } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
@@ -31,18 +31,22 @@
   const docTitle = (id: string) => docTitleOf(set, id);
   const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
 
-  async function downloadInterimRecord() {
+  async function downloadInterim(kind: "zip" | "docx") {
     downloading = true;
     downloadError = false;
     const generatedAt = new Date();
     const setId = set.id;
     try {
-      const zip = await buildInterimRecord(snapshot, setId, window.location.origin, generatedAt);
-      const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+      const blob = kind === "zip"
+        ? new Blob([await buildInterimRecord(snapshot, setId, window.location.origin, generatedAt)], { type: "application/zip" })
+        : new Blob([buildInterimReport(snapshot, setId, generatedAt)], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+      const url = URL.createObjectURL(blob);
       try {
         const link = document.createElement("a");
         link.href = url;
-        link.download = `${setId}-interim-record-${generatedAt.toISOString().slice(0, 10)}.zip`;
+        link.download = kind === "zip"
+          ? `${setId}-interim-record-${generatedAt.toISOString().slice(0, 10)}.zip`
+          : `${setId}-interim-report-${generatedAt.toISOString().slice(0, 10)}.docx`;
         link.click();
       } finally {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -61,8 +65,11 @@
   <p class="meta">Live draft from the current record — not a published edition.</p>
 
   <p class="no-print">
-    <button type="button" class="btn" disabled={downloading} onclick={downloadInterimRecord}>
-      {downloading ? "Preparing interim record…" : "Download interim record (.zip)"}
+    <button type="button" class="btn" disabled={downloading} onclick={() => downloadInterim("docx")}>
+      {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
+    </button>
+    <button type="button" class="btn is-plain" disabled={downloading} onclick={() => downloadInterim("zip")}>
+      Download full record (.zip)
     </button>
   </p>
   {#if downloadError}

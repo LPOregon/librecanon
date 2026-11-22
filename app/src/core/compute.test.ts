@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { articlesTouched, articleToken, combineSet, formalCite, shortCite, softText, procedureFor, rebaseProposal, ruleLines, statusChipOf, wordDelta } from "./compute";
+import { articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -173,4 +173,28 @@ it("formalCite names Article and Section the way a notice does (RONR 57:14)", ()
   expect(formalCite({ article: "Rule 8", section: "1: Name" })).toBe("Rule 8, Section 1");
   expect(formalCite({ article: "VII", section: "" })).toBe("Article VII");
   expect(formalCite({ article: "VII", section: "Secretary" })).toBe("Article VII, “Secretary”");
+});
+
+describe("mergeDocument, orderIds and isSwappable rebuild combineSet", () => {
+  const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+  it("orderIds exchanges the pair's positions and ignores a pair that is not both selected", () => {
+    expect(orderIds(["2", "7", "9"], ["2", "9"])).toEqual(["9", "7", "2"]);
+    expect(orderIds(["2", "7", "9"], ["2", "5"])).toEqual(["2", "7", "9"]);
+    expect(orderIds(["2", "7"])).toEqual(["2", "7"]);
+  });
+  for (const order of [undefined, ["2", "9"] as [string, string]]) {
+    it(`combineSet equals the pieces (order ${order ? order.join(">") : "none"})`, () => {
+      const ids = ["2", "7", "9"];
+      const got = combineSet(set, ids, order);
+      const ordered = orderIds(ids, order);
+      const merged = mergeDocument(set, "bylaws", ordered);
+      expect(got.perDoc.bylaws).toEqual(merged);
+      expect(got.orderSwaps).toEqual(merged.soft.map((s) => ({ doc: "bylaws", a: s.a, b: s.b, swappable: isSwappable(set, "bylaws", ordered, s, merged.segments) })));
+    });
+  }
+  it("2 + 9 is a soft tie that selection order cannot break (plain text before a heading)", () => {
+    const merged = mergeDocument(set, "bylaws", ["2", "9"]);
+    expect(merged.soft).toHaveLength(1);
+    expect(isSwappable(set, "bylaws", ["2", "9"], merged.soft[0]!, merged.segments)).toBe(false);
+  });
 });

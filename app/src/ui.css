@@ -1580,6 +1580,20 @@ dialog.sheet > .body {
 .editor-card { padding: var(--s-4); background: var(--surface); }
 .editor-card fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
 .editor-doc { margin: var(--s-4) 0 0; color: var(--ink-2); }
+.editor-sources, .editor-choice { border: 0; margin: 0; padding: 0; display: grid; gap: var(--s-2); min-width: 0; }
+.editor-sources > legend, .editor-choice > legend { padding: 0; font-weight: 600; }
+.editor-choice label { display: flex; align-items: center; gap: var(--s-2); min-height: 2.75rem; }
+.editor-conflicts { display: grid; gap: var(--s-2); }
+.editor-conflicts p { margin: 0; }
+.editor-conflicts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.editor-conflicts li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.editor-selected > :not(summary) { margin-top: var(--s-3); }
+.editor-review { display: grid; gap: var(--s-2); }
+.editor-review p { margin: 0; color: var(--ink-2); }
+.editor-changes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+.editor-changes li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.editor-changes label { display: flex; align-items: center; gap: var(--s-2); min-height: 2.75rem; }
+.editor-selected .doc { max-width: var(--measure); }
 .chooser { display: grid; gap: var(--s-3); }
 .new-proposal { margin-block: var(--s-3); }
 .editor details > summary { cursor: pointer; padding-block: var(--s-2); }

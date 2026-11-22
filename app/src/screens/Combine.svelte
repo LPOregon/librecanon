@@ -53,6 +53,9 @@
   /** Easter eggs are on unless the instance says `easter_eggs: false` (absent means on). */
   const eggs = $derived(($snapshot?.easterEggs ?? true) !== false);
 
+  /** What the editor starts from: a copy of this selection, its blank picks and its order (SPEC §9 Working passage). The editor never writes it back. */
+  const localSources = () => ({ ids: [...cur.ids], blanks: structuredClone($state.snapshot(cur.blanks)), ...(cur.order && { order: [...cur.order] as [string, string] }) });
+
   const write = (next: Selection) => navigate({ kind: "combine", set: set.id, sel: next }, "replace");
 
   // Withdrawn PRs cannot be selected (SPEC.md §5): a shared link naming one drops it, cleans the URL
@@ -523,7 +526,7 @@
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
   <RecoveryBar />
-  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: (parent, passages) => { edit = { parent, passages }; } })} />
+  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id, propose: (seed) => { edit = { passages: [seed], sources: localSources() }; }, amend: (parent, passages) => { edit = { parent, passages, sources: localSources() }; } })} />
   {#if edit}
     <Editor {set} parent={edit.parent} open={edit} onClose={() => { edit = null; }} />
   {/if}

@@ -1,4 +1,5 @@
 import { rollTally } from "./decision";
+import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
 import { docTitle, packageEntries, proposalEntry, type PackageEntry } from "./report";
@@ -123,6 +124,13 @@ function proposalRevision(p: SnapProposal) {
     if (rev !== undefined) boundRevs.add(rev);
   }
   return { id: p.id, number: p.number, revision: p.revision, boundRevs: [...boundRevs].sort((a, b) => a - b) };
+}
+
+/** Just the readable report as a Word document, for members who want a document and not the archive. */
+export function buildInterimReport(snapshot: Snapshot, setId: string, generatedAt = new Date()): Uint8Array<ArrayBuffer> {
+  const set = snapshot.sets.find((s) => s.id === setId);
+  if (!set) throw new Error("The ruleset is missing from the snapshot.");
+  return markdownToDocx(reportMarkdown(snapshot, set, generatedAt));
 }
 
 /** Builds the report and the full snapshot the reader was authorized to load. */

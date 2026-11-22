@@ -19,7 +19,7 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await expect(page.getByText("Live draft from the current record — not a published edition.")).toBeVisible();
   await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to proposals" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Download interim record (.zip)" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toBeEnabled();
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
 });
 
@@ -62,7 +62,7 @@ test("Combined's Export has no Notice", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=2");
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Notice", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Download interim record (.zip)" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toHaveCount(0);
   for (const name of ["Markdown", "Copy as plain text", "Print"]) await expect(page.getByRole("button", { name, exact: true }).first()).toBeVisible();
 });
 
@@ -78,7 +78,7 @@ test("a member downloads a valid interim record from the loaded snapshot while o
   await context.setOffline(true);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Download interim record (.zip)" }).click(),
+    page.getByRole("button", { name: "Download full record (.zip)" }).click(),
   ]);
   expect(download.suggestedFilename()).toMatch(/^lpo-interim-record-.*\.zip$/);
   const files = readStoredZip(await readFile(await download.path()));
@@ -86,6 +86,22 @@ test("a member downloads a valid interim record from the loaded snapshot while o
   expect(files["report.md"]).toMatch(/#2[^\n]*rebased/);
   expect(JSON.parse(files["snapshot.json"]!).revision).toBe(1234);
   expect(JSON.parse(files["manifest.json"]!).revision).toBe(1234);
+});
+
+test("a member downloads just the interim report as a Word document", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "member" } });
+  await patch(page, pack);
+  await page.goto("/#/lpo/reports");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download interim report (.docx)" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^lpo-interim-report-.*\.docx$/);
+  const doc = readStoredZip(await readFile(await download.path()));
+  expect(Object.keys(doc)).toContain("word/document.xml");
+  expect(doc["word/document.xml"]).toContain("interim and unofficial");
+  const broken = await page.evaluate((parts) => parts.filter((xml) => new DOMParser().parseFromString(xml, "application/xml").querySelector("parsererror")).length, Object.values(doc));
+  expect(broken).toBe(0);
 });
 
 test("Reports makes no request of its own", async ({ page }) => {
