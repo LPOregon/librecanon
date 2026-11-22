@@ -1,7 +1,7 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
-  import { articlesTouched, combineSet, procedureFor, ruleLines, ruleRank, softText, wordDelta } from "../core/compute";
+  import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, softText, wordDelta } from "../core/compute";
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -469,6 +469,9 @@
 {/snippet}
 
 {#snippet orderNotes()}
+  {#each Object.values(combined.perDoc).flatMap((r) => r.segments) as s, i (i)}
+    {#if s.kind === "edit" && s.composed}<p class="meta">{composedText(s.from)}</p>{/if}
+  {/each}
   {#each combined.orderSwaps as s, i (i)}
     {@const swapped = !!cur.order && cur.order.includes(s.a) && cur.order.includes(s.b)}
     <p class="meta">

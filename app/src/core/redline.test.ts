@@ -209,9 +209,25 @@ it("resolves markers by edit ownership", () => {
     { kind: "edit", base: [1, 1], lines: ["[[X]]"], from: ["b"] },
     { kind: "edit", base: [1, 1], lines: ["[[X]]"], from: ["a", "b"] },
   ];
-  expect(fillMergedBlanks([], [{ kind: "conflict", base: [0, 1], sides: [] }], {}, {})).toBeNull();
+  expect(fillMergedBlanks([], [{ kind: "conflict", base: [0, 1], reason: "overlap", sides: [] }], {}, {})).toBeNull();
   const defs = { a: { X: { label: "A", candidates: [] } }, b: { X: { label: "B", candidates: [] } } };
   expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" }, b: { X: "20" } }, defs)).toEqual(["[[X]]", "10", "20", "[[X]]"]);
   expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" } }, defs)).toEqual(["[[X]]", "10", "[[X]]", "[[X]]"]);
   expect(fillMergedBlanks(["[[X]]"], segments, { a: { X: "10" }, b: { X: "10" } }, defs)!.at(-1)).toBe("10");
+});
+
+it("fills each composed blank from its own source", () => {
+  const lines = ["Send [[X]] to all members within [[X]] days."];
+  const segments: Extract<Segment, { kind: "edit" }>[] = [{
+    kind: "edit", base: [0, 1], lines, from: ["A", "B"], composed: true,
+    blankOwners: [[["A"], ["B"]]],
+  }];
+  const blanks = { A: { X: { label: "Delivery", candidates: ["email"] } }, B: { X: { label: "Days", candidates: ["30"] } } };
+  expect(fillMergedBlanks([], segments, { A: { X: "email" }, B: { X: "30" } }, blanks))
+    .toEqual(["Send email to all members within 30 days."]);
+  expect(fillMergedBlanks([], segments, { A: { X: "email" } }, blanks))
+    .toEqual(["Send email to all members within [[X]] days."]);
+  const shared: Segment[] = [{ ...segments[0]!, blankOwners: [[["A", "B"], ["B"]]] }];
+  expect(fillMergedBlanks([], shared, { A: { X: "email" }, B: { X: "30" } }, blanks))
+    .toEqual(["Send [[X]] to all members within 30 days."]);
 });

@@ -2,7 +2,7 @@
 // grouping for the Redline component.
 import { diffWordsWithSpace } from "diff";
 import type { Selection } from "./select";
-import type { Segment } from "./merge/merge";
+import { BLANK_SRC, type Segment } from "./merge/merge";
 import { paragraphAt } from "./outline";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
@@ -41,7 +41,7 @@ export function proposedHeadingContext(base: string[], segments: Segment[], at: 
   return headingContext(prefix, prefix.length);
 }
 
-export const BLANK_SRC = "\\[\\[([^\\[\\]]+)\\]\\]";
+export { BLANK_SRC };
 
 /** Substitute picked blank values; unpicked `[[name]]` markers pass through. */
 export function fillBlanks(lines: string[], picks: Record<string, string>): string[] {
@@ -57,6 +57,19 @@ export function mergedBlankValue(name: string, owners: string[], picks: Selectio
   return declaring.every((id) => picks[id]![name] === value) ? value : undefined;
 }
 
+/** Map each edit's blanks in output order to its occurrence owners or the whole edit's owners. */
+export function mapEditBlanks(
+  edit: Extract<Segment, { kind: "edit" }>,
+  replace: (marker: string, name: string, owners: string[]) => string,
+): string[] {
+  const marker = new RegExp(BLANK_SRC, "g");
+  return edit.lines.map((line, index) => {
+    let occurrence = 0;
+    return line.replace(marker, (match, name: string) =>
+      replace(match, name, edit.blankOwners?.[index]?.[occurrence++] ?? edit.from));
+  });
+}
+
 /** Render merged segments, or null while a conflict remains. */
 export function fillMergedBlanks(
   base: string[],
@@ -64,13 +77,11 @@ export function fillMergedBlanks(
   picks: Selection["blanks"],
   blanks: Record<string, Record<string, BlankDef>>,
 ): string[] | null {
-  const marker = new RegExp(BLANK_SRC, "g");
   const out: string[] = [];
   for (const segment of segments) {
     if (segment.kind === "conflict") return null;
     if (segment.kind === "base") out.push(...base.slice(...segment.base));
-    else out.push(...segment.lines.map((line) => line.replace(marker,
-      (match, name: string) => mergedBlankValue(name, segment.from, picks, blanks) ?? match)));
+    else out.push(...mapEditBlanks(segment, (match, name, owners) => mergedBlankValue(name, owners, picks, blanks) ?? match));
   }
   return out;
 }
@@ -110,16 +121,16 @@ export function proposedHunks(base: string[], segments: Segment[]): Hunk[] {
   return result;
 }
 
-export type BlankPart = { text: string } | { blank: string };
+export type BlankPart = { text: string } | { blank: string; owners?: string[] };
 
 /** Split a line on `[[name]]` markers for chip rendering. */
-export function lineParts(line: string): BlankPart[] {
+export function lineParts(line: string, owners?: string[][]): BlankPart[] {
   const parts: BlankPart[] = [];
   const re = new RegExp(BLANK_SRC, "g");
-  let last = 0;
+  let last = 0, occurrence = 0;
   for (const m of line.matchAll(re)) {
     if (m.index! > last) parts.push({ text: line.slice(last, m.index) });
-    parts.push({ blank: m[1]! });
+    parts.push({ blank: m[1]!, ...(owners && { owners: owners[occurrence++]! }) });
     last = m.index! + m[0].length;
   }
   if (last < line.length) parts.push({ text: line.slice(last) });
@@ -188,4 +199,19 @@ export function passageBlocks(oldLines: string[], newLines: string[]): PassageBl
     parts: [{ change, tokens: lineParts(strip(l)) }],
   });
   return [...o.map((l) => whole(l, "del")), ...n.map((l) => whole(l, "ins"))];
+}
+
+/** Keep marker ownership on the new text of a redline, even when one name occurs multiple times. */
+export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>): PassageBlock[] {
+  const blocks = passageBlocks(old, edit.lines) ?? [{ level: 0, parts: diffWithBlanks(old, edit.lines) }];
+  if (!edit.blankOwners) return blocks;
+  const owners = edit.blankOwners.flat();
+  let occurrence = 0;
+  return blocks.map((block) => ({
+    ...block,
+    parts: block.parts.map((part) => part.change === "del" ? part : {
+      ...part,
+      tokens: part.tokens.map((token) => "blank" in token ? { ...token, owners: owners[occurrence++]! } : token),
+    }),
+  }));
 }

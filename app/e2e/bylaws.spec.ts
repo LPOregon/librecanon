@@ -16,7 +16,7 @@ test("head: context label, one title, the status line, no switch for one documen
   await page.goto("/#/lpo/text");
   await expect(page.getByText("Adopted text", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page.getByText("15 open proposals change this document. Some of them change the same text.")).toBeVisible();
+  await expect(page.getByText("17 open proposals change this document. Some of them change the same text.")).toBeVisible();
   await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
   await expect(page.getByLabel("Document")).toHaveCount(0);
 });
@@ -34,7 +34,7 @@ test("the margin lists the open proposals touching each section", async ({ page 
   await expect(links).toHaveText(["#2", "#7", "#9"]);
   await expect(links.nth(1)).toHaveAttribute("href", "#/lpo/p/7");
   await expect(links.nth(1)).toHaveAttribute("title", /notice of all board meetings/i);
-  await expect(secHead(page, "Article XI – Nominating Conventions").locator(".note").getByRole("link")).toHaveText(["#3", "#4.0", "#4.1", "#4.2", "#6"]);
+  await expect(secHead(page, "Article XI – Nominating Conventions").locator(".note").getByRole("link")).toHaveText(["#3", "#4.0", "#4.1", "#4.2", "#4.3", "#4.4", "#6"]);
   await expect(secHead(page, "Article I – Name").locator(".note")).toHaveCount(0);
   await page.goto("/#/lp-national/text/special-rules");
   await expect(secHead(page, "Section 2").locator(".note").getByRole("link")).toHaveText(["#4", "#8"]);
@@ -48,7 +48,7 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
   });
   await page.goto("/#/lpo/text");
   await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#9"]);
-  await expect(page.getByText(/^14 open proposals change this document\./)).toBeVisible();
+  await expect(page.getByText(/^16 open proposals change this document\./)).toBeVisible();
 });
 
 test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {

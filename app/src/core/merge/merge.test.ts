@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { inputProblems, mergedProblems } from "./blank-lines";
 import { editsOf } from "./difflib";
-import { combinedStatus, merge, mergeEdits, mergedLines, rebase, splitlines, statusOf, type Edit, type Segment, type SoftConflict } from "./merge";
+import { combinedStatus, merge, mergeEdits, mergedLines, rebase, splitlines, statusOf, tokens, type Edit, type Segment, type SoftConflict } from "./merge";
 
 // The Python reference (tools/check_seed.py) writes these fixtures; this test is the
 // contract that the TypeScript merge reproduces them exactly (SPEC.md §13).
@@ -45,7 +45,7 @@ for (const set of sets) {
           for (const [id, lines] of sides) expect(inputProblems(lines), `${doc} #${id}`).toEqual([]);
 
           expect(statusOf(got)).toBe(exp.status);
-          expect(got.segments).toEqual(exp.segments);
+          expect(got.segments).toStrictEqual(exp.segments);
           expect(got.soft).toEqual(exp.soft);
           const text = mergedLines(base, got);
           expect(text === null ? null : text.join("\n") + "\n").toBe(exp.merged);
@@ -169,6 +169,7 @@ describe("synthetic cases", () => {
       {
         kind: "conflict",
         base: [2, 8],
+        reason: "lines",
         sides: [
           { id: "A", lines: ["A", "l5", "l6", "l7"] },
           { id: "B", lines: ["l2", "l3", "B", "l7"] },
@@ -209,5 +210,69 @@ describe("splitlines", () => {
     expect(splitlines("a\r\nb")).toEqual(["a", "b"]);
     expect(splitlines("")).toEqual([]);
     expect(splitlines("a\n\n")).toEqual(["a", ""]);
+  });
+});
+
+describe("same-sentence merging", () => {
+  const notice = "Notice not fewer than thirty days before the convention, in writing to all regular members.";
+  const duration = notice.replace("thirty", "forty-five");
+  const delivery = notice.replace("in writing", "by email");
+  const combined = duration.replace("in writing", "by email");
+
+  it("combines disjoint words once and credits every owner", () => {
+    for (const side of [delivery, combined]) {
+      expect(merge([notice], [["A", [duration]], ["B", [side]]])).toStrictEqual({
+        segments: [{ kind: "edit", base: [0, 1], from: ["A", "B"], composed: true, lines: [combined] }],
+        soft: [],
+      });
+    }
+    expect(rebase([notice], [duration], [delivery]).result).toBe("conflict");
+  });
+
+  it("names incompatible changes, keeping the whole cluster together", () => {
+    const sides: [string, string[]][] = [["A", [duration]], ["B", [delivery]], ["C", [notice.replace("thirty", "sixty")]]];
+    expect(merge([notice], sides).segments).toMatchObject([
+      { kind: "conflict", reason: "overlap", sides: sides.map(([id, lines]) => ({ id, lines })) },
+    ]);
+    expect(merge([notice], [["A", []], ["B", [duration]]]).segments[0])
+      .toMatchObject({ kind: "conflict", reason: "lines" });
+    expect(merge(["A vote of the members."], [["A", ["A vote of all members."]], ["B", ["A vote of the delegates."]]]).segments[0])
+      .toMatchObject({ kind: "conflict", reason: "adjacent" });
+  });
+
+  it("blocks ambiguous deletion against an edit to either possible occurrence", () => {
+    const base = "the board shall notify the board shall notify all members.";
+    for (const b of [base.replace("notify", "email"), base.replace("notify all", "email all")]) {
+      const sides: [string, string[]][] = [["A", ["the board shall notify all members."]], ["B", [b]]];
+      for (const order of [sides, [...sides].reverse()]) {
+        expect(merge([base], order).segments[0]).toMatchObject({
+          reason: "ambiguous", ambiguous: [{ line: 0, words: [0, 1, 2, 3, 4, 5, 6, 7] }],
+        });
+      }
+    }
+    expect(merge(["the board meets and the board votes."], [
+      ["A", ["the chair meets and the board votes."]], ["B", ["the board meets and the board counts."]],
+    ]).segments[0]).toMatchObject({ composed: true });
+  });
+
+  it("highlights only the ambiguous words involved in the conflict", () => {
+    expect(merge(["red red bridge blue blue end"], [
+      ["A", ["red bridge blue end"]], ["B", ["pink red bridge blue blue end"]],
+    ]).segments[0]).toMatchObject({ reason: "ambiguous", ambiguous: [{ line: 0, words: [0, 1] }] });
+  });
+
+  it("round-trips empty lines and space runs", () => {
+    for (const line of ["", " lead", "trail ", "a  b", "x"]) expect(tokens(line).join("")).toBe(line);
+  });
+
+  it("preserves spaces and credits each blank occurrence", () => {
+    const base = "  Notice in writing  to all regular members within thirty days. ";
+    const a = base.replace("writing", "[[X]]");
+    const b = base.replace("thirty", "[[X]]");
+    const both = a.replace("thirty", "[[X]]");
+    expect(merge([base], [["A", [a]], ["B", [b]]]).segments[0])
+      .toMatchObject({ lines: [both], blankOwners: [[["A"], ["B"]]] });
+    expect(merge([base], [["A", [a]], ["B", [both]]]).segments[0])
+      .toMatchObject({ lines: [both], blankOwners: [[["A", "B"], ["B"]]] });
   });
 });

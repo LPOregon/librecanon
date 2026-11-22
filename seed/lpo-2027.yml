@@ -117,10 +117,22 @@ proposals:
       in our nominating convention from eligibility to vote in their own party's primary, reduces
       the need to raise quorums. Is compatible with both #4 options above.
     notes: >-
-      Textually conflicts with 4.0 (both rewrite the eligibility sentence) despite the stated
-      compatibility. Combining them needs a reconciled sentence, e.g. "All who have been registered
-      members at least forty-five days prior to the convention shall be eligible to vote for all
-      offices." That is the canonical amendment-to-an-amendment test case.
+      Combines with 4.0 into "All who have been registered members at least forty-five days prior
+      to the convention shall be eligible to vote for all offices." The sentence is flagged for review.
+
+  - id: "4.3"
+    title: Sixty-day convention notice
+    edits:
+      - find: "not fewer than thirty days before the convention"
+        replace: "not fewer than sixty days before the convention"
+    notes: "Synthetic test fixture for #50, not committee work; purged with texts/lpo at 1.0 (#16)."
+
+  - id: "4.4"
+    title: Electronic convention notice
+    edits:
+      - find: "in writing to all regular members"
+        replace: "by email to all regular members"
+    notes: "Synthetic test fixture for #50, not committee work; purged with texts/lpo at 1.0 (#16)."
 
   - id: "5"
     title: Candidate membership, with seasoning requirement

@@ -3,7 +3,7 @@
 import { orderIds } from "../compute";
 import { dropWithdrawn, isAncestor, selectionForMerge, type Selection } from "../select";
 import { mergeEdits, type Edit, type MergeResult, type Segment, type SoftConflict } from "../merge/merge";
-import { BLANK_SRC, headingContext, mergedBlankValue, type BlankDef } from "../redline";
+import { BLANK_SRC, headingContext, mapEditBlanks, mergedBlankValue, type BlankDef } from "../redline";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { editsOf } from "../merge/difflib";
 import { linesOfWording, spliceRange, wordingOf } from "./split";
@@ -209,16 +209,15 @@ export function passageView(o: {
   const conflicts: PassageConflict[] = [];
   const borrowed: PassageView["borrowed"] = [];
   const marker = new RegExp(BLANK_SRC, "g");
-  const fill = (text: string, from: string[]): string => {
+  const fillBlank = (match: string, name: string, from: string[]): string => {
     const owners = ownerIds(from);
-    if (owners.length === 0) return text;
-    return text.replace(marker, (m, name: string) => {
-      const value = mergedBlankValue(name, owners, o.picks, o.blanks);
-      if (value !== undefined) return value;
-      const owner = owners.find((id) => Object.hasOwn(o.blanks[id] ?? {}, name));
-      if (owner !== undefined && !borrowed.some((b) => b.owner === owner && b.name === name)) borrowed.push({ owner, name, label: o.blanks[owner]![name]!.label || name });
-      return m;
-    });
+    const value = mergedBlankValue(name, owners, o.picks, o.blanks);
+    if (value !== undefined) return value;
+    for (const owner of owners) {
+      if (!Object.hasOwn(o.blanks[owner] ?? {}, name) || borrowed.some((b) => b.owner === owner && b.name === name)) continue;
+      borrowed.push({ owner, name, label: o.blanks[owner]![name]!.label || name });
+    }
+    return match;
   };
   // The span's lines: base lines, with each kept change at its place (an insertion before a replacement that starts at the same line).
   const pieces: Array<{ at: number; end: number; lines: string[] }> = [];
@@ -226,7 +225,7 @@ export function passageView(o: {
     if (s.kind === "base") continue;
     if (s.kind === "edit") {
       const placed = place(s);
-      pieces.push({ at: placed?.at ?? s.base[0], end: placed ? placed.at : s.base[1], lines: (placed?.lines ?? s.lines).map((l) => fill(l, s.from)) });
+      pieces.push({ at: placed?.at ?? s.base[0], end: placed ? placed.at : s.base[1], lines: mapEditBlanks(placed ? { ...s, lines: placed.lines } : s, fillBlank) });
       continue;
     }
     const t = targetRange(o.targetEdits, s.base);
@@ -238,7 +237,7 @@ export function passageView(o: {
     const choice = asked === "current" || sides.some((x) => x.id === asked) ? asked : undefined;
     conflicts.push({ key, base: s.base, target: t, sides, current, heading: headingContext(base, s.base[0], s.base[1] > s.base[0]).at(-1)?.replace(/^#{2,3} /, "") ?? "", ...(choice !== undefined && { choice }) });
     const side = sides.find((x) => x.id === choice);
-    pieces.push({ at: s.base[0], end: s.base[1], lines: side && !side.current ? side.lines.map((l) => fill(l, [side.id])) : current });
+    pieces.push({ at: s.base[0], end: s.base[1], lines: side && !side.current ? side.lines.map((l) => l.replace(marker, (m, name: string) => fillBlank(m, name, [side.id]))) : current });
   }
   pieces.sort((x, y) => x.at - y.at || +(x.end !== x.at) - +(y.end !== y.at));
   const lines: string[] = [];

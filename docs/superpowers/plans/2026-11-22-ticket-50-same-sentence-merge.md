@@ -14,7 +14,7 @@
 
 - `tools/check_seed.py` is the reference. Change Python first, regenerate both fixture sets, then port. TS must equal `fixtures/lpo-2027/combos.json` and `fixtures/lp-national-2026/combos.json` exactly.
 - Tokenizer, both languages: split a line on runs of ASCII spaces, keeping them as tokens. Python `[t for t in re.split(r"( +)", line) if t]`, TS `line.split(/( +)/).filter(Boolean)`. No `\w` or `\s`, which differ between Python and JS.
-- Word diff uses the existing SequenceMatcher port (`edits_of` / `editsOf`) over token lists. No jsdiff in the merge.
+- Line diff stays on SequenceMatcher. Word composition uses the alignment rule below in both languages.
 - A "word" token is any token that is not all spaces.
 - A `composed` key appears only when true, and is omitted otherwise. `reason` is present on every `conflict` segment.
 - Conflicts still block clean Markdown and plain-text export (`nConflicts > 0`). Composed segments do not block it.
@@ -26,14 +26,16 @@
 
 - **Compose rule (per cluster, `words=True`):**
   1. Every member edit has `i2 - i1 == len(rep)` and `i1 < i2`. Otherwise `reason = "lines"`: a side adds, removes or splits a line (this covers deletion versus rewrite).
-  2. For each hull line, compute each side's token edits against the base line. Collapse identical `(i1, i2, rep)` edits across sides, and keep their owners.
-  3. Sort the unique edits by `(i1, i2)`. For every pair `e` before `f` with **different owner sets**: if `f.i1 < e.i2`, then `reason = "overlap"`. Otherwise, if `base_tokens[e.i2:f.i1]` has no word token, then `reason = "adjacent"`. This covers same-point insertions and an insertion touching a replacement.
+  2. For each hull line, find the word matches common to all optimal longest-common-subsequence alignments against each side. Match ranks with multiple candidates define uncertain locations. Diff between the common anchors, retaining original ASCII space tokens and keeping the full uncertain range together. Collapse identical token edits and retain their owners. A cluster requiring more than 250,000 alignment cells stays a sentence-level conflict.
+  3. Sort the unique edits by `(i1, i2)`. For every pair `e` before `f` with **different owner sets**: when their ranges meet at an uncertain alignment, use `ambiguous` and carry candidate base word ordinals. Otherwise if `f.i1 < e.i2`, use `overlap`. Otherwise, if `base_tokens[e.i2:f.i1]` has no word token, then `reason = "adjacent"`. This covers same-point insertions and an insertion touching a replacement.
   4. The first reason found wins, checking in this order: rule 1, then lines top to bottom, then pairs in sorted order. With no reason, apply every unique edit to each line and join the tokens.
 - **Composed segment:** `{"kind": "edit", "base": [hs, he], "lines": composed, "from": ids in selection order, "composed": True}`.
-- **`words=False`** (rebase only): never compose. A cluster that would have composed gets `reason = "same-sentence"`.
+- **Blank occurrences:** attach each marker's owner list by composed line and occurrence order, using all owners for an identical shared insertion. Use it for Redline, clean export and working-passage picks.
+- **`words=False`** (rebase only): never compose. One-for-one replacements keep `reason = "same-sentence"`.
 - **Status is unchanged.** `clean`, `clean-ordered` and `conflict` mean what they mean today. A composed segment is not soft and does not count as a conflict. The review indication comes from the segment.
 - **Copy** (exact):
   - Conflict heading by reason:
+    - `ambiguous`: "These changes could apply to more than one occurrence"
     - `overlap`: "These proposals change the same words"
     - `adjacent`: "These changes meet with no unchanged word between them"
     - `lines`: "One proposal adds, removes or splits a sentence another changes"
@@ -65,12 +67,12 @@
 **Interfaces:**
 - Produces:
   - `tokens(line: str) -> list[str]`
-  - `compose(base_lines, members, sides) -> tuple[list[str] | None, str | None]`, returning `(lines, None)` or `(None, reason)`
+  - `compose(base, members, sides, hs, he, words)`, returning composed edit fields or conflict details
   - `merge_edits(base_lines, edits_by_id, words=True)`
   - `merge(base_lines, sides, words=True)`
   - The segment shapes above. `rebase` calls `merge_edits(..., words=False)`.
 
-- [ ] **Step 1: Write failing tests in `tools/test_merge.py`.** Use a one-sentence base `S = ["Notice not fewer than thirty days before the convention, in writing to all regular members."]`. Test names and assertions:
+- [x] **Step 1: Write failing tests in `tools/test_merge.py`.** Use a one-sentence base `S = ["Notice not fewer than thirty days before the convention, in writing to all regular members."]`. Test names and assertions:
   - `test_disjoint_words_compose`: A `thirty→forty-five`, B `in writing→by email`. Expect one segment `{"kind": "edit", "base": [0, 1], "lines": ["Notice not fewer than forty-five days before the convention, by email to all regular members."], "from": ["A", "B"], "composed": True}`. Expect `soft == []`.
   - `test_same_word_conflicts_as_overlap`: A `thirty→forty-five`, B `thirty→sixty`. Expect a conflict with `reason == "overlap"`.
   - `test_edits_one_space_apart_conflict_as_adjacent`: base `["A vote of the members."]`, A `the→all`, B `members.→delegates.`. Expect `reason == "adjacent"`.
@@ -80,11 +82,11 @@
   - `test_tokens_round_trip`: for `["", " lead", "trail ", "a  b", "x"]`, assert `"".join(tokens(l)) == l`.
   - `test_rebase_never_composes`: `rebase(S, <A's text>, <B's text>)["result"] == "conflict"`.
   - Update every existing assertion on a `conflict` segment to include its `reason` (all are `"lines"` or `"overlap"`; run and read).
-- [ ] **Step 2: Run** `uv run tools/test_merge.py`. Expect failures on the new tests.
-- [ ] **Step 3: Implement** `tokens`, `compose` and the `words` flag. In `merge_edits`, the multi-member branch calls `compose` and emits a composed `edit` or a `conflict` with `reason`. `merge_edits` must not report soft conflicts from composed segments.
-- [ ] **Step 4: Run** `uv run tools/test_merge.py`. Expect all to pass.
-- [ ] **Step 5: Seed and combos.** Add 4.3 and 4.4 (Decisions). Append to `COMBOS`: `["4.2", "4.3"]  # same words -> conflict (overlap)` and `["4.2", "4.4"]  # different words of one sentence -> composed`. Change the `4.0 + 4.2` comment to `# disjoint words of one sentence -> composed, flagged`. The combo print line appends `  (combined: 4.0+4.2 at base line N)` per composed segment, and the conflict text includes the reason.
-- [ ] **Step 6: Regenerate and verify.**
+- [x] **Step 2: Run** `uv run tools/test_merge.py`. Expect failures on the new tests.
+- [x] **Step 3: Implement** `tokens`, `compose` and the `words` flag. In `merge_edits`, the multi-member branch calls `compose` and emits a composed `edit` or a `conflict` with `reason`. `merge_edits` must not report soft conflicts from composed segments.
+- [x] **Step 4: Run** `uv run tools/test_merge.py`. Expect all to pass.
+- [x] **Step 5: Seed and combos.** Add 4.3 and 4.4 (Decisions). Append to `COMBOS`: `["4.2", "4.3"]  # same words -> conflict (overlap)` and `["4.2", "4.4"]  # different words of one sentence -> composed`. Change the `4.0 + 4.2` comment to `# disjoint words of one sentence -> composed, flagged`. The combo print line appends `  (combined: 4.0+4.2 at base line N)` per composed segment, and the conflict text includes the reason.
+- [x] **Step 6: Regenerate and verify.**
   ```sh
   uv run tools/check_seed.py seed/lpo-2027.yml texts/lpo --fixtures fixtures/lpo-2027
   uv run tools/check_seed.py seed/lp-national-2026-test.yml texts/lp-national --fixtures fixtures/lp-national-2026
@@ -107,16 +109,16 @@
 **Interfaces:**
 - Consumes: Task 1's shapes.
 - Produces:
-  - `export type ConflictReason = "overlap" | "adjacent" | "lines" | "same-sentence"`
+  - `export type ConflictReason = "overlap" | "adjacent" | "lines" | "same-sentence" | "ambiguous"`
   - `Segment` edit gains `composed?: true`, and conflict gains `reason: ConflictReason`
   - `export function tokens(line: string): string[]`
   - `mergeEdits(base, edits, words = true)` and `merge(base, sides, words = true)`
   - `rebase` passes `false`
 
-- [ ] **Step 1:** Mirror every new Python test in `merge.test.ts` with the same names and values. Check that the existing combos.json parity test uses `toStrictEqual`, or otherwise asserts that `composed` is absent when not true.
-- [ ] **Step 2:** Run `npm --prefix app test -- merge`. Expect the new tests and the fixture parity test to fail.
-- [ ] **Step 3:** Port `tokens`, `compose` and the flag into `merge.ts`, structured like the Python. Omit `composed` rather than set `false`.
-- [ ] **Step 4:** Run `npm --prefix app test` (this regenerates the snapshot and version fixture, Trap 4a) and `npm --prefix app run typecheck`. Expect both green.
+- [x] **Step 1:** Mirror every new Python test in `merge.test.ts` with the same names and values. Check that the existing combos.json parity test uses `toStrictEqual`, or otherwise asserts that `composed` is absent when not true.
+- [x] **Step 2:** Run `npm --prefix app test -- merge`. Expect the new tests and the fixture parity test to fail.
+- [x] **Step 3:** Port `tokens`, `compose` and the flag into `merge.ts`, structured like the Python. Omit `composed` rather than set `false`.
+- [x] **Step 4:** Run `npm --prefix app test` (this regenerates the snapshot and version fixture, Trap 4a) and `npm --prefix app run typecheck`. Expect both green.
 
 ### Task 3: Show it: review note, conflict reasons, Combined summary
 
@@ -130,16 +132,16 @@
 - Consumes: `Segment` with `composed` and `reason` from Task 2.
 - Produces: `composedText` and `conflictText` with the exact copy in Decisions. The composed hunk carries `data-composed` on its `.changed` element, for e2e selectors.
 
-- [ ] **Step 1: Write unit tests.**
+- [x] **Step 1: Write unit tests.**
   - `composedText(["4.0", "4.2"]) === "Combined from #4.0 and #4.2. Check the sentence reads as intended."`. Add a three-id case.
   - `conflictText` returns the right heading for each of the four reasons.
   - `renderMerged fills a blank inside a composed segment` (Review Focus 5).
-- [ ] **Step 2:** Run `npm --prefix app test`. Expect the new tests to fail.
-- [ ] **Step 3: Implement.**
-  - The editor's own `conflictLabel` stays as it is, so the reason heading is only the default.
-  - The working passage needs no code change: `workbench.ts` calls `mergeEdits`, so its preview composes automatically. Check that the editor's Redline shows the composed note too.
+- [x] **Step 2:** Run `npm --prefix app test`. Expect the new tests to fail.
+- [x] **Step 3: Implement.**
+  - The editor keeps its resolution heading and shows the conflict reason alongside it. Highlight the possible affected words for ambiguous alignments in both surfaces.
+  - The working passage shares `mergeEdits` and resolves each blank with its occurrence owners. Check that the editor’s Redline shows the composed note and that ambiguous cases stay open for resolution.
   - Follow DESIGN.md margin-note placement (§7): wide layouts put the note in the margin, narrow ones inline.
-- [ ] **Step 4:** Run `npm --prefix app test`, `npm --prefix app run typecheck` and `npm --prefix app run build`. Expect all green. Then check `/design.html` and add a composed-hunk example if the design reference lists the hunk states.
+- [x] **Step 4:** Run `npm --prefix app test`, `npm --prefix app run typecheck` and `npm --prefix app run build`. Expect all green. Then check `/design.html` and add a composed-hunk example if the design reference lists the hunk states.
 
 ### Task 4: Playwright: retarget conflict specs, cover the composed reading
 
@@ -152,14 +154,14 @@
   - `app/e2e/bylaws.spec.ts`
   - any spec whose proposal lists or counts now include 4.3 and 4.4
 
-- [ ] **Step 1: Retarget conflict specs.** Every spec that uses `sel=4.0,4.2` as **the conflict** moves to `sel=4.2,4.3`. Update the side names ("Drop #4.3 from the selection") and the article (the notice sentence, still Article XI). This covers `passage.spec.ts:289-295`, where `data-owners` becomes `"4.2 4.3"`.
-- [ ] **Step 2: Fix expectation lists.** Update lists that enumerate Article XI proposals. Example: `bylaws.spec.ts:37` becomes `["#3", "#4.0", "#4.1", "#4.2", "#4.3", "#4.4", "#6"]`. Find the rest by running the suite, and read each failure before changing it.
-- [ ] **Step 3: Add `combine.spec.ts` tests.**
+- [x] **Step 1: Retarget conflict specs.** Every spec that uses `sel=4.0,4.2` as **the conflict** moves to `sel=4.2,4.3`. Update the side names ("Drop #4.3 from the selection") and the article (the notice sentence, still Article XI). This covers `passage.spec.ts:289-295`, where `data-owners` becomes `"4.2 4.3"`.
+- [x] **Step 2: Fix expectation lists.** Update lists that enumerate Article XI proposals. Example: `bylaws.spec.ts:37` becomes `["#3", "#4.0", "#4.1", "#4.2", "#4.3", "#4.4", "#6"]`. Find the rest by running the suite, and read each failure before changing it.
+- [x] **Step 3: Add `combine.spec.ts` tests.**
   - `"disjoint edits to one sentence combine with both sources and a review note"`: `sel=4.0,4.2`. No conflict jump button. Markdown and plain-text export are enabled. The `[data-composed]` hunk shows links `#4.0` and `#4.2`. The summary shows `composedText`. Clean mode contains the reconciled sentence.
   - `"a delivery change combines with the notice-period change"`: `sel=4.2,4.4`. Clean mode contains "not fewer than forty-five days before the convention, by email to all regular members".
   - `"a genuine conflict names its reason and blocks export"`: `sel=4.2,4.3`. Heading "These proposals change the same words". Export is disabled.
   - `"deletion versus rewrite names its reason"`: `sel=5,5-alt`. Heading "One proposal adds, removes or splits a sentence another changes".
-- [ ] **Step 4: Verify.** Kill stale `vite preview`, `workerd` and `wrangler` processes (Trap 4). Then run `npm --prefix app test`, `npm --prefix app run build`, `npm --prefix app run e2e` and `npm --prefix app run e2e:backend`. Expect all green.
+- [x] **Step 4: Verify.** Kill stale `vite preview`, `workerd` and `wrangler` processes (Trap 4). Then run `npm --prefix app test`, `npm --prefix app run build`, `npm --prefix app run e2e` and `npm --prefix app run e2e:backend`. Expect all green.
 
 ### Task 5: SPEC and issue text
 
@@ -173,9 +175,13 @@
   - §17 seed notes (~1895) and fixture description (~1986): add 4.3 and 4.4 as synthetic
 - Issue #50: edit the body to drop the citation paragraph and keep a pointer line to #51. Show the operator the diff before running `gh issue edit` (additive-edit rule).
 
-- [ ] **Step 1:** Make the SPEC edits. Check that there are no stale "4.0 + 4.2 … hard conflict" claims left: `grep -n "4.0 + 4.2\|4\.0 → 4\.2" SPEC.md`.
-- [ ] **Step 2:** Re-run both `check_seed.py` commands and `uv run tools/test_merge.py`, so the docs match the code. Expect all green.
+- [x] **Step 1:** Make the SPEC edits. Check that there are no stale "4.0 + 4.2 … hard conflict" claims left: `grep -n "4.0 + 4.2\|4\.0 → 4\.2" SPEC.md`.
+- [x] **Step 2:** Re-run both `check_seed.py` commands and `uv run tools/test_merge.py`, so the docs match the code. Expect all green.
 
 ### Ticket close-out (CLAUDE.md ticket workflow)
 
-Send the Opus read-only review of the whole diff and fix every finding, nits included. Re-run the full verification. Open an issue for anything deferred. Give the operator a one-line commit summary, then close #50 after the operator confirms the push.
+Astra (low) reviewed the uncommitted diff after all checks passed. The fixes limit ambiguity
+highlights to the conflicting edits, test token round-trips and public rebase, and update
+the Python merge descriptions. Python checks, both fixture sets, typecheck, build, 1,475
+unit tests, 406 frontend Playwright tests and 25 backend Playwright tests passed again.
+The issue body points to #51 for citation scanning. Close #50 after the operator confirms the push.

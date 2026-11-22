@@ -65,11 +65,12 @@
        ]
       },
       {
-       "kind": "conflict",
        "base": [
         19,
         30
        ],
+       "reason": "lines",
+       "kind": "conflict",
        "sides": [
         {
          "id": "4",
@@ -421,11 +422,12 @@
        ]
       },
       {
-       "kind": "conflict",
        "base": [
         19,
         30
        ],
+       "reason": "lines",
+       "kind": "conflict",
        "sides": [
         {
          "id": "4",

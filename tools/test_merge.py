@@ -9,7 +9,7 @@
 
 app/src/merge/merge.test.ts repeats these cases with the same expected values.
 """
-from check_seed import edits_of, input_problems, merge, merge_edits, merged_lines, merged_problems
+from check_seed import edits_of, input_problems, merge, merge_edits, merged_lines, merged_problems, rebase, tokens
 
 BASE = [f"l{i}" for i in range(10)]
 
@@ -19,7 +19,7 @@ def test_chain_of_overlaps_is_one_conflict():
     segs, soft = merge_edits(BASE, {"A": [(2, 5, ["A"])], "B": [(4, 7, ["B"])], "C": [(6, 8, ["C"])]})
     assert segs == [
         {"kind": "base", "base": [0, 2]},
-        {"kind": "conflict", "base": [2, 8], "sides": [
+        {"kind": "conflict", "base": [2, 8], "reason": "lines", "sides": [
             {"id": "A", "lines": ["A", "l5", "l6", "l7"]},
             {"id": "B", "lines": ["l2", "l3", "B", "l7"]},
             {"id": "C", "lines": ["l2", "l3", "l4", "l5", "C"]},
@@ -112,6 +112,74 @@ def test_a_block_does_not_double_the_separator_a_deletion_left_behind():
 def test_a_block_does_not_double_the_blank_that_follows_it():
     base = ["A", "X", "", "B"]
     check(base, {"Q": ["A", "", "B"], "P": ["A", "N", "", "X", "", "B"]}, ["A", "N", "", "B"])
+
+
+NOTICE = ["Notice not fewer than thirty days before the convention, in writing to all regular members."]
+
+
+def test_same_sentence_results():
+    a = [NOTICE[0].replace("thirty", "forty-five")]
+    delivery = [NOTICE[0].replace("in writing", "by email")]
+    segs, soft = merge(NOTICE, {"A": a, "B": delivery})
+    assert segs == [{
+        "kind": "edit", "base": [0, 1], "from": ["A", "B"], "composed": True,
+        "lines": [a[0].replace("in writing", "by email")],
+    }]
+    assert soft == []
+    c = [NOTICE[0].replace("thirty", "sixty")]
+    for sides, reason in [({"A": a, "B": delivery, "C": c}, "overlap"), ({"A": [], "B": a}, "lines")]:
+        segs, _ = merge(NOTICE, sides)
+        assert len(segs) == 1 and segs[0]["reason"] == reason
+        assert [side["id"] for side in segs[0]["sides"]] == list(sides)
+    deduped, _ = merge(NOTICE, {"A": a, "B": [a[0].replace("in writing", "by email")]})
+    assert deduped[0]["lines"] == [a[0].replace("in writing", "by email")]
+    assert deduped[0]["composed"] is True
+    segs, _ = merge(NOTICE, {"A": a, "B": delivery}, words=False)
+    assert segs[0]["reason"] == "same-sentence"
+    assert rebase(NOTICE, a, delivery)["result"] == "conflict"
+
+
+def test_edits_one_space_apart_conflict_as_adjacent():
+    segs, _ = merge(["A vote of the members."], {"A": ["A vote of all members."], "B": ["A vote of the delegates."]})
+    assert segs[0]["reason"] == "adjacent"
+
+
+def test_alignment_must_be_unique():
+    base = ["the board shall notify the board shall notify all members."]
+    sides = {"A": ["the board shall notify all members."], "B": ["the board shall notify the board shall email all members."]}
+    for order in (sides, dict(reversed(list(sides.items())))):
+        segs, _ = merge(base, order)
+        assert segs[0]["reason"] == "ambiguous"
+        assert segs[0]["ambiguous"][0]["words"] == list(range(8))
+    sides["B"] = [base[0].replace("notify", "email", 1)]
+    segs, _ = merge(base, sides)
+    assert segs[0]["reason"] == "ambiguous"
+    segs, _ = merge(["the board meets and the board votes."], {"A": ["the chair meets and the board votes."], "B": ["the board meets and the board counts."]})
+    assert segs[0]["composed"] is True
+
+
+def test_ambiguous_highlights_are_local_to_the_conflict():
+    base = ["red red bridge blue blue end"]
+    sides = {"A": ["red bridge blue end"], "B": ["pink red bridge blue blue end"]}
+    segs, _ = merge(base, sides)
+    assert segs[0]["reason"] == "ambiguous"
+    assert segs[0]["ambiguous"] == [{"line": 0, "words": [0, 1]}]
+
+
+def test_tokens_round_trip():
+    for line in ("", " lead", "trail ", "a  b", "x"):
+        assert "".join(tokens(line)) == line
+
+
+def test_composed_blanks_have_occurrence_owners_and_preserve_spaces():
+    base = ["  Notice in writing  to all regular members within thirty days. "]
+    a = [base[0].replace("writing", "[[X]]")]
+    b = [base[0].replace("thirty", "[[X]]")]
+    segs, _ = merge(base, {"A": a, "B": b})
+    assert segs[0]["lines"] == [a[0].replace("thirty", "[[X]]")]
+    assert segs[0]["blankOwners"] == [[["A"], ["B"]]]
+    segs, _ = merge(base, {"A": a, "B": [a[0].replace("thirty", "[[X]]")]})
+    assert segs[0]["blankOwners"] == [[["A", "B"], ["B"]]]
 
 
 if __name__ == "__main__":

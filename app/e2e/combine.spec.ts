@@ -2,9 +2,52 @@ import { expect, test, type Page } from "@playwright/test";
 import { lpo, patch, proposal } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
 
-test("hard conflict names the conflict", async ({ page }) => {
+test("disjoint edits to one sentence combine with both sources and a review note", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=4.0,4.2");
-  await expect(page.getByText("These proposals change the same text")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Jump to conflict/ })).toHaveCount(0);
+  const hunk = page.locator(".doc [data-composed]");
+  await expect(hunk.getByRole("link", { name: "#4.0", exact: true })).toBeVisible();
+  await expect(hunk.getByRole("link", { name: "#4.2", exact: true })).toBeVisible();
+  const note = "Combined from #4.0 and #4.2. Check the sentence reads as intended.";
+  await expect(page.locator("p.meta").filter({ hasText: note }).filter({ visible: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.locator(".doc [data-composed]")).toContainText("All who have been registered members at least forty-five days prior to the convention shall be eligible to vote for all offices.");
+});
+
+test("a delivery change combines with the notice-period change", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=4.2,4.4");
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.locator(".doc [data-composed]")).toContainText("not fewer than forty-five days before the convention, by email to all regular members");
+});
+
+test("composed blanks keep separate picks in Redline and Clean", async ({ page }) => {
+  await patch(page, (json) => {
+    const a = proposal(json, "4.2");
+    const b = proposal(json, "4.4");
+    const [start, end, [notice]] = b.edits.bylaws[0];
+    const adopted = lpo(json).documents[0].base.text.split("\n")[start];
+    a.edits.bylaws = [[start, end, [adopted.replace("thirty", "[[X]]")]]];
+    b.edits.bylaws = [[start, end, [notice.replace("email", "[[X]]")]]];
+    a.blanks = { X: { label: "Notice period", candidates: ["45"] } };
+    b.blanks = { X: { label: "Delivery method", candidates: ["email"] } };
+  });
+  await page.goto("/#/lpo/combine?sel=4.2,4.4");
+  const hunk = page.locator(".doc [data-composed]");
+  await hunk.getByRole("combobox", { name: "Notice period" }).selectOption("45");
+  await expect(hunk.locator(".blank")).toHaveText(["45", "X"]);
+  await hunk.getByRole("combobox", { name: "Delivery method" }).selectOption("email");
+  await expect(hunk.locator(".blank")).toHaveText(["45", "email"]);
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(hunk.locator(".blank")).toHaveText(["45", "email"]);
+});
+
+test("deletion versus rewrite names its reason", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=5,5-alt");
+  await expect(page.getByText("One proposal adds, removes or splits a sentence another changes")).toBeVisible();
 });
 
 // #2 and #6 are made to insert after the same line, which selection order alone breaks.
@@ -44,41 +87,41 @@ test("blank pick fills the clean view", async ({ page }) => {
 });
 
 test("conflict block versions and drop", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=4.0,4.2");
+  await page.goto("/#/lpo/combine?sel=4.2,4.3");
   const block = page.locator(".doc .conflict");
-  await expect(block.getByText("These proposals change the same text")).toBeVisible();
+  await expect(block.getByText("These proposals change the same words")).toBeVisible();
   await expect(block.locator(".version")).toHaveCount(2);
   await expect(block.locator("del").first()).toBeVisible();
   await expect(block.locator("ins").first()).toBeVisible();
-  await expect(block.locator(".version").nth(1).locator("ins", { hasText: "forty-five" })).toBeVisible();
+  await expect(block.locator(".version").nth(1).locator("ins", { hasText: "sixty" })).toBeVisible();
   await page.getByRole("button", { name: /^Drop #/ }).first().click();
-  await expect(page).toHaveURL(/sel=(4\.0|4\.2)$/);
+  await expect(page).toHaveURL(/sel=(4\.2|4\.3)$/);
 });
 
 for (const view of ["Redline", "Changes only"]) {
   test(`${view}: same-page selection changes edit to conflict and back`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto("/#/lpo/combine?sel=4.0,4.1");
+    await page.goto("/#/lpo/combine?sel=4.1,4.2");
     await page.getByText(view, { exact: true }).click();
     const selected = (id: string) => rail(page).getByRole("checkbox", { name: `Select #${id}`, exact: true });
     const blank = page.getByRole("combobox", { name: /Minimum registered members/ });
     await expect(blank).toBeVisible();
-    await selected("4.2").check();
+    await selected("4.3").check();
     await selected("4.1").uncheck();
-    await expect(page).toHaveURL(/sel=4\.0,4\.2$/);
-    await expect(selected("4.0")).toBeChecked();
+    await expect(page).toHaveURL(/sel=4\.2,4\.3$/);
+    await expect(selected("4.3")).toBeChecked();
     await expect(selected("4.2")).toBeChecked();
     await expect(selected("4.1")).not.toBeChecked();
     const conflict = page.locator(".doc .conflict");
-    await expect(conflict).toContainText("registered in attendance");
+    await expect(conflict).toContainText("days before the convention");
     await expect(conflict.locator(".version").nth(1).locator("ins")).not.toHaveCount(0);
     await expect(blank).toHaveCount(0);
-    await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
-    await expect(page).toHaveURL(/sel=4\.0$/);
-    await expect(selected("4.2")).not.toBeChecked();
+    await conflict.getByRole("button", { name: "Drop #4.3 from the selection", exact: true }).click();
+    await expect(page).toHaveURL(/sel=4\.2$/);
+    await expect(selected("4.3")).not.toBeChecked();
     await expect(conflict).toHaveCount(0);
-    await expect(page.locator(".doc .hunk ins")).toHaveText(["all", "offices"]);
+    await expect(page.locator(".doc .hunk ins", { hasText: "forty-five" }).last()).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
@@ -119,7 +162,7 @@ test("rail groups the selection first and keeps focus when a row moves", async (
   await expect(lists).toHaveCount(2);
   await expect(lists.nth(0).getByRole("checkbox")).toHaveCount(1);
   await expect(lists.nth(0).getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
-  await expect(lists.nth(1).getByRole("checkbox")).toHaveCount(14);
+  await expect(lists.nth(1).getByRole("checkbox")).toHaveCount(16);
   await expect(rail(page).getByText("Not selected", { exact: true })).toBeVisible();
   const box = rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true });
   await box.check();
@@ -211,7 +254,7 @@ test("typing tanstaafl shows the free-lunch toast", async ({ page }) => {
 });
 
 test("the conflicts link jumps to the first conflict", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=4.0,4.2");
+  await page.goto("/#/lpo/combine?sel=4.2,4.3");
   const block = page.locator(".doc .conflict").first();
   await expect(block).not.toBeInViewport();
   const jump = page.getByRole("button", { name: /Jump to conflict in/ });
@@ -257,7 +300,7 @@ test("nothing selected shows the empty state and keeps the rail usable", async (
   // No fixture proposal is in a package status: the one action is disabled and says why.
   await expect(page.getByRole("button", { name: "Load recommended package" })).toBeDisabled();
   await expect(page.getByText("No eligible open proposals are in a package status.")).toBeVisible();
-  await expect(rail(page).getByRole("checkbox")).toHaveCount(15);
+  await expect(rail(page).getByRole("checkbox")).toHaveCount(17);
   await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
   await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
   await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
@@ -381,16 +424,17 @@ test("Combined selection passes exact captured rule text to editor", async ({ pa
 for (const mobile of [false, true]) {
   test(`conflict export controls ${mobile ? "mobile" : "desktop"}`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/#/lpo/combine?sel=4.0,4.2");
+    await page.goto("/#/lpo/combine?sel=4.2,4.3");
     const menu = () => page.getByRole("button", { name: mobile ? "More actions" : "Export", exact: true }).click();
     await menu();
     const reason = page.getByText("Merged text is unavailable while 1 conflict is unresolved.", { exact: false }).filter({ visible: true });
     await expect(reason).toBeVisible();
+    await expect(page.locator(".doc .conflict").getByText("These proposals change the same words")).toBeVisible();
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Print", exact: true })).toBeEnabled();
     await menu();
-    await page.locator(".doc .conflict").getByRole("button", { name: "Drop #4.2 from the selection" }).click();
+    await page.locator(".doc .conflict").getByRole("button", { name: "Drop #4.3 from the selection" }).click();
     await menu();
     await expect(reason).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();

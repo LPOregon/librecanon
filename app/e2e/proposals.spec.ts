@@ -87,9 +87,9 @@ test("switching sets in place on the combine and text screens shows the other se
 
 test("chips filter, count and clear", async ({ page }) => {
   await page.goto("/#/lpo");
-  const all = page.getByRole("button", { name: "All 15", exact: true });
+  const all = page.getByRole("button", { name: "All 17", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".head .meta")).toHaveText(/^15 proposals/);
+  await expect(page.locator(".head .meta")).toHaveText(/^17 proposals/);
   const recommended = page.getByRole("button", { name: "Recommended 0", exact: true });
   await expect(recommended).toHaveAttribute("aria-pressed", "false");
   await recommended.click();
@@ -99,7 +99,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
   // Clicking the active status chip again returns to All.
-  const discussing = page.getByRole("button", { name: "Discussing 15", exact: true });
+  const discussing = page.getByRole("button", { name: "Discussing 17", exact: true });
   await discussing.click();
   await discussing.click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
@@ -111,7 +111,7 @@ test("withdrawn rows are listed only under Withdrawn and cannot be selected", as
   });
   await page.goto("/#/lpo");
   await expect(page.locator('a.title[href="#/lpo/p/9"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "All 14", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All 16", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
   await expect(page.locator('a.title[href="#/lpo/p/9"]')).toBeVisible();
   await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);

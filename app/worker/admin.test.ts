@@ -592,17 +592,17 @@ describe("the seed files of the repository", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  it("import the same proposals as tools/build_snapshot_local.py: 15 and 6, numbered in turn, with the same edits", async () => {
+  it("import the same proposals as tools/build_snapshot_local.py: 17 and 6, numbered in turn, with the same edits", async () => {
     const oracle = oracleFromPython();
     for (const [dir, file] of [["lpo", "seed/lpo-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
       expect((await importSet(files(dir))).status).toBe(201);
       const res = await seed(read(file));
       expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
     }
-    expect(await count("proposals")).toBe(21);
+    expect(await count("proposals")).toBe(23);
     expect((await t.db.prepare("SELECT set_id, count(*) AS n, min(number) AS lo, max(number) AS hi FROM proposals GROUP BY set_id ORDER BY lo").all<Record<string, unknown>>()).results).toEqual([
-      { set_id: "lpo", n: 15, lo: 1, hi: 15 },
-      { set_id: "lp-national", n: 6, lo: 16, hi: 21 },
+      { set_id: "lpo", n: 17, lo: 1, hi: 17 },
+      { set_id: "lp-national", n: 6, lo: 18, hi: 23 },
     ]);
     const got = await assembleSnapshot(t.db);
     for (const set of oracle.sets) {

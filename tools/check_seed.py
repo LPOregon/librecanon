@@ -12,7 +12,7 @@ amend (SPEC.md §4). A seed edit names its document with `doc:` (optional with o
 
 1. Applies each proposal's edits (each `find` must occur exactly once in its document).
 2. Fails on any base or proposal text that breaks the blank-line rules (SPEC.md §4), then runs
-   the reference overlap-only 3-way merge (same rules as SPEC.md §6) on the
+   the reference three-way merge with same-sentence composition (same rules as SPEC.md §6) on the
    combinations listed in COMBOS, once per document, and prints clean / clean-ordered /
    conflict (the worst across documents). Merged text must obey the same rules and lose no
    paragraph break.
@@ -28,6 +28,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 import sys
 
 import yaml
@@ -39,7 +40,9 @@ COMBOS = [
     ["3", "4.0"],          # adjacent sentences -> clean (git would conflict)
     ["3", "4.2"],
     ["4.0", "4.1"],        # textually clean, but declared alternatives
-    ["4.0", "4.2"],        # same sentence -> conflict
+    ["4.0", "4.2"],        # different words of one sentence -> composed
+    ["4.2", "4.3"],        # same words -> conflict
+    ["4.2", "4.4"],        # different words of one sentence -> composed
     ["4.1", "6"],          # replace a sentence + insert right after it -> clean (adjacent)
     ["4.2", "6"],
     ["5", "5-alt"],        # alternatives and textual conflict
@@ -131,8 +134,118 @@ def _seams(base_lines, segs):
     return segs
 
 
-def merge_edits(base_lines, edits_by_id):
-    """Overlap-only three-way merge (SPEC.md §6).
+def tokens(line):
+    return [t for t in re.split(r"( +)", line) if t]
+
+
+def word_positions(ts):
+    return [i for i, t in enumerate(ts) if not t.startswith(" ")]
+
+
+def word_anchors(a, b):
+    """Return word anchors shared by every optimal alignment, plus ambiguous word ordinals."""
+    ai, bi = word_positions(a), word_positions(b)
+    n, m = len(ai), len(bi)
+    suffix = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            suffix[i][j] = (1 + suffix[i + 1][j + 1] if a[ai[i]] == b[bi[j]]
+                            else max(suffix[i + 1][j], suffix[i][j + 1]))
+    ranks = [[] for _ in range(suffix[0][0])]
+    prefix = [0] * (m + 1)
+    for i in range(n):
+        row = [0] * (m + 1)
+        for j in range(m):
+            if a[ai[i]] == b[bi[j]]:
+                rank = prefix[j]
+                row[j + 1] = rank + 1
+                if rank + 1 + suffix[i + 1][j + 1] == len(ranks):
+                    ranks[rank].append((i, j))
+            else:
+                row[j + 1] = max(prefix[j + 1], row[j])
+        prefix = row
+    ambiguous = sorted({i for pairs in ranks if len(pairs) > 1 for i, _ in pairs})
+    return [(ai[pairs[0][0]], bi[pairs[0][1]]) for pairs in ranks if len(pairs) == 1], ambiguous
+
+
+def anchored_edits(a, b, anchors):
+    i, j = 0, 0
+    for end, stop in anchors + [(len(a), len(b))]:
+        # Match exact spaces around a changed run without using spaces as word anchors.
+        while i < end and j < stop and a[i].startswith(" ") and a[i] == b[j]:
+            i, j = i + 1, j + 1
+        hi, hj = end, stop
+        while i < hi and j < hj and a[hi - 1].startswith(" ") and a[hi - 1] == b[hj - 1]:
+            hi, hj = hi - 1, hj - 1
+        if i < hi or j < hj:
+            yield i, hi, tuple(b[j:hj])
+        i, j = end + 1, stop + 1
+
+
+def compose(base, members, sides, hs, he, words):
+    if any(i == j or j - i != len(rep) for i, j, rep, *_ in members):
+        return {"reason": "lines"}
+    if not words:
+        return {"reason": "same-sentence"}
+    lines, blank_owners = [], []
+    # Bound the total alignment work for a cluster, including pasted text without sentence breaks.
+    budget = 250_000
+    for offset, line in enumerate(base[hs:he]):
+        original = tokens(line)
+        positions = word_positions(original)
+        edits = {}
+        for side in sides:
+            updated = tokens(side["lines"][offset])
+            if updated == original:
+                continue
+            budget -= (len(positions) + 1) * (len(word_positions(updated)) + 1)
+            if budget < 0:
+                return {"reason": "same-sentence"}
+            anchors, candidates = word_anchors(original, updated)
+            for edit in anchored_edits(original, updated, anchors):
+                owners, uncertain = edits.setdefault(edit, ([], set()))
+                owners.append(side["id"])
+                uncertain.update(k for k in candidates if edit[0] <= positions[k] < edit[1])
+        ordered = sorted(edits, key=lambda e: e[:2])
+        for k, e in enumerate(ordered):
+            for f in ordered[k + 1:]:
+                e_owners, e_uncertain = edits[e]
+                f_owners, f_uncertain = edits[f]
+                if e_owners == f_owners:
+                    continue
+                if f[0] <= e[1] and (e_uncertain or f_uncertain):
+                    return {"reason": "ambiguous", "ambiguous": [
+                        {"line": hs + offset, "words": sorted(e_uncertain | f_uncertain)}
+                    ]}
+                if f[0] < e[1]:
+                    return {"reason": "overlap"}
+                if not word_positions(original[e[1]:f[0]]):
+                    return {"reason": "adjacent"}
+                break  # more distant edits are separated by the same unchanged word
+        pieces, ranges, size, pos = [], [], 0, 0
+        for i, j, rep in ordered:
+            unchanged, replacement = "".join(original[pos:i]), "".join(rep)
+            pieces.extend((unchanged, replacement))
+            start = size + len(unchanged)
+            size = start + len(replacement)
+            ranges.append((start, size, edits[i, j, rep][0]))
+            pos = j
+        result = "".join(pieces) + "".join(original[pos:])
+        lines.append(result)
+        blank_owners.append([
+            [side["id"] for side in sides if any(
+                start < match.end() and match.start() < end and side["id"] in owners
+                for start, end, owners in ranges)]
+            for match in re.finditer(r"\[\[([^\[\]]+)\]\]", result)
+        ])
+    segment = {"kind": "edit", "lines": lines, "from": [side["id"] for side in sides], "composed": True}
+    if any(blank_owners):
+        segment["blankOwners"] = blank_owners
+    return segment
+
+
+def merge_edits(base_lines, edits_by_id, words=True):
+    """Three-way merge with same-sentence composition (SPEC.md §6).
 
     edits_by_id: {proposal_id: [(i1, i2, lines)]}, raw edits against base (as edits_of
     returns), in selection order. The order is the tie-break for soft conflicts.
@@ -140,7 +253,8 @@ def merge_edits(base_lines, edits_by_id):
     Hard conflict: edits from different proposals whose replaced base ranges overlap (or a
       pure insertion strictly inside another's replaced range). Overlap is transitive: a
       cluster of such edits is one conflict over the union of their ranges, and every side
-      is that proposal's version of the whole range. Adjacent edits do not conflict.
+      is that proposal's version of the whole range. A cluster whose word edits are
+      independently anchored and separated can compose. Adjacent line edits do not conflict.
     Soft conflict: two proposals insert at the same point. Auto-ordered (plain text before
       text that starts with a heading, otherwise selection order) and reported, not blocking.
     Identical edits from several proposals are applied once.
@@ -152,7 +266,7 @@ def merge_edits(base_lines, edits_by_id):
     Returns (segments, soft). Segments tile the base in order:
       {"kind": "base", "base": [i1, i2]}                      unchanged base lines
       {"kind": "edit", "base": [i1, i2], "lines", "from"}     an applied edit; `from` = proposal ids
-      {"kind": "conflict", "base": [i1, i2], "sides": [{"id", "lines"}]}
+      {"kind": "conflict", "base": [i1, i2], "reason", "sides": [{"id", "lines"}]}
     """
     order = {n: k for k, n in enumerate(edits_by_id)}
     es = []
@@ -240,7 +354,10 @@ def merge_edits(base_lines, edits_by_id):
                         lines += base_lines[cur:u[0]] + list(u[2])
                         cur = max(cur, u[1])
                 sides.append({"id": name, "lines": lines + base_lines[cur:he]})
-            seg = {"kind": "conflict", "base": [hs, he], "sides": sides}
+            result = compose(base_lines, members, sides, hs, he, words)
+            seg = {"base": [hs, he], **result}
+            if "reason" in result:
+                seg.update(kind="conflict", sides=sides)
         start, end = seg["base"]
         if start > pos:
             segs.append({"kind": "base", "base": [pos, start]})
@@ -251,9 +368,9 @@ def merge_edits(base_lines, edits_by_id):
     return _seams(base_lines, segs), soft
 
 
-def merge(base_lines, sides):
+def merge(base_lines, sides, words=True):
     """merge_edits on whole texts: sides is {proposal_id: lines}, in selection order."""
-    return merge_edits(base_lines, {n: edits_of(base_lines, l) for n, l in sides.items()})
+    return merge_edits(base_lines, {n: edits_of(base_lines, l) for n, l in sides.items()}, words=words)
 
 
 def merged_lines(base_lines, segments):
@@ -298,7 +415,7 @@ def rebase(old_base, new_base, proposal):
       "rebased"   edits (against new_base) remain; text is the rebased text
     """
     segs, _ = merge_edits(old_base, {"<base>": edits_of(old_base, new_base),
-                                     "<proposal>": edits_of(old_base, proposal)})
+                                     "<proposal>": edits_of(old_base, proposal)}, words=False)
     text = merged_lines(old_base, segs)
     if text is None:
         return {"result": "conflict", "text": None, "edits": None}
@@ -408,9 +525,11 @@ def main():
         alts = sorted({tuple(sorted((x, y))) for x in combo for y in by_id[x].get("alternatives", []) if y in combo})
         where = (lambda d: f"{d}, ") if len(ids) > 1 else (lambda d: "")
         conflicts = [(d, s) for d, r in per_doc.items() for s in r["segments"] if s["kind"] == "conflict"]
+        composed = [(d, s) for d, r in per_doc.items() for s in r["segments"] if s.get("composed")]
         soft = [(d, s) for d, r in per_doc.items() for s in r["soft"]]
         print(f"{' + '.join(combo):32} {status}"
-              + "".join(f"  ({' vs '.join(x['id'] for x in c['sides'])} at {where(d)}base line {c['base'][0] + 1})" for d, c in conflicts)
+              + "".join(f"  ({' vs '.join(x['id'] for x in c['sides'])} at {where(d)}base line {c['base'][0] + 1}: {c['reason']})" for d, c in conflicts)
+              + "".join(f"  (combined: {'+'.join(c['from'])} at {where(d)}base line {c['base'][0] + 1})" for d, c in composed)
               + (f"  (order: {soft[0][1]['a']} before {soft[0][1]['b']} at {where(soft[0][0])}base line {soft[0][1]['base_line']})" if soft else "")
               + (f"  [declared alternatives: {', '.join('/'.join(t) for t in alts)}]" if alts else ""))
         results.append({"combo": combo, "status": status, "alternatives": [list(t) for t in alts], "documents": per_doc})

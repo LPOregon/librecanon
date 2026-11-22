@@ -82,7 +82,7 @@ describe("offersFor on the lpo fixture", () => {
   const ids = (o: ReturnType<typeof offersFor>) => o.map((x) => x.id);
   it("offers every proposal that changes Article XI's paragraph, all selectable", () => {
     const offers = offersFor(set, undefined, [{ docId: "bylaws", range: [244, 249] }], NO_SOURCES);
-    expect(ids(offers)).toEqual(["3", "4.0", "4.1", "4.2", "6"]);
+    expect(ids(offers)).toEqual(["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6"]);
     expect(offers.every((o) => o.state === "selectable")).toBe(true);
   });
   it("an insertion of a new section next to the paragraph is not one of its changes", () => {
@@ -136,21 +136,25 @@ describe("passageView", () => {
   const set = lpo();
   const art11 = (ids: string[], extra: Partial<Opt> = {}) => view({ set, ids, range: [244, 249], ...extra });
 
-  it("agrees with Combined segment for segment, and a conflict reads as the current wording until it is chosen", () => {
+  it("agrees with Combined on composed wording and its sources", () => {
     const { v } = art11(["4.0", "4.2"]);
     expect(v.segments).toEqual(combineSet(set, ["4.0", "4.2"]).perDoc["bylaws"]!.segments);
-    expect(v.span).toEqual([244, 249]);
-    expect(v.conflicts).toHaveLength(1);
-    const c = v.conflicts[0]!;
-    expect(c.sides.map((s) => s.id)).toEqual(["4.0", "4.2"]);
-    expect(c.heading).toBe("Article XI – Nominating Conventions");
-    expect(c.choice).toBeUndefined();
-    const base = splitlines(set.documents.find((d) => d.id === "bylaws")!.base.text);
-    const p42 = set.proposals.find((p) => p.id === "4.2")!;
-    const p40 = set.proposals.find((p) => p.id === "4.0")!;
-    expect(v.wording).toContain(base[245]!);
-    expect(v.wording).not.toContain(p40.edits["bylaws"]![0]![2][0]!);
-    expect(v.wording).toContain(p42.edits["bylaws"]![1]![2][0]!); // 4.2's other change does not conflict
+    expect(v.conflicts).toEqual([]);
+    expect(v.segments).toContainEqual(expect.objectContaining({ kind: "edit", composed: true, from: ["4.0", "4.2"] }));
+    expect(v.wording).toContain("All who have been registered members at least forty-five days prior to the convention shall be eligible to vote for all offices.");
+  });
+
+  it("fills composed blanks independently and identifies the source of an unpicked blank", () => {
+    const base = "Send notice by mail to all members within thirty days.";
+    const proposals = [
+      fake("A", [[0, 1, [base.replace("mail", "[[X]]")]]], { blanks: { X: { label: "Delivery", candidates: ["email"] } } }),
+      fake("B", [[0, 1, [base.replace("thirty", "[[X]]")]]], { blanks: { X: { label: "Days", candidates: ["45"] } } }),
+    ];
+    const fixture = docSet(1, proposals);
+    fixture.documents[0]!.base.text = base;
+    const { v } = view({ set: fixture, ids: ["A", "B"], range: [0, 1], picks: { A: { X: "email" } } });
+    expect(v.wording).toBe("Send notice by email to all members within [[X]] days.");
+    expect(v.borrowed).toEqual([{ owner: "B", name: "X", label: "Days" }]);
   });
 
   it("only the changes inside the span are kept; a section insertion at the edge is outside it", () => {
@@ -163,13 +167,16 @@ describe("passageView", () => {
   });
 
   it("a choice applies to its own conflict only", () => {
-    const { v } = art11(["4.0", "4.2"]);
+    const { v } = art11(["4.2", "4.3"]);
+    expect(v.conflicts).toHaveLength(1);
+    expect(v.conflicts[0]!.sides.map((side) => side.id)).toEqual(["4.2", "4.3"]);
+    expect(v.wording).toContain(splitlines(set.documents[0]!.base.text)[247]!);
     const key = v.conflicts[0]!.key;
-    const chosen = art11(["4.0", "4.2"], { choices: { [key]: "4.2" } }).v;
+    const chosen = art11(["4.2", "4.3"], { choices: { [key]: "4.2" } }).v;
     expect(chosen.conflicts[0]!.choice).toBe("4.2");
-    expect(chosen.wording).toContain(set.proposals.find((p) => p.id === "4.2")!.edits["bylaws"]![0]![2][0]!);
-    const kept = art11(["4.0", "4.2"], { choices: { [key]: "current" } }).v;
-    expect(kept.wording).toContain(splitlines(set.documents[0]!.base.text)[245]!);
+    expect(chosen.wording).toContain(set.proposals.find((p) => p.id === "4.2")!.edits["bylaws"]![1]![2][0]!);
+    const kept = art11(["4.2", "4.3"], { choices: { [key]: "current" } }).v;
+    expect(kept.wording).toContain(splitlines(set.documents[0]!.base.text)[247]!);
     // A third side joins: a different conflict, so the old choice is not applied to it.
     const P = fake("P", [[2, 3, ["p"]]]), Q = fake("Q", [[2, 3, ["q"]]]), R = fake("R", [[2, 3, ["r"]]]);
     const fs = docSet(6, [P, Q, R]);
@@ -193,9 +200,9 @@ describe("passageView", () => {
     expect(alone.conflicts).toEqual([]);
     expect(alone.current).toBe(t.edits["bylaws"]![0]![2][0]);
     expect(alone.wording).toBe(alone.current);
-    const withOther = view({ set, ids: ["4.0"], range: [245, 246], target: t }).v;
+    const withOther = view({ set, ids: ["4.3"], range: [247, 248], target: t }).v;
     expect(withOther.contributes).toBe(true);
-    expect(withOther.conflicts[0]!.sides.map((s) => [s.id, s.current])).toEqual([["4.0", false], ["4.2", true]]);
+    expect(withOther.conflicts[0]!.sides.map((s) => [s.id, s.current])).toEqual([["4.2", true], ["4.3", false]]);
     expect(withOther.wording).toBe(withOther.current);
   });
 

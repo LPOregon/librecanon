@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, statusChipOf, wordDelta } from "./compute";
+import { composedText, conflictText, articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -59,10 +59,10 @@ describe("combine computation", () => {
     expect(statusChipOf(set, { ...p, status: "nope" }).def).toBeNull();
   });
 
-  it("4.0 + 4.2 hard-conflicts; 4.0 + 4.1 warns alternatives but is clean", () => {
+  it("4.2 + 4.3 hard-conflicts; 4.0 + 4.1 warns alternatives but is clean", () => {
     const snap = loadSnapshotTest();
     const set = snap.sets.find((s) => s.id === "lpo")!;
-    const hard = combineSet(set, ["4.0", "4.2"]);
+    const hard = combineSet(set, ["4.2", "4.3"]);
     expect(hard.status).toBe("conflict");
     const alts = combineSet(set, ["4.0", "4.1"]);
     expect(alts.status).toBe("clean");
@@ -197,4 +197,14 @@ describe("mergeDocument, orderIds and isSwappable rebuild combineSet", () => {
     expect(merged.soft).toHaveLength(1);
     expect(isSwappable(set, "bylaws", ["2", "9"], merged.soft[0]!, merged.segments)).toBe(false);
   });
+});
+
+it("names every composition source and distinguishes conflict reasons", () => {
+  expect(composedText(["4.0", "4.2"])).toBe("Combined from #4.0 and #4.2. Check the sentence reads as intended.");
+  expect(composedText(["A", "B", "C"])).toBe("Combined from #A, #B and #C. Check the sentence reads as intended.");
+  expect(conflictText("overlap")).toBe("These proposals change the same words");
+  expect(conflictText("adjacent")).toBe("These changes meet with no unchanged word between them");
+  expect(conflictText("lines")).toBe("One proposal adds, removes or splits a sentence another changes");
+  expect(conflictText("same-sentence")).toBe("These proposals change the same sentence");
+  expect(conflictText("ambiguous")).toBe("These changes could apply to more than one occurrence");
 });

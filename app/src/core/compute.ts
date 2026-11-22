@@ -1,4 +1,4 @@
-import { combinedStatus, mergeEdits, rebase, splitlines, type Edit, type MergeResult, type Segment, type SoftConflict } from "./merge/merge";
+import { combinedStatus, mergeEdits, rebase, splitlines, type ConflictReason, type Edit, type MergeResult, type Segment, type SoftConflict } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
@@ -7,6 +7,19 @@ export type OrderSwap = { doc: string; a: string; b: string; swappable: boolean 
 /** Plain wording for a soft conflict; `a` comes first. */
 export const softText = (title: string, a: string, b: string): string =>
   `Changes #${a} and #${b} both add text after the same line of ${title}; #${a} comes first.`;
+
+export function composedText(ids: string[], named?: Record<string, string>): string {
+  const labels = ids.map((id) => named?.[id] ?? `#${id}`);
+  return `Combined from ${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}. Check the sentence reads as intended.`;
+}
+
+export const conflictText = (reason: ConflictReason): string => ({
+  overlap: "These proposals change the same words",
+  adjacent: "These changes meet with no unchanged word between them",
+  lines: "One proposal adds, removes or splits a sentence another changes",
+  "same-sentence": "These proposals change the same sentence",
+  ambiguous: "These changes could apply to more than one occurrence",
+})[reason];
 
 export type CombineResult = {
   perDoc: Record<string, MergeResult>;

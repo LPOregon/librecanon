@@ -112,7 +112,7 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 | Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
 | Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules guidance and formal actions when used (§5). |
 | Text format | Markdown, one sentence per line (§4). |
-| Merge | Custom overlap-only three-way merge in the browser and Worker (§6), **not** git merge. |
+| Merge | Three-way merge with same-sentence composition in the browser and Worker (§6). |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. |
 | Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request; an open passage editor then re-reads it every 10 seconds (§9 Shared revisions, cost in #55). Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
@@ -668,7 +668,7 @@ the only conflicts are the ones our merge reports.
 
 ## 6. Merge and redline
 
-The sentence merge below is the shipped baseline. #50 extends it with the disjoint-word and reference checks in §1 across both Combined and the editor.
+Combined and the working passage share the same line merge and compose independently anchored edits within a sentence (#50).
 
 All merge and redline computation is pure TypeScript (`app/src/core/merge/*`), shared between the
 browser and the Worker (`/api/snapshot`).
@@ -687,7 +687,7 @@ A proposal that is **behind** (§5) is first replaced by its **rebased** form. W
 document text at the revision's `baseSha` (from the earlier adopted document or parent revision) and
 `new` = the current base text (for an amendment, its parent's effective text), `rebase(old, new,
 proposal)` runs the merge below over `old` with two sides, the base's own change (`old` to `new`)
-and the proposal, and diffs the merged text against `new`. The result is `conflict` (the base's
+and the proposal, with word composition disabled, and diffs the merged text against `new`. The result is `conflict` (the base's
 change overlaps the proposal's), `empty` (every edit is already in `new`) or `rebased`: the
 proposal's edits in the new base's coordinates. `rebase()` in `tools/check_seed.py` is the
 reference; its scenarios are the seed's `rebases:`.
@@ -728,17 +728,29 @@ multi-article replacement or deletion triggers every applicable article's `amend
    edit that lists every proposal (`from`); it applies once. Then relate edits from
    **different** proposals:
    - replaced ranges overlap, or an insertion falls strictly inside another's replaced range
-     → **hard conflict**. Overlap is transitive: edits chained by overlap form one cluster
-     (A overlaps B, B overlaps C: one conflict over the union of their ranges, even though A
-     and C do not touch), and any edit touching the cluster's range joins it;
+     → **candidate conflict**. Overlap is transitive: edits chained by overlap form one cluster
+     (A overlaps B, B overlaps C: one cluster over the union of their ranges), and edits inside
+     the cluster's range join it;
+   - **Same-sentence composition.** Try composing a cluster whose edits replace lines one for one.
+     Tokenize each line on ASCII space runs and retain the spaces. Use the word matches shared by
+     every optimal longest-common-subsequence alignment as anchors. Keep all possible placements
+     of an uncertain edit within the same change range. Deduplicate identical edits, retaining
+     every source. Changes with different sources must have at least one unchanged word between
+     them. Apply compatible changes once and mark the segment `composed` for review.
+   - Otherwise the cluster stays a **hard conflict**. Its reason is `lines` for line count
+     changes, `ambiguous` when uncertain alignment meets another edit, `overlap` for
+     edits to the same words, or `adjacent` when no unchanged word separates changes.
+     Rebase uses `words=False` and keeps sentence-level conflicts. Other sentence-level
+     conflicts, including clusters exceeding the 250,000-cell alignment budget, use `same-sentence`.
    - two insertions at the same point → **soft conflict** (keep both in sorted order; report);
    - adjacent edits (one ends where the next starts) → no conflict.
-   Result status: `conflict` if any cluster; else `clean-ordered` if any soft conflict (merged
+   Result status: `conflict` if any hard conflict remains; else `clean-ordered` if any soft conflict (merged
    text exists, plus a notice); else `clean`.
 5. Return **segments** that tile the base in order: `base` (unchanged range), `edit` (applied
    edit: range, replacement lines, `from` proposal ids, the provenance used for badges and
-   hover) and `conflict` (cluster range plus, per involved proposal in selection order, that
-   proposal's version of the whole range). Non-conflicting edits always apply. Each conflict
+   hover) and `conflict` (cluster range, reason and each proposal's version of the whole range
+   in selection order). Composed edits carry the source IDs of each blank occurrence so equal
+   names from separate proposals can use independent picks. Non-conflicting edits always apply. Each conflict
    is rendered in place as a block showing every side; **clean Markdown download and plain-text copy
    exports are disabled whenever any conflict segment remains (`nConflicts > 0`)**, both in button
    state and in handler guards. Merged text is the join of the segments and exists only when there
@@ -758,7 +770,9 @@ Expected results from the current proposals (in `fixtures/lpo-2027/combos.json`)
 | 2 + 7 + 9 | clean, with a soft-conflict notice (`clean-ordered`): 2's sentence, then 9's new §6 |
 | 3 + 4.0, 3 + 4.2 | clean (adjacent sentences; git would call this a conflict) |
 | 4.0 + 4.1 | clean, but declared alternatives → warning |
-| 4.0 + 4.2 | **hard conflict** on Art. XI eligibility sentence |
+| 4.0 + 4.2 | clean, combined Art. XI eligibility sentence flagged for review |
+| 4.2 + 4.3 | **hard conflict** on Art. XI notice period (same words) |
+| 4.2 + 4.4 | clean, combined Art. XI notice period and delivery method flagged for review |
 | 4.1 + 6, 4.2 + 6 | clean |
 | 5 + 5-alt | hard conflict + declared alternatives |
 | 2 + 3 + 4.2 + 6 + 7 + 8 + 9 | clean, with the same soft-conflict notice (`clean-ordered`) |
@@ -786,13 +800,16 @@ conflict in reading order, e.g. “Jump to conflict in Article XI”. Use the go
 or the document title if there is no heading. For multiple conflicts, include the total in
 the same control. Activation scrolls to the conflict and moves keyboard focus there.
 
-Each hard conflict stacks the competing proposals' versions under their `#id`s as inline
+Each hard conflict names the reason, marks the possible locations of an ambiguous edit, and stacks the competing proposals' versions under their `#id`s as inline
 `<del>`/`<ins>` redlines against the shared base passage (DESIGN.md §7), with actions:
 - **Drop #x** from the selection;
 - **Write a reconciling amendment** (members): selecting the conflict's text offers **Amend #x** for each side. The editor opens
   on the working passage (§9 Working passage) with a local copy of the selection, so the other side is already ticked and the
-  conflict is there to reconcile. This is the 4.0 → 4.2 case: result would read "All who have been registered members at least
-  forty-five days prior to the convention shall be eligible to vote for all offices."
+  conflict is there to reconcile, as when #4.2 sets a forty-five-day notice period and #4.3 sets sixty days.
+
+The composed #4.0 and #4.2 eligibility sentence reads "All who have been registered members at least
+forty-five days prior to the convention shall be eligible to vote for all offices." The hunk and
+Combined summary name both sources and ask the member to review the sentence.
 
 Adjacent insertions at the same base line (`soft`) show a plain-language ordering notice using
 the document's `title`, with **Swap order** offered only when selection order breaks the tie
@@ -1365,8 +1382,9 @@ is reported as such, not as a reason to discard a saved revision.
 
 Decided 2026-11-21 and built in #43. The Editor can start from other proposals' wording: a member ticks proposed changes to the
 passage, reads the result, edits it and files one motion. It is the one Editor (no second surface, route or stored format), and the
-merge it uses is the same sentence-level merge as Combined (§6): changes to the same sentence conflict even when they change
-different words, so a member reconciles them in the wording field.
+merge it uses is the same as Combined (§6). It shows the composed sentence with its sources and a review note when the
+edits are independently anchored. Hard conflicts show the reason alongside the resolution status and stay open for the
+member to choose wording or reconcile in the wording field.
 
 - **Target.** Fixed by how the editor was opened: the adopted text (Text, or Combined without Amend), the proposal under **Amend #x**, or
   the proposal under **Edit**. The target is always part of the merge and selecting sources never changes it, so wording borrowed from a
@@ -1892,9 +1910,10 @@ separate repo-seeding script.
 `seed/lpo-2027.yml` encodes the 2026-09-27 committee doc. Where the doc restated a whole
 section, only the sentences it changed are encoded. Discrepancies found while encoding are in
 each proposal's `notes` (e.g. #1b leaves "LPO" in Art. X §3 while §4 says "Secretary of
-State"; #4.2 claims compatibility with #4.0 but rewrites the same sentence; #9's 75% rule and
+State"; #4.2 combines with #4.0 in the eligibility sentence; #9's 75% rule and
 two-absence rule diverge for terms of eight or more meetings). #4.1's "X" is encoded as the
-blank `[[X]]` with candidate "10".
+blank `[[X]]` with candidate "10". #4.3 and #4.4 are synthetic fixtures for overlap and composition,
+purged with `texts/lpo` at 1.0 (#16).
 
 ## 13. Testing and acceptance
 
@@ -1977,7 +1996,8 @@ blank `[[X]]` with candidate "10".
   (none while a conflict remains). It also asserts that merging raw edits equals merging whole
   texts. `uv run tools/test_merge.py` and the synthetic cases in `merge.test.ts` cover what the
   seed does not reach: chained overlaps, insertion-before-replacement order, identical edits,
-  and selection-order tie-breaks.
+  selection-order tie-breaks, ambiguous word alignment, and occurrence-specific blank ownership.
+  Both #4.3 and #4.4 are synthetic cases for the notice sentence.
   The rebase scenarios (`rebase.json` and `rebase/<id>/<doc>/{old,new,proposal}.md`) are
   asserted for the same result and edits as the reference: a typo fix far from #4.2's sentences
   (rebased, edits unchanged); a fix inside a sentence #4.2 rewrote (conflict); a base change

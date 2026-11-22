@@ -7,6 +7,7 @@ const CHAIR = { name: "Seed import", roles: { lpo: "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
 const LINES: string[] = lpo(snap).documents[0].base.text.split("\n");
 const L245 = LINES[245]!;
+const L247 = LINES[247]!;
 const L161 = LINES[161]!;
 const P42 = proposal(snap, "4.2").edits.bylaws as Array<[number, number, string[]]>;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -26,7 +27,7 @@ test("offers the proposals that change a passage; an untouched passage drafts as
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, L245);
   const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
-  for (const id of ["3", "4.0", "4.1", "4.2", "6"]) await expect(tick(group, id)).not.toBeChecked();
+  for (const id of ["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6"]) await expect(tick(group, id)).not.toBeChecked();
   await expect(tick(group, "2")).toHaveCount(0);
   await expect(field(dialog)).toHaveValue(LINES.slice(244, 249).join(" "));
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -38,44 +39,76 @@ test("offers the proposals that change a passage; an untouched passage drafts as
 test("a conflict stays highlighted, reads as the current wording and blocks Save", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
-  const dialog = await openPropose(page, L245);
-  await tick(dialog, "4.0").check();
+  const dialog = await openPropose(page, L247);
+  await tick(dialog, "4.3").check();
   await tick(dialog, "4.2").check();
   await expect(dialog.locator(".editor-selected .conflict .heading", { hasText: "Choose a version or reword it" })).toBeVisible();
-  await expect(dialog.getByRole("radio", { name: "Use #4.0’s wording" })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: "Use #4.3’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Keep the current wording" })).toBeVisible();
+  await expect(dialog.locator(".editor-selected").getByText("These proposals change the same words")).toBeVisible();
   await expect(dialog.getByText("1 conflict to reconcile")).toBeVisible();
-  await expect(field(dialog)).toHaveValue(has(L245));
+  await expect(field(dialog)).toHaveValue(has(L247));
   await dialog.getByLabel("Justification").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   const link = dialog.getByText("Before saving:").getByRole("link", { name: "Choose a version at the conflict in Article XI – Nominating Conventions, or reword it." });
   await expect(link).toBeVisible();
   expect(sent).toHaveLength(0);
   await link.click();
-  await expect(dialog.getByRole("radio", { name: "Use #4.0’s wording" })).toBeFocused();
+  await expect(dialog.getByRole("radio", { name: /^Use #4\.[23]’s wording$/ }).first()).toBeFocused();
   await dialog.getByRole("radio", { name: "Use #4.2’s wording" }).check();
-  await expect(field(dialog)).toHaveValue(has(P42[0]![2][0]!));
+  await expect(field(dialog)).toHaveValue(has(P42[1]![2][0]!));
   await expect(dialog.getByText("All conflicts reconciled.")).toBeVisible();
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body["changes"][0].text).toContain(P42[0]![2][0]!);
+  expect(sent[0]!.body["changes"][0].text).toContain(P42[1]![2][0]!);
 });
 
 test("rewording the conflicting sentence reconciles it", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
-  const dialog = await openPropose(page, L245);
-  await tick(dialog, "4.0").check();
+  const dialog = await openPropose(page, L247);
+  await tick(dialog, "4.3").check();
   await tick(dialog, "4.2").check();
   const before = await field(dialog).inputValue();
-  await field(dialog).fill(before.replace(L245, "Reworded sentence."));
+  await field(dialog).fill(before.replace(L247, "Reworded sentence."));
   await expect(dialog.locator(".conflict .heading", { hasText: "Reconciled in your wording" })).toBeVisible();
   await expect(dialog.getByText("All conflicts reconciled.")).toBeVisible();
   await dialog.getByLabel("Justification").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["changes"][0].text).toContain("Reworded sentence.");
+});
+
+test("the working passage flags the composed sentence with both sources", async ({ page }) => {
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  await tick(dialog, "4.0").check();
+  await tick(dialog, "4.2").check();
+  const hunk = dialog.locator(".editor-selected [data-composed]");
+  await expect(hunk).toContainText("Combined from #4.0 and #4.2. Check the sentence reads as intended.");
+  await expect(field(dialog)).toHaveValue(/forty-five days prior to the convention shall be eligible to vote for all offices/);
+  await expect(dialog.locator(".editor-selected .conflict")).toHaveCount(0);
+});
+
+test("the working passage marks ambiguous words until the member chooses a version", async ({ page }) => {
+  const base = "The board shall notify The board shall notify all members.";
+  await patch(page, (json) => {
+    const doc = lpo(json).documents[0];
+    doc.base.text = doc.base.text.replace(L247, base);
+    proposal(json, "4.2").edits = { bylaws: [[247, 248, ["The board shall notify all members."]]] };
+    proposal(json, "4.3").edits = { bylaws: [[247, 248, [base.replace("notify all", "email all")]]] };
+  });
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, base);
+  await tick(dialog, "4.2").check();
+  await tick(dialog, "4.3").check();
+  const conflict = dialog.locator(".editor-selected .conflict");
+  await expect(conflict.getByText("These changes could apply to more than one occurrence")).toBeVisible();
+  await expect(conflict.locator("mark")).toHaveText(["The", "board", "shall", "notify", "The", "board", "shall", "notify"]);
+  await expect(dialog.getByText("1 conflict to reconcile")).toBeVisible();
+  await dialog.getByRole("radio", { name: "Use #4.2’s wording" }).check();
+  await expect(dialog.getByText("All conflicts reconciled.")).toBeVisible();
 });
 
 test("typing is kept when the selection changes; replacing it is a choice", async ({ page }) => {
@@ -109,15 +142,15 @@ test("typing is kept when the selection changes; replacing it is a choice", asyn
 test("selection, choices and typing make no request and leave the hash alone", async ({ page }) => {
   await page.clock.install(); // the editor's own 10 s read must not be able to land inside this test
   await signIn(page, CHAIR);
-  const dialog = await openPropose(page, L245);
+  const dialog = await openPropose(page, L247);
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
   page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
   await dialog.getByRole("button", { name: "Select all" }).click();
   await dialog.getByRole("button", { name: "Clear" }).click();
-  await tick(dialog, "4.0").check();
+  await tick(dialog, "4.3").check();
   await tick(dialog, "4.2").check();
-  await dialog.getByRole("radio", { name: "Use #4.0’s wording" }).check();
+  await dialog.getByRole("radio", { name: "Use #4.3’s wording" }).check();
   await field(dialog).fill("Typed.");
   await dialog.getByRole("button", { name: /^Go to/ }).first().click();
   expect(requests).toEqual([]);
@@ -131,8 +164,8 @@ test("Amend names the target as included and marks the current side", async ({ p
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await expect(dialog.getByText("Included with #4.2")).toBeVisible();
   await expect(tick(dialog, "4.2")).toHaveCount(0);
-  await tick(dialog, "4.0").check();
-  await expect(dialog.getByRole("radio", { name: "Use #4.0’s wording" })).toBeVisible();
+  await tick(dialog, "4.3").check();
+  await expect(dialog.getByRole("radio", { name: "Use #4.3’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording (current wording)" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Keep the current wording" })).toHaveCount(0);
 });
@@ -154,8 +187,8 @@ test("two changes that grow into each other stop Save", async ({ page }) => {
 test("works at 360 px", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await signIn(page, CHAIR);
-  const dialog = await openPropose(page, L245);
-  for (const id of ["4.0", "4.2"]) {
+  const dialog = await openPropose(page, L247);
+  for (const id of ["4.3", "4.2"]) {
     await tick(dialog, id).focus();
     await page.keyboard.press("Space");
   }
@@ -286,13 +319,13 @@ async function selectIn(page: Page, selector: string) {
 test("Amend from Combined carries the selection and leaves Combined alone", async ({ page }) => {
   await page.clock.install();
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/combine?sel=4.0,4.2");
+  await page.goto("/#/lpo/combine?sel=4.2,4.3");
   await selectIn(page, ".doc .conflict .version p.text");
-  await page.locator(".selection-menu").getByRole("button", { name: "Amend #4.0", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Amend #4.0" });
+  await page.locator(".selection-menu").getByRole("button", { name: "Amend #4.3", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Amend #4.3" });
   await expect(tick(dialog, "4.2")).toBeChecked();
-  await expect(dialog.getByText("Included with #4.0")).toBeVisible();
-  await expect(dialog.locator(".editor-selected .conflict")).toHaveAttribute("data-owners", "4.0 4.2");
+  await expect(dialog.getByText("Included with #4.3")).toBeVisible();
+  await expect(dialog.locator(".editor-selected .conflict")).toHaveAttribute("data-owners", "4.2 4.3");
   const hash = await page.evaluate(() => location.hash);
   const requests: string[] = [];
   page.on("request", (r) => { if (r.url().includes("/api/")) requests.push(r.url()); });
@@ -395,13 +428,13 @@ test("in Edit the left-out wording is never silently dropped: no per-change choi
 
 test("Go to and the Save problem open a collapsed Selected changes", async ({ page }) => {
   await signIn(page, CHAIR);
-  const dialog = await openPropose(page, L245);
-  await tick(dialog, "4.0").check();
+  const dialog = await openPropose(page, L247);
   await tick(dialog, "4.2").check();
+  await tick(dialog, "4.3").check();
   await dialog.locator("details.editor-selected > summary").click();
-  await expect(dialog.getByRole("radio", { name: "Use #4.0’s wording" })).toBeHidden();
+  await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeHidden();
   await dialog.getByRole("button", { name: /^Go to/ }).first().click();
-  await expect(dialog.getByRole("radio", { name: "Use #4.0’s wording" })).toBeFocused();
+  await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeFocused();
 });
 
 test("Use the selected changes’ wording and Keep my wording leave focus in the field", async ({ page }) => {

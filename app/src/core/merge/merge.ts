@@ -4,6 +4,10 @@ import { editsOf, type Edit } from "./difflib";
 
 export type { Edit };
 
+export const BLANK_SRC = "\\[\\[([^\\[\\]]+)\\]\\]";
+
+export type ConflictReason = "overlap" | "adjacent" | "lines" | "same-sentence" | "ambiguous";
+
 /** Two proposals inserting at the same point; auto-ordered and reported, not blocking. */
 export type SoftConflict = {
   a: string;
@@ -20,9 +24,9 @@ export type SoftConflict = {
 export type Segment =
   | { kind: "base"; base: [number, number] }
   /** An applied edit; `from` lists every proposal that made it (identical edits apply once). */
-  | { kind: "edit"; base: [number, number]; lines: string[]; from: string[] }
+  | { kind: "edit"; base: [number, number]; lines: string[]; from: string[]; composed?: true; blankOwners?: string[][][] }
   /** A cluster of transitively overlapping edits; each side is that proposal's version of `base`. */
-  | { kind: "conflict"; base: [number, number]; sides: Array<{ id: string; lines: string[] }> };
+  | { kind: "conflict"; base: [number, number]; sides: Array<{ id: string; lines: string[] }>; reason: ConflictReason; ambiguous?: Array<{ line: number; words: number[] }> };
 
 export type MergeResult = { segments: Segment[]; soft: SoftConflict[] };
 
@@ -123,12 +127,124 @@ function applySeams(base: string[], segments: Segment[]): Segment[] {
   return segments;
 }
 
+export const tokens = (line: string): string[] => line.split(/( +)/).filter(Boolean);
+const isWord = (token: string): boolean => !token.startsWith(" ");
+const wordPositions = (ts: string[]): number[] => ts.flatMap((t, i) => isWord(t) ? [i] : []);
+
+/** Return word anchors shared by every optimal alignment, plus ambiguous word ordinals. */
+function wordAnchors(a: string[], b: string[], ai: number[], bi: number[]) {
+  const suffix = Array.from({ length: ai.length + 1 }, () => new Uint32Array(bi.length + 1));
+  for (let i = ai.length - 1; i >= 0; i--) {
+    for (let j = bi.length - 1; j >= 0; j--) {
+      suffix[i]![j] = a[ai[i]!] === b[bi[j]!]
+        ? 1 + suffix[i + 1]![j + 1]!
+        : Math.max(suffix[i + 1]![j]!, suffix[i]![j + 1]!);
+    }
+  }
+  const ranks: Array<Array<[number, number]>> = Array.from({ length: suffix[0]![0]! }, () => []);
+  let prefix = new Uint32Array(bi.length + 1);
+  for (let i = 0; i < ai.length; i++) {
+    const row = new Uint32Array(bi.length + 1);
+    for (let j = 0; j < bi.length; j++) {
+      if (a[ai[i]!] === b[bi[j]!]) {
+        const rank = prefix[j]!;
+        row[j + 1] = rank + 1;
+        if (rank + 1 + suffix[i + 1]![j + 1]! === ranks.length) ranks[rank]!.push([i, j]);
+      } else row[j + 1] = Math.max(prefix[j + 1]!, row[j]!);
+    }
+    prefix = row;
+  }
+  const anchors: Array<[number, number]> = [];
+  const ambiguous = new Set<number>();
+  for (const pairs of ranks) {
+    if (pairs.length === 1) {
+      const [i, j] = pairs[0]!;
+      anchors.push([ai[i]!, bi[j]!]);
+    } else for (const [i] of pairs) ambiguous.add(i);
+  }
+  return { anchors, ambiguous };
+}
+
+function* anchoredEdits(a: string[], b: string[], anchors: Array<[number, number]>): Generator<Edit> {
+  let i = 0, j = 0;
+  for (const [end, stop] of [...anchors, [a.length, b.length] as const]) {
+    // Match spaces at the boundary while retaining the full range of uncertain word edits.
+    while (i < end && j < stop && !isWord(a[i]!) && a[i] === b[j]) { i++; j++; }
+    let hi = end, hj = stop;
+    while (i < hi && j < hj && !isWord(a[hi - 1]!) && a[hi - 1] === b[hj - 1]) { hi--; hj--; }
+    if (i < hi || j < hj) yield [i, hi, b.slice(j, hj)];
+    i = end + 1;
+    j = stop + 1;
+  }
+}
+
+type Conflict = Extract<Segment, { kind: "conflict" }>;
+
+function compose(base: string[], members: Uniq[], conflict: Conflict, words: boolean): Segment {
+  if (members.some(({ i1, i2, rep }) => i1 === i2 || i2 - i1 !== rep.length)) return { ...conflict, reason: "lines" };
+  if (!words) return conflict;
+  const lines: string[] = [];
+  const blankOwners: string[][][] = [];
+  const from = conflict.sides.map(({ id }) => id);
+  // Bound the total alignment work for a cluster, including pasted text without sentence breaks.
+  let budget = 250_000;
+  for (let line = conflict.base[0]; line < conflict.base[1]; line++) {
+    const original = tokens(base[line]!);
+    const ai = wordPositions(original);
+    const edits = new Map<string, { i1: number; i2: number; rep: string[]; owners: string[]; uncertain: Set<number> }>();
+    for (const side of conflict.sides) {
+      const updated = tokens(side.lines[line - conflict.base[0]]!);
+      if (sameLines(original, updated)) continue;
+      const bi = wordPositions(updated);
+      budget -= (ai.length + 1) * (bi.length + 1);
+      if (budget < 0) return conflict;
+      const alignment = wordAnchors(original, updated, ai, bi);
+      for (const edit of anchoredEdits(original, updated, alignment.anchors)) {
+        const [i1, i2, rep] = edit;
+        const key = JSON.stringify(edit);
+        const change = edits.get(key) ?? { i1, i2, rep, owners: [], uncertain: new Set<number>() };
+        change.owners.push(side.id);
+        for (const i of alignment.ambiguous) if (i1 <= ai[i]! && ai[i]! < i2) change.uncertain.add(i);
+        edits.set(key, change);
+      }
+    }
+    const ordered = [...edits.values()].sort((a, b) => a.i1 - b.i1 || a.i2 - b.i2);
+    for (const [k, e] of ordered.entries()) {
+      for (let j = k + 1; j < ordered.length; j++) {
+        const f = ordered[j]!;
+        if (sameLines(e.owners, f.owners)) continue;
+        if (f.i1 <= e.i2 && (e.uncertain.size || f.uncertain.size)) {
+          const words = [...new Set([...e.uncertain, ...f.uncertain])].sort((a, b) => a - b);
+          return { ...conflict, reason: "ambiguous", ambiguous: [{ line, words }] };
+        }
+        if (f.i1 < e.i2) return { ...conflict, reason: "overlap" };
+        if (!original.slice(e.i2, f.i1).some(isWord)) return { ...conflict, reason: "adjacent" };
+        break; // More distant edits are separated by the same unchanged word.
+      }
+    }
+    let result = "", pos = 0;
+    const ranges = ordered.map(({ i1, i2, rep, owners }) => {
+      result += original.slice(pos, i1).join("");
+      const start = result.length;
+      result += rep.join("");
+      pos = i2;
+      return { start, end: result.length, owners };
+    });
+    result += original.slice(pos).join("");
+    lines.push(result);
+    blankOwners.push([...result.matchAll(new RegExp(BLANK_SRC, "g"))].map((match) =>
+      from.filter((id) => ranges.some(({ start, end, owners }) =>
+        start < match.index + match[0].length && match.index < end && owners.includes(id)))));
+  }
+  return { kind: "edit", base: conflict.base, lines, from, composed: true, ...(blankOwners.some((line) => line.length) && { blankOwners }) };
+}
+
 /**
- * Overlap-only three-way merge over raw edits (what the snapshot stores, SPEC.md §7).
+ * Three-way merge over raw edits (what the snapshot stores, SPEC.md §7).
  * `edits` is an array of pairs in selection order (not an object: JS reorders integer-like
  * keys, and selection order is the tie-break for soft conflicts and the swap-order control).
  */
-export function mergeEdits(base: string[], edits: Array<[id: string, edits: Edit[]]>): MergeResult {
+export function mergeEdits(base: string[], edits: Array<[id: string, edits: Edit[]]>, words = true): MergeResult {
   const order = new Map(edits.map(([id], k) => [id, k]));
   const es: Array<{ i1: number; i2: number; rep: string[]; name: string }> = [];
   for (const [name, list] of edits) {
@@ -253,7 +369,7 @@ export function mergeEdits(base: string[], edits: Array<[id: string, edits: Edit
         }
         return { id, lines: [...lines, ...base.slice(cur, he)] };
       });
-      seg = { kind: "conflict", base: [hs, he], sides };
+      seg = compose(base, members, { kind: "conflict", base: [hs, he], sides, reason: "same-sentence" }, words);
     }
     const [start, end] = seg.base;
     if (start > pos) segments.push({ kind: "base", base: [pos, start] });
@@ -265,8 +381,8 @@ export function mergeEdits(base: string[], edits: Array<[id: string, edits: Edit
 }
 
 /** mergeEdits on whole texts: `sides` is an array of [proposal id, lines] in selection order. */
-export function merge(base: string[], sides: Array<[id: string, lines: string[]]>): MergeResult {
-  return mergeEdits(base, sides.map(([id, lines]): [string, Edit[]] => [id, editsOf(base, lines)]));
+export function merge(base: string[], sides: Array<[id: string, lines: string[]]>, words = true): MergeResult {
+  return mergeEdits(base, sides.map(([id, lines]): [string, Edit[]] => [id, editsOf(base, lines)]), words);
 }
 
 export type RebaseResult =
@@ -282,7 +398,7 @@ export function rebase(oldBase: string[], newBase: string[], proposal: string[])
   const r = mergeEdits(oldBase, [
     ["<base>", editsOf(oldBase, newBase)],
     ["<proposal>", editsOf(oldBase, proposal)],
-  ]);
+  ], false);
   const text = mergedLines(oldBase, r);
   if (text === null) return { result: "conflict", text: null, edits: null };
   const edits = editsOf(newBase, text);

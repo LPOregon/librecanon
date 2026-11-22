@@ -359,8 +359,8 @@ a route-backed slice (§8), not a requirement of the current document component.
   height, so a reader scrolling fast sees where changes are. Omit the `.hunk` bar when the hunk
   holds only a `.conflict` block, whose 4 px hazard edge already marks the gutter.
 - **Attribution in the margin**: at ≥ 52rem container the `.doc` grid gains a 15rem right
-  column; each hunk's note sits there, top-aligned with it: id (link), short title, and for a
-  blank the candidate picker. Below 52rem the note is a single line above the hunk. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
+  column; each hunk's note sits there, top-aligned with it: id (link), short title, any
+  composition review note, and for a blank the candidate picker. Below 52rem the note is a single line above the hunk. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
 - Unchanged text between hunks in “Changes only” collapses to a centred hairline with
   “· 14 unchanged sections ·” as a button that expands it.
 - **Blank** (`[[X]]`): a dotted-underline slot in the text showing the chosen value in sans
@@ -368,7 +368,7 @@ a route-backed slice (§8), not a requirement of the current document component.
   using plain human text for its unpicked option (`Choose…` or the unbracketed label, full label
   in `title`/`aria-label`), never raw `[[…]]` syntax.
 - **Conflict `.conflict`**: `--surface` ground, the hazard edge on the left, a heading “These
-  proposals change the same text” with the conflict icon, the competing versions stacked each
+  proposals change the same words” or other reason with the conflict icon, the competing versions stacked each
   under its `#id` as an inline `<del>`/`<ins>` redline against the shared base passage, and a
   quiet button per version (“Drop #7 from the selection”).
 
