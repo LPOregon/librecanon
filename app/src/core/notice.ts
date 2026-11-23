@@ -1,5 +1,6 @@
 // The amendment stated formally, for the Notice (RONR 57:14; forms of Amend 12:8-9, 12:26, 12:46-47, 12:56). Pure: no Svelte, no app state.
 // shortcut: no paragraph forms (12:8 1(b), 2(b), 3(b) substitute); a whole paragraph or section is quoted as sentences, which is exact but not RONR's terminology, and a passage that spans headings is quoted flat. Upgrade if a committee wants "substitute" in its Notice.
+import { labelNumber, type Provision } from "./structuralNumbering";
 import { articlesTouched, formalCite, type Touched } from "./compute";
 import type { Edit } from "./merge/merge";
 import { diffWithBlanks, type DiffPart } from "./redline";
@@ -108,4 +109,13 @@ function wholeForm(base: string[], i1: number, old: string[], next: string[]): s
   }
   if (next.length === 0) return `striking out ${quoted(old)}`;
   return `striking out ${quoted(old)} and inserting ${quoted(next)}`;
+}
+
+/** Consequential changes within one sibling run, named by the caller's adopted parent. */
+export function renumberingStatement(provisions: readonly Provision[], noun = "Section"): string {
+  const shifts = provisions.filter(p => p.adoptedLabel && p.resultLabel && p.adoptedLabel !== p.resultLabel);
+  if (!shifts.length) return "";
+  const list = (labels: string[]) => labels.length < 2 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+  const what = noun + (shifts.length === 1 ? "" : "s");
+  return `Renumber ${what} ${list(shifts.map(p => labelNumber(p.adoptedLabel!)))} as ${what} ${list(shifts.map(p => labelNumber(p.resultLabel!)))}${shifts.length === 1 ? "" : ", respectively"}.`;
 }

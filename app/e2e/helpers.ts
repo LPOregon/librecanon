@@ -1,6 +1,7 @@
 // Shared e2e helpers: a signed-in session and a recording Worker, both mocked at the network. The app is served by `vite preview`
 // (no Worker), so `/api/snapshot` and `/api/version` fall back to the static fixture and every write is answered here. Selectors stay
 // role/text-based so these specs survive a framework change. The real Worker + D1 is covered by backend.spec.ts.
+import { readFileSync } from "node:fs";
 import type { Page, Route } from "@playwright/test";
 
 export type Sent = { url: string; path: string; method: string; body: Record<string, any> };
@@ -81,4 +82,21 @@ export async function selectSentence(page: Page, text: string) {
     getSelection()!.addRange(r);
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
   }, text);
+}
+
+export function patchStructuralFixture(page: Page, reportOrder?: () => string[]) {
+  const structural = JSON.parse(readFileSync(new URL("../../fixtures/structural-numbering.json", import.meta.url), "utf8")) as {
+    base: string[];
+    edits: Record<string, [number, number, string[]][]>;
+  };
+  return patch(page, json => {
+    const set = lpo(json);
+    if (reportOrder) set.config.report_order = reportOrder();
+    set.documents[0].base.text = structural.base.join("\n");
+    const template = proposal(json, "2");
+    set.proposals = Object.entries(structural.edits).map(([id, edits], i) => ({
+      ...template, id, number: i + 1, title: `Fixture ${id}`, parentId: undefined, behind: undefined,
+      status: "recommended", locked: false, state: "open", edits: { bylaws: edits }, alternatives: [], blanks: {},
+    }));
+  });
 }

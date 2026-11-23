@@ -402,6 +402,206 @@ def merged_problems(lines, inputs):
         if lines[i].strip() and lines[i + 1].strip() and (lines[i], lines[i + 1]) in had]
 
 
+# Reference for app/src/core/structuralNumbering.ts. This projects a merge without
+# altering the merge's segments or the proposal's edits.
+_ROMANS = [(1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"),
+           (50, "L"), (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+
+
+def _roman(n):
+    if not 1 <= n <= 3999:
+        return ""
+    parts = []
+    for value, token in _ROMANS:
+        count, n = divmod(n, value)
+        parts.append(token * count)
+    return "".join(parts)
+
+
+def _heading_number(text, names):
+    pattern = r"^((?:(?:" + "|".join(map(re.escape, names)) + r") +)?)([0-9]+(?:\.[0-9]+)*|[IVXLCDM]+)([.:]?)(?=$|[ \t])"
+    found = re.match(pattern, text, re.I)
+    if not found:
+        return None
+    prefix, token, suffix = found.groups()
+    if re.fullmatch(r"[1-9][0-9]{0,8}(?:\.[1-9][0-9]{0,8})*", token):
+        path = tuple(map(int, token.split(".")))
+        style = "decimal" if len(path) > 1 else "arabic"
+    elif re.fullmatch(r"[IVXLCDM]+", token) and (prefix or suffix):
+        n, rest = 0, token
+        for value, part in _ROMANS:
+            while rest.startswith(part):
+                n += value
+                rest = rest[len(part):]
+        if rest or _roman(n) != token:
+            return None
+        path, style = (n,), "roman"
+    else:
+        return None
+    return (prefix, suffix, style), path, found[0]
+
+
+def _numbering_headings(lines, config):
+    parent = None
+    nodes = []
+    start = lines.index("---", 1) + 1 if lines[:1] == ["---"] and "---" in lines[1:] else 0
+    for i in range(start, len(lines)):
+        found = re.match(r"^(#{2,3}) (.*)$", lines[i])
+        if not found:
+            continue
+        depth = len(found[1])
+        names = ["Article", "Rule", "Plank", "Part"] if depth == 2 else ["Sec.", "Sec", "Section", "Plank"]
+        extra = config.get("level1" if depth == 2 else "level2")
+        if isinstance(extra, str) and extra:
+            names.append(extra)
+        number = _heading_number(found[2], names)
+        title = re.sub(r"^\s*[-–—:]?\s*", "", found[2][len(number[2]) if number else 0:])
+        prefix = "|".join(map(re.escape, names))
+        unsupported = not number and re.match(
+            rf"^(?:(?:(?:{prefix}) +)?[0-9]|(?:{prefix}) +(?:[IVXLCDM]+|[A-Z])(?=[ .:\t–—-]|$))", found[2], re.I)
+        nodes.append(dict(line=i, depth=depth, parent=None if depth == 2 else parent, number=number,
+                          unsupported=unsupported, title=title, owners=[], old=None, result=None))
+        if depth == 2:
+            parent = i
+    return nodes
+
+
+def _same_number_format(a, b):
+    return a[0].lower() == b[0].lower() and a[1:] == b[1:]
+
+
+def _numbering_convention(scope, peers, config, depth):
+    formats = [h["number"][0] for h in scope or peers if h["number"]]
+    if formats:
+        return formats[0] if all(_same_number_format(f, formats[0]) for f in formats) else None
+    if depth == 2 and isinstance(config.get("level1"), str):
+        return config["level1"] + " ", "", "roman" if config.get("numbering") == "roman" else "arabic"
+    marker = config.get("level2_marker")
+    if depth == 3 and isinstance(marker, str) and marker.count("N") == 1:
+        return (*marker.split("N"), "decimal" if config.get("numbering") == "decimal" else "arabic")
+    return None
+
+
+def project_numbering(base, structure, segments):
+    """Compute provision identities, labels and clean text for one ordered selection."""
+    config = structure if isinstance(structure, dict) else {}
+    raw = merged_lines(base, segments)
+    diagnostics = []
+    if raw is None:
+        return dict(provisions=[], cleanLines=None, diagnostics=diagnostics)
+
+    def fail(line, owners, message):
+        diagnostics.append(dict(line=line, owners=owners, message=message))
+
+    old = _numbering_headings(base, config)
+    new = _numbering_headings(raw, config)
+    adopted = {h["line"]: h for h in old}
+    surviving, consumed = {}, {}
+    result_start = 0
+    for s in segments:
+        start, end = s["base"]
+        old_heads = [h for h in old if start <= h["line"] < end]
+        count = end - start if s["kind"] == "base" else len(s["lines"])
+        new_heads = [h for h in new if result_start <= h["line"] < result_start + count]
+        if s["kind"] == "base":
+            for h in new_heads:
+                h["old"] = adopted.get(h["line"] - result_start + start)
+        else:
+            for h in old_heads:
+                consumed[h["line"]] = s["from"]
+            for h in new_heads:
+                h["owners"] = s["from"]
+                matches = [x for x in old_heads if x["depth"] == h["depth"] and x["title"] == h["title"] and x["title"]]
+                if len(matches) == 1 and sum(x["depth"] == h["depth"] and x["title"] == h["title"] for x in new_heads) == 1:
+                    h["old"] = matches[0]
+            unmatched = [x for x in old_heads if not any(h["old"] is x for h in new_heads)]
+            inserts = [h for h in new_heads if h["old"] is None]
+            if (len(unmatched) == len(inserts) == 1 and unmatched[0]["depth"] == inserts[0]["depth"]
+                    and _number_label(unmatched[0]) == _number_label(inserts[0])):
+                inserts[0]["old"] = unmatched[0]
+            elif any(x["depth"] == h["depth"] for x in unmatched for h in inserts):
+                fail(result_start, s["from"], "Review which adopted headings this change replaces.")
+        for h in new_heads:
+            if h["old"] is not None:
+                surviving[h["old"]["line"]] = h
+        result_start += count
+
+    groups = {}
+    for h in new:
+        groups.setdefault((h["parent"], h["depth"]), []).append(h)
+    new_by_line = {h["line"]: h for h in new}
+    projected = list(raw)
+    for (parent_line, depth), after in sorted(groups.items(), key=lambda item: item[0][1]):
+        parent = new_by_line.get(parent_line)
+        old_parent = parent and parent["old"]
+        before = [h for h in old if h["depth"] == depth and h["parent"] == (old_parent and old_parent["line"])] if not parent or old_parent else []
+        changed = len(after) != len(before) or any(h["old"] is not o for h, o in zip(after, before))
+        authored = any(h["old"] and _number_label(h) != _number_label(h["old"]) for h in after)
+        parent_shift = old_parent and old_parent["number"] and parent["result"] and old_parent["number"][1] != parent["result"][1]
+        if not changed and not authored and not parent_shift:
+            continue
+        if any(h["old"] and h["old"]["parent"] != (old_parent and old_parent["line"]) for h in after):
+            fail(after[0]["line"], list(dict.fromkeys([owner for h in after + ([parent] if parent else []) for owner in h["owners"]])),
+                 "Review which article or plank contains these sections.")
+            continue
+        removed = [o for o in before if not any(h["old"] is o for h in after)]
+        owners = list(dict.fromkeys([owner for o in removed for owner in consumed.get(o["line"], [])]
+                                    + [owner for h in after for owner in h["owners"]]
+                                    + (parent["owners"] if parent and (parent_shift or not old_parent) else [])))
+        peers = [h for h in old if h["depth"] == depth]
+        fmt = _numbering_convention(before or after, peers, config, depth)
+        if fmt is None and not before:
+            fmt = _numbering_convention([], peers, config, depth)
+        start_number = (before or after)[0]["number"]
+        first = start_number[1][-1] if start_number else 1
+        adopted_parent_number = old_parent and old_parent["number"]
+        expected_prefix = adopted_parent_number[1] if adopted_parent_number else start_number[1][:-1] if start_number else None
+        invalid = any(not h["number"] or h["number"][1][-1] != first + i
+                      or fmt and fmt[2] == "decimal" and h["number"][1][:-1] != expected_prefix
+                      for i, h in enumerate(before))
+        if fmt is None or invalid:
+            fail(after[0]["line"], owners, "Review the numbering convention for these headings.")
+            continue
+        prefix, suffix, style = fmt
+        if not changed and not authored and style != "decimal":
+            continue
+        for i, h in enumerate(after):
+            n = first + i
+            num = h["number"]
+            parent_path = (parent["result"][1] if parent["result"] else parent["number"][1] if parent["number"] else None) if parent else None
+            inherited = parent_path if parent_path is not None else start_number[1][:-1] if start_number else ()
+            path = (*inherited, n) if style == "decimal" else (n,)
+            token = _roman(n) if style == "roman" else ".".join(map(str, path))
+            if not token or style == "decimal" and len(path) < 2:
+                fail(h["line"], owners, "Review the numbering convention for this heading.")
+                continue
+            if h["unsupported"] or (num and (not h["old"] or num[2] != _number_label(h["old"]))
+                                     and (not _same_number_format(num[0], fmt) or num[1] != path)):
+                fail(h["line"], h["owners"], f'Review the explicit number in {raw[h["line"]][depth + 1:]}.')
+                continue
+            label = (num[0][0] if num else prefix) + token + (num[0][1] if num else suffix)
+            h["result"] = label, path
+            if h["old"] and (label != _number_label(h) or label != _number_label(h["old"])):
+                h["owners"] = list(dict.fromkeys(h["owners"] + owners))
+            if label != _number_label(h):
+                line = raw[h["line"]]
+                tail = line[depth + 1 + len(num[2]):] if num else " " + line[depth + 1:]
+                projected[h["line"]] = line[:depth + 1] + label + tail
+
+    def provision(o, h):
+        return dict(adoptedLine=o and o["line"], resultLine=h and h["line"], adoptedLabel=_number_label(o),
+                    resultLabel=h["result"][0] if h and h["result"] else _number_label(h),
+                    owners=h["owners"] if h else consumed.get(o["line"], []))
+
+    return dict(provisions=[provision(o, surviving.get(o["line"])) for o in old]
+                + [provision(None, h) for h in new if not h["old"]],
+                cleanLines=None if diagnostics else projected, diagnostics=diagnostics)
+
+
+def _number_label(heading):
+    return heading["number"][2] if heading and heading["number"] else None
+
+
 def rebase(old_base, new_base, proposal):
     """Re-express a proposal built on old_base as edits against new_base (SPEC.md §6, Inputs).
 

@@ -1,10 +1,14 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5, §6, §8, §18; #10 slice 3, #26). No Svelte, no app state.
-import { articlesTouched, combineSet, procedureFor, ruleRank } from "./compute";
+import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank } from "./compute";
 import { standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
-import { splitlines } from "./merge/merge";
-import { formalStatement } from "./notice";
-import { isAncestor, isWithdrawn } from "./select";
+import { mergedLines, splitlines } from "./merge/merge";
+import { formalStatement, renumberingStatement } from "./notice";
+import { isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
+import { HEADING } from "./outline";
+import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
+import { headingContext } from "./redline";
+import type { CitationWarning } from "./structuralCitations";
 import type { SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
@@ -96,36 +100,99 @@ export const behindInPackage = (set: SetSnapshot): SnapProposal[] => packageList
 /** The title the set's configuration gives a document; its id when it gives none. */
 export const docTitle = (set: SetSnapshot, id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
 
-export type Passage = { doc: string; current: string[]; proposed: string[]; statement: string };
+export type Passage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
 export type PackageEntry = {
   p: SnapProposal;
   decision: StatusEntry | null;
   procedure: { label: string; detail?: string } | null;
   passages: Passage[];
+  numberingProblems?: string[];
+  citations?: CitationWarning[];
 };
 
 /** The standing decision, strictest amendment procedure and each edit with its formal statement (Notice, RONR 57:14). */
 export function proposalEntry(set: SetSnapshot, p: SnapProposal): PackageEntry {
   const procs: { label: string; detail?: string }[] = [];
   const passages: Passage[] = [];
+  const single = !p.behind ? combineSet(set, [p.id]) : undefined;
+  const numberingProblems: string[] = [];
   for (const doc of set.documents) {
     const edits = (p.edits[doc.id] ?? []) as unknown as Edit[];
     if (edits.length === 0) continue;
     const lines = splitlines(doc.base.text);
     procs.push(procedureFor(set, doc.id, articlesTouched(lines, edits)));
     const title = set.documents.length > 1 ? docTitle(set, doc.id) : null;
-    // An edit that changes nothing (after a rebase, or an unchanged save) states no amendment.
+    const projection = single?.numbering[doc.id];
+    const merge = single?.perDoc[doc.id];
+    const rawHeads = (merge ? mergedLines(lines, merge) ?? [] : []).filter(l => HEADING.test(l));
+    const proposedHeads = projection?.cleanLines?.filter(l => HEADING.test(l));
+    const problems = projection?.diagnostics.map(d => d.message) ?? [];
+    numberingProblems.push(...problems);
+    // The merge can slide edits over blank lines. Follow the heading order through that slide.
+    let heading = 0;
+    let cursor = 0;
+    const groups = new Map<string, Provision[]>();
+    if (projection?.cleanLines) for (const h of projection.provisions) {
+      if (h.adoptedLine === null || !h.adoptedLabel || !h.resultLabel || h.adoptedLabel === h.resultLabel) continue;
+      const depth = HEADING.exec(lines[h.adoptedLine]!)?.[1]?.length;
+      const parent = depth === 3 ? headingContext(lines, h.adoptedLine).find(l => l.startsWith("## ")) : undefined;
+      const noun = /^Plank /i.test(h.adoptedLabel) ? "Plank" : depth === 3 ? "Section" : /^Rule /i.test(h.adoptedLabel) ? "Rule" : "Article";
+      const key = JSON.stringify([noun, parent?.slice(3) ?? ""]);
+      groups.set(key, [...(groups.get(key) ?? []), h]);
+    }
+    const consequential = [...groups].map(([key, group]) => {
+      const [noun, parent] = JSON.parse(key) as [string, string];
+      const sentence = renumberingStatement(group, noun);
+      return parent ? `In ${parent}, the following numbers also change. ${sentence}` : sentence;
+    }).join(" ");
+    let first = true;
     for (const edit of edits) {
-      const [start, end, proposed] = edit;
+      const [start, end, authored] = edit;
+      heading += lines.slice(cursor, start).filter(l => HEADING.test(l)).length;
+      const proposed = authored.map(l => {
+        if (!HEADING.test(l)) return l;
+        const n = heading++;
+        return rawHeads[n] === l ? proposedHeads?.[n] ?? l : l;
+      });
+      cursor = end;
       const current = lines.slice(start, end);
       if (current.length === proposed.length && current.every((line, i) => line === proposed[i])) continue;
-      passages.push({ doc: doc.id, current, proposed, statement: formalStatement(lines, edit, title) });
+      let statement = formalStatement(lines, [start, end, proposed], title);
+      const after = lines.findIndex((line, i) => i >= start && HEADING.test(line));
+      if (proposedHeads && start === end && proposed.some(l => HEADING.test(l)) && after >= 0 && lines.slice(start, after).every(l => !l.trim())) {
+        const touched = articlesTouched(lines, [[after, after + 1, []]]).at(-1);
+        const where = touched ? formalCite(touched) : lines[after]!.replace(HEADING, "$2");
+        statement = `To amend ${title ?? "the document"} by inserting “${proposed.filter(l => l.trim()).map(l => l.replace(HEADING, "$2")).join(" ")}” before ${where}.`;
+      }
+      if (first && consequential) statement += ` ${consequential}`;
+      passages.push({ doc: doc.id, current, proposed, statement, ...(first && consequential && { consequential }) });
+      first = false;
     }
   }
   const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
-  return { p, decision: standingDecision(set, p), procedure: top?.label ? top : null, passages };
+  return { p, decision: standingDecision(set, p), procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
 }
 
 export function packageEntries(set: SetSnapshot): PackageEntry[] {
   return packageList(set).map((p) => proposalEntry(set, p));
+}
+
+/** A printable what-if selection. Package entries elsewhere remain standalone. */
+export function illustratedReport(set: SetSnapshot, selection: Selection) {
+  const byId = new Map(set.proposals.map(p => [p.id, p]));
+  const ids = selectionForMerge(byId, [...new Set(selection.ids)].filter(id => byId.has(id)));
+  const merged = combineSet(set, ids, selection.order);
+  const documents = set.documents.map(d => {
+    const base = splitlines(d.base.text);
+    const result = merged.perDoc[d.id]!;
+    const numbering = merged.numbering[d.id]!;
+    const locations = proposalLocations(base, numbering, ids.map(id => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]));
+    return { id: d.id, base, segments: numberedSegments(result.segments, numbering), locations, diagnostics: numbering.diagnostics };
+  });
+  const problem = ids.some(id => byId.get(id)?.behind) ? "Update the selected proposals before printing a composite."
+    : merged.status === "conflict" ? "Resolve the overlapping proposals before printing a composite."
+      : documents.some(d => d.diagnostics.length) ? "Review structural numbering before printing a composite."
+        : merged.warnings.some(w => w.startsWith("Declared alternatives")) ? "Choose among the selected alternatives before printing a composite."
+          : !ids.length ? "Choose proposals to illustrate in the composite." : "";
+  return { ids, documents, problem, citations: merged.citations };
 }

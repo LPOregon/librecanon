@@ -290,11 +290,11 @@
             <Proposal {set} id={r.id} />
           {/key}
         {:else if r.kind === "text"}
-          <Bylaws {set} doc={r.doc} />
+          <Bylaws {set} doc={r.doc} line={r.line} />
         {:else if r.kind === "idea"}
           {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
         {:else if r.kind === "reports"}
-          <Reports {set} snapshot={snap} />
+          <Reports {set} snapshot={snap} illustration={r.illustration} />
         {:else if r.kind === "admin"}
           <Admin {set} />
         {/if}

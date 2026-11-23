@@ -19,7 +19,7 @@
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
-  let { set, doc }: { set: SetSnapshot; doc?: string } = $props();
+  let { set, doc, line }: { set: SetSnapshot; doc?: string; line?: number } = $props();
 
   let edit = $state<EditOpen | null>(null);
   // Back from the sign-in trip with a selection: reopen the editor on it.
@@ -177,6 +177,22 @@
     heading.focus({ preventScroll: true });
     current = line;
   };
+
+  $effect(() => {
+    const at = line;
+    const docId = cur.id;
+    if (at === undefined) return;
+    let alive = true;
+    void tick().then(() => {
+      if (!alive) return;
+      const target = document.getElementById(`h-${at}`) ?? document.querySelector<HTMLElement>(`[data-line="${at}"]`);
+      if (!target || target.closest("[data-doc-id]")?.getAttribute("data-doc-id") !== docId) return;
+      target.tabIndex = -1;
+      target.scrollIntoView({ block: "center" });
+      target.focus({ preventScroll: true });
+    });
+    return () => { alive = false; };
+  });
 
   $effect(() => {
     const line = current;

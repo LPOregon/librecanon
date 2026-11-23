@@ -208,3 +208,49 @@ it("names every composition source and distinguishes conflict reasons", () => {
   expect(conflictText("same-sentence")).toBe("These proposals change the same sentence");
   expect(conflictText("ambiguous")).toBe("These changes could apply to more than one occurrence");
 });
+
+it("projects the same adopted provision and warns about its citation under each selection", async () => {
+  const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
+  const set = loadSnapshotTest().sets.find(s => s.id === "lpo")!;
+  set.documents[0]!.base.text = fixture.base.join("\n");
+  set.proposals = Object.entries(fixture.edits).map(([id, edits]) => ({ ...set.proposals[0]!, id, edits: { bylaws: edits } }) as unknown as SnapProposal);
+  const original = JSON.stringify(set);
+  const withA = combineSet(set, ["A", "B"]);
+  expect(withA.numbering.bylaws!.cleanLines?.slice(5, 7)).toEqual(["### Sec. 5. Eligibility", "All residents qualify."]);
+  expect(withA.citations[0]).toMatchObject({ sourceDoc: "bylaws", sourceLine: 2, targetDoc: "bylaws", targetLine: 3, from: "§4", to: "§5" });
+  const alone = combineSet(set, ["B"]);
+  expect(alone.numbering.bylaws!.cleanLines?.slice(3, 5)).toEqual(["### Sec. 4. Eligibility", "All residents qualify."]);
+  expect(alone.citations).toEqual([]);
+  expect(combineSet(set, ["E"]).citations[0]).toMatchObject({ targetLine: 3, to: null });
+  expect(JSON.stringify(set)).toBe(original);
+});
+
+it("warns when an article number in a cross-document section citation changes", () => {
+  const set = loadSnapshotTest().sets.find(s => s.id === "lp-national")!;
+  const target = set.documents.find(d => d.id === "bylaws")!;
+  const source = set.documents.find(d => d.id !== "bylaws")!;
+  const title = set.config.documents.find(d => d.id === target.id)!.title;
+  target.base.text = "## Article 15 – First\n### Section 1\nFirst wording.\n## Article 16 – Second\n### Section 1\nSecond wording.";
+  source.base.text = `## Rule 8\nSee Article 16, Section 1 of the ${title}.`;
+  set.proposals = [{
+    ...set.proposals[0]!, id: "A",
+    edits: { [target.id]: [[3, 3, ["## New article", "New wording."]]] },
+  }];
+  expect(combineSet(set, ["A"]).citations).toEqual([{
+    sourceDoc: source.id, sourceLine: 1, targetDoc: target.id, targetLine: 4, from: "Article 16 §1", to: "Article 17 §1",
+  }]);
+});
+
+it("keeps an adopted citation on review when a multiline edit retains it", async () => {
+  const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
+  const set = loadSnapshotTest().sets.find(s => s.id === "lpo")!;
+  const base = [...fixture.base];
+  base.splice(3, 0, "Another sentence.");
+  set.documents[0]!.base.text = base.join("\n");
+  const p = set.proposals[0]!;
+  set.proposals = [
+    { ...p, id: "A", edits: { bylaws: [[4, 4, ["### Registration", "Register annually."]]] } },
+    { ...p, id: "B", edits: { bylaws: [[2, 4, ["Review the process. See Sec. 4.", "Updated sentence."]]] } },
+  ];
+  expect(combineSet(set, ["A", "B"]).citations[0]).toMatchObject({ sourceLine: 2, targetLine: 4, to: "§5" });
+});

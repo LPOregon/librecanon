@@ -4,24 +4,30 @@
   import { fmtDate } from "../core/format";
   import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
-  import { behindInPackage, docTitle as docTitleOf, packageEntries, publicationFieldProblems } from "../core/report";
+  import { behindInPackage, docTitle as docTitleOf, packageEntries, publicationFieldProblems, illustratedReport } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
-  import { PRINT_CSS } from "../print";
+  import { numberedSegments } from "../core/structuralNumbering";
+  import type { Selection } from "../core/select";
+  import CitationWarnings from "./CitationWarnings.svelte";
   import ProcBadge from "../ProcBadge.svelte";
   import Redline from "../Redline.svelte";
   import Seg from "../Seg.svelte";
   import StatusChip from "../StatusChip.svelte";
 
-  let { set, snapshot }: { set: SetSnapshot; snapshot: Snapshot } = $props();
+  let { set, snapshot, illustration }: { set: SetSnapshot; snapshot: Snapshot; illustration?: Selection } = $props();
 
-  let view = $state<"report" | "notice">("report");
+  let view = $state<"report" | "notice" | "composite">("report");
+  const illustrated = $derived(illustration ? illustratedReport(set, illustration) : undefined);
+  const choices = $derived(Object.fromEntries(set.proposals.map(p => [p.id, p.blanks])));
   let downloading = $state(false);
   let downloadError = $state(false);
-  const VIEWS = [
+  const views = $derived([
     { value: "report" as const, label: "Report" },
     { value: "notice" as const, label: "Notice" },
-  ];
+    ...(illustrated ? [{ value: "composite" as const, label: "Composite" }] : []),
+  ]);
+  const shown = $derived(view === "composite" && !illustrated ? "report" : view);
 
   const entries = $derived(packageEntries(set));
   const missingFields = $derived(publicationFieldProblems(set));
@@ -60,8 +66,7 @@
   }
 </script>
 
-<main>
-  <style>{PRINT_CSS}</style>
+<main class:print-composite={shown === "composite" && !illustrated?.problem && behind.length === 0}>
   <h1>Reports</h1>
   <p class="meta">Live draft from the current record — not a published edition.</p>
 
@@ -89,7 +94,7 @@
     </section>
   {/if}
 
-  {#if entries.length === 0}
+  {#if entries.length === 0 && !illustrated}
     <div class="empty">
       <p class="lead">Nothing is in the committee’s package yet.</p>
       <p>
@@ -104,9 +109,9 @@
   {:else}
     {#if behind.length === 0}
       <div class="toolbar no-print">
-        <Seg label="Document" name="reports-view" options={VIEWS} bind:value={view} />
+        <Seg label="Document" name="reports-view" options={views} bind:value={view} />
         <span class="spacer"></span>
-        <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
+        <button type="button" class="btn is-plain" disabled={shown === "composite" && !!illustrated?.problem} onclick={() => window.print()}>Print</button>
       </div>
     {/if}
 
@@ -122,14 +127,47 @@
           {/each}
         </ul>
       </section>
-    {:else if view === "report"}
+    {:else if shown === "composite" && illustrated && illustration}
+      <section aria-label="Unofficial composite">
+        <h2>Unofficial composite — not adopted text</h2>
+        <p>Illustrated selection · {illustrated.ids.map(id => "#" + id).join(", ")}</p>
+        {#if illustrated.problem}
+          <p class="notice" role="status">{illustrated.problem}</p>
+          {#each illustrated.documents as d (d.id)}
+            {#each d.diagnostics as issue, i (i)}<p class="notice">{issue.message}</p>{/each}
+          {/each}
+        {:else}
+          <CitationWarnings {set} warnings={illustrated.citations} />
+          {#each illustrated.documents as d (d.id)}
+            <section aria-label={docTitle(d.id)}>
+              <h2>{docTitle(d.id)}</h2>
+              <Redline base={d.base} segments={d.segments} mode="clean" {titles} scopedBlanks={choices} scopedPicks={illustration.blanks} />
+            </section>
+          {/each}
+        {/if}
+      </section>
+    {:else if shown === "report"}
       <section id="report">
         <h2>Committee Report</h2>
         <p>Each proposal is shown against the current text alone; it does not account for other proposals.</p>
-        {#each entries as { p, decision, passages } (p.id)}
+        {#if illustrated}
+          <section aria-label="Illustrated locations">
+            <h3>Illustrated locations</h3>
+            <p>Selection · {illustrated.ids.map(id => "#" + id).join(", ")}</p>
+            {#each illustrated.documents as d (d.id)}
+              {#each d.locations as loc (`${loc.id}:${loc.line}`)}
+                <p><a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> · <span>adopted {loc.adopted} → projected {loc.projected}</span></p>
+              {/each}
+            {/each}
+            <CitationWarnings {set} warnings={illustrated.citations} />
+          </section>
+        {/if}
+        {#each entries as { p, decision, passages, numberingProblems, citations }, position (p.id)}
           <article>
             <h3>#{p.id} — {p.title}</h3>
-            <p>
+            {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
+            <CitationWarnings {set} warnings={citations ?? []} />
+            <p>Report position {position + 1} ·
               <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} />{#if decision?.date} · {fmtDate(decision.date)}{/if}
             </p>
             {#each passages as x, i (i)}
@@ -139,6 +177,7 @@
                 {#each (x.current.length > 0 ? x.current : ["(insertion point)"]) as l, k (k)}<p>{l}</p>{/each}
                 <p>Proposed:</p>
                 {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
+                {#if x.consequential}<p>{x.consequential}</p>{/if}
               </div>
             {/each}
           </article>
@@ -150,10 +189,12 @@
         <p>
           Scope of notice: the committee’s package below ({entries.map((e) => `#${e.p.id}`).join(", ")}). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.
         </p>
-        {#each entries as { p, procedure, passages } (p.id)}
+        {#each entries as { p, procedure, passages, numberingProblems, citations } (p.id)}
           {@const single = combineSet(set, [p.id])}
           <article>
             <h3>#{p.id} — {p.title}</h3>
+            {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
+            <CitationWarnings {set} warnings={citations ?? []} />
             {#each passages as x, i (i)}
               <div>
                 <p>{x.statement}</p>
@@ -177,7 +218,7 @@
                 <h4>{docTitle(docId)}</h4>
                 <Redline
                   base={splitlines(doc.base.text)}
-                  segments={r.segments}
+                  segments={numberedSegments(r.segments, single.numbering[docId]!)}
                   mode="redline"
                   literalBlanks={true}
                   titles={titles}
@@ -203,6 +244,19 @@
 </main>
 
 <style>
+  @media print {
+    main.print-composite {
+      page: composite;
+    }
+  }
+
+  @page composite {
+    margin-top: 16mm;
+    @top-center {
+      content: "Unofficial composite — not adopted text";
+    }
+  }
+
   article {
     margin-top: var(--s-6);
   }

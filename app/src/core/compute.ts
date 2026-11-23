@@ -1,3 +1,5 @@
+import { projectNumbering, type Projection } from "./structuralNumbering";
+import { structuralCitations, type CitationWarning } from "./structuralCitations";
 import { combinedStatus, mergeEdits, rebase, splitlines, type ConflictReason, type Edit, type MergeResult, type Segment, type SoftConflict } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
@@ -23,6 +25,8 @@ export const conflictText = (reason: ConflictReason): string => ({
 
 export type CombineResult = {
   perDoc: Record<string, MergeResult>;
+  numbering: Record<string, Projection>;
+  citations: CitationWarning[];
   status: "clean" | "clean-ordered" | "conflict";
   warnings: string[];
   orderSwaps: OrderSwap[];
@@ -205,7 +209,11 @@ export function alternativeWarnings(set: SetSnapshot, ids: readonly string[]): s
 export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, string]): CombineResult {
   const ids = orderIds(selIds, order);
   const perDoc: Record<string, MergeResult> = {};
-  for (const doc of set.documents) perDoc[doc.id] = mergeDocument(set, doc.id, ids);
+  const numbering: Record<string, Projection> = {};
+  for (const doc of set.documents) {
+    perDoc[doc.id] = mergeDocument(set, doc.id, ids);
+    numbering[doc.id] = projectNumbering(splitlines(doc.base.text), set.config.documents?.find(d => d.id === doc.id)?.structure, perDoc[doc.id]!);
+  }
   const warnings: string[] = alternativeWarnings(set, ids);
   const orderSwaps: OrderSwap[] = [];
   for (const [docId, r] of Object.entries(perDoc)) {
@@ -215,7 +223,7 @@ export function combineSet(set: SetSnapshot, selIds: string[], order?: [string, 
       orderSwaps.push({ doc: docId, a: s.a, b: s.b, swappable: isSwappable(set, docId, ids, s, r.segments) });
     }
   }
-  return { perDoc, status: combinedStatus(Object.values(perDoc)), warnings, orderSwaps };
+  return { perDoc, numbering, citations: structuralCitations(set, numbering, perDoc), status: combinedStatus(Object.values(perDoc)), warnings, orderSwaps };
 }
 
 /** One document rebased onto its current base (SPEC.md §6, Inputs): string-text entry to the merge port. Callers pass full texts; `edits` are against the new base and rebuild `text`. `text` is null on conflict (as are `edits`). The trailing newline follows the inputs. */

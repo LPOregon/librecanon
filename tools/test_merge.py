@@ -9,6 +9,9 @@
 
 app/src/merge/merge.test.ts repeats these cases with the same expected values.
 """
+import json
+from pathlib import Path
+
 from check_seed import edits_of, input_problems, merge, merge_edits, merged_lines, merged_problems, rebase, tokens
 
 BASE = [f"l{i}" for i in range(10)]
@@ -180,6 +183,27 @@ def test_composed_blanks_have_occurrence_owners_and_preserve_spaces():
     assert segs[0]["blankOwners"] == [[["A"], ["B"]]]
     segs, _ = merge(base, {"A": a, "B": [a[0].replace("thirty", "[[X]]")]})
     assert segs[0]["blankOwners"] == [[["A", "B"], ["B"]]]
+
+
+def test_structural_numbering():
+    from check_seed import project_numbering
+
+    fixture = json.loads((Path(__file__).resolve().parents[1] / "fixtures/structural-numbering.json").read_text())
+    base, edits = fixture["base"], fixture["edits"]
+    for row in fixture["cases"]:
+        segments, _ = merge_edits(base, {key: edits[key] for key in row["ids"]})
+        result = project_numbering(base, None, segments)
+        provision = next(p for p in result["provisions"] if p["adoptedLine"] == 3)
+        assert provision["resultLabel"] == row["label"], result
+        assert provision["resultLine"] == row["resultLine"], result
+        assert result["cleanLines"][row["resultLine"] + 1] == row["body"], result
+        assert not result["diagnostics"], result
+
+    for row in fixture["extraCases"]:
+        segments, _ = merge_edits(row["base"], {"A": row["edits"]})
+        result = project_numbering(row["base"], row["structure"], segments)
+        assert result["cleanLines"] == row["cleanLines"], (row["name"], result)
+        assert next((d["message"] for d in result["diagnostics"]), None) == row["message"], (row["name"], result)
 
 
 if __name__ == "__main__":

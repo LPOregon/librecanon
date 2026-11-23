@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { numberedSegments, proposalLocations } from "../core/structuralNumbering";
+  import CitationWarnings from "./CitationWarnings.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
   import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, softText, wordDelta } from "../core/compute";
@@ -128,10 +130,13 @@
     set.documents.map((d) => {
       const base = splitlines(d.base.text);
       const r = combined.perDoc[d.id]!;
-      const merged = fillMergedBlanks(base, r.segments, cur.blanks, blanks);
+      const numbering = combined.numbering[d.id]!;
+      const segments = numberedSegments(r.segments, numbering);
+      const merged = numbering.cleanLines ? fillMergedBlanks(base, segments, cur.blanks, blanks) : null;
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
       const touched = articlesTouched(base, edits);
-      return { def: d, base, result: r, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
+      const locations = proposalLocations(base, numbering, mergeIds.map(id => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]));
+      return { def: d, base, result: r, numbering, segments, locations, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
     }),
   );
   const worst = $derived(docs.map((d) => d.proc).filter((proc) => proc.label).sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0]);
@@ -140,6 +145,7 @@
   const mergedAll = $derived(
     docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null,
   );
+  const numberingBlocked = $derived(docs.some(d => d.numbering.diagnostics.length > 0));
   const delta = $derived(mergedAll === null ? null : wordDelta(baseAll, mergedAll));
 
   // Summary line.
@@ -180,7 +186,7 @@
   const hunkIds = $derived.by(() => {
     const out: string[] = [];
     for (const d of docs) {
-      const hunks = groupHunks(d.result.segments);
+      const hunks = groupHunks(d.segments);
       hunks.forEach((_, i) => out.push(`hunk-${d.def.id}-${i}`));
       if (hunks.length === 0) out.push(`doc-${d.def.id}`);
     }
@@ -325,10 +331,10 @@
   const markdown = () =>
     `# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}\n`;
   const mergedReason = $derived(
-    nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.` : "",
+    numberingBlocked ? "Review structural numbering before exporting clean wording." : nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.` : "",
   );
   const downloadMd = () => {
-    if (nConflicts > 0) return;
+    if (mergedReason) return;
     const url = URL.createObjectURL(new Blob([markdown()], { type: "text/markdown" }));
     const a = document.createElement("a");
     a.href = url;
@@ -346,7 +352,7 @@
   };
   const share = () => copy(window.location.href, "Link copied", "Couldn’t copy the link");
   const copyText = () => {
-    if (nConflicts > 0) return;
+    if (mergedReason) return;
     void copy(cleanText(), "Text copied", "Couldn’t copy the text");
   };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
@@ -494,25 +500,35 @@
 
 {#snippet exportItems(menu: string)}
   {#if mergedReason}<p class="meta">{mergedReason}</p>{/if}
-  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={downloadMd}>Markdown</button>
-  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={nConflicts > 0} onclick={copyText}>Copy as plain text</button>
+  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={downloadMd}>Markdown</button>
+  <button type="button" popovertarget={menu} popovertargetaction="hide" disabled={!!mergedReason} onclick={copyText}>Copy as plain text</button>
   <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => window.print()}>Print</button>
+  <a href={hashFor({ kind: "reports", set: set.id, illustration: { ...cur, ids: mergeCandidates, present: false } })}>Illustrated report</a>
 {/snippet}
 
 {#snippet documents()}
+  <CitationWarnings {set} warnings={combined.citations} />
   {#each docs as d (d.def.id)}
     <section id={`doc-${d.def.id}`} data-doc-id={d.def.id}>
       <h2 class="doc-title">{docTitle(set, d.def.id)}</h2>
       {#if d.proc.label && set.documents.length > 1}
         <p class="meta"><ProcBadge label={d.proc.label} detail={d.proc.detail} warn={!!d.proc.exceptional} /></p>
       {/if}
-      {#if present && groupHunks(d.result.segments).length === 0}
+      {#each d.numbering.diagnostics as issue, i (i)}
+        <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map(id => "#" + id).join(", ")})` : ""}</p>
+      {/each}
+      {#if mode !== "clean"}
+        {#each d.locations.filter(loc => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
+          <p class="meta"><a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> · <span>adopted {loc.adopted} → projected {loc.projected}</span></p>
+        {/each}
+      {/if}
+      {#if present && groupHunks(d.segments).length === 0}
         <p>(no changes)</p>
       {:else}
         <Redline
           base={d.base}
-          segments={d.result.segments}
-          mode={present ? "changes-only" : mode}
+          segments={d.segments}
+          mode={present ? "changes-only" : mode === "clean" && numberingBlocked ? "redline" : mode}
           scopedBlanks={blanks}
           scopedPicks={cur.blanks}
           onScopedPick={pick}

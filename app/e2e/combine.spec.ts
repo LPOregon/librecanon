@@ -1,5 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { lpo, patch, proposal } from "./helpers";
+import { patchStructuralFixture, lpo, patch, proposal } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
 
 test("disjoint edits to one sentence combine with both sources and a review note", async ({ page }) => {
@@ -592,4 +593,40 @@ test("contents reveal an omitted heading in Changes only and focus a renamed hea
   await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
   await expect(page.locator(".doc").getByRole("heading", { name: /Nominating Methods/ })).toBeFocused();
   await expect(page.getByRole("radio", { name: "Clean" })).toBeChecked();
+});
+
+test("structural numbering follows adopted section 4", async ({ page }) => {
+  await patchStructuralFixture(page);
+  await page.goto("/#/lpo/combine?sel=A,B");
+  await expect(page.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
+  const warning = page.getByRole("region", { name: "Citations to review" });
+  await expect(warning.getByRole("link", { name: "adopted §4" })).toHaveAttribute("href", "#/lpo/text/bylaws?line=3");
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.getByRole("heading", { name: "Sec. 5. Eligibility", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  const text = await readFile((await (await download).path())!, "utf8");
+  expect(text).toContain("### Sec. 5. Eligibility\nAll residents qualify.");
+
+  const rail = page.getByRole("complementary", { name: "Selection" });
+  await rail.getByRole("checkbox", { name: "Select #A", exact: true }).uncheck();
+  await expect(page.getByRole("heading", { name: "Sec. 4. Eligibility", exact: true })).toBeVisible();
+  await expect(page.getByText("All residents qualify.", { exact: true })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+});
+
+test("structural deletion, competing insertion order, and explicit numbering safeguards", async ({ page }) => {
+  await patchStructuralFixture(page);
+  await page.goto("/#/lpo/combine?sel=D,B");
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.getByRole("heading", { name: "Sec. 3. Eligibility", exact: true })).toBeVisible();
+  await page.goto("/#/lpo/combine?sel=A,C,B&order=A>C");
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  await expect(page.getByRole("heading", { name: "Sec. 4. Training", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sec. 5. Registration", exact: true })).toBeVisible();
+  await page.goto("/#/lpo/combine?sel=F");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
+  await expect(page.getByText(/Review the explicit number/)).toBeVisible();
 });

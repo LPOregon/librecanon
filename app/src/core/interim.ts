@@ -40,7 +40,7 @@ function age(generatedAt: Date, snapshotAt: string): string {
   return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
 }
 
-function proposalDetails(set: SetSnapshot, { p, decision, passages }: PackageEntry, heading: string): string[] {
+function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingProblems, citations }: PackageEntry, heading: string): string[] {
   const lines = [`Status: ${proposalStatus(set, p)}`, `Proposed by: ${inline(p.author)}`];
   if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
@@ -65,6 +65,8 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages }: PackageEnt
     if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
   }
   if (p.behind) lines.push(`Behind the current text: ${BEHIND[p.behind.result]}.`);
+  for (const message of numberingProblems ?? []) lines.push(`Numbering review required. ${inline(message)}`);
+  for (const citation of citations ?? []) lines.push(`Review citation in ${inline(docTitle(set, citation.sourceDoc))} at line ${citation.sourceLine + 1}. Adopted ${inline(citation.from)} ${citation.to ? `becomes ${inline(citation.to)}` : "is deleted"} in ${inline(docTitle(set, citation.targetDoc))}.`);
   for (const passage of passages) {
     lines.push(`${heading} ${inline(docTitle(set, passage.doc))}`, inline(passage.statement));
     lines.push("Current text:\n\n" + passageText(passage.current, "(insertion point)"));

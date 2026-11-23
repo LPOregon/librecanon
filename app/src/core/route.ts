@@ -10,10 +10,10 @@ export type Route =
   | { kind: "combine"; set: string; sel: Selection }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string }
-  | { kind: "text"; set: string; doc?: string }
+  | { kind: "text"; set: string; doc?: string; line?: number }
   | { kind: "admin"; set: string }
   /** The official-package hub: the live draft Report and Notice (SPEC §8 item 6). Editions (`reports/<slug>`) are #13's. */
-  | { kind: "reports"; set: string }
+  | { kind: "reports"; set: string; illustration?: Selection }
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
   | { kind: "instance" };
 
@@ -68,9 +68,12 @@ export function parseHash(hash: string): Route {
   if (page === "combine") return { kind: "combine", set, sel: parseQuery(query) };
   if (page === "idea" && arg !== undefined && IDEA_ID.test(arg) && path.length === 3) return { kind: "idea", set, ideaId: arg };
   if (page === "p" && arg !== undefined) return { kind: "proposal", set, id: arg };
-  if (page === "text") return arg === undefined ? { kind: "text", set } : { kind: "text", set, doc: arg };
+  if (page === "text") {
+    const at = new URLSearchParams(query).get("line");
+    return { kind: "text", set, ...(arg !== undefined && { doc: arg }), ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }) };
+  }
   if (page === "admin") return { kind: "admin", set };
-  if (page === "reports") return { kind: "reports", set };
+  if (page === "reports") return { kind: "reports", set, ...(query.startsWith("sel=") && { illustration: parseQuery(query) }) };
   return { kind: "set", set, sel: parseQuery(query) };
 }
 
@@ -83,9 +86,12 @@ export function hashFor(route: Route): string {
   }
   if (route.kind === "idea") return `#/${route.set}/idea/${route.ideaId}`;
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
-  if (route.kind === "text") return route.doc === undefined ? `#/${route.set}/text` : `#/${route.set}/text/${route.doc}`;
+  if (route.kind === "text") return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${route.line === undefined ? "" : `?line=${route.line}`}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
-  if (route.kind === "reports") return `#/${route.set}/reports`;
+  if (route.kind === "reports") {
+    const sel = route.illustration;
+    return `#/${route.set}/reports${sel ? "?" + [`sel=${sel.ids.join(",")}`, ...extraParts(sel)].join("&") : ""}`;
+  }
   if (route.kind === "instance") return "#/admin";
   const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
   return `#/${route.set}/combine?${parts.join("&")}`;

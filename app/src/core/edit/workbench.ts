@@ -1,3 +1,7 @@
+import { numberedSegments, projectNumbering, provisionAt, type Projection } from "../structuralNumbering";
+import { HEADING } from "../outline";
+import { splitlines } from "../merge/merge";
+import type { DocDef } from "../snapshot";
 // The working passage (SPEC §9; #43): which proposals can be borrowed from for a passage, where the passage sits in the adopted text
 // and in the text it is written on, and what it reads like with the chosen changes in. Pure: no Svelte, no DOM, no requests.
 import { orderIds } from "../compute";
@@ -97,7 +101,16 @@ export function offersFor(set: SetSnapshot, target: SnapProposal | undefined, ra
   const out: Offer[] = [];
   for (const p of set.proposals) {
     if (!live.has(p.id) || (p.state !== "open" && !lineage.has(p.id))) continue;
-    if (!ranges.some(({ docId, range }) => (p.edits[docId] ?? []).some((e) => touchesRange(e, range)))) continue;
+    if (!ranges.some(({ docId, range }) => {
+      const edits = p.edits[docId] ?? [];
+      if (edits.some(e => touchesRange(e, range))) return true;
+      if (!edits.some(e => e[2].some(l => HEADING.test(l)) || e[0] !== e[1])) return false;
+      const base = splitlines(set.documents.find(d => d.id === docId)?.base.text ?? "");
+      if (!edits.some(e => e[2].some(l => HEADING.test(l)) || base.slice(e[0], e[1]).some(l => HEADING.test(l)))) return false;
+      const projection = projectNumbering(base, set.config.documents?.find(d => d.id === docId)?.structure, mergeEdits(base, [[p.id, [...edits]]]));
+      const heading = provisionAt(projection, range[0]);
+      return !!heading?.adoptedLabel && heading.adoptedLabel !== heading.resultLabel;
+    })) continue;
     const through = sources.ids.find((id) => !sources.ids.includes(p.id) && isAncestor(byId, p.id, id));
     if (lineage.has(p.id)) out.push({ id: p.id, state: "included", via: target!.id });
     else if (through !== undefined) out.push({ id: p.id, state: "included", via: through });
@@ -129,6 +142,7 @@ export type PassageView = {
   targetSpan: [number, number];
   /** Combined's segments, with the changes outside `span` turned back into base. */
   segments: Segment[];
+  displaySegments?: Segment[];
   /** True when a change other than the target's own is inside the span. */
   contributes: boolean;
   conflicts: PassageConflict[];
@@ -175,6 +189,7 @@ export function passageView(o: {
   targetEdits: readonly Edit[];
   range: readonly [number, number];
   merged: MergeResult;
+  numbering?: Projection;
   lineage: ReadonlySet<string>;
   choices: Readonly<Record<string, Choice>>;
   picks: Sources["blanks"];
@@ -250,7 +265,8 @@ export function passageView(o: {
   lines.push(...base.slice(i, span[1]));
   const soft = merged.soft.filter((x) => placedInsertion(base, x.a_range[0], x.a_lines, here) !== null && placedInsertion(base, x.b_range[0], x.b_lines, here) !== null);
   const current = wordingOf(target, targetSpan[0], targetSpan[1]);
-  return { span, visible, targetSpan, segments, contributes, conflicts, soft, current, wording: contributes ? wordingOf(lines, 0, lines.length) : current, borrowed };
+  const displaySegments = o.numbering?.replacements.size && o.numbering.cleanLines ? numberedSegments(merged.segments, o.numbering, kept) : undefined;
+  return { span, visible, targetSpan, segments, displaySegments, contributes, conflicts, soft, current, wording: contributes ? wordingOf(lines, 0, lines.length) : current, borrowed };
 }
 
 export type ConflictState = "chosen" | "reworded" | "open" | "outside";
@@ -363,6 +379,7 @@ export function comparePassage(o: {
   target: string[];
   targetEdits: readonly Edit[];
   view: PassageView;
+  structure?: DocDef["structure"];
   /** `mergeIdsFor(...)`: the merge order, target included. */
   ids: readonly string[];
   lineage: ReadonlySet<string>;
@@ -417,7 +434,7 @@ export function comparePassage(o: {
         : s,
     ),
   };
-  const compared = passageView({ docId: o.docId, base, target: base, targetEdits: [], range: [d0, d1], merged: credited, lineage: new Set(), choices: {}, picks: o.picks, blanks: o.blanks });
+  const compared = passageView({ docId: o.docId, base, target: base, targetEdits: [], range: [d0, d1], merged: credited, numbering: projectNumbering(base, o.structure, credited), lineage: new Set(), choices: {}, picks: o.picks, blanks: o.blanks });
   const open = compared.conflicts.length;
   return { view: compared, wording: open === 0 ? compared.wording : null, open, contributors: contributorsOf(compared.segments) };
 }

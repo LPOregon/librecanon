@@ -25,12 +25,14 @@
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
   import { acceptSource, freshOffers, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
-  import { alternativeWarnings, isSwappable, mergeDocument, softText } from "../core/compute";
+  import { combineSet, isSwappable, softText } from "../core/compute";
   import { docTitle, missingRequiredHeadings } from "../core/report";
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
   import Chooser from "./Chooser.svelte";
+  import { proposalLocations } from "../core/structuralNumbering";
+  import CitationWarnings from "./CitationWarnings.svelte";
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
   import { applyChanges, filedBy, wordChanges, type WordChange } from "../core/edit/changes";
@@ -234,7 +236,14 @@
   const seedKey = $derived(JSON.stringify(wordingPassages.map((p) => [p.key, p.seed.docId, p.seed.start, p.seed.end])));
   const seeds = $derived(JSON.parse(seedKey) as Array<[number, string, number, number]>);
   const mergeIds = $derived(mergeIdsFor(set, against, sources));
-  const mergedBy = $derived(new Map([...new Set(seeds.map(([, doc]) => doc))].map((id) => [id, mergeDocument(set, id, mergeIds)])));
+  const combined = $derived(combineSet(set, mergeIds));
+  const structureOf = (docId: string) => set.config.documents.find(d => d.id === docId)?.structure;
+  const locations = (p: Passage, v: PassageView) => {
+    const docId = p.seed.docId;
+    const projection = combined.numbering[docId]!;
+    return proposalLocations(splitlines(set.documents.find(d => d.id === docId)?.base.text ?? ""), projection,
+      mergeIds.map(id => [id, [...(set.proposals.find(x => x.id === id)?.edits[docId] ?? [])]]), v.span);
+  };
   const lineage = $derived(lineageOf(set, against));
   const blankDefs = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.blanks])));
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
@@ -248,7 +257,8 @@
           target: splitlines(working(docId)),
           targetEdits: targetEditsOf(docId),
           range: [start, end],
-          merged: mergedBy.get(docId)!,
+          merged: combined.perDoc[docId]!,
+          numbering: combined.numbering[docId],
           lineage,
           choices,
           picks: sources.blanks,
@@ -264,7 +274,7 @@
     const order = new Map(set.proposals.map((p, i) => [p.id, i]));
     return extra.length === 0 ? found : [...found, ...extra].sort((x, y) => order.get(x.id)! - order.get(y.id)!);
   });
-  const alternatives = $derived(alternativeWarnings(set, mergeIds));
+  const alternatives = $derived(combined.warnings.filter(w => w.startsWith("Declared alternatives")));
   const passageRanges = $derived(seeds.map(([, docId, start, end]) => ({ docId, range: adoptedRange(targetEditsOf(docId), [start, end]) })));
   const updates = $derived(sourceUpdates(liveSet, pins, passageRanges));
   // What was on offer when the editor opened: anything offered later arrived while the member worked.
@@ -332,6 +342,7 @@
           target: splitlines(working(docId)),
           targetEdits: targetEditsOf(docId),
           view: v,
+          structure: structureOf(docId),
           ids: mergeIds,
           lineage,
           ...(against && { targetId: against.id }),
@@ -873,6 +884,7 @@
     <p role="alert">Before saving: {#each problems as item, i (item.id)}<a href={`#${item.id}`} onclick={(e) => { e.preventDefault(); focusId(item.id); }}>{item.text}</a>{i < problems.length - 1 ? " " : ""}{/each}</p>
   {/if}
   {#if wordingPassages.length > 0}
+    <CitationWarnings {set} warnings={combined.citations} />
     <EditorSources {set} {offers} {sources} {alternatives} {updates} {gone} fresh={freshOffers(offers, knownOffers)} wordingFor={reviewWording} onAccept={acceptUpdate} many={wordingPassages.length > 1} onChange={chooseSources} />
   {/if}
   {#if allConflicts.length > 0 && !agreeing}
@@ -899,6 +911,14 @@
       {@const n = ordered.indexOf(p)}
       {@const v = p.kind === "wording" ? views.get(p.key) : undefined}
       <div class="editor-passage" role="group" aria-label={many ? `Change ${n + 1}` : "Change"}>
+        {#if v}
+          {#each locations(p, v) as loc (`${loc.id}:${loc.line}`)}
+            <p class="meta"><a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> · <span>adopted {loc.adopted} → projected {loc.projected}</span></p>
+          {/each}
+          {#each combined.numbering[id]?.diagnostics ?? [] as issue, i (i)}
+            <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map(owner => "#" + owner).join(", ")})` : ""}</p>
+          {/each}
+        {/if}
         {#if v && v.current}<blockquote class="editor-quote">{v.current}</blockquote>{/if}
         {#if v && against}
           <!-- What the target's wording started from: the adopted text over the lines this passage covers. -->
@@ -924,12 +944,12 @@
           {/snippet}
           <details class="editor-selected" open>
             <summary>Selected changes</summary>
-            <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={v.segments} mode="redline" {titles} scopedBlanks={blankDefs} scopedPicks={sources.blanks} onScopedPick={pick} visibleRanges={[v.visible]} omitId={against?.id} conflictLabel={labelFor(p)} conflictActions={agreeing ? undefined : actions} />
+            <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={v.displaySegments ?? v.segments} mode="redline" {titles} scopedBlanks={blankDefs} scopedPicks={sources.blanks} onScopedPick={pick} visibleRanges={[v.visible]} omitId={against?.id} conflictLabel={labelFor(p)} conflictActions={agreeing ? undefined : actions} />
             {#each v.soft as soft (soft.a + soft.b)}
               {@const swapped = !!sources.order && sources.order.includes(soft.a) && sources.order.includes(soft.b)}
               <p class="meta">
                 {softText(docTitle(set, p.seed.docId), soft.a, soft.b)}
-                {#if isSwappable(set, p.seed.docId, mergeIds, soft, mergedBy.get(p.seed.docId)!.segments)}
+                {#if isSwappable(set, p.seed.docId, mergeIds, soft, combined.perDoc[p.seed.docId]!.segments)}
                   <button type="button" class="btn is-plain" onclick={() => (sources = { ...sources, order: swapped ? undefined : [soft.a, soft.b] })}>{swapped ? "Restore order" : "Swap order"}</button>
                 {/if}
               </p>
@@ -967,7 +987,7 @@
               <section class="editor-compare" aria-labelledby={`${uid}-p${p.key}-compare`}>
                 <span class="label" id={`${uid}-p${p.key}-compare`}>With selected proposals</span>
                 <p class="meta">Changes from {credit(c)}.</p>
-                <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={c.view.segments} mode="redline" {titles} {named} scopedBlanks={blankDefs} scopedPicks={sources.blanks} visibleRanges={[c.view.visible]} omitId={against?.id} conflictLabel={c.view === v ? labelFor(p) : () => "Still in conflict here"} />
+                <Redline base={splitlines(set.documents.find((d) => d.id === p.seed.docId)?.base.text ?? "")} segments={c.view.displaySegments ?? c.view.segments} mode="redline" {titles} {named} scopedBlanks={blankDefs} scopedPicks={sources.blanks} visibleRanges={[c.view.visible]} omitId={against?.id} conflictLabel={c.view === v ? labelFor(p) : () => "Still in conflict here"} />
                 {#if c.open > 0}<p class="help">{agreeing ? `${c.open} ${c.open === 1 ? "conflict" : "conflicts"} among the selected proposals here (comparison only).` : `${c.open} ${c.open === 1 ? "conflict is" : "conflicts are"} still open here, so there is no clean wording yet. ${openAdvice(c)}`}</p>{/if}
               </section>
             {/if}

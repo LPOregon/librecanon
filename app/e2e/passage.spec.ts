@@ -1,7 +1,7 @@
 // The working passage (#43; SPEC §9): borrow proposed changes into the editor's wording, reconcile conflicts, file one motion.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { patchStructuralFixture, lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
 const CHAIR = { name: "Seed import", roles: { lpo: "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
@@ -705,4 +705,18 @@ test("the access-ended screen's Sign in is a working control", async ({ page }) 
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
   await expect(page.locator(".doc").first()).toBeVisible();
+});
+
+test("structural numbering follows adopted section 4", async ({ page }) => {
+  await patchStructuralFixture(page);
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, "Residents qualify.");
+  await tick(dialog, "B").check();
+  await tick(dialog, "A").check();
+  await expect(dialog.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "Citations to review" })).toBeVisible();
+  await tick(dialog, "A").uncheck();
+  await expect(dialog.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "Citations to review" })).toHaveCount(0);
+  await expect(field(dialog)).toHaveValue("All residents qualify.");
 });

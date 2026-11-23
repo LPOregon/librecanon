@@ -1,0 +1,31 @@
+{
+  "base": ["## Article IV – Membership", "### Sec. 3. Scope", "See Sec. 4.", "### Sec. 4. Eligibility", "Residents qualify.", "### Sec. 5. Dues", "Dues are annual."],
+  "edits": {
+    "A": [[3, 3, ["### Registration", "Register annually."]]],
+    "B": [[4, 5, ["All residents qualify."]]],
+    "C": [[3, 3, ["### Training", "Training is annual."]]],
+    "D": [[1, 3, []]],
+    "E": [[3, 5, []]],
+    "F": [[3, 3, ["### Sec. 9. Registration", "Register annually."]]],
+    "G": [[3, 7, ["### Sec. 4. Registration", "Register annually.", "### Sec. 5. Eligibility", "Residents qualify.", "### Sec. 6. Dues", "Dues are annual."]]]
+  },
+  "cases": [
+    {"ids": ["A", "B"], "resultLine": 5, "label": "Sec. 5.", "body": "All residents qualify."},
+    {"ids": ["B"], "resultLine": 3, "label": "Sec. 4.", "body": "All residents qualify."},
+    {"ids": ["A"], "resultLine": 5, "label": "Sec. 5.", "body": "Residents qualify."},
+    {"ids": ["D", "B"], "resultLine": 1, "label": "Sec. 3.", "body": "All residents qualify."},
+    {"ids": ["A", "C", "B"], "resultLine": 7, "label": "Sec. 6.", "body": "All residents qualify.", "inserted": ["Registration", "Training"]},
+    {"ids": ["C", "A", "B"], "resultLine": 7, "label": "Sec. 6.", "body": "All residents qualify.", "inserted": ["Training", "Registration"]},
+    {"ids": ["G"], "resultLine": 5, "label": "Sec. 5.", "body": "Residents qualify."}
+  ],
+  "extraCases": [
+    {"name": "malformed Roman", "base": ["## Article III – First", "## Article IV – Second"], "structure": null, "edits": [[1, 1, ["## Article IIII – Appeals"]]], "cleanLines": null, "message": "Review the explicit number in Article IIII – Appeals."},
+    {"name": "lowercase Roman", "base": ["## Article III – First", "## Article IV – Second"], "structure": null, "edits": [[1, 1, ["## Article iv – Appeals"]]], "cleanLines": null, "message": "Review the explicit number in Article iv – Appeals."},
+    {"name": "wrong adopted decimal parent", "base": ["## Article I – First", "### Plank 1.1 First", "### Plank 2.2 Second"], "structure": null, "edits": [[2, 2, ["### New"]]], "cleanLines": null, "message": "Review the numbering convention for these headings."},
+    {"name": "top-level sections before articles", "base": ["### Sec. 1. Preamble", "## Article I – First", "### Sec. 1. First Section"], "structure": null, "edits": [[1, 1, ["## New"]]], "cleanLines": ["### Sec. 1. Preamble", "## Article I New", "## Article II – First", "### Sec. 1. First Section"], "message": null},
+    {"name": "parent renumbering and child reset", "base": ["## Article I – One", "### Plank 1.1 First", "## Article II – Two", "### Plank 2.1 Second"], "structure": {"level1": "Article", "level2": "Plank", "numbering": "decimal", "level2_marker": "Plank N", "item_markers": []}, "edits": [[2, 2, ["## New", "### A new plank"]]], "cleanLines": ["## Article I – One", "### Plank 1.1 First", "## Article II New", "### Plank 2.1 A new plank", "## Article III – Two", "### Plank 3.1 Second"], "message": null},
+    {"name": "Arabic excerpt", "base": ["## Article 15 – One", "### Section 1", "## Article 16 – Two", "### Section 1"], "structure": null, "edits": [[0, 0, ["## New", "### New section"]]], "cleanLines": ["## Article 15 New", "### Section 1 New section", "## Article 16 – One", "### Section 1", "## Article 17 – Two", "### Section 1"], "message": null},
+    {"name": "legacy suffix", "base": ["## Article I", "### Section 3", "### Section 4"], "structure": null, "edits": [[2, 2, ["### Section 3A"]]], "cleanLines": null, "message": "Review the explicit number in Section 3A."},
+    {"name": "configured root after top-level sections", "base": ["### Sec. 1. Preamble", "Preamble wording."], "structure": {"level1": "Article", "level2": "Section", "numbering": "roman", "level2_marker": "Sec. N.", "item_markers": []}, "edits": [[2, 2, ["## A new article"]]], "cleanLines": ["### Sec. 1. Preamble", "Preamble wording.", "## Article I A new article"], "message": null}
+  ]
+}

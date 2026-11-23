@@ -534,3 +534,11 @@ describe("passage comparison: sources that span several lines, and sides the mem
     expect(conflictStates(v, target, { text: "S0. S1. Mine. S3. S4.", targetSpan: [0, 5], seen: new Set() })[v.conflicts[0]!.key]).toBe("open");
   });
 });
+
+it("offers a section insertion outside the working passage when it shifts its heading", () => {
+  const set = setOf([fake("A", [[2, 2, ["### New", "New wording."]]]), fake("B", [[3, 4, ["Edited wording."]]])]);
+  const base = ["## Article IV", "### Sec. 3. Scope", "### Sec. 4. Eligibility", "Original wording."];
+  set.documents[0]!.base.text = base.join("\n");
+  const range = [3, 4] as const;
+  expect(offersFor(set, set.proposals[1], [{ docId: "bylaws", range }], NO_SOURCES).map(o => o.id)).toEqual(["A", "B"]);
+});

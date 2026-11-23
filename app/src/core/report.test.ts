@@ -148,3 +148,26 @@ it("requires exact nonempty report headings only on top-level package entries", 
     { id: "B", headings: ["Justification"] }, { id: "A", headings: ["Justification"] },
   ]);
 });
+
+it("states the standalone consequential change without changing B's adopted target", async () => {
+  const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
+  const s = lpo();
+  s.documents[0]!.base.text = fixture.base.join("\n");
+  const set = withProposals(s, ["A", "B"].map((id, i) => mk(s, id, i + 1, "", {
+    status: "recommended", edits: { bylaws: fixture.edits[id as "A" | "B"] } as unknown as SnapProposal["edits"],
+  })));
+  const [a, b] = packageEntries(set);
+  expect(a?.passages[0]?.statement).toContain("Renumber Sections 4 and 5 as Sections 5 and 6, respectively.");
+  expect(a?.passages.flatMap(p => p.proposed)).toContain("### Sec. 4. Registration");
+  expect(b?.passages[0]?.statement).toContain("Section 4");
+  expect(b?.passages[0]?.statement).not.toContain("Renumber");
+});
+
+it("states where a heading is inserted within a passage", () => {
+  const s = lpo();
+  s.documents[0]!.base.text = "## Article I\n### Section 1\nFirst paragraph.\n\nLast paragraph.\n### Section 2\nClosing paragraph.";
+  const a = mk(s, "A", 1, "", { status: "recommended", edits: { bylaws: [[3, 3, ["### A new heading", "New wording."]]] } });
+  const text = packageEntries(withProposals(s, [a]))[0]?.passages[0]?.statement;
+  expect(text).toContain("after the sentence “First paragraph.”");
+  expect(text).not.toContain("before Article I, Section 2");
+});

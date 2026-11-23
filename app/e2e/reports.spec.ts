@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { readStoredZip } from "../test/read-zip";
-import { lpo, mockWrites, patch, proposal, signIn } from "./helpers";
+import { patchStructuralFixture, lpo, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Proposal 2 recommended by a 9-3-1 count: the smallest package.
 const pack = (json: any) => {
@@ -184,4 +184,35 @@ test("shows required fields before publication", async ({ page }) => {
   await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2");
   await expect(fields).toContainText("Justification");
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+});
+
+test("structural numbering follows adopted section 4", async ({ page }) => {
+  let reportOrder = ["A", "B"];
+  await patchStructuralFixture(page, () => reportOrder);
+  await page.goto("/#/lpo/reports?sel=A,B");
+  const report = page.getByRole("region", { name: "Illustrated locations" });
+  const b = report.getByRole("link", { name: "Proposal B", exact: true });
+  await expect(b).toHaveAttribute("href", "#/lpo/p/B");
+  await expect(report.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "Composite" }).check({ force: true });
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("heading", { name: "Unofficial composite — not adopted text", exact: true })).toBeVisible();
+  expect(await page.locator("main").evaluate(el => getComputedStyle(el).page)).toBe("composite");
+  await expect(page.getByRole("heading", { name: "Sec. 5. Eligibility", exact: true })).toBeVisible();
+  await expect(page.getByText("All residents qualify.", { exact: true })).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+  await page.goto("/#/lpo/reports?sel=B");
+  await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
+  await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 2");
+  reportOrder = ["B", "A"];
+  await page.reload();
+  await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 1");
+  await expect(b).toHaveAttribute("href", "#/lpo/p/B");
+  await b.click();
+  await expect(page).toHaveURL(/#\/lpo\/p\/B$/);
+  await page.goto("/#/lpo/reports");
+  await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
+  await expect(page.getByText(/Renumber Sections 4 and 5 as Sections 5 and 6, respectively/).first()).toBeVisible();
 });
