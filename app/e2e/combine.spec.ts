@@ -630,3 +630,31 @@ test("structural deletion, competing insertion order, and explicit numbering saf
   await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
   await expect(page.getByText(/Review the explicit number/)).toBeVisible();
 });
+
+test("deleting a citation target warns even when its number is reused", async ({ page }) => {
+  await patchStructuralFixture(page, undefined, true);
+  await page.goto("/#/lpo/combine?sel=E");
+  const warnings = page.getByRole("region", { name: "Citations to review" });
+  const deleted = warnings.getByRole("listitem").filter({ hasText: "Its target is deleted." });
+  await expect(deleted.getByRole("link", { name: "adopted §4" })).toHaveAttribute("href", "#/lpo/text/bylaws?line=3");
+  await expect(deleted.getByRole("link", { name: /Citation in/ })).toHaveAttribute("href", "#/lpo/text/bylaws?line=2");
+  const moved = warnings.getByRole("listitem").filter({ hasText: "Its target becomes Article IV §4." });
+  await expect(moved.getByRole("link", { name: /adopted Article IV §5/ })).toHaveAttribute("href", "#/lpo/text/bylaws?line=5");
+  await expect(moved.getByRole("link", { name: /Citation in/ })).toHaveAttribute("href", "#/lpo/text/rules?line=0");
+
+  const selection = rail(page);
+  await selection.getByRole("checkbox", { name: "Select #E", exact: true }).uncheck();
+  await expect(warnings).toHaveCount(0);
+  await selection.getByRole("checkbox", { name: "Select #E", exact: true }).check();
+  await expect(warnings.getByRole("listitem")).toHaveCount(2);
+  await selection.getByRole("checkbox", { name: "Select #H", exact: true }).check();
+  await expect(warnings.getByRole("listitem")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  const text = await readFile((await (await download).path())!, "utf8");
+  expect(text).toContain("See Article IV, Sec. 4 of the ");
+  expect(text).toContain("\nSee Sec. 4.\n");
+  expect(text).toContain("Its target is deleted.");
+});

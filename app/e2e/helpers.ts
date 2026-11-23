@@ -84,7 +84,7 @@ export async function selectSentence(page: Page, text: string) {
   }, text);
 }
 
-export function patchStructuralFixture(page: Page, reportOrder?: () => string[]) {
+export function patchStructuralFixture(page: Page, reportOrder?: () => string[], citations = false) {
   const structural = JSON.parse(readFileSync(new URL("../../fixtures/structural-numbering.json", import.meta.url), "utf8")) as {
     base: string[];
     edits: Record<string, [number, number, string[]][]>;
@@ -98,5 +98,16 @@ export function patchStructuralFixture(page: Page, reportOrder?: () => string[])
       ...template, id, number: i + 1, title: `Fixture ${id}`, parentId: undefined, behind: undefined,
       status: "recommended", locked: false, state: "open", edits: { bylaws: edits }, alternatives: [], blanks: {},
     }));
+    if (citations) {
+      const referring = set.documents[0];
+      const title = set.config.documents.find((doc: { id: string }) => doc.id === "bylaws").title;
+      const reference = (section: number) => `See Article IV, Sec. ${section} of the ${title}.`;
+      set.config.documents.push({ id: "rules", title: "Rules" });
+      set.documents.push({ ...referring, id: "rules", base: { ...referring.base, text: reference(5) } });
+      set.proposals.push({
+        ...set.proposals[0], id: "H", number: 8, title: "Conform dues citation",
+        edits: { rules: [[0, 1, [reference(4)]]] },
+      });
+    }
   });
 }

@@ -13,8 +13,8 @@ const P42 = proposal(snap, "4.2").edits.bylaws as Array<[number, number, string[
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const has = (s: string) => new RegExp(esc(s));
 
-async function openPropose(page: Page, sentence: string) {
-  await page.goto("/#/lpo/text");
+async function openPropose(page: Page, sentence: string, doc = "") {
+  await page.goto(`/#/lpo/text${doc ? `/${doc}` : ""}`);
   await selectSentence(page, sentence);
   await page.getByRole("button", { name: "Propose a change" }).click();
   return page.getByRole("dialog", { name: "Propose a change" });
@@ -719,4 +719,35 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await expect(dialog.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("region", { name: "Citations to review" })).toHaveCount(0);
   await expect(field(dialog)).toHaveValue("All residents qualify.");
+});
+
+test("working passage updates citation warnings when a deleted number is reused", async ({ page }) => {
+  await patchStructuralFixture(page, undefined, true);
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, "Dues are annual.");
+  const warnings = dialog.getByRole("region", { name: "Citations to review" });
+  await tick(dialog, "E").check();
+  await expect(warnings.getByRole("link", { name: "adopted §4", exact: true })).toHaveAttribute("href", "#/lpo/text/bylaws?line=3");
+  await expect(warnings.getByRole("link", { name: /adopted Article IV §5/ })).toHaveAttribute("href", "#/lpo/text/bylaws?line=5");
+  await tick(dialog, "E").uncheck();
+  await expect(warnings).toHaveCount(0);
+  await tick(dialog, "E").check();
+  await expect(warnings.getByRole("listitem")).toHaveCount(2);
+});
+
+test("conforming citation wording is filed only on explicit submission", async ({ page }) => {
+  await patchStructuralFixture(page, undefined, true);
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  const original = "See Article IV, Sec. 5 of the Libertarian Party of Oregon Bylaws.";
+  const corrected = original.replace("Sec. 5", "Sec. 4");
+  const dialog = await openPropose(page, original, "rules");
+  await expect(field(dialog)).toHaveValue(original);
+  await tick(dialog, "H").check();
+  await expect(field(dialog)).toHaveValue(corrected);
+  expect(sent).toHaveLength(0);
+  await dialog.getByLabel("Justification").fill("Conform the citation to the projected dues section.");
+  await dialog.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"][0]).toMatchObject({ doc: "rules", text: expect.stringContaining(corrected) });
 });

@@ -328,8 +328,15 @@
         return `${head}\n\n${body}`;
       })
       .join("\n\n");
-  const markdown = () =>
-    `# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}\n`;
+  const markdown = () => {
+    const citations = combined.citations.map(w => {
+      const source = `${docTitle(set, w.sourceDoc)}, line ${w.sourceLine + 1}`;
+      const target = `${docTitle(set, w.targetDoc)}, adopted ${w.from}, line ${w.targetLine + 1}`;
+      return `- Citation in ${source} refers to ${target}. ${w.to ? `Its target becomes ${w.to}.` : "Its target is deleted."}`;
+    });
+    const warnings = citations.length ? `\n\n## Citations to review\n\n${citations.join("\n")}` : "";
+    return `# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`;
+  };
   const mergedReason = $derived(
     numberingBlocked ? "Review structural numbering before exporting clean wording." : nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.` : "",
   );
