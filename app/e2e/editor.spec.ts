@@ -1,10 +1,40 @@
 import { expect, test } from "@playwright/test";
-import { failSnapshot, mockWrites, patch, proposal, signIn, selectSentence } from "./helpers";
+import { failSnapshot, lpo, mockWrites, patch, proposal, signIn, selectSentence } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
 const AUTHOR = "Seed import";
 const CHAIR = { name: AUTHOR, roles: { lpo: "chair" } };
 const MEMBER = { name: "Member", roles: { lpo: "member" } };
+
+test("a changed adopted passage blocks saving and keeps the draft", async ({ page }) => {
+  const original = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
+  const draft = original.replace("One-fifth", "One-sixth");
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  let changed = false;
+  await patch(page, (snapshot) => {
+    if (!changed) return;
+    snapshot.revision++;
+    const { base } = lpo(snapshot).documents[0];
+    base.sha = "f".repeat(64);
+    base.text = base.text.replace(original, original.replace("One-fifth", "One-fourth"));
+  });
+  await page.goto("/#/lpo/text");
+  await selectSentence(page, original);
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const wording = dialog.getByLabel("Your wording").first();
+  await wording.fill(draft);
+  const save = dialog.getByRole("button", { name: "Propose", exact: true });
+  await expect(save).toBeEnabled();
+
+  changed = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(dialog.getByRole("alert")).toHaveText("The text changed after you selected this passage. Cancel and select it again.");
+  await expect(save).toBeDisabled();
+  await expect(wording).toHaveValue(draft);
+  expect(sent).toHaveLength(0);
+});
 
 test("amend and save", async ({ page }) => {
   const sent = await mockWrites(page);
