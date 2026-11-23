@@ -64,8 +64,8 @@ def join(parts):
     return re.sub(r"\s+", " ", out)
 
 
-# Abbreviations whose trailing period does not end a sentence.
-ABBREV = re.compile(r"(?:\b(?:Sec|Art|Arts|No|Nos|St|Mr|Mrs|Ms|Dr|Inc|Co|Comm|vs|v|etc|e\.g|i\.e)|\b[A-Z]\.[A-Z])\.$")
+# Abbreviations and lowercase list markers whose period does not end a sentence.
+ABBREV = re.compile(r"(?:\b(?:Sec|Art|Arts|No|Nos|St|Mr|Mrs|Ms|Dr|Inc|Co|Comm|vs|v|etc|e\.g|i\.e)|\b[A-Z]\.[A-Z])\.$|^[a-z]\.$")
 
 
 def split_sentences(par):

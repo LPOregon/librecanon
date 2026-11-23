@@ -141,8 +141,9 @@ test("a selection made while signed out comes back as the open editor after the 
   await menu(page).getByRole("button", { name: "Sign in to propose" }).click();
   await page.waitForURL("**/api/login");
   const stash = await page.evaluate(() => JSON.parse(sessionStorage.getItem("librecanon/return")!));
-  expect(stash.resume.seed).toMatchObject({ docId: "bylaws" });
-  expect(stash.resume.seed.end).toBeGreaterThan(stash.resume.seed.start);
+  expect(stash.resume.passage).toMatchObject({ action: "propose", pick: { docId: "bylaws", quote: QUORUM } });
+  const [start, end] = stash.resume.passage.pick.paras[0];
+  expect(end).toBeGreaterThan(start);
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "e2e@example.org" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { lpo: "member" } } }));
   await page.goto("/");

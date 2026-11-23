@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { failSnapshot, lpo, mockWrites, patch, proposal, signIn, selectSentence } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
@@ -190,6 +191,70 @@ test("edit writes the whole changed text of the document, on the base it was wri
   expect(change.baseSha).toMatch(/^[0-9a-f]{64}$/);
   await expect(dialog).toBeHidden();
 });
+
+test("a behind but unlocked edit sends the current adopted base hash", async ({ page }) => {
+  let baseSha: string;
+  await patch(page, (snapshot) => {
+    const set = lpo(snapshot);
+    const { base } = set.documents.find((d: { id: string }) => d.id === "bylaws");
+    base.text = base.text.replace("One-fifth of the members", "One-fourth of the members");
+    baseSha = createHash("sha256").update(base.text).digest("hex");
+    base.sha = baseSha;
+    Object.assign(proposal(snapshot, "4.2"), { locked: false, behind: { onto: "adopted", result: "rebased" } });
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, CHAIR);
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  const editor = page.getByRole("dialog", { name: "Edit #4.2" });
+  await editor.getByLabel("Your wording").first().fill("Edited after rebase.");
+  await editor.getByRole("button", { name: "Save edit" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body["changes"]).toEqual(expect.arrayContaining([
+    expect.objectContaining({ doc: "bylaws", baseSha: baseSha!, text: expect.stringContaining("Edited after rebase.") }),
+  ]));
+});
+
+const insertedArticle = "## Inserted article\n\nInserted rule.";
+for (const [location, expected, headingless] of [
+  ["Start of the document", `Introductory text.\n\n${insertedArticle}\n\n## First article`, false],
+  ["First article", `First rule.\n\n${insertedArticle}\n\n## Next article`, false],
+  ["End of the document", `Next rule.\n\n${insertedArticle}`, false],
+  ["Start of the document", `Introductory text.\n\n${insertedArticle}`, true],
+] as const) {
+  test(`the chooser inserts an article at ${location}${headingless ? " without existing headings" : ""}`, async ({ page }) => {
+    await patch(page, (snapshot) => {
+      const set = lpo(snapshot);
+      const preamble = "# Rules\n\nIntroductory text.\n";
+      const text = headingless ? preamble : `${preamble}\n## First article\n\n### Its section\n\nFirst rule.\n\n## Next article\n\nNext rule.\n`;
+      set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
+      set.proposals = [];
+    });
+    const sent = await mockWrites(page);
+    await signIn(page, MEMBER);
+    await page.goto("/#/lpo");
+    await page.getByRole("button", { name: "New proposal", exact: true }).click();
+    const chooser = page.getByRole("dialog", { name: "New proposal" });
+    const section = chooser.getByLabel("Section", { exact: true });
+    if (!headingless) {
+      await section.selectOption({ label: "– Its section" });
+      await expect(chooser.getByRole("button", { name: /Add a new article/ })).toBeDisabled();
+    }
+    await section.selectOption({ label: location });
+    await chooser.getByRole("button", { name: /Add a new article/ }).click();
+    const editor = page.getByRole("dialog", { name: "Propose a change" });
+    await editor.getByLabel("Article wording").fill("Inserted rule.");
+    await editor.getByLabel("Justification").fill("Add a rule.");
+    await editor.getByLabel("Article heading").fill("  ## ");
+    await editor.getByRole("button", { name: "Propose", exact: true }).click();
+    await expect(editor.getByRole("alert")).toContainText("The new article needs a heading.");
+    expect(sent).toHaveLength(0);
+    await editor.getByLabel("Article heading").fill("Inserted article");
+    await editor.getByRole("button", { name: "Propose", exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]!.body["changes"][0].text).toContain(expected);
+  });
+}
 
 test("a title change is sent with the edit", async ({ page }) => {
   const sent = await mockWrites(page);

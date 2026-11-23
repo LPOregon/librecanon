@@ -5,8 +5,8 @@ import { splitlines } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { effectiveText } from "./draft";
 
-/** A passage the editor opens on: 0-based source lines `[start, end)` of one document; `section` marks a new section inserted at `start`. */
-export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean };
+/** A passage the editor opens on: 0-based source lines `[start, end)`. A section or article is inserted at `start`. */
+export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean | "article" };
 
 /** What the rendered document says a selection touched: whole paragraphs of the comparison text, and changed hunks with their owners. */
 export type Hit = { paras: Array<[number, number]>; hunks: Array<{ start: number; end: number; owners: string[]; parentRelative?: boolean }> };

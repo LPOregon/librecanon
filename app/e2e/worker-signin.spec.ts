@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { lpo, patch, proposal, selectSentence, signIn } from "./helpers";
+import { lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
 function selectPassage(locator: Locator) {
   return locator.evaluate((el) => {
@@ -116,6 +116,7 @@ test("Text sign-in in place opens the selected passage once", async ({ page }) =
 
 for (const outcome of ["comment", "changed source", "lost access"] as const) {
   test(`Proposal passage sign-in handles ${outcome}`, async ({ page }) => {
+    const sent = await mockWrites(page);
     let returning = false;
     await patch(page, (json) => {
       if (returning && outcome === "changed source") {
@@ -148,6 +149,12 @@ for (const outcome of ["comment", "changed source", "lost access"] as const) {
       expect(await field.inputValue()).toMatch(/^> /);
       await expect(menu).toHaveCount(0);
       expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBeNull();
+      const body = `${await field.inputValue()}I support this wording.`;
+      await field.fill(body);
+      await page.getByRole("button", { name: "Post comment" }).click();
+      await expect.poll(() => sent.length).toBe(1);
+      expect(sent[0]).toMatchObject({ path: "/api/comment" });
+      expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, body });
     } else {
       await expect(page.getByText(outcome === "lost access" ? /not on this committee's list/ : /Select the passage again/).first()).toBeVisible();
       await expect(menu).toHaveCount(0);

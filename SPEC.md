@@ -1334,8 +1334,11 @@ publishes.
 
 The Proposals toolbar's **New proposal** action (decided 2026-11-14) opens a document/section
 chooser, then the same editor used by highlight-to-edit. Omit the document chooser for a single
-document. Members may choose existing wording or **Add a new section/plank**, choosing its
-insertion location rather than having to highlight an existing sentence first.
+document. Members may choose existing wording or **Add a new section/plank** and its insertion
+location. **Add a new article** inserts a level-two heading before the first existing heading
+below the title, after the selected article and all its sections, or at the end of the document.
+When there are no article or section headings, the chooser appends the new article after the
+existing text.
 New proposals start from the adopted text; amendments to a proposal use its Amend action.
 The member/chair role gate and normal validation apply in either entry path. **Sign in to propose**
 returns to proposal creation for the same set after sign-in, subject to the person's permissions.
@@ -1522,6 +1525,8 @@ in the full admin archive.
   (when there is one) + the comment, both stored verbatim with newlines intact, carrying the
   author's attested name from their sign-in (§10). An `alternate` or
   `nonvoting` member may comment and do nothing else.
+- The editor sends selected wording as an editable Markdown blockquote in `body`.
+  The API also accepts a separate `quote` field and renders it for comments that use it.
 - Comments render through the single Markdown component, no raw HTML (§10, §20).
 
 ### Status

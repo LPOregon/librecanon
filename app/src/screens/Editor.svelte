@@ -123,7 +123,7 @@
       start: seed.start,
       end: seed.end,
       baseSha: set.documents.find((d) => d.id === seed.docId)?.base.sha ?? "",
-    });
+    }) + (seed.section === "article" ? "/article" : "");
   const readDraft = (key: string, lines: number): { heading?: string; text: string; span?: [number, number]; filed: Filed[] } | null => {
     try {
       const raw = localStorage.getItem(key);
@@ -149,7 +149,7 @@
     const draft = draftKeyOf(seed);
     // Opened from a suggestion, the editor starts on the suggestion: an earlier unsent draft on the same lines does not replace it.
     const saved = open.agree?.suggestion ? null : readDraft(draft, splitlines(working(seed.docId)).length);
-    const section = seed.section === true;
+    const section = !!seed.section;
     // A restored draft counts as typing, begun from the text the passage is written on.
     const offer = open.suggestionOffer ?? open.agree?.suggestion;
     const suggested = !section && offer?.range.docId === seed.docId && offer.range.start === seed.start && offer.range.end === seed.end ? offer.replacement : null;
@@ -492,10 +492,11 @@
   });
 
   // One section of preview per document, grouped; the selected change's own section first, widening on request.
+  const headingText = (heading: string) => heading.trim().replace(/^#+\s*/, "").replace(/\s+/g, " ");
   const sectionWording = (p: Passage): string => {
-    const h = p.heading.replace(/\s+/g, " ").replace(/^#+\s*/, "").trim();
+    const h = headingText(p.heading);
     const t = (p.text ?? "").trim();
-    return h ? `### ${h}${t ? `\n\n${t}` : ""}` : "";
+    return h ? `${p.seed.section === "article" ? "##" : "###"} ${h}${t ? `\n\n${t}` : ""}` : "";
   };
   const wordingFor = (p: Passage): string => (p.kind === "section" ? sectionWording(p) : motionOf(p));
   const docIds = $derived([...new Set(ordered.map((p) => p.seed.docId))]);
@@ -554,8 +555,9 @@
     if (!submitted) return [];
     const out: Problem[] = [];
     for (const p of ordered.filter((x) => x.kind === "section")) {
-      if (!p.heading.trim()) out.push({ id: `${uid}-p${p.key}-heading`, text: "The new section needs a heading." });
-      if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: "The new section needs wording." });
+      const noun = p.seed.section === "article" ? "article" : "section";
+      if (!headingText(p.heading)) out.push({ id: `${uid}-p${p.key}-heading`, text: `The new ${noun} needs a heading.` });
+      if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: `The new ${noun} needs wording.` });
     }
     // A preview's selected changes are for comparison only: a conflict among them has no bearing on what the chair records.
     if (!agreeing) for (const x of openConflicts) out.push({ id: firstRadio(x.p, x.c), text: `Choose a version at the conflict in ${x.c.heading || "this passage"}, or reword it.` });
@@ -959,11 +961,12 @@
         {#if p.kind === "section"}
           {@const hp = problemFor(`${uid}-p${p.key}-heading`)}
           {@const tp = problemFor(`${uid}-p${p.key}-text`)}
-          <label class="field" for={`${uid}-p${p.key}-heading`}>Section heading <span class="help" aria-hidden="true">required</span>
+          {@const noun = p.seed.section === "article" ? "Article" : "Section"}
+          <label class="field" for={`${uid}-p${p.key}-heading`}>{noun} heading <span class="help" aria-hidden="true">required</span>
             <input id={`${uid}-p${p.key}-heading`} aria-required="true" value={p.heading} aria-invalid={hp ? true : undefined} aria-describedby={hp ? `${uid}-p${p.key}-heading-error` : undefined} oninput={(e) => change(p.key, { heading: e.currentTarget.value })} />
             {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
           </label>
-          <label class="field" for={`${uid}-p${p.key}-text`}>Section wording <span class="help" aria-hidden="true">required</span>
+          <label class="field" for={`${uid}-p${p.key}-text`}>{noun} wording <span class="help" aria-hidden="true">required</span>
             <textarea id={`${uid}-p${p.key}-text`} class="is-rule" use:track={p.key} value={p.text ?? ""} readonly={card?.passage === p.key} aria-required="true" aria-invalid={tp ? true : undefined} aria-describedby={tp ? `${uid}-p${p.key}-text-error` : undefined} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
             {#if tp}<span class="help" id={`${uid}-p${p.key}-text-error`}>{tp.text}</span>{/if}
           </label>

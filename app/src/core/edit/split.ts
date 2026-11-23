@@ -1,8 +1,5 @@
 // Sentence splitting and range splicing for the editor (SPEC §4, §9).
-// splitSentences ports tools/bylaws2md.py split_sentences: abbreviations whose
-// trailing period never ends a sentence. One deliberate divergence: a lone lowercase list marker ("a.") never ends a sentence here,
-// because hand-written texts carry "a. Each delegate..." lines that the editor must not split; the importer never produces them.
-// The last alternative is a lettered list marker ("a. Each delegate...") that opens a sentence: it never ends one.
+// Keep the abbreviation and lowercase list-marker rules aligned with tools/bylaws2md.py.
 const ABBREV =
   /(?:\b(?:Sec|Art|Arts|No|Nos|St|Mr|Mrs|Ms|Dr|Inc|Co|Comm|vs|v|etc|e\.g|i\.e)|\b[A-Z]\.[A-Z])\.$|^[a-z]\.$/;
 

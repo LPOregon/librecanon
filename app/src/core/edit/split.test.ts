@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { splitlines } from "../merge/merge";
 import { isShortItem, linesOfWording, newBranchFor, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
 describe("splitSentences", () => {
+  it("keeps an initial lowercase list marker with its sentence", () => {
+    expect(splitSentences("a. Each delegate votes. The chair counts.")).toEqual(["a. Each delegate votes.", "The chair counts."]);
+  });
+
   it("keeps Sec. and U.S. together (bylaws2md.py cases)", () => {
     expect(splitSentences("See Sec. 5. Meetings convene.")).toEqual([
       "See Sec. 5.",

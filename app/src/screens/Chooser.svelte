@@ -53,10 +53,11 @@
     if (body) onChoose({ docId: doc, start: body[0], end: body[1], ...(sha && { baseSha: sha }) });
   };
   const addLabel = $derived(chosen ? "Add a new section after it" : "Add a new section here");
-  const addSection = () => {
-    if (at === null) return;
+  const canAddArticle = $derived(at === -2 || at === -1 || chosen?.level === 2);
+  const addHeading = (article = false) => {
+    if (at === null || (article && !canAddArticle)) return;
     const line = at === -2 ? (places[0]?.line ?? lines.length) : afterLine(lines, chosen ?? null);
-    onChoose({ docId: doc, start: line, end: line, section: true, ...(sha && { baseSha: sha }) });
+    onChoose({ docId: doc, start: line, end: line, section: article ? "article" : true, ...(sha && { baseSha: sha }) });
   };
 </script>
 
@@ -79,10 +80,11 @@
     </label>
     <div class="editor-actions">
       <button type="button" class="btn" disabled={!body} onclick={change}>Change this section</button>
-      <button type="button" class="btn" disabled={at === null} onclick={addSection}>{addLabel}</button>
+      <button type="button" class="btn" disabled={at === null} onclick={() => addHeading()}>{addLabel}</button>
+      <button type="button" class="btn" disabled={!canAddArticle} onclick={() => addHeading(true)}>{chosen ? "Add a new article after it" : "Add a new article here"}</button>
       {#if !sheet}<button type="button" class="btn is-plain" onclick={onCancel}>Cancel</button>{/if}
     </div>
-    {#if chosen && !body}<p class="help">This heading has no wording of its own; choose one of its sections, or add a new section after it.</p>{/if}
+    {#if chosen && !body}<p class="help">This heading has no wording of its own. Choose one of its sections to change wording, or add a new {chosen.level === 2 ? "section or article" : "section"}.</p>{/if}
   </div>
 {/snippet}
 

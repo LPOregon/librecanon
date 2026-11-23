@@ -95,7 +95,7 @@ export function takeReturn(store: Pick<Storage, "getItem" | "removeItem"> | unde
     const seed = resume.seed;
     if (seed === undefined) return { hash, resume: { set: resume.set } };
     if (!seed || typeof seed.docId !== "string" || !span(seed.start, seed.end) || (seed.baseSha !== undefined && typeof seed.baseSha !== "string")) return { hash };
-    return { hash, resume: { set: resume.set, seed: { docId: seed.docId, start: seed.start, end: seed.end, ...(seed.baseSha !== undefined && { baseSha: seed.baseSha }), ...(seed.section === true && { section: true }) } } };
+    return { hash, resume: { set: resume.set, seed: { docId: seed.docId, start: seed.start, end: seed.end, ...(seed.baseSha !== undefined && { baseSha: seed.baseSha }), ...((seed.section === true || seed.section === "article") && { section: seed.section }) } } };
   } catch {
     return null;
   }
