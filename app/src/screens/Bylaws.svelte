@@ -240,7 +240,7 @@
 
 <main>
   <RecoveryBar />
-  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
+  <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
   {#if edit}
     <Editor {set} open={edit} onClose={() => { edit = null; }} />
   {/if}

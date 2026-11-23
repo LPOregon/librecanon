@@ -13,7 +13,7 @@
   // Back from the sign-in trip: the chooser, if this person may propose here.
   $effect(() => {
     const r = $pendingResume;
-    if (!r || r.set !== set.id || r.seed || !$session) return;
+    if (!r || r.set !== set.id || r.seed || r.passage || !$session) return;
     pendingResume.set(null);
     if (mayPropose($session, set.id)) choosing = true;
   });

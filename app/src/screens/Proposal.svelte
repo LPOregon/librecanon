@@ -572,7 +572,13 @@
   {@const proposal = p}
   {@const comparisonParent = comparison === "parent" ? ownParent(set, proposal) : undefined}
   <main>
-    <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, comparisonParent, docId: docs[0]?.def.id ?? set.documents[0]!.id, propose: (seed) => { fresh = { passages: [seed] }; }, amend: (parent, passages) => { edit = { mode: "amend", parent, passages }; } })} />
+    <EditPopover {set} sourceIds={[proposal.id]} {comparison} resolve={(pick, savedComparison) => selectionActions({
+      set, who: $session, pick,
+      comparisonParent: savedComparison === undefined ? comparisonParent : savedComparison === "parent" ? ownParent(set, proposal) : undefined,
+      docId: docs[0]?.def.id ?? set.documents[0]!.id,
+      propose: (seed) => { fresh = { passages: [seed] }; },
+      amend: (parent, passages) => { edit = { mode: "amend", parent, passages }; },
+    })} />
     <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
       {#if minority}<p class="label">Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>#{proposal.minorityReport!.for}</a></p>{/if}

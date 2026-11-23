@@ -45,7 +45,7 @@
     const r = $pendingResume;
     if (!r?.seed || r.set !== set.id || !$session) return;
     pendingResume.set(null);
-    if (mayPropose($session, set.id)) edit = { passages: [r.seed] };
+    if (mayPropose($session, set.id)) edit = { passages: [r.seed], sources: localSources() };
   });
   let sheetOpen = $state(false);
   let railQuery = $state("");
@@ -552,7 +552,7 @@
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
   <RecoveryBar />
-  <EditPopover resolve={(pick) => selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id, propose: (seed) => { edit = { passages: [seed], sources: localSources() }; }, amend: (parent, passages) => { edit = { parent, passages, sources: localSources() }; } })} />
+  <EditPopover {set} sourceIds={cur.ids} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id, propose: (seed) => { edit = { passages: [seed], sources: localSources() }; }, amend: (parent, passages) => { edit = { parent, passages, sources: localSources() }; } })} />
   {#if edit}
     <Editor {set} parent={edit.parent} open={edit} onClose={() => { edit = null; }} />
   {/if}

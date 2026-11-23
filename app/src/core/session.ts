@@ -1,7 +1,8 @@
 import { setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
 import { DRAFT_PREFIX } from "./edit/draft";
-import type { Seed } from "./edit/selection";
+import type { Seed, SelectionHit } from "./edit/selection";
+import { hashFor, parseHash } from "./route";
 import { ROLES } from "./members";
 
 export type Session = { name: string; admin: boolean; roles: Record<string, string> };
@@ -46,13 +47,39 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   }
 }
 
-/** What to reopen once the person is signed in again, stashed with the route: the editor on a selection, or (no seed) the New proposal chooser. */
-export type Resume = { set: string; seed?: Seed };
+/** Passage and action to restore, including the source the member originally selected. */
+export type PassageResume = {
+  hash: string;
+  pick: SelectionHit & { docId: string };
+  action: "propose" | "menu";
+  source: string;
+  comparison?: "parent" | "current";
+};
+/** The passage intent, a legacy editor seed, or the New proposal chooser. */
+export type Resume = { set: string; seed?: Seed; passage?: PassageResume };
 export const pendingResume = atom<Resume | null>(null);
 
 export const RETURN_KEY = "librecanon/return";
 /** What the Access trip must bring back: the route, and a selection to reopen. Held in `sessionStorage`, so sign-out and closing the tab clear it (SPEC §20). */
 export type ReturnStash = { hash: string; resume?: Resume };
+
+const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+const span = (start: unknown, end: unknown) => whole(start) && whole(end) && start <= end;
+
+function validPassage(value: PassageResume | null, hash: string, set: string): value is PassageResume {
+  if (!value || value.hash !== hashFor(parseHash(hash)) || typeof value.source !== "string") return false;
+  const route = parseHash(hash);
+  if ((route.kind !== "text" && route.kind !== "combine" && route.kind !== "proposal") || route.set !== set) return false;
+  if (value.action !== "propose" && value.action !== "menu") return false;
+  if (value.comparison !== undefined && value.comparison !== "parent" && value.comparison !== "current") return false;
+  const pick = value.pick;
+  return !!pick && typeof pick.docId === "string" && typeof pick.quote === "string"
+    && Array.isArray(pick.paras) && pick.paras.every((p) => Array.isArray(p) && p.length === 2 && span(p[0], p[1]))
+    && Array.isArray(pick.hunks) && pick.hunks.every((h) => !!h && span(h.start, h.end)
+      && Array.isArray(h.owners) && h.owners.every((id) => typeof id === "string")
+      && (h.parentRelative === undefined || typeof h.parentRelative === "boolean"))
+    && (pick.paras.length > 0 || pick.hunks.length > 0);
+}
 
 /** The stashed return, removed as it is read; null when there is none or it is not ours. */
 export function takeReturn(store: Pick<Storage, "getItem" | "removeItem"> | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage): ReturnStash | null {
@@ -62,13 +89,13 @@ export function takeReturn(store: Pick<Storage, "getItem" | "removeItem"> | unde
     store!.removeItem(RETURN_KEY);
     const v: unknown = JSON.parse(raw);
     if (!v || typeof v !== "object" || typeof (v as ReturnStash).hash !== "string") return null;
-    const resume = (v as ReturnStash).resume;
-    if (!resume || typeof resume.set !== "string") return { hash: (v as ReturnStash).hash };
+    const { hash, resume } = v as ReturnStash;
+    if (!resume || typeof resume.set !== "string") return { hash };
+    if (resume.passage !== undefined) return { hash, ...(validPassage(resume.passage, hash, resume.set) && { resume: { set: resume.set, passage: resume.passage } }) };
     const seed = resume.seed;
-    if (seed === undefined) return { hash: (v as ReturnStash).hash, resume: { set: resume.set } };
-    const whole = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
-    if (typeof seed.docId !== "string" || !whole(seed.start) || !whole(seed.end) || seed.start > seed.end || (seed.baseSha !== undefined && typeof seed.baseSha !== "string")) return { hash: (v as ReturnStash).hash };
-    return { hash: (v as ReturnStash).hash, resume: { set: resume.set, seed: { docId: seed.docId, start: seed.start, end: seed.end, ...(seed.baseSha !== undefined && { baseSha: seed.baseSha }), ...(seed.section === true && { section: true }) } } };
+    if (seed === undefined) return { hash, resume: { set: resume.set } };
+    if (!seed || typeof seed.docId !== "string" || !span(seed.start, seed.end) || (seed.baseSha !== undefined && typeof seed.baseSha !== "string")) return { hash };
+    return { hash, resume: { set: resume.set, seed: { docId: seed.docId, start: seed.start, end: seed.end, ...(seed.baseSha !== undefined && { baseSha: seed.baseSha }), ...(seed.section === true && { section: true }) } } };
   } catch {
     return null;
   }
@@ -100,12 +127,18 @@ export async function whoami(fetchImpl: typeof fetch = fetch): Promise<string | 
  * restored by App.svelte, because the hash may not survive Access's trip through the team domain.
  */
 export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (url: string) => void = (url) => window.location.assign(url), resume?: Resume): Promise<void> {
-  if (session.get()?.name) return;
-  if (await whoami(fetchImpl)) {
-    await loadSession(fetchImpl);
-    if (resume && session.get()?.name) pendingResume.set(resume);
+  const onOrigin = () => !resume?.passage || resume.passage.hash === hashFor(parseHash(window.location.hash));
+  if (session.get()?.name) {
+    if (resume?.passage && onOrigin()) pendingResume.set(resume);
     return;
   }
+  if (await whoami(fetchImpl)) {
+    await loadSession(fetchImpl);
+    await settleSession();
+    if (resume && session.get()?.name && onOrigin()) pendingResume.set(resume);
+    return;
+  }
+  if (!onOrigin()) return;
   try {
     if (typeof sessionStorage !== "undefined" && typeof window !== "undefined") sessionStorage.setItem(RETURN_KEY, JSON.stringify({ hash: window.location.hash, ...(resume && { resume }) } satisfies ReturnStash));
   } catch { /* the sign-in trip matters, not the stash */ }
@@ -127,6 +160,7 @@ export function signOut(
   try {
     tab?.removeItem(RETURN_KEY);
   } catch { /* as above */ }
+  pendingResume.set(null);
   session.set(null);
   setPrivateRecovery();
   writeRecovery.set(null);

@@ -93,12 +93,52 @@ it("a stash that is not ours is ignored, not trusted", () => {
   expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 1, end: 2, baseSha: 5 } } })))).toEqual({ hash: "#/x" });
 });
 
+it("reads a passage intent once and discards invalid coordinates", () => {
+  const hash = "#/lpo/combine?sel=2";
+  const passage = {
+    hash, action: "menu", source: "source identity",
+    pick: { docId: "bylaws", quote: "Selected text", paras: [[1, 3]], hunks: [{ start: 2, end: 2, owners: ["2"] }] },
+  };
+  let raw: string | null = JSON.stringify({ hash, resume: { set: "lpo", passage } });
+  const store = { getItem: () => raw, removeItem: () => { raw = null; } };
+  expect(takeReturn(store)).toEqual({ hash, resume: { set: "lpo", passage } });
+  expect(takeReturn(store)).toBeNull();
+  passage.pick.hunks[0]!.start = 4;
+  raw = JSON.stringify({ hash, resume: { set: "lpo", passage } });
+  expect(takeReturn(store)).toEqual({ hash });
+});
+
 it("already signed in at Access: the selection is handed on in place", async () => {
   session.set(null);
   pendingResume.set(null);
   const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "a@example.org" })) : new Response(JSON.stringify({ name: "A", admin: false, roles: { lpo: "member" } })))) as typeof fetch;
   const resume = { set: "lpo", seed: { docId: "bylaws", start: 1, end: 2 } };
   await ensureWorkerSession(fetchImpl, () => {}, resume);
+  expect(pendingResume.get()).toEqual(resume);
+  pendingResume.set(null);
+});
+
+it("keeps the sign-in intent when a newer session check overlaps it", async () => {
+  let answerSignIn!: (response: Response) => void;
+  let answerFocus!: (response: Response) => void;
+  let checkStarted!: () => void;
+  const signInResponse = new Promise<Response>((resolve) => { answerSignIn = resolve; });
+  const focusResponse = new Promise<Response>((resolve) => { answerFocus = resolve; });
+  const checking = new Promise<void>((resolve) => { checkStarted = resolve; });
+  const member = () => Response.json({ name: "A", admin: false, roles: { lpo: "member" } });
+  const fetchImpl: typeof fetch = async (url) => {
+    if (url === "/api/whoami") return Response.json({ email: "a@example.org" });
+    checkStarted();
+    return signInResponse;
+  };
+  const resume = { set: "lpo", seed: { docId: "bylaws", start: 1, end: 2 } };
+  const signIn = ensureWorkerSession(fetchImpl, () => {}, resume);
+  await checking;
+  const focus = loadSession(() => focusResponse);
+  answerSignIn(member());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  answerFocus(member());
+  await Promise.all([focus, signIn]);
   expect(pendingResume.get()).toEqual(resume);
   pendingResume.set(null);
 });

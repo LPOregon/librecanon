@@ -1,5 +1,16 @@
-import { expect, test } from "@playwright/test";
-import { signIn } from "./helpers";
+import { expect, test, type Locator } from "@playwright/test";
+import { lpo, patch, proposal, selectSentence, signIn } from "./helpers";
+
+function selectPassage(locator: Locator) {
+  return locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    return el.textContent!.trim();
+  });
+}
 
 test("worker Sign in stays on the route and shows the name", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "chair@example.org" } }));
@@ -83,5 +94,120 @@ test("tray sign-in stays on the proposal and shows the name", async ({ page }) =
   await trayButton.click();
   await expect(page).toHaveURL(/#\/lpo\/p\/1$/);
   await expect(page.getByRole("button", { name: /signed in as chair/i })).toBeVisible();
+});
+
+test("Text sign-in in place opens the selected passage once", async ({ page }) => {
+  const text = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
+  await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "member@example.org" } }));
+  let signedIn = false;
+  await page.route("**/api/session", (route) => route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { lpo: "member" } } }));
+  await page.goto("/#/lpo/text");
+  await selectSentence(page, text);
+  signedIn = true;
+  await page.locator(".selection-menu").getByRole("button", { name: "Sign in to propose" }).click();
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  await expect(editor.getByLabel("Your wording").first()).toHaveValue(new RegExp(text.replaceAll(".", "\\.")));
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("button", { name: /signed in as member/i })).toBeVisible();
+  await expect(editor).toHaveCount(0);
+});
+
+for (const outcome of ["comment", "changed source", "lost access"] as const) {
+  test(`Proposal passage sign-in handles ${outcome}`, async ({ page }) => {
+    let returning = false;
+    await patch(page, (json) => {
+      if (returning && outcome === "changed source") {
+        json.revision++;
+        proposal(json, "4.2").revision++;
+      }
+    });
+    await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: {} }));
+    await page.route("**/api/session", (route) => route.fulfill({
+      status: returning ? 200 : 401,
+      json: { name: "Reader", admin: false, roles: outcome === "lost access" ? {} : { lpo: "alternate" } },
+    }));
+    await page.route("**/api/login", (route) => {
+      returning = true;
+      return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Access</title>" });
+    });
+    await page.goto("/#/lpo/p/4.2");
+    const quote = await selectPassage(page.locator(".doc .hunk p").filter({ hasText: "All who have been registered members" }).first());
+    await page.getByRole("button", { name: "Sign in to amend or comment" }).click();
+    await page.waitForURL("**/api/login");
+    await page.goto("/");
+    await expect(page).toHaveURL(/#\/lpo\/p\/4\.2$/);
+    const menu = page.getByRole("group", { name: "Selected passage actions" });
+    if (outcome === "comment") {
+      await expect(menu.getByRole("button", { name: /Amend/ })).toHaveCount(0);
+      await menu.getByRole("button", { name: "Comment", exact: true }).click();
+      const field = page.getByLabel("Add a comment");
+      await expect(field).toBeFocused();
+      expect(await field.inputValue()).toContain(quote);
+      expect(await field.inputValue()).toMatch(/^> /);
+      await expect(menu).toHaveCount(0);
+      expect(await page.evaluate(() => sessionStorage.getItem("librecanon/return"))).toBeNull();
+    } else {
+      await expect(page.getByText(outcome === "lost access" ? /not on this committee's list/ : /Select the passage again/).first()).toBeVisible();
+      await expect(menu).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+  });
+}
+
+test("Combined Amend after Access keeps picked sources, blank and insertion order", async ({ page }) => {
+  let revised = false;
+  await patch(page, (json) => {
+    const set = lpo(json);
+    set.documents[0].base = { sha: "resume-fixture", text: "# Article\nThe committee meets.\nMembers vote.\n" };
+    const a = proposal(json, "2");
+    const b = proposal(json, "6");
+    a.edits = { bylaws: [[2, 2, ["The first addition."]]] };
+    b.edits = { bylaws: [[2, 2, ["The second addition costs [[X]] dollars."]]] };
+    b.blanks = { X: { label: "Cost", candidates: ["10", "25"] } };
+    if (revised) {
+      json.revision++;
+      b.revision++;
+    }
+  });
+  let signedIn = true;
+  await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: {} }));
+  await page.route("**/api/session", (route) => route.fulfill({ status: signedIn ? 200 : 401, json: { name: "Member", admin: false, roles: { lpo: "member" } } }));
+  await page.route("**/api/login", (route) => {
+    signedIn = true;
+    return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Access</title>" });
+  });
+  const url = "/#/lpo/combine?sel=2,6&order=6>2&blank.6.X=25";
+  const dialog = page.getByRole("dialog", { name: "Amend #2" });
+  const source = dialog.getByRole("region", { name: "Preview of this motion" });
+  const insertion = page.locator(".doc ins").filter({ hasText: "The first addition." });
+  await page.goto(url);
+  await expect(page.getByRole("button", { name: /signed in as member/i })).toBeVisible();
+  await selectPassage(insertion);
+  await page.getByRole("button", { name: "Amend #2", exact: true }).click();
+  await expect(source).toContainText(/The second addition costs 25 dollars\.[\s\S]*The first addition\./);
+  const original = await dialog.getByLabel("Your wording").first().inputValue();
+  signedIn = false;
+  await page.reload();
+  await selectPassage(insertion);
+  await page.getByRole("button", { name: "Sign in to amend or comment" }).click();
+  await page.waitForURL("**/api/login");
+  await page.goto("/");
+  await expect(page).toHaveURL(/sel=2,6&order=6(?:>|%3E)2&blank\.6\.X=25/);
+  await page.getByRole("group", { name: "Selected passage actions" }).getByRole("button", { name: "Amend #2", exact: true }).click();
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(original);
+  await expect(source).toContainText(/The second addition costs 25 dollars\.[\s\S]*The first addition\./);
+
+  signedIn = false;
+  await page.reload();
+  await selectPassage(insertion);
+  await page.getByRole("button", { name: "Sign in to amend or comment" }).click();
+  await page.waitForURL("**/api/login");
+  revised = true;
+  await page.goto("/");
+  await expect(page.getByText(/Select the passage again/)).toBeVisible();
+  await expect(page.getByRole("group", { name: "Selected passage actions" })).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
 });
 

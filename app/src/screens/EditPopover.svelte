@@ -1,17 +1,100 @@
 <script lang="ts">
   // The popover only finds what was selected: the source-line ranges the rendered text carries (`data-para`, and `data-base-start` /
   // `data-base-end` / `data-owners` on a changed hunk). What to offer is the screen's decision, given as `resolve` (SPEC §9).
+  import { tick } from "svelte";
   import type { SelectionHit } from "../core/edit/selection";
-  let { resolve }: { resolve: (pick: SelectionHit) => Array<{ label: string; run: () => void }> } = $props();
+  import { hashFor, parseHash } from "../core/route";
+  import { ensureWorkerSession, mayComment, notOnList, pendingResume, session, settleSession, type PassageResume } from "../core/session";
+  import type { SetSnapshot } from "../core/snapshot";
+  import { readPassively, route } from "../core/state";
+  import { passageSource, type PopoverAction } from "../popoverActions";
+
+  let { set, sourceIds = [], comparison, resolve }: {
+    set: SetSnapshot;
+    sourceIds?: string[];
+    comparison?: PassageResume["comparison"];
+    resolve: (pick: SelectionHit, comparison?: PassageResume["comparison"]) => PopoverAction[];
+  } = $props();
   let menu: HTMLDivElement = $state()!;
-  let actions = $state<Array<{ label: string; run: () => void }>>([]);
+  let actions = $state<PopoverAction[]>([]);
+  let intent: PassageResume | undefined;
+  let restored = $state<PassageResume>();
+  let restoredMenu = $state<HTMLDivElement>();
+  let notice = $state("");
+  let active = true;
+  $effect(() => () => { active = false; });
+  const currentHash = () => hashFor(parseHash(window.location.hash));
+  const choices = $derived(restored ? resolve(restored.pick, restored.comparison).filter((a) => "run" in a) : []);
+  const unavailable = "That passage or action has changed. Select the passage again to continue.";
+
+  async function restore(passage: PassageResume) {
+    const sameRoute = () => active && currentHash() === passage.hash;
+    let fresh = false;
+    try {
+      const result = await readPassively(undefined, sameRoute);
+      fresh = result === "updated" || result === "same";
+    } catch { /* require a fresh record before using saved coordinates */ }
+    await settleSession();
+    await tick();
+    if (!sameRoute() || !session.get()) return;
+    if (!fresh || passageSource(set, passage.pick, sourceIds) !== passage.source) {
+      notice = unavailable;
+      return;
+    }
+    const offered = resolve(passage.pick, passage.comparison);
+    if (passage.action === "propose") {
+      const propose = offered.find((a) => "run" in a && a.propose);
+      if (propose && "run" in propose) propose.run();
+      else notice = unavailable;
+      return;
+    }
+    if (!offered.some((a) => "run" in a)) {
+      notice = unavailable;
+      return;
+    }
+    restored = passage;
+    await tick();
+    restoredMenu?.querySelector("button")?.focus();
+  }
+
+  $effect(() => {
+    const resume = $pendingResume;
+    if (!resume?.passage || resume.set !== set.id || resume.passage.hash !== hashFor($route) || !$session) return;
+    pendingResume.set(null);
+    void restore(resume.passage);
+  });
+
+  $effect(() => {
+    if (restored && (restored.hash !== hashFor($route) || $notOnList || ($session && !mayComment($session, set.id)))) restored = undefined;
+  });
+
+  function runRestored(label: string) {
+    const passage = restored;
+    if (!passage) return;
+    restored = undefined;
+    const action = resolve(passage.pick, passage.comparison).find((a) => a.label === label);
+    if (currentHash() === passage.hash && passageSource(set, passage.pick, sourceIds) === passage.source && action && "run" in action) action.run();
+    else notice = unavailable;
+  }
+
+  function runAction(action: PopoverAction) {
+    const passage = intent;
+    dismiss();
+    if ("run" in action) {
+      action.run();
+    } else if (passage) {
+      void ensureWorkerSession(undefined, undefined, { set: set.id, passage });
+    } else {
+      notice = unavailable;
+    }
+  }
   let quote = "";
   let x = $state(0);
   let y = $state(0);
   let selectionRect: DOMRect | undefined;
   let pending: ReturnType<typeof setTimeout> | undefined;
 
-  const dismiss = () => { clearTimeout(pending); pending = undefined; if (menu?.matches(":popover-open")) menu.hidePopover(); quote = ""; actions = []; };
+  const dismiss = () => { clearTimeout(pending); pending = undefined; if (menu?.matches(":popover-open")) menu.hidePopover(); quote = ""; intent = undefined; actions = []; };
   const capture = () => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) return dismiss();
@@ -43,10 +126,20 @@
       frag.querySelectorAll("p, h2, h3").forEach((el) => el.append("\n\n"));
       text = (frag.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
     }
-    const found = resolve({ quote: text, docId: doc.closest<HTMLElement>("[data-doc-id]")?.dataset["docId"], paras, hunks });
+    const docId = doc.closest<HTMLElement>("[data-doc-id]")?.dataset["docId"];
+    const found = resolve({ quote: text, docId, paras, hunks });
     if (found.length === 0) return dismiss();
+    restored = undefined;
+    notice = "";
     selectionRect = rect;
     quote = text;
+    intent = undefined;
+    const signIn = found.find((a) => "signIn" in a);
+    if (signIn && docId) {
+      const pick = { quote: text, docId, paras, hunks };
+      const source = passageSource(set, pick, sourceIds);
+      if (source !== undefined) intent = { hash: hashFor(route.get()), pick, source, action: signIn.signIn, comparison };
+    }
     actions = found;
     clearTimeout(pending);
     pending = setTimeout(() => {
@@ -94,5 +187,14 @@
 </script>
 
 <div bind:this={menu} popover="auto" class="menu selection-menu" style={`--selection-x: ${x}px; --selection-y: ${y}px`} ontoggle={(e) => { if (e.newState === "closed") quote = ""; }}>
-  {#each actions as a (a.label)}<button type="button" onclick={() => { const run = a.run; dismiss(); run(); }}>{a.label}</button>{/each}
+  {#each actions as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
 </div>
+
+{#if notice}<p class="meta" role="status">{notice}</p>{/if}
+{#if restored && choices.length > 0}
+  <div role="group" aria-label="Selected passage actions" bind:this={restoredMenu}>
+    <blockquote>{restored.pick.quote}</blockquote>
+    {#each choices as a (a.label)}<button type="button" class="btn is-plain" onclick={() => runRestored(a.label)}>{a.label}</button>{/each}
+    <button type="button" class="btn is-plain" onclick={() => { restored = undefined; }}>Dismiss</button>
+  </div>
+{/if}

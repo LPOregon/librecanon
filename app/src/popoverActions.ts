@@ -1,13 +1,31 @@
 // What the selection popover offers for a selection (SPEC §9 Highlight to edit). The popover finds the lines; this decides the actions.
 import { commentOn } from "./commentOn";
 import { selectedParagraphRange, changedSeeds, proposalsTouching, touchesHunk, unchangedSourceRange, type SelectionHit, type Seed } from "./core/edit/selection";
-import { ensureWorkerSession, mayComment, mayPropose, type Session } from "./core/session";
+import { mayComment, mayPropose, type PassageResume, type Session } from "./core/session";
 import type { SetSnapshot, SnapProposal } from "./core/snapshot";
 import { effectiveText, ownParent } from "./core/edit/draft";
 import { splitlines } from "./core/merge/merge";
 import { editsOf } from "./core/merge/difflib";
 
-export type PopoverAction = { label: string; run: () => void };
+export type PopoverAction = { label: string } & (
+  { signIn: PassageResume["action"] } | { run: () => void; propose?: true }
+);
+
+/** The inputs that give the captured coordinates meaning, including implicit proposal ancestors. */
+export function passageSource(set: SetSnapshot, pick: PassageResume["pick"], sourceIds: string[]): string | undefined {
+  const doc = set.documents.find((d) => d.id === pick.docId);
+  if (!doc) return;
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const ids = new Set([...sourceIds, ...pick.hunks.flatMap((h) => h.owners)]);
+  const sources = [];
+  for (const id of ids) {
+    const p = byId.get(id);
+    if (!p) return;
+    if (p.parentId) ids.add(p.parentId);
+    sources.push([p.id, p.parentId, p.revision, p.state, p.behind, p.edits[pick.docId], p.blanks]);
+  }
+  return JSON.stringify([doc.base.sha, sources]);
+}
 
 export function selectionActions(o: {
   set: SetSnapshot;
@@ -24,7 +42,7 @@ export function selectionActions(o: {
   const doc = pick.docId ?? o.docId;
   // On changed text (a hunk, with the proposals that made it): Amend #x and Comment.
   if (pick.hunks.length > 0) {
-    if (!who) return [{ label: "Sign in to amend or comment", run: () => void ensureWorkerSession() }];
+    if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
     if (mayPropose(who, set.id)) {
@@ -47,7 +65,7 @@ export function selectionActions(o: {
   const range = parent ? unchangedSourceRange(passage, parent.edits[doc] ?? []) : passage;
   if (!range) {
     if (!parent) return [];
-    if (!who) return [{ label: "Sign in to amend or comment", run: () => void ensureWorkerSession() }];
+    if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const seed: Seed = { docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) };
     const out: PopoverAction[] = [];
     if (parent.state === "open" && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend(parent, [seed]) });
@@ -55,10 +73,10 @@ export function selectionActions(o: {
     return out;
   }
   const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
-  if (!who) return [{ label: "Sign in to propose", run: () => void ensureWorkerSession(undefined, undefined, { set: set.id, seed }) }];
+  if (!who) return [{ label: "Sign in to propose", signIn: "propose" }];
   const out: PopoverAction[] = [];
   if (mayPropose(who, set.id)) {
-    out.push({ label: "Propose a change", run: () => o.propose(seed) });
+    out.push({ label: "Propose a change", propose: true, run: () => o.propose(seed) });
     if (o.ask) out.push({ label: "Ask a question", run: () => o.ask?.(seed) });
   }
   if (mayComment(who, set.id)) for (const p of proposalsTouching(set, doc, range[0], range[1])) out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });

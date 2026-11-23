@@ -14,11 +14,11 @@
   import Reports from "./screens/Reports.svelte";
   import { accessRefused, refreshSnapshot, remembered, route, snapshot } from "./core/state";
   import { init } from "./core/state";
-  import { hashFor } from "./core/route";
+  import { hashFor, parseHash } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
   import { DRAFT_PREFIX } from "./core/edit/draft";
-  import { ensureWorkerSession, loadSession, notOnList, pendingResume, session, signOut, takeReturn } from "./core/session";
+  import { ensureWorkerSession, loadSession, notOnList, pendingResume, session, settleSession, signOut, takeReturn } from "./core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
@@ -106,20 +106,28 @@
     if (session.get()?.name) await refreshSnapshot().catch(() => { failed = true; });
   };
   onMount(() => {
+    // Restore an Access return before init can choose a default set for the empty fragment.
+    const ret = takeReturn();
+    if (ret && (!window.location.hash || window.location.hash === "#/")) window.location.hash = ret.hash;
     void init().then(() => {
-      void loadSession();
-      // An Access sign-in trip may drop the fragment: restore where it left off.
-      const ret = takeReturn();
-      if (ret) {
-        // A selection stashed before the trip reopens the editor on the screen that shows that text.
-        if (ret.resume) pendingResume.set(ret.resume);
-        if (!window.location.hash || window.location.hash === "#/") window.location.hash = ret.hash;
-      }
+      const checked = loadSession();
+      if (!ret?.resume) return;
+      const resume = ret.resume;
+      if (resume.passage) {
+        void checked.then(async () => {
+          await settleSession();
+          if (session.get() && resume.passage?.hash === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
+        });
+      } else if (hashFor(parseHash(ret.hash)) === hashFor(parseHash(window.location.hash))) pendingResume.set(resume);
     }).catch(() => {
       failed = true;
       // On a private instance an unlisted address is refused the snapshot too: the session still has to answer, so the banner can say why.
       void loadSession();
     });
+  });
+  $effect(() => {
+    const passage = $pendingResume?.passage;
+    if (passage && (passage.hash !== hashFor(r) || !set || (r.kind === "proposal" && !set.proposals.some((p) => p.id === r.id)))) pendingResume.set(null);
   });
 </script>
 
