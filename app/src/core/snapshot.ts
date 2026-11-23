@@ -204,24 +204,37 @@ export function checkVersion(deployed: VersionInfo): boolean {
  * The instance's snapshot: `/api/snapshot` on a deployed instance. A static demo or test build has no Worker, so a missing or
  * non-JSON answer falls back to its `./data/snapshot.json`; a refusal or a failure of the Worker never does (that file is fixture data).
  */
-async function published(api: string, fixture: string): Promise<Response> {
+async function published(api: string, fixture: string, headers?: HeadersInit): Promise<{ res: Response; apiTag?: string | null }> {
   // A read that never answers must not hold the whole app's writes off (SPEC §7 recovery): time out as a failed read.
-  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers });
   const json = (res.headers.get("content-type") ?? "").includes("json");
-  return res.status === 404 || (res.ok && !json) ? fetch(fixture, { cache: "no-store", signal: AbortSignal.timeout(20_000) }) : res;
+  if (res.status === 404 || (res.ok && !json)) {
+    return { res: await fetch(fixture, { cache: "no-store", signal: AbortSignal.timeout(20_000) }) };
+  }
+  return { res, apiTag: res.headers.get("etag") };
 }
 
-export async function loadSnapshot(): Promise<Snapshot> {
-  const res = await published("/api/snapshot", "./data/snapshot.json");
+const snapshotTags = new WeakMap<Snapshot, string>();
+
+export async function loadSnapshot(held?: Snapshot): Promise<Snapshot> {
+  const tag = held && snapshotTags.get(held);
+  const { res, apiTag } = await published("/api/snapshot", "./data/snapshot.json", tag ? { "if-none-match": tag } : undefined);
+  if (res.status === 304 && held && tag) return held;
   if (res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
+  if (apiTag) snapshotTags.set(snap, apiTag);
+  // Passive reads keep the record at the same revision and visibility, even if its API validator changes.
+  if (held && snap.revision === held.revision && snap.visibility === held.visibility) {
+    if (apiTag) snapshotTags.set(held, apiTag);
+    else snapshotTags.delete(held);
+  }
   return snap;
 }
 
 /** The deployed engine and formats (`/api/version`, or a static build's `./data/version.json`); null when they cannot be read. */
 export async function loadVersion(): Promise<VersionInfo | null> {
-  const res = await published("/api/version", "./data/version.json");
+  const { res } = await published("/api/version", "./data/version.json");
   return res.ok ? ((await res.json()) as VersionInfo) : null;
 }

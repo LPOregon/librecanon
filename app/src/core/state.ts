@@ -121,12 +121,12 @@ export const accessRefused = atom(false);
  * `stale` (older than what is held, begun before a refusal or audience change, or `alive()` went false) or `refused`; a failed
  * read throws and is the caller's to retry. A refusal removes the shared record from memory: nothing read earlier may be shown again.
  */
-export async function readPassively(loader: () => Promise<Snapshot> = loadSnapshot, alive: () => boolean = () => true): Promise<"updated" | "same" | "stale" | "refused"> {
+export async function readPassively(loader: (held?: Snapshot) => Promise<Snapshot> = loadSnapshot, alive: () => boolean = () => true): Promise<"updated" | "same" | "stale" | "refused"> {
   const mine = ++seq;
   const started = generation;
   let fresh: Snapshot;
   try {
-    fresh = await loader();
+    fresh = await loader(snapshot.get() ?? undefined);
   } catch (e) {
     if (!(e instanceof SnapshotRefused)) throw e;
     revoke();

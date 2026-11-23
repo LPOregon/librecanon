@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { checkVersion, ENGINE_VERSION, isSupported, type Snapshot, type VersionInfo } from "./snapshot";
+import { checkVersion, ENGINE_VERSION, isSupported, loadSnapshot, type Snapshot, type VersionInfo } from "./snapshot";
 describe("snapshot shape", () => {
   it("fixture snapshot has the D1 shape", () => {
     const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
@@ -46,8 +46,6 @@ describe("format compatibility", () => {
 
 describe("a refused snapshot read", () => {
   it("is a typed refusal for 401 and 403 and never falls back to the fixture file", async () => {
-    const { vi } = await import("vitest");
-    const { loadSnapshot } = await import("./snapshot");
     const { SnapshotRefused } = await import("./snapshotRefused");
     for (const status of [401, 403]) {
       const calls: string[] = [];
@@ -60,4 +58,58 @@ describe("a refused snapshot read", () => {
       }
     }
   });
+});
+
+it("conditionally reads the held snapshot and learns a new validator at the same revision", async () => {
+  const record = { v: 2, revision: 4, visibility: "private" };
+  const oldTag = 'W/"old"';
+  const newTag = 'W/"new"';
+  const fetchSnapshot = vi.fn(async (_url: string, _init: RequestInit) =>
+    Response.json(record, { headers: { etag: oldTag } }));
+  fetchSnapshot.mockResolvedValueOnce(Response.json(record, { headers: { etag: oldTag } }))
+    .mockResolvedValueOnce(new Response(null, { status: 304 }))
+    .mockResolvedValueOnce(Response.json(record, { headers: { etag: newTag } }))
+    .mockResolvedValueOnce(new Response(null, { status: 304 }));
+  vi.stubGlobal("fetch", fetchSnapshot);
+  try {
+    const held = await loadSnapshot();
+    expect(await loadSnapshot(held)).toBe(held);
+    await loadSnapshot(held);
+    expect(await loadSnapshot(held)).toBe(held);
+    expect(fetchSnapshot.mock.calls.map(([url, init]) => [url, new Headers(init.headers).get("if-none-match"), init.cache])).toEqual([
+      ["/api/snapshot", null, "no-store"],
+      ["/api/snapshot", oldTag, "no-store"],
+      ["/api/snapshot", oldTag, "no-store"],
+      ["/api/snapshot", newTag, "no-store"],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("discards the held validator when an equal snapshot comes from a tagged fixture", async () => {
+  const record = { v: 2, revision: 4, visibility: "private" };
+  const apiTag = 'W/"api"';
+  const fetchSnapshot = vi.fn(async (_url: string, _init: RequestInit) => Response.json(record));
+  fetchSnapshot.mockResolvedValueOnce(Response.json(record, { headers: { etag: apiTag } }))
+    .mockResolvedValueOnce(new Response("static shell"))
+    .mockResolvedValueOnce(Response.json(record, { headers: { etag: 'W/"fixture"' } }))
+    .mockResolvedValueOnce(new Response("static shell"));
+  vi.stubGlobal("fetch", fetchSnapshot);
+  try {
+    const held = await loadSnapshot();
+    const fromFixture = await loadSnapshot(held);
+    await loadSnapshot(held);
+    await loadSnapshot(fromFixture);
+    expect(fetchSnapshot.mock.calls.map(([url, init]) => [url, new Headers(init.headers).get("if-none-match")])).toEqual([
+      ["/api/snapshot", null],
+      ["/api/snapshot", apiTag],
+      ["./data/snapshot.json", null],
+      ["/api/snapshot", null],
+      ["./data/snapshot.json", null],
+      ["/api/snapshot", null],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

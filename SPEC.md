@@ -830,6 +830,9 @@ including when one proposal holds most of the comments or events.
 
 - On `private` (or unset/unknown, which fails closed to `private`): requires a valid Access JWT
   plus a current D1 membership lookup, and answers `Cache-Control: private, no-store`.
+  After authorization, a snapshot request with a matching `If-None-Match` receives `304`
+  without assembly. The validator includes the engine and format versions, visibility and
+  `data_version`. The editor holds it in memory with the snapshot.
 - On `public` or `redacted`: open to anonymous viewers (Cloudflare Access must not gate
   `GET /api/snapshot`, `GET /api/editions/*` or `GET /api/version`; §10, §15). `redacted` strips
   structured identity server-side — proposal authors, commenters, status recorders, minority-report declarers
@@ -1422,7 +1425,8 @@ member to choose wording or reconcile in the wording field.
   and until none is open there is no clean wording. In **Edit** and **Amend**, **Compare with adopted wording** shows the adopted lines
   the passage covers. Declared alternatives ticked together warn once, in Combined's words (§5).
 - **Shared revisions (#49).** While the editor is open it reads `GET /api/snapshot` every 10 seconds while the tab is visible and the
-  browser online, and at once on return, one read at a time; the request carries nothing about the passage, the selection or the draft.
+  browser online, and at once on return, one read at a time. It sends the held snapshot's validator when available
+  and carries nothing about the passage, the selection or the draft.
   A ticked proposal is **pinned** at the revision (and effective inputs: edits, blanks, lineage) it was ticked at, in memory only. A newer
   revision, or an upstream change to its effective edits, is offered as **Review revision N** with the old and new wording over the
   passage, **Keep using revision M** and **Use revision N**; the preview changes only when the member accepts exactly the revision they
@@ -1433,8 +1437,8 @@ member to choose wording or reconcile in the wording field.
   shared record from memory and says so ("Your access has ended."), while the member's draft stays in this browser (§20). A conflict
   choice belongs to the wording of its sides, so a side revised in place reopens it; a rewording settles only the conflicts the member
   had in front of them while typing, so a source that joins or a revision that is accepted later reopens its conflict.
-  **Cost (#55):** on a private instance every poll builds the whole snapshot from D1 (§7, §16): about 360 reads per open editor-hour.
-  Measure it on the sandbox before the first meeting; a cheaper "has anything changed" read is the planned remedy.
+  **Cost (#55):** about 360 requests per open editor-hour. An unchanged private poll reads the
+  settings and membership rows; a changed snapshot is assembled and returned in the same request (§7, §16).
 - **Which wording goes in this motion.** Under **In this motion** the editor names the target ("This motion proposes a change to the
   adopted text.", "This motion amends #x.", "This revises #x.") and, once there are two changes to tell apart, lists each change
   from the target's wording to the member's, word by word, each with **Include in this motion** (ticked by default; an Edit offers no such choice, because it replaces the proposal's whole revision). Filed changes are remembered with the draft, so a reload does not offer them again, and a proposal this editor just filed is not offered back as a source. The preview
@@ -3090,8 +3094,9 @@ the documented bounds; it cannot retract downloaded records or previously public
 ### Denial of service
 
 - A public/redacted cache hit or successful conditional read costs one settings-row lookup.
-  Cache misses and private snapshot reads assemble the full snapshot. Private reads also
-  verify identity and current membership. Measure assembly, payload and refresh cost (§15).
+  A successful private conditional read adds identity verification and a current membership
+  lookup. Cache misses and unconditional or changed private snapshot reads assemble the full
+  snapshot. Measure assembly, payload and refresh cost (§15).
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
   `WRITE_LIMIT` binding applies per fingerprint to writes and admin export; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
   gives 429; limiter failure gives 503. The checked-in Wrangler config declares no such

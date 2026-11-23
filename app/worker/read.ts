@@ -126,8 +126,9 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
 const PLACEHOLDER_ENGINE = "0.0.0-local";
 
 /**
- * A snapshot or edition for a reader the gate let through. A private reader's is built fresh and never stored. An open
- * instance's is keyed by the hostname, the engine and format versions, the visibility and `data_version` (plus which
+ * A snapshot or edition for a reader the gate let through. Private responses are never stored; an unchanged snapshot can
+ * answer 304 after authorization. The edge cache keys open responses by the hostname, engine and format versions,
+ * visibility and `data_version` (plus which
  * edition), so a deploy, a visibility change or any write starts a new entry; the key is built here, never from the
  * request's path, query or headers. Browsers get `no-cache` and an ETag so they revalidate; only the edge's own copy lives
  * long. A cache that fails is skipped. While the engine version is the unset placeholder nothing is stored or validated,
@@ -146,19 +147,25 @@ async function serve(request: Request, deps: ReadDeps, allowed: Allowed, scope: 
       return unavailable(scope.split("/")[0] ?? scope);
     }
   };
-  if (!allowed.open) {
-    const built = await attempt();
-    return built instanceof Response ? built : new Response(built.body, { headers: PRIVATE });
-  }
-
   const engine = deps.engine ?? ENGINE_VERSION;
   const stable = engine !== PLACEHOLDER_ENGINE;
   const stamp = (visibility: Visibility, revision: number) => encodeURIComponent([engine, SNAPSHOT_FORMAT_V, EDITION_FORMAT_V, visibility, revision, scope].join("|"));
   const tagOf = (visibility: Visibility, revision: number) => `W/"${stamp(visibility, revision)}"`;
+  const known = tagOf(allowed.visibility, allowed.dataVersion);
+  if (!allowed.open) {
+    const conditional = stable && scope === "snapshot";
+    if (conditional && matches(request.headers.get("if-none-match"), known)) {
+      return new Response(null, { status: 304, headers: { ...PRIVATE, etag: known } });
+    }
+    const built = await attempt();
+    return built instanceof Response ? built : new Response(built.body, {
+      headers: { ...PRIVATE, ...(conditional && { etag: tagOf(built.visibility, built.revision) }) },
+    });
+  }
+
   const keyOf = (visibility: Visibility, revision: number) => `${new URL(request.url).origin}/__reads/${stamp(visibility, revision)}`;
   const reply = (body: string, tag?: string) => new Response(body, { headers: { ...JSON_HEADERS, "cache-control": "no-cache", ...(tag && { etag: tag }) } });
 
-  const known = tagOf(allowed.visibility, allowed.dataVersion);
   if (stable) {
     if (matches(request.headers.get("if-none-match"), known)) return new Response(null, { status: 304, headers: { "cache-control": "no-cache", etag: known } });
     try {

@@ -1,6 +1,6 @@
 // Discovering shared revisions while a passage is open (SPEC §9; #49): one read at a time, every 10 s while the tab is visible and the
-// browser online, with an immediate catch-up on return. It reads the whole snapshot like any screen: nothing about the passage, the
-// selection or the draft is sent. Framework-neutral; the browser supplies `WatchEnv`.
+// browser online, with an immediate catch-up on return. The editor checks the shared snapshot: nothing about the passage, the selection
+// or the draft is sent. Framework-neutral; the browser supplies `WatchEnv`.
 export type WatchEnv = {
   visible: () => boolean;
   online: () => boolean;

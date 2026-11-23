@@ -265,7 +265,9 @@ describe("passive reads (#49)", () => {
     const { readPassively, refreshSnapshot, snapshot } = await import("./state");
     const five = fixture(5);
     await refreshSnapshot(async () => five);
-    expect(await readPassively(async () => fixture(5, "churn"))).toBe("same");
+    loadSnapshot.mockResolvedValueOnce(fixture(5, "churn"));
+    expect(await readPassively()).toBe("same");
+    expect(loadSnapshot).toHaveBeenCalledWith(five);
     expect(snapshot.get()).toBe(five);
     const six = fixture(6);
     expect(await readPassively(async () => six)).toBe("updated");

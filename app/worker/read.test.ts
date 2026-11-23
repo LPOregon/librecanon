@@ -104,6 +104,35 @@ describe("a private instance", () => {
     expect(snap.sets[0]?.proposals.map((p) => p.id)).toEqual(["A"]);
   });
 
+  it("skips a private snapshot build only for the authorized current validator", async () => {
+    await join();
+    const first = (await handleRead(get("/api/snapshot", ME), deps()))!;
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^W\/"[^"]+"$/);
+    const conditional = { headers: { "if-none-match": etag! } };
+    const gatedOnly = deps({ db: failing("batch") });
+    const same = (await handleRead(get("/api/snapshot", ME, conditional), gatedOnly))!;
+    expect(same.status).toBe(304);
+    expectPrivate(same);
+    expect(same.headers.get("etag")).toBe(etag);
+    expect(await same.text()).toBe("");
+
+    expect((await handleRead(get("/api/snapshot", undefined, conditional), gatedOnly))?.status).toBe(401);
+    await t.db.prepare("DELETE FROM members").run();
+    expect((await handleRead(get("/api/snapshot", ME, conditional), gatedOnly))?.status).toBe(403);
+    await join();
+
+    await t.db.prepare("UPDATE instance_settings SET data_version = 2").run();
+    const changed = (await handleRead(get("/api/snapshot", ME, conditional), deps()))!;
+    expect(changed.status).toBe(200);
+    expect(await body(changed)).toMatchObject({ revision: 2, visibility: "private" });
+    expect(changed.headers.get("etag")).not.toBe(etag);
+    await setVisibility("redacted");
+    const redacted = (await handleRead(get("/api/snapshot", ME, { headers: { "if-none-match": changed.headers.get("etag")! } }), deps()))!;
+    expect(redacted.status).toBe(200);
+    expect(await body(redacted)).toMatchObject({ revision: 2, visibility: "redacted" });
+  });
+
   it("serves the version, with the format versions, never cached", async () => {
     await join();
     const res = (await handleRead(get("/api/version", ME), deps()))!;
@@ -320,7 +349,6 @@ describe("an open instance", () => {
     const res = (await handleRead(get("/api/snapshot", ME), deps({ cache: c.cache })))!;
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("etag")).toBeNull();
     expect(c.log).toEqual({ matches: 0, puts: 0 });
   });
 
