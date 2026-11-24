@@ -44,7 +44,7 @@ const consideration = (e: ConsiderationEntry): ConsiderationEntry => ({
 
 const state = (e: StateEvent): StateEvent => ({ event: e.event, by: ANONYMOUS, date: e.date, ...(e.note !== undefined && { note: e.note }) });
 
-const comment = (c: SnapComment): SnapComment => ({ by: ANONYMOUS, createdAt: c.createdAt, ...(c.quote !== undefined && { quote: c.quote }), body: c.body });
+const comment = (c: SnapComment): SnapComment => ({ ...(c.id !== undefined && { id: c.id }), by: ANONYMOUS, createdAt: c.createdAt, ...(c.quote !== undefined && { quote: c.quote }), body: c.body });
 
 // A signer's note is free prose, kept as a comment body is (SPEC §20); every name goes.
 const minority = (m: NonNullable<SnapProposal["minorityReport"]>): NonNullable<SnapProposal["minorityReport"]> => ({
@@ -77,6 +77,7 @@ function proposal(p: SnapProposal): SnapProposal {
     ...(p.origin !== undefined && { origin: p.origin }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
     revision: p.revision,
+    ...(p.wordingRevision !== undefined && { wordingRevision: p.wordingRevision }),
     ...(p.revisedAt !== undefined && { revisedAt: p.revisedAt }),
     ...(p.parentId !== undefined && { parentId: p.parentId }),
     depth: p.depth,

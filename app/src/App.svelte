@@ -17,8 +17,9 @@
   import { hashFor, parseHash } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
+  import { readSuggestionDrafts } from "./core/edit/suggestionDraft";
   import { DRAFT_PREFIX } from "./core/edit/draft";
-  import { ensureWorkerSession, loadSession, notOnList, pendingResume, session, settleSession, signOut, takeReturn } from "./core/session";
+  import { clearBrowserSession, ensureWorkerSession, SIGNOUT_KEY, loadSession, notOnList, pendingResume, session, settleSession, signOut, takeReturn } from "./core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
     { value: "light", label: "Light" },
@@ -28,7 +29,10 @@
   let theme = $state<Theme>(readTheme(safeStorage()));
   $effect(() => applyTheme(theme, document.documentElement, safeStorage()));
   // A choice made in another tab applies here too.
-  const onStorage = (e: StorageEvent) => { if (e.key === THEME_KEY || e.key === null) theme = readTheme(safeStorage()); };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === THEME_KEY || event.key === null) theme = readTheme(safeStorage());
+    if (event.key === SIGNOUT_KEY && event.newValue) clearBrowserSession();
+  };
   let failed = $state(false);
   let online = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
   let versionNotice = $state("");
@@ -73,8 +77,8 @@
   const unlisted = $derived($notOnList);
   /** Sign out discards unsent wording (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
   function leave() {
-    let drafts = false;
-    try { drafts = Object.keys(localStorage).some((k) => k.startsWith(DRAFT_PREFIX)); } catch { /* none to lose */ }
+    let drafts = Object.keys(readSuggestionDrafts()).length > 0;
+    try { drafts ||= Object.keys(localStorage).some((k) => k.startsWith(DRAFT_PREFIX)); } catch { /* none to lose */ }
     if (!drafts || confirm("Signing out discards your unsaved wording.")) signOut();
   }
   // The signed-in person's role in the active set, in plain words; null on the picker, where no set is active.
@@ -295,7 +299,7 @@
           <Combine {set} sel={r.sel} />
         {:else if r.kind === "proposal"}
           {#key r.id}
-            <Proposal {set} id={r.id} />
+            <Proposal {set} id={r.id} activity={r.activity} />
           {/key}
         {:else if r.kind === "text"}
           <Bylaws {set} doc={r.doc} line={r.line} />

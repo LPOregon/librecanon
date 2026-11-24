@@ -1,14 +1,16 @@
 <script lang="ts">
+  import { activityChanged, activityLabel, activityOwner, markActivity, markOwnActivity, readActivity, unseenItems, type ActivitySection } from "../core/proposalActivity";
+  import ProposalActivity from "./ProposalActivity.svelte";
   import { loadPassages } from "../core/passageClient";
   import { watchPassage } from "../core/passageUpdates";
-  import type { PassageRange, PassageRecord, WordingSuggestion } from "../core/passageIdeas";
+  import type { SuggestionRange, PassageRecord, WordingSuggestion } from "../core/passageIdeas";
   import PassageSuggestions from "./PassageSuggestions.svelte";
   import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
   import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
   import type { SnapProposal } from "../core/snapshot";
-  import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, remembered, snapshot, writeRecovery } from "../core/state";
+  import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
   import { boundWording, guidanceOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
@@ -35,7 +37,7 @@
   import Toast from "../Toast.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
 
-  let { set, id }: { set: SetSnapshot; id: string } = $props();
+  let { set, id, activity }: { set: SetSnapshot; id: string; activity?: ActivitySection } = $props();
 
   const p = $derived(set.proposals.find((q) => q.id === id));
   let picks = $state<Record<string, string>>({});
@@ -374,13 +376,16 @@
           recoveryNote = true;
           error = "The result could not be confirmed. Check the record before trying again.";
           return false;
-        default:
+        default: {
+          const parent = typeof out.data["parent"] === "string" ? set.proposals.find((proposal) => proposal.id === out.data["parent"]) : undefined;
+          if (parent && typeof out.data["revision"] === "number") void markOwnActivity(set.id, parent.number, "wording", out.data["revision"]);
           if (out.kind === "saved-refresh-failed") {
             recoveryNote = true;
             error = "Saved, but the page could not refresh.";
           } else error = null; // a refused second click while this write was in flight left its alert behind
           toaster?.show(label);
           return true;
+        }
       }
     } catch (e) {
       error = e instanceof Error ? e.message : "Save failed.";
@@ -484,7 +489,8 @@
     // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
     const body = commentBody.trim();
     try {
-      const out = await saveWrite(() => send("/api/comment", { set: set.id, number, body }), () => {
+      const out = await saveWrite(() => send("/api/comment", { set: set.id, number, body }), (data) => {
+        if (typeof data["id"] === "number") void markOwnActivity(set.id, number, "comments", data["id"]);
         const form = getCommentForm(set.id, number);
         if (form.body.trim() === body) form.body = commentBody = "";
       });
@@ -503,23 +509,43 @@
   }
 
 
+  const discussionSet = $derived(set.id);
+  const discussionNumber = $derived(p?.number);
+  let suggestionPanel = $state<PassageSuggestions>();
+  let discussionError = $state(false);
+  let discussionLoading = $state(false);
   let privateDiscussion = $state.raw<PassageRecord | null>(null);
   let readDiscussion = $state<() => Promise<unknown>>(async () => {});
   $effect(() => {
-    const who = $session, setId = set.id, number = p?.number;
+    const who = $session, setId = discussionSet, number = discussionNumber;
     privateDiscussion = null;
+    discussionError = false;
+    discussionLoading = false;
     if (number === undefined || !mayComment(who, setId)) return;
+    discussionLoading = true;
     let mounted = true;
     let issued = 0;
     let version = -1;
     const read = async (alive = () => mounted) => {
       const seq = ++issued;
-      const next = await loadPassages(setId, { number });
+      let next: PassageRecord | null;
+      try {
+        next = await loadPassages(setId, { number });
+      } catch (error) {
+        if (mounted && alive() && seq === issued && session.get() === who) {
+          discussionError = true;
+          discussionLoading = false;
+        }
+        throw error;
+      }
       if (!mounted || !alive() || seq !== issued || session.get() !== who) return;
+      discussionError = false;
+      discussionLoading = false;
       if (!next) { privateDiscussion = null; return; }
       if (next.dataVersion < version) return;
       version = next.dataVersion;
       privateDiscussion = next;
+      if (p?.revision !== next.currentRevision) await readPassively(undefined, alive);
     };
     readDiscussion = read;
     void read().catch(() => {});
@@ -534,19 +560,65 @@
     return saved?.text ?? (parent ? effectiveText(set, parent, docId) : set.documents.find((doc) => doc.id === docId)?.base.text ?? "");
   }
 
+  function suggestFromRange(proposal: SnapProposal, docId: string, selection: Range) {
+    if (!privateDiscussion?.canSuggest || privateDiscussion.currentRevision !== proposal.revision || !suggestionPanel?.ready()) return;
+    const revision = privateDiscussion.revision;
+    const source = suggestionText(proposal, docId);
+    const lines = splitlines(source);
+    const rendered = displayDocs.find((doc) => doc.def.id === docId);
+    const renderedLines = rendered?.result.segments.flatMap((segment) => segment.kind === "edit" ? segment.lines : rendered.base.slice(...segment.base));
+    const sameSource = renderedLines?.length === lines.length && renderedLines.every((line, i) => line === lines[i]);
+    const elementOf = (node: Node) => node instanceof HTMLElement ? node : node.parentElement;
+    const locate = (node: Node, offset: number) => {
+      const line = elementOf(node)?.closest<HTMLElement>("[data-suggestion-line], [data-line]");
+      if (!line) return undefined;
+      let index = Number(line.dataset["suggestionLine"]);
+      if (line.dataset["line"] !== undefined) {
+        const baseLine = Number(line.dataset["line"]);
+        index = baseLine;
+        for (const segment of rendered?.result.segments ?? []) {
+          if (segment.kind !== "edit") continue;
+          if (segment.base[1] <= baseLine) index += segment.lines.length - (segment.base[1] - segment.base[0]);
+          else if (segment.base[0] <= baseLine) return undefined;
+        }
+      }
+      const markdownPrefix = Number(line.dataset["linePrefix"] ?? 0);
+      if (line.textContent !== lines[index]?.slice(markdownPrefix)) return undefined;
+      const leading = document.createRange();
+      leading.selectNodeContents(line);
+      leading.setEnd(node, offset);
+      return { index, column: markdownPrefix + leading.toString().length };
+    };
+    const from = locate(selection.startContainer, selection.startOffset);
+    const to = locate(selection.endContainer, selection.endOffset);
+    const origin = elementOf(selection.startContainer)?.closest<HTMLElement>("p, h2, h3");
+    if (!origin) return;
+    const bounds = sameSource && from && to && to.index >= from.index
+      && selection.startContainer.parentElement?.closest(".hunk") === selection.endContainer.parentElement?.closest(".hunk")
+      ? { start: from.index, end: to.index + 1, startColumn: from.column, endColumn: to.column } : undefined;
+    const quote = selection.cloneContents();
+    quote.querySelectorAll("del, .note").forEach((node) => node.remove());
+    const query = quote.textContent?.trim().slice(0, 80);
+    return { label: "Suggest wording", run: () => {
+      origin.tabIndex = -1;
+      suggestionPanel?.openHighlight({ docId, revision, source, origin, bounds, query });
+    } };
+  }
+
   // The chair opens a saved suggestion in the preview (SPEC §9): the same guards as offering it, and the wording is the chair's to record or not.
-  function previewSuggestion(suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) {
+  function previewSuggestion(suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) {
     // The review sheet's line numbers are those of the wording under consideration, and the preview opens on the current wording: they must be the same revision.
-    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision || privateDiscussion.revision !== p.revision) return;
+    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision || privateDiscussion.revision !== p.revision) return false;
     const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
     edit = {
       mode: "agree", passages: [{ docId: range.docId, start: range.start, end: range.end, baseSha }],
       agree: { suggestion: { suggestionId: suggestion.suggestionId, expectedRev, range, replacement: suggestion.replacement, suggestedBy: suggestion.author } },
     };
+    return true;
   }
 
-  function offerWording(suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) {
-    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision) return;
+  function offerWording(suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) {
+    if (!p || privateDiscussion?.revision !== expectedRev || privateDiscussion.currentRevision !== p.revision) return false;
     const baseSha = set.documents.find((d) => d.id === range.docId)?.base.sha;
     const parent: SnapProposal = {
       ...p, behind: undefined, blanks: privateDiscussion.pendingDraft?.blanks ?? p.blanks,
@@ -556,6 +628,126 @@
       mode: "amend", parent, passages: [{ docId: range.docId, start: range.start, end: range.end, baseSha }],
       suggestionOffer: { suggestionId: suggestion.suggestionId, expectedRev, range, replacement: suggestion.replacement, suggestedBy: suggestion.author },
     };
+    return true;
+  }
+
+  let activityAccount = $state.raw<{ who: typeof $session; owner?: string }>();
+  const owner = $derived(activityAccount?.who === $session ? activityAccount?.owner : undefined);
+  const seen = $derived.by(() => {
+    void $activityChanged;
+    return p ? readActivity(owner, set.id, p.number) : {};
+  });
+  const wordingRev = $derived(p?.wordingRevision ?? p?.revision ?? 0);
+  const commentIds = $derived(p?.comments.flatMap((comment) => comment.id === undefined ? [] : [comment.id]) ?? []);
+  const suggestionIds = $derived(privateDiscussion?.suggestions.map((suggestion) => suggestion.suggestionId));
+  const amendmentIds = $derived(children.map((child) => child.number));
+  const newComments = $derived(commentIds.length === p?.comments.length ? unseenItems(commentIds, seen.comments) : []);
+  const newSuggestions = $derived(unseenItems(suggestionIds ?? [], seen.suggestions));
+  const newAmendments = $derived(unseenItems(amendmentIds, seen.amendments));
+  const wordingNew = $derived(seen.wording !== undefined && seen.wording < wordingRev);
+  let comparisonOpen = $state(false);
+  let comparisonRead = $state(false);
+  let comparisonFrom = $state(0);
+  let comparisonTo = $state(0);
+  let comparisonDocs = $state<{ id: string; before: string[]; after: string[] }[]>([]);
+  let comparisonBlanks = $state(false);
+  let comparisonFailed = $state(false);
+  let returnFromComparison: HTMLElement | null = null;
+  let comparisonRequest = 0;
+  let handledActivity: ActivitySection | undefined;
+
+  $effect(() => {
+    const who = $session;
+    let alive = true;
+    void activityOwner(who).then((account) => {
+      if (alive && session.get() === who) activityAccount = { who, owner: account };
+    });
+    return () => { alive = false; };
+  });
+
+  $effect(() => {
+    if (!p || !owner) return;
+    markActivity(owner, set.id, p.number, "wording", wordingRev, true);
+    if (commentIds.length === p.comments.length) markActivity(owner, set.id, p.number, "comments", commentIds, true);
+    markActivity(owner, set.id, p.number, "amendments", amendmentIds, true);
+    if (suggestionIds) markActivity(owner, set.id, p.number, "suggestions", suggestionIds, true);
+  });
+
+  $effect(() => {
+    const section = activity;
+    if (section === handledActivity || !p || activityAccount?.who !== $session || (section === "suggestions" && !privateDiscussion)) return;
+    handledActivity = section;
+    if (section) void tick().then(() => openActivity(section));
+  });
+
+  async function openActivity(section: ActivitySection) {
+    if (!p) return;
+    if (section === "wording" && wordingNew && seen.wording !== undefined) {
+      returnFromComparison = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      comparisonFrom = seen.wording;
+      comparisonTo = wordingRev;
+      comparisonOpen = true;
+      await loadComparison(p.number);
+      return;
+    }
+    const id = section === "comments" && newComments.length ? `comment-${newComments[0]}`
+      : section === "suggestions" && newSuggestions.length ? `wording-${newSuggestions[0]}`
+      : section === "amendments" && newAmendments.length ? `amendment-${newAmendments[0]}`
+      : `proposal-${section}`;
+    const target = document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "start" });
+  }
+
+  async function loadComparison(number: number) {
+    const request = ++comparisonRequest;
+    comparisonRead = true;
+    comparisonFailed = false;
+    comparisonBlanks = false;
+    comparisonDocs = [];
+    const params = new URLSearchParams({ set: set.id, number: String(number), from: String(comparisonFrom), to: String(comparisonTo) });
+    try {
+      const response = await fetch(`/api/proposal-wording?${params}`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error();
+      type Change = { docId: string; baseSha: string; text: string };
+      const [before, after] = await response.json() as { changes: Change[]; blanks: unknown }[];
+      if (!before || !after) throw new Error();
+      if (request !== comparisonRequest) return;
+      const from = new Map(before.changes.map((change) => [change.docId, change]));
+      const to = new Map(after.changes.map((change) => [change.docId, change]));
+      comparisonBlanks = JSON.stringify(before.blanks) !== JSON.stringify(after.blanks);
+      for (const id of new Set([...from.keys(), ...to.keys()])) {
+        const old = from.get(id), next = to.get(id);
+        const sha = old?.baseSha ?? next?.baseSha;
+        const document = set.documents.find((doc) => doc.id === id);
+        const base = document?.base.sha === sha ? document?.base.text : sha ? set.baseTexts?.[sha] : undefined;
+        const prior = old?.text ?? base;
+        const updated = next?.text ?? base;
+        if (prior === undefined || updated === undefined) throw new Error();
+        if (prior !== updated) comparisonDocs.push({ id, before: splitlines(prior), after: splitlines(updated) });
+      }
+    } catch {
+      if (request === comparisonRequest) comparisonFailed = true;
+    } finally {
+      if (request === comparisonRequest) comparisonRead = false;
+    }
+  }
+
+  function markSection(section: Exclude<ActivitySection, "wording">) {
+    if (!p) return;
+    markActivity(owner, set.id, p.number, section, section === "comments" ? commentIds
+      : section === "suggestions" ? suggestionIds ?? [] : amendmentIds);
+  }
+
+  function markComparison() {
+    if (p) markActivity(owner, set.id, p.number, "wording", comparisonTo);
+    comparisonOpen = false;
+    void tick().then(() => (returnFromComparison?.isConnected ? returnFromComparison : document.getElementById("proposal-wording"))?.focus());
+  }
+
+  function returnToList() {
+    try { sessionStorage.setItem("librecanon:return-to-proposal", `${set.id}/${id}`); }
+    catch { /* The proposal list link works without storage. */ }
   }
 
 </script>
@@ -572,14 +764,14 @@
   {@const proposal = p}
   {@const comparisonParent = comparison === "parent" ? ownParent(set, proposal) : undefined}
   <main>
-    <EditPopover {set} sourceIds={[proposal.id]} {comparison} resolve={(pick, savedComparison) => selectionActions({
+    <EditPopover {set} sourceIds={[proposal.id]} {comparison} suggest={(doc, range) => suggestFromRange(proposal, doc, range)} resolve={(pick, savedComparison) => selectionActions({
       set, who: $session, pick,
       comparisonParent: savedComparison === undefined ? comparisonParent : savedComparison === "parent" ? ownParent(set, proposal) : undefined,
       docId: docs[0]?.def.id ?? set.documents[0]!.id,
       propose: (seed) => { fresh = { passages: [seed] }; },
       amend: (parent, passages) => { edit = { mode: "amend", parent, passages }; },
     })} />
-    <p><a class="meta" href={backHref}>← Proposals</a></p>
+    <p><a class="meta" href={backHref} onclick={returnToList}>← Proposals</a></p>
     <div class="head">
       {#if minority}<p class="label">Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>#{proposal.minorityReport!.for}</a></p>{/if}
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
@@ -606,11 +798,15 @@
       {/if}
       {#if proposal.minorityReport && rule && !rule.allowed}<p class="meta">Minority reports are not permitted ({rule.basis})</p>{/if}
     </div>
+    <ProposalActivity set={set.id} id={proposal.id}
+      wording={wordingNew ? wordingRev : undefined} comments={activityLabel("comment", proposal.comments.length, newComments.length)}
+      suggestions={suggestionIds && activityLabel("suggestion", suggestionIds.length, newSuggestions.length)}
+      amendments={activityLabel("amendment", children.length, newAmendments.length)} onOpen={(section) => void openActivity(section)} />
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     {#if uncertain}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
     {#if refreshFailed}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Retry refresh</button> to show what was saved.</p>{/if}
     <div class="proposal">
-      <div>
+      <div id="proposal-wording" tabindex="-1">
         <Seg label="Wording view" name="wording-view" options={[{ value: "proposed", label: "Proposed wording" }, { value: "redline", label: "Redline" }]} bind:value={wordingView} />
         {#if proposal.parentId}
           <Seg label="Compare against" name="comparison" options={[{ value: "parent", label: "vs parent" }, { value: "current", label: "vs current text" }]} bind:value={comparison} />
@@ -652,11 +848,12 @@
         {/if}
         {#if children.length > 0}
           <section>
-            <h2>Amendments</h2>
+            <h2 id="proposal-amendments" tabindex="-1">Amendments ({children.length}){newAmendments.length ? ` · ${newAmendments.length} new` : ""}</h2>
+            {#if newAmendments.length}<button type="button" class="btn is-plain" onclick={() => markSection("amendments")}>Mark amendments read</button>{/if}
             <ul class="rows">
               {#each children as c (c.id)}
                 {@const cc = statusChipOf(set, c)}
-                <li class="row no-check">
+                <li class="row no-check" id={`amendment-${c.number}`} tabindex="-1">
                   <span class="id">#{c.id}</span>
                   <a class="title" href={hashFor({ kind: "proposal", set: set.id, id: c.id })}>{c.title}</a>
                   <span class="status"><StatusChip def={cc.def} id={c.status} entry={cc.entry} withdrawn={isWithdrawn(c)} /></span>
@@ -688,19 +885,36 @@
         {#if privateDiscussion?.idea}
           <p class="note no-print"><a href={hashFor({ kind: "idea", set: set.id, ideaId: privateDiscussion.idea.ideaId })}>Committee passage discussion</a></p>
         {/if}
-        {#if privateDiscussion && privateDiscussion.currentRevision === proposal.revision}
-          <PassageSuggestions {set} target={{ number: proposal.number }} record={privateDiscussion} read={readDiscussion}
+        {#if discussionError}
+          <p role="status">Couldn’t load committee suggestions. <button type="button" class="btn is-plain" onclick={() => void readDiscussion().catch(() => {})}>Try again</button></p>
+        {:else if discussionLoading}
+          <p role="status">Loading committee suggestions…</p>
+        {/if}
+        {#if privateDiscussion}
+          {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>Mark suggestions read</button>{/if}
+          <PassageSuggestions unseen={newSuggestions.length} bind:this={suggestionPanel} {set} target={{ number: proposal.number }} record={privateDiscussion}
+            read={async () => { await readDiscussion(); await tick(); }}
+            returnToRange={(range) => {
+              const section = document.querySelector<HTMLElement>(`[data-doc-id="${CSS.escape(range.docId)}"]`);
+              const place = section?.querySelector<HTMLElement>(`[data-suggestion-line="${range.start}"]`)?.closest<HTMLElement>("p, h2, h3") ?? section;
+              if (!place) return false;
+              place.tabIndex = -1;
+              place.focus();
+              return true;
+            }}
+            updating={privateDiscussion.currentRevision !== proposal.revision}
             textOf={(docId) => suggestionText(proposal, docId)}
             onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
             onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision ? previewSuggestion : undefined} />
         {/if}
         <section>
-          <h2>Discussion</h2>
+          <h2 id="proposal-comments" tabindex="-1">Discussion ({proposal.comments.length}){newComments.length ? ` · ${newComments.length} new` : ""}</h2>
+          {#if newComments.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("comments")}>Mark comments read</button>{/if}
           {#if proposal.comments.length === 0}
             <p class="meta">No comments yet.</p>
           {:else}
             {#each proposal.comments as c, i (i)}
-              <article class="comment">
+              <article class="comment" id={c.id === undefined ? undefined : `comment-${c.id}`} tabindex="-1">
                 <header>
                   <span class="name">{c.by}</span>
                   <time datetime={c.createdAt} title={fmtDateTime(c.createdAt)}>{fmtRelative(c.createdAt)}</time>
@@ -1087,9 +1301,33 @@
         parent={edit.mode === "amend" ? edit.parent ?? proposal : undefined}
         proposal={edit.mode === "edit" || edit.mode === "agree" ? proposal : undefined}
         open={edit}
-        onClose={() => (edit = null)}
+        onClose={() => {
+          const fromSuggestion = edit?.suggestionOffer?.suggestionId ?? edit?.agree?.suggestion?.suggestionId;
+          edit = null;
+          if (fromSuggestion) void tick().then(() => document.getElementById(`wording-${fromSuggestion}`)?.focus());
+        }}
       />
     {/if}
+    <Sheet bind:open={comparisonOpen} title={`Wording changes · revisions ${comparisonFrom} to ${comparisonTo}`} wide>
+      {#if comparisonRead}
+        <p role="status">Loading both revisions…</p>
+      {:else if comparisonFailed}
+        <p role="status">Couldn’t compare the two revisions. <button type="button" class="btn is-plain" onclick={() => void loadComparison(proposal.number)}>Retry</button></p>
+        <button type="button" class="btn" onclick={() => {
+          markActivity(owner, set.id, proposal.number, "wording", wordingRev);
+          comparisonOpen = false;
+          void tick().then(() => document.getElementById("proposal-wording")?.focus());
+        }}>View current wording</button>
+      {:else}
+        {#each comparisonDocs as doc (doc.id)}
+          <h3>{titleOf(doc.id)}</h3>
+          <Redline base={doc.before} segments={editsOf(doc.before, doc.after).map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))} mode="changes-only" blanks={{}} titles={{}} literalBlanks />
+        {/each}
+        {#if comparisonBlanks}<p>The available values for blanks changed.</p>{/if}
+        {#if !comparisonDocs.length && !comparisonBlanks}<p>The wording is the same in both revisions.</p>{/if}
+        <button type="button" class="btn" onclick={markComparison}>Mark wording read</button>
+      {/if}
+    </Sheet>
     <Toast bind:this={toaster} />
   </main>
 {/if}

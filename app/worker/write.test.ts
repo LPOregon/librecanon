@@ -189,7 +189,7 @@ describe("POST /api/comment", () => {
       author_fingerprint: await fingerprint(ME, KEY), author_name: "Pat Member", quote, body: text, created_at: NOW,
     });
     expect(await version()).toBe(2);
-    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments).toEqual([{ by: "Pat Member", createdAt: NOW, quote, body: text }]);
+    expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.comments).toEqual([{ id: expect.any(Number), by: "Pat Member", createdAt: NOW, quote, body: text }]);
   });
 
   it("takes the name from the roster, never from the request", async () => {

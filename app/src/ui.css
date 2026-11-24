@@ -620,7 +620,8 @@ label.chip:has(:checked) {
 .row > .id {
   grid-area: id;
 }
-.row > .title {
+.proposal-row-content { grid-area: title; min-width: 0; }
+:is(.row > .title, .proposal-row-content > .title) {
   grid-area: title;
   font: 600 1.0625rem / 1.35 var(--serif);
   color: var(--ink);
@@ -631,7 +632,7 @@ label.chip:has(:checked) {
   line-clamp: 2;
   overflow: hidden;
 }
-.row > .title:hover {
+:is(.row > .title, .proposal-row-content > .title):hover {
   text-decoration: underline;
   text-decoration-color: var(--gold);
 }
@@ -657,7 +658,7 @@ label.chip:has(:checked) {
   grid-area: meta;
   margin-top: var(--s-1);
 }
-.row.is-withdrawn > .title {
+:is(.row.is-withdrawn > .title, .row.is-withdrawn .proposal-row-content > .title) {
   color: var(--ink-3);
   text-decoration: line-through;
 }

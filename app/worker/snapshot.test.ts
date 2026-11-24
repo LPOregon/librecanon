@@ -165,8 +165,8 @@ describe("a proposal", () => {
     await addComment(t.db, { proposal: "A", by: "Lee", body: "Second", at: "2026-11-16T02:00:00Z" });
     await addComment(t.db, { proposal: "A", by: "Pat", body: "First", quote: "The seat\nis B.", at: "2026-11-16T01:00:00Z" });
     expect((await snap()).sets[0]?.proposals[0]?.comments).toEqual([
-      { by: "Pat", createdAt: "2026-11-16T01:00:00Z", quote: "The seat\nis B.", body: "First" },
-      { by: "Lee", createdAt: "2026-11-16T02:00:00Z", body: "Second" },
+      { id: expect.any(Number), by: "Pat", createdAt: "2026-11-16T01:00:00Z", quote: "The seat\nis B.", body: "First" },
+      { id: expect.any(Number), by: "Lee", createdAt: "2026-11-16T02:00:00Z", body: "Second" },
     ]);
   });
 

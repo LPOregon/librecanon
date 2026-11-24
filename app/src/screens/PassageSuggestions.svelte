@@ -1,90 +1,337 @@
 <script lang="ts">
   import { sha256Hex } from "../core/hash";
   import { splitlines } from "../core/merge/merge";
-  import { textBlocks } from "../core/outline";
-  import { savePassage } from "../core/passageClient";
-  import type { IdeaSelector, PassageRange, PassageRecord, WordingSuggestion } from "../core/passageIdeas";
+  import { tick } from "svelte";
+  import { diffWordsWithSpace } from "diff";
+  import { applySuggestion } from "../core/edit/suggestionTarget";
+  import { readSuggestionDrafts, storeSuggestionDraft } from "../core/edit/suggestionDraft";
+  import { placesOf } from "../core/edit/sections";
+  import { refusalText, saveWrite, send } from "../core/client";
+  import type { IdeaSelector, PassageRecord, SuggestionRange, WordingSuggestion } from "../core/passageIdeas";
+  import { activityOwner, markOwnActivity } from "../core/proposalActivity";
+  import { session } from "../core/session";
   import type { SetSnapshot } from "../core/snapshot";
   import { checkWriteRecord, writeRecovery } from "../core/state";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
+  import PassageFinder from "./PassageFinder.svelte";
 
-  type Span = { docId: string; start: number; end: number };
-  let { set, target, record, read, textOf, defaultSpan, onOffer, onPreview }: {
+  type Bounds = { start: number; end: number; startColumn?: number; endColumn?: number };
+  type Highlight = { query?: string; docId: string; revision: number; source: string; origin: HTMLElement; bounds?: Bounds };
+  let { set, target, record, read, textOf, defaultSpan, unseen = 0, updating = false, returnToRange, onOffer, onPreview }: {
     set: SetSnapshot;
     target: IdeaSelector;
     record: PassageRecord;
     read: () => Promise<unknown>;
     textOf: (docId: string) => string;
-    defaultSpan?: Span;
-    onOffer?: (suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) => void;
-    /** The chair opens a suggestion in the wording preview, to record it as agreed or not (SPEC §9). */
-    onPreview?: (suggestion: WordingSuggestion, range: PassageRange, expectedRev: number) => void;
+    defaultSpan?: { docId: string; start: number; end: number };
+    updating?: boolean;
+    returnToRange?: (range: SuggestionRange) => boolean;
+    unseen?: number;
+    onOffer?: (suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) => boolean;
+    onPreview?: (suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) => boolean;
   } = $props();
 
   let form = $state<null | { revision: number; docId: string; suggestion?: WordingSuggestion; offer: boolean; preview?: boolean; id: string }>(null);
   let opened = $state(false);
-  let pick = $state("");
+  let selected = $state<SuggestionRange>();
   let replacement = $state("");
+  let removal = $state(false);
   let message = $state("");
+  let success = $state("");
   let source = $state("");
-  const available = $derived(form ? textBlocks(splitlines(source)).flatMap((block) => block.kind === "para"
-    ? [{ start: block.start, end: block.start + block.lines.length, label: block.lines.join(" ").slice(0, 110) }]
-    : [{ start: block.line, end: block.line + 1, label: block.text }]) : []);
+  let query = $state("");
+  let choosing = $state(false);
+  let needsReview = $state(false);
+  let earlier = $state("");
+  let previousTarget = $state<SuggestionRange>();
+  let previousSource = $state("");
+  let previousRevision = $state(0);
+  let previousStale = $state(false);
+  let previousNeedsReview = $state(false);
+  let restoredStale = $state(false);
+  let origin: HTMLElement | undefined;
+  let field = $state<HTMLTextAreaElement>();
+  let heading = $state<HTMLElement>();
+  let draftKey = $state("");
+  let restoring = $state(true);
+  let retargeting = $state(false);
+  let savedId = $state("");
+  let focusedSavedId = "";
+  let passageOpen = $state(false);
+  let shownPassage = $state<{ heading: string; before: string; selection: string; after: string; revision: number }>();
+  const excerpt = $derived(selected ? applySuggestion(source, selected, "")?.excerpt ?? "" : "");
+  const location = $derived(selected ? placesOf(splitlines(source)).filter((place) => place.line <= selected!.start).at(-1)?.text : undefined);
+  const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
+  const canSave = $derived(!!selected && !!excerpt.trim() && !choosing && !needsReview && !updating && !stale && !$writeRecovery
+    && (!!form?.suggestion || (replacement !== excerpt && (replacement !== "" || removal))));
+  const draft = $derived(!!form && !form.suggestion && (!!selected || !!replacement));
+
   $effect(() => {
-    if (form && (record.suggestions.some((s) => s.suggestionId === form?.id)
-      || (form.suggestion && record.suggestions.some((s) => s.suggestionId === form?.suggestion?.suggestionId && s.disposition !== "open")))) {
+    const account = $session;
+    const selector = "number" in target ? target.number : target.ideaId;
+    draftKey = "";
+    restoring = !!account;
+    if (!account) return;
+    let current = true;
+    void activityOwner(account).then(async (owner) => {
+      if (!owner) return;
+      const key = JSON.stringify([owner, set.id, selector]);
+      if (!current || session.get() !== account) return;
+      draftKey = key;
+      const stored = readSuggestionDrafts()[key];
+      if (!stored || !set.documents.some((doc) => doc.id === stored.range?.docId) || typeof stored.excerpt !== "string" || typeof stored.replacement !== "string") return;
+      const currentSource = textOf(stored.range.docId);
+      const hash = await sha256Hex(currentSource);
+      if (!current || session.get() !== account || form) return;
+      form = { revision: stored.revision, docId: stored.range.docId, offer: false, id: stored.id };
+      selected = stored.range;
+      source = currentSource;
+      restoredStale = hash !== stored.range.sha;
+      earlier = restoredStale ? stored.excerpt : "";
+      replacement = stored.replacement;
+      removal = stored.removal;
+      needsReview = stored.needsReview;
+      retargeting = stored.needsReview;
+    }).finally(() => {
+      if (current && session.get() === account) restoring = false;
+    });
+    return () => { current = false; };
+  });
+
+  $effect(() => {
+    if (form && record.suggestions.some((s) => s.suggestionId === form?.id)) confirmed(form.id);
+    else if (form?.suggestion && record.suggestions.some((s) => s.suggestionId === form?.suggestion?.suggestionId && s.disposition !== "open")) {
       opened = false;
     }
   });
-  const selected = $derived(pick ? pick.split(":").map(Number) as [number, number] : null);
-  const excerpt = $derived(selected ? splitlines(source).slice(...selected).join("\n") : "");
+  $effect(() => {
+    if (opened && !choosing && !form?.suggestion) void tick().then(() => field?.focus());
+  });
 
-  function open(suggestion?: WordingSuggestion, offer = false, preview = false) {
-    const docId = suggestion?.range.docId ?? defaultSpan?.docId ?? set.documents[0]?.id;
+  $effect(() => {
+    const id = savedId;
+    if (!id || id === focusedSavedId || !record.suggestions.some((entry) => entry.suggestionId === id)) return;
+    focusedSavedId = id;
+    void tick().then(() => document.getElementById(`wording-${id}`)?.focus());
+  });
+
+  export function ready() {
+    return !restoring && !updating && !$writeRecovery;
+  }
+
+  function persist() {
+    if (!draftKey || !form || form.suggestion) return;
+    const range = selected ?? previousTarget;
+    if (!range) return;
+    if (!removal && !needsReview && !restoredStale && selected && replacement === excerpt) {
+      storeSuggestionDraft(draftKey);
+      return;
+    }
+    storeSuggestionDraft(draftKey, { id: form.id, revision: form.revision,
+      excerpt: restoredStale || !selected ? earlier : excerpt, range, replacement, removal, needsReview });
+  }
+
+  function close() {
+    persist();
+    opened = false;
+    const range = !stale ? selected : undefined;
+    void tick().then(() => {
+      if (!origin?.isConnected && range && returnToRange?.(range)) return;
+      const destination = origin?.isConnected ? origin : heading;
+      destination?.focus({ preventScroll: true });
+      destination?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function confirmed(id: string) {
+    if (form?.id !== id) return;
+    savedId = id;
+    if ("number" in target && target.number !== undefined) void markOwnActivity(set.id, target.number, "suggestions", id);
+    success = "Suggestion saved.";
+    if (draftKey) storeSuggestionDraft(draftKey);
+    form = null;
+    selected = undefined;
+    opened = false;
+    void tick().then(() => heading?.focus({ preventScroll: true }));
+  }
+
+  async function viewInPassage(suggestion: WordingSuggestion) {
+    const wording = textOf(suggestion.range.docId);
+    const lines = splitlines(wording);
+    const { start, end, startColumn, endColumn } = suggestion.range;
+    const heading = placesOf(lines).filter((place) => place.line <= start).at(-1)?.text;
+    const doc = set.config.documents.find((entry) => entry.id === suggestion.range.docId);
+    const current = suggestion.sourceRev === record.revision && await sha256Hex(wording) === suggestion.range.sha;
+    shownPassage = {
+      heading: [doc?.title, current ? heading : undefined].filter(Boolean).join(" · "),
+      before: current ? [...lines.slice(Math.max(0, start - 1), start), lines[start]?.slice(0, startColumn ?? 0)].join(" ").trimStart() : "",
+      selection: suggestion.excerpt,
+      after: current ? [lines[end - 1]?.slice(endColumn ?? lines[end - 1]?.length ?? 0), lines[end]].filter((line) => line !== undefined).join(" ").trimEnd() : "",
+      revision: suggestion.sourceRev,
+    };
+    passageOpen = true;
+  }
+
+  function discard() {
+    close();
+    if (draftKey) storeSuggestionDraft(draftKey);
+    form = null;
+    selected = undefined;
+    previousTarget = undefined;
+    replacement = "";
+  }
+
+  async function choose(bounds: Bounds, keep = retargeting) {
+    const current = form;
+    const wording = source;
+    if (!current) return;
+    const sha = await sha256Hex(wording);
+    if (form?.id !== current.id || source !== wording || form.docId !== current.docId) return;
+    const span = { docId: current.docId, sha, start: bounds.start, end: bounds.end };
+    const range: SuggestionRange = bounds.startColumn !== undefined && bounds.endColumn !== undefined
+      ? { ...span, startColumn: bounds.startColumn, endColumn: bounds.endColumn } : span;
+    const edit = applySuggestion(wording, range, "");
+    if (!edit?.excerpt.trim() || edit.excerpt.length > 20_000) {
+      message = "Choose a shorter passage containing wording.";
+      return;
+    }
+    selected = range;
+    restoredStale = false;
+    if (!keep && !current.suggestion) replacement = edit.excerpt;
+    removal = keep && removal;
+    choosing = false;
+    needsReview = keep;
+    message = "";
+    persist();
+  }
+
+  export function openHighlight(highlight: Highlight) {
+    if (!record.canSuggest || !ready()) return;
+    if (draft) {
+      opened = true;
+      message = "Your existing draft is open. Discard it to start a different suggestion.";
+      return;
+    }
+    origin = highlight.origin;
+    const exact = highlight.revision === record.revision && highlight.source === textOf(highlight.docId);
+    void open(undefined, false, false, highlight.docId, exact ? highlight.bounds : undefined).then(() => {
+      if (!exact || !highlight.bounds) {
+        query = highlight.query ?? "";
+        message = "Select the wording to change in the current document.";
+      }
+    });
+  }
+
+  async function open(suggestion?: WordingSuggestion, offer = false, preview = false, document?: string, bounds?: Bounds) {
+    if (!ready()) return;
+    if (draft) {
+      opened = true;
+      if (suggestion) message = "Return to or discard your draft before reviewing another suggestion.";
+      return;
+    }
+    const docId = suggestion?.range.docId ?? document ?? defaultSpan?.docId ?? set.documents[0]?.id;
     if (!docId) return;
     form = { revision: record.revision, docId, offer, ...(preview && { preview }), id: crypto.randomUUID(), ...(suggestion && { suggestion }) };
     source = textOf(docId);
-    // A preview starts on the passage the suggestion was made on while the wording there has not moved; the fresh comparison shows below either way.
-    pick = !suggestion && defaultSpan?.docId === docId ? `${defaultSpan.start}:${defaultSpan.end}` : preview && suggestion && suggestion.sourceRev === record.revision ? `${suggestion.range.start}:${suggestion.range.end}` : "";
+    selected = undefined;
+    previousTarget = undefined;
+    previousSource = "";
     replacement = suggestion?.replacement ?? "";
+    removal = false;
+    restoredStale = false;
+    retargeting = !!suggestion;
+    needsReview = false;
+    earlier = "";
     message = "";
+    query = "";
+    choosing = true;
     opened = true;
+    if (bounds ?? (!suggestion && !document ? defaultSpan : undefined)) {
+      await choose((bounds ?? defaultSpan)!, false);
+    } else if (suggestion && suggestion.sourceRev === record.revision && await sha256Hex(source) === suggestion.range.sha) {
+      await choose(suggestion.range, false);
+    }
   }
 
-  async function stamp(): Promise<PassageRange | undefined> {
-    if (!form || !selected) return undefined;
-    const { docId } = form;
-    const [start, end] = selected;
-    return { docId, start, end, sha: await sha256Hex(source) };
+  function find(differentDoc?: string) {
+    if (!form) return;
+    earlier = restoredStale ? earlier : excerpt || earlier;
+    if (selected) {
+      previousTarget = selected;
+      previousSource = source;
+      previousRevision = form.revision;
+      previousStale = restoredStale;
+      previousNeedsReview = needsReview;
+    }
+    retargeting = !!selected || !!replacement || !!form.suggestion;
+    form = { ...form, docId: differentDoc ?? form.docId, revision: record.revision };
+    source = textOf(form.docId);
+    restoredStale = false;
+    selected = undefined;
+    choosing = true;
   }
 
-  async function review(suggestion: WordingSuggestion, action: "accept" | "dismiss", revision: number, range?: PassageRange) {
-    message = await savePassage(`/api/wording-suggestions/${suggestion.suggestionId}/review`, {
+  function returnToTarget() {
+    if (!form || !previousTarget) return;
+    form = { ...form, docId: previousTarget.docId, revision: previousRevision };
+    source = previousSource;
+    restoredStale = previousStale;
+    needsReview = previousNeedsReview;
+    selected = previousTarget;
+    choosing = false;
+  }
+
+  async function refreshTarget() {
+    try { await read(); }
+    catch { message = "Couldn’t read current wording. Try again."; return; }
+    if (updating) { message = "The proposal is updating. Try again when current wording is available."; return; }
+    const before = selected;
+    const original = restoredStale ? "" : excerpt;
+    find();
+    if (before && original && applySuggestion(source, before, "")?.excerpt === original && previousSource === source) await choose(before, true);
+  }
+
+  async function review(suggestion: WordingSuggestion, action: "accept" | "dismiss", revision: number, range?: SuggestionRange) {
+    const result = await saveWrite(() => send(`/api/wording-suggestions/${suggestion.suggestionId}/review`, {
       set: set.id, expectedRev: revision, action, ...(range && { reviewedRange: range }),
-    }, read, () => { opened = false; });
+    }), (data) => {
+      if (action === "accept" && "number" in target && typeof data["revision"] === "number") {
+        void markOwnActivity(set.id, target.number, "wording", data["revision"]);
+      }
+      opened = false;
+    }, read);
+    if (result.kind === "refused" && (result.refusal.error === "stale-suggestion" || result.refusal.error === "conflict") && opened) await refreshTarget();
+    else message = result.kind === "refused" ? refusalText(result.refusal)
+      : result.kind === "uncertain" ? "Check the record before trying again."
+      : result.kind === "saved-refresh-failed" ? "Saved. Retry the record read."
+      : result.kind === "preflight-failed" ? result.message : "";
   }
 
   async function saveSuggestion() {
     const submission = form;
-    const range = await stamp();
-    if (!submission || !range) return;
-    if (submission.revision !== record.revision || source !== textOf(range.docId)) {
-      message = "The wording changed while this was open. Reopen the review against the current wording.";
-      return;
-    }
-    if (submission.preview && submission.suggestion) {
-      onPreview?.(submission.suggestion, range, submission.revision);
-      opened = false;
-    } else if (submission.offer && submission.suggestion) {
-      onOffer?.(submission.suggestion, range, submission.revision);
-      opened = false;
+    const range = selected;
+    if (!submission || !range || !canSave) return;
+    if (submission.suggestion && (submission.preview || submission.offer)) {
+      const success = (submission.preview ? onPreview : onOffer)?.(submission.suggestion, range, submission.revision);
+      if (success) opened = false;
+      else await refreshTarget();
     } else if (submission.suggestion) {
       await review(submission.suggestion, "accept", submission.revision, range);
     } else {
-      message = await savePassage("/api/wording-suggestions", {
-        set: set.id, target, suggestionId: submission.id, sourceRev: submission.revision, range, replacement,
-      }, read, () => { opened = false; });
+      const text = replacement;
+      const result = await saveWrite(() => send("/api/wording-suggestions", {
+        set: set.id, target, suggestionId: submission.id, sourceRev: submission.revision, range, replacement: text,
+      }), () => confirmed(submission.id), read);
+      if (result.kind === "refused" && (result.refusal.error === "stale-suggestion" || result.refusal.error === "conflict")) {
+        message = "The wording changed. Choose the current target and review your draft.";
+        await refreshTarget();
+      } else {
+        message = result.kind === "refused" ? refusalText(result.refusal)
+          : result.kind === "uncertain" ? "Check the record before trying again."
+          : result.kind === "saved-refresh-failed" ? "Saved. Retry the record read."
+          : result.kind === "preflight-failed" ? result.message : "";
+      }
     }
   }
 </script>
@@ -95,13 +342,17 @@
 {/snippet}
 
 <section class="no-print" aria-label="Committee wording suggestions">
-  <h2>Wording suggestions</h2>
+  <h2 id="proposal-suggestions" tabindex="-1" bind:this={heading}>Wording suggestions ({record.suggestions.length}){unseen ? ` · ${unseen} new` : ""}</h2>
+  {#if success}<p role="status">{success}</p>{/if}
+  {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
+    <button type="button" class="btn is-plain" onclick={() => document.getElementById(`wording-${savedId}`)?.focus()}>View saved suggestion</button>
+  {/if}
   {#if record.canSuggest}
-    <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => open()}>Suggest wording</button>
+    <button type="button" class="btn" disabled={!ready()} onclick={(event) => { if (!draft || !origin?.isConnected) origin = event.currentTarget; void open(); }}>{draft ? "Resume suggestion draft" : "Suggest wording"}</button>
   {/if}
   {#if message && !opened}<p class="notice" role="status">{message}</p>{/if}
   {#each record.suggestions as suggestion (suggestion.suggestionId)}
-    <article class="comment">
+    <article class="comment" id={`wording-${suggestion.suggestionId}`} tabindex="-1">
       <p class="meta">{suggestion.author} · Revision {suggestion.sourceRev}
         {#if suggestion.offeredId}
           · Offered as <a href={`#/${set.id}/p/${suggestion.offeredId}`}>#{suggestion.offeredId}</a>
@@ -110,69 +361,104 @@
         {:else if suggestion.disposition === "dismissed"} · Dismissed by {suggestion.reviewedBy}
         {/if}
       </p>
-      {@render difference(suggestion.excerpt, suggestion.replacement)}
+      {#if suggestion.range.startColumn !== undefined}{@render phraseDifference(suggestion.excerpt, suggestion.replacement)}
+      {:else}{@render difference(suggestion.excerpt, suggestion.replacement)}{/if}
+      <button type="button" class="btn is-plain" onclick={() => void viewInPassage(suggestion)}>View in passage</button>
       {#if suggestion.disposition === "open" && !suggestion.offeredId}
         {#if record.canEdit}
           {#if suggestion.sourceRev === record.revision}
             <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void review(suggestion, "accept", record.revision)}>Accept suggestion</button>
           {/if}
-          <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => open(suggestion)}>Review against current wording</button>
+          <button type="button" class="btn is-plain" disabled={!ready()} onclick={(event) => { origin = event.currentTarget; void open(suggestion); }}>{suggestion.sourceRev === record.revision ? "Review suggestion" : "Review against current wording"}</button>
           <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void review(suggestion, "dismiss", record.revision)}>Dismiss suggestion</button>
         {:else if onOffer && record.lock === "considering"}
-          <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => open(suggestion, true)}>Offer as amendment</button>
+          <button type="button" class="btn" disabled={!ready()} onclick={(event) => { origin = event.currentTarget; void open(suggestion, true); }}>Offer as amendment</button>
         {/if}
         {#if onPreview}
-          <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => open(suggestion, false, true)}>Open in preview</button>
+          <button type="button" class="btn is-plain" disabled={!ready()} onclick={(event) => { origin = event.currentTarget; void open(suggestion, false, true); }}>Open in preview</button>
         {/if}
       {/if}
     </article>
   {/each}
 </section>
 
-<Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"}>
+{#snippet phraseDifference(before: string, after: string)}
+  <div class="doc"><p>{#each diffWordsWithSpace(before, after) as part}
+    {#if part.added}<ins><span class="visually-hidden">Inserted: </span>{part.value}</ins>
+    {:else if part.removed}<del><span class="visually-hidden">Deleted: </span>{part.value}</del>
+    {:else}{part.value}{/if}
+  {/each}</p></div>
+{/snippet}
+
+<Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"} wide beforeClose={() => { if ($writeRecovery !== "pending") close(); return false; }}>
   {#if form}
     <p class="help">Visible to members of {set.config.name}.</p>
     {#if form.suggestion}
       <h3>Original suggestion · revision {form.suggestion.sourceRev}</h3>
-      {@render difference(form.suggestion.excerpt, form.suggestion.replacement)}
+      {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}
+    {:else if earlier}
+      <h3>Previous target · revision {previousRevision || form.revision}</h3>
+      <blockquote>{earlier}</blockquote>
     {/if}
-    <form onsubmit={(event) => { event.preventDefault(); void saveSuggestion(); }}>
-      {#if !form.suggestion && set.documents.length > 1}
+    {#if updating || stale}
+      <p class="notice" role="status">{updating ? "Loading the current proposal wording."
+        : form.revision === record.revision ? `The document changed on revision ${record.revision}.`
+        : `The wording moved from revision ${form.revision} to ${record.revision}.`} Your replacement is still here.</p>
+      <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void refreshTarget()}>Review current wording</button>
+      {#if replacement && !form.suggestion}<blockquote>{replacement}</blockquote>{/if}
+    {:else if choosing}
+      {#if set.documents.length > 1 && !form.suggestion}
         <label class="field">Document
-          <select value={form.docId} onchange={(event) => {
-            if (!form) return;
-            form.docId = event.currentTarget.value;
-            source = textOf(form.docId);
-            pick = "";
-          }}>
+          <select value={form.docId} onchange={(event) => find(event.currentTarget.value)}>
             {#each set.config.documents as doc (doc.id)}<option value={doc.id}>{doc.title}</option>{/each}
           </select>
         </label>
       {/if}
-      <label class="field">Passage
-        <select bind:value={pick} required>
-          <option value="" disabled>Choose a passage</option>
-          {#if selected && !available.some((span) => span.start === selected?.[0] && span.end === selected?.[1])}
-            <option value={pick}>{excerpt.slice(0, 110)}</option>
+      <PassageFinder {source} bind:query onChoose={(bounds) => void choose(bounds)} onBack={previousTarget ? returnToTarget : undefined} />
+    {:else if selected}
+      <p class="meta">{set.config.documents.find((doc) => doc.id === selected?.docId)?.title}{location ? ` · ${location}` : ""} · Revision {form.revision}</p>
+      <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
+      <form onsubmit={(event) => { event.preventDefault(); void saveSuggestion(); }}>
+        {#if !form.suggestion}
+          <label class="field">Replacement wording<textarea maxlength={20000} rows={4} disabled={!!$writeRecovery} bind:this={field} value={replacement}
+            oninput={(event) => { replacement = event.currentTarget.value; removal = false; persist(); }}></textarea></label>
+          {#if replacement === ""}
+            <label><input type="checkbox" disabled={!!$writeRecovery} checked={removal} onchange={(event) => { removal = event.currentTarget.checked; persist(); }} /> Remove the selected wording</label>
+          {:else}
+            <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => { replacement = ""; removal = true; persist(); }}>Remove selected wording</button>
           {/if}
-          {#each available as span (span.start)}
-            <option value={`${span.start}:${span.end}`}>{span.label}</option>
-          {/each}
-        </select>
-      </label>
-      {#if form.suggestion && selected}
-        <h3>On revision {form.revision}</h3>
-        {@render difference(excerpt, replacement)}
-      {:else if !form.suggestion}
-        {#if excerpt}<blockquote>{excerpt}</blockquote>{/if}
-        <label class="field">Replacement wording<textarea bind:value={replacement} maxlength={20000} rows={4}></textarea></label>
-        <p class="help">Leave the replacement empty to suggest removing the selected wording.</p>
-      {/if}
-      {#if message}<p role="status" class="notice">{message}</p>{/if}
-      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery || !selected}>{form.preview ? "Open preview" : form.offer ? "Preview amendment" : form.suggestion ? "Accept reviewed wording" : "Save suggestion"}</button>
-      {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
-        <button type="button" class="btn" onclick={() => void checkWriteRecord().catch(() => { message = "Couldn’t read the record. Try again."; })}>Check the record</button>
-      {/if}
-    </form>
+        {/if}
+        <h3>{form.suggestion ? `On revision ${form.revision}` : "Preview of your suggestion"}</h3>
+        {#if selected.startColumn !== undefined}
+          {@const context = splitlines(source).slice(selected.start, selected.end)}
+          {@const prefix = context[0]?.slice(0, selected.startColumn)}
+          {@const suffix = context.at(-1)?.slice(selected.endColumn)}
+          <div class="doc"><p>{prefix}{#each diffWordsWithSpace(excerpt, replacement) as part}
+            {#if part.added}<ins><span class="visually-hidden">Inserted: </span>{part.value}</ins>
+            {:else if part.removed}<del><span class="visually-hidden">Deleted: </span>{part.value}</del>
+            {:else}{part.value}{/if}
+          {/each}{suffix}</p></div>
+        {:else}{@render difference(excerpt, replacement)}{/if}
+        {#if retargeting}
+          <label><input type="checkbox" disabled={!!$writeRecovery} checked={!needsReview} onchange={(event) => { needsReview = !event.currentTarget.checked; persist(); }} /> I reviewed this replacement against the current target.</label>
+        {/if}
+        <p><button type="submit" class="btn is-primary" disabled={!canSave}>{form.preview ? "Open chair preview" : form.offer ? "Prepare amendment" : form.suggestion ? "Accept reviewed wording" : "Save suggestion"}</button></p>
+      </form>
+    {/if}
+    <button type="button" class="btn" disabled={$writeRecovery === "pending"} onclick={close}>Return to passage</button>
+    {#if draft}<button type="button" class="btn is-plain" onclick={discard} disabled={!!$writeRecovery}>Discard draft</button>{/if}
+  {/if}
+  {#if message}<p role="status" class="notice">{message}</p>{/if}
+  {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
+    <button type="button" class="btn" onclick={() => void checkWriteRecord().catch(() => { message = "Couldn’t read the record. Try again."; })}>Check the record</button>
+  {/if}
+</Sheet>
+
+
+<Sheet bind:open={passageOpen} title="Suggestion in passage" wide>
+  {#if shownPassage}
+    <p class="meta">{shownPassage.heading} · Revision {shownPassage.revision}</p>
+    <div class="doc"><p>{shownPassage.before}<mark>{shownPassage.selection}</mark>{shownPassage.after}</p></div>
+    <button type="button" class="btn" onclick={() => { passageOpen = false; }}>Return to suggestion</button>
   {/if}
 </Sheet>

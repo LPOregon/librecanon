@@ -588,8 +588,9 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await review.click();
     const comparison = author.getByRole("dialog", { name: "Review against current wording" });
     await expect(comparison.getByText("Original suggestion · revision 2")).toBeVisible();
-    const span = await comparison.getByRole("option", { name: /Give notice 50 days/ }).getAttribute("value");
-    await comparison.getByLabel("Passage").selectOption(span!);
+    await comparison.getByRole("searchbox", { name: "Find a passage" }).fill("Give notice 50 days");
+    await comparison.getByRole("button", { name: /Give notice 50 days/ }).click();
+    await comparison.getByRole("button", { name: "Use whole passage" }).click();
     await expect(comparison.getByText("On revision 3")).toBeVisible();
     await comparison.getByRole("button", { name: "Close" }).click();
     await author.getByRole("button", { name: "File proposal", exact: true }).click();
@@ -607,6 +608,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     expect(filings).toBe(1);
     await expect(author.getByText("Peer reply stays internal.")).toBeVisible();
     expect(author.url()).toBe(ideaUrl);
+    await expect(author.getByRole("link", { name: /Back to proposal/ })).toHaveAttribute("href", /\?activity=suggestions$/);
 
     const exported = await request.get("/api/admin/export", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
     expect(exported.status()).toBe(200);
@@ -682,7 +684,7 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     await as(page, CHAIR);
     await page.goto(`/#/${SET}/p/${second.id}`);
     await page.getByRole("button", { name: "Open in preview" }).click();
-    await page.getByRole("dialog", { name: "Review suggested wording" }).getByRole("button", { name: "Open preview" }).click();
+    await page.getByRole("dialog", { name: "Review suggested wording" }).getByRole("button", { name: "Open chair preview" }).click();
     const preview = page.getByRole("dialog", { name: `Preview wording · #${second.id}` });
     await expect(preview.getByText("Suggested by Agree Peer.")).toBeVisible();
     await expect(preview.getByLabel("Your wording").first()).toHaveValue(/Alpha Beta Gamma agreed/);
@@ -718,5 +720,145 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     await expect(page.locator(".chip", { hasText: "by consensus" }).first()).toBeVisible();
   } finally {
     await page.close();
+  }
+});
+
+test("exact wording suggestion and proposal activity across two sessions", async ({ browser, request }) => {
+  test.setTimeout(90_000);
+  const authorEmail = "wording-author@e2e.example";
+  const peerEmail = "wording-peer@e2e.example";
+  const set = "lp-national";
+  const config = read("texts/lp-national/config.yml");
+  const files = { "bylaws-2024-excerpt.md": read("texts/lp-national/bylaws-2024-excerpt.md"), "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md") };
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
+  for (const [email, name] of [[authorEmail, "Wording Author"], [peerEmail, "Wording Peer"]]) {
+    sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-11-22T00:00:00Z')`);
+    sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', '${set}', 'member')`);
+  }
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const snap = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, authorEmail) } })).json();
+  const doc = snap.sets.find((entry: { id: string }) => entry.id === set).documents.find((entry: { id: string }) => entry.id === "bylaws");
+  const line = "Allow 30 days or 30 days. Preserve quorum.";
+  const text = doc.base.text.split("\n").map((value: string, i: number) => i === 6 ? line : value).join("\n");
+  const draft = { set, title: "Exact notice wording", sections: [], changes: [{ doc: doc.id, baseSha: doc.base.sha, text }] };
+  const filed = await post(request, authorEmail, "/api/propose", draft);
+  expect(filed.status(), await filed.text()).toBe(201);
+  const { id, number } = await filed.json();
+  const href = `/#/${set}/p/${id}`;
+  const author = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  const peer = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 360, height: 800 } });
+  try {
+    await as(author, authorEmail);
+    await as(peer, peerEmail);
+    await author.goto(href);
+    await expect(author.getByRole("heading", { name: "Wording suggestions (0)" })).toBeVisible();
+    await expect.poll(() => author.evaluate(() => Object.keys(localStorage).some((key) => key.startsWith("librecanon:activity:") && JSON.parse(localStorage.getItem(key)!).suggestions !== undefined))).toBe(true);
+
+    await peer.goto(href);
+    await expect(peer.getByRole("heading", { name: "Wording suggestions (0)" })).toBeVisible();
+    const rendered = peer.locator("[data-suggestion-line]").filter({ hasText: line });
+    await rendered.scrollIntoViewIfNeeded();
+    await rendered.evaluate((element) => {
+      const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!;
+      const at = text.textContent!.lastIndexOf("30 days");
+      const range = document.createRange();
+      range.setStart(text, at);
+      range.setEnd(text, at + "30 days".length);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(range);
+      element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await peer.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
+    const composer = peer.getByRole("dialog", { name: "Suggest wording" });
+    await expect(composer.getByLabel("Replacement wording")).toHaveValue("30 days");
+    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+    await composer.getByLabel("Replacement wording").fill("45 days");
+    await composer.getByRole("button", { name: "Return to passage" }).click();
+    await expect(rendered.locator("..")).toBeFocused();
+    await peer.getByRole("button", { name: "Resume suggestion draft" }).click();
+    await expect(composer.getByLabel("Replacement wording")).toHaveValue("45 days");
+    await composer.getByRole("button", { name: "Save suggestion" }).click();
+    await expect(peer.getByText("Suggestion saved.", { exact: true })).toBeVisible();
+
+    expect((await post(request, peerEmail, "/api/comment", { set, number, body: "One peer comment." })).status()).toBe(201);
+    const child = await post(request, peerEmail, "/api/propose", { ...draft, title: "Peer amendment", parent: number, changes: [{ doc: doc.id, baseSha: sha(text), text: text.replace("quorum", "the quorum") }] });
+    expect(child.status(), await child.text()).toBe(201);
+    await author.goto(`/#/${set}`);
+    const row = author.locator(`#proposal-row-${id}`).locator("../..");
+    await expect(row.getByRole("link", { name: "1 new suggestion" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "1 new amendment" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "1 new comment" })).toBeVisible();
+    await expect(row.getByText("Wording changed", { exact: false })).toHaveCount(0);
+    await row.getByRole("link", { name: "1 new comment" }).click();
+    await expect(author.locator("article.comment").filter({ hasText: "One peer comment." })).toBeFocused();
+    await author.getByRole("button", { name: "Mark comments read" }).click();
+    await author.getByRole("link", { name: "← Proposals" }).click();
+    await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "1 new amendment" })).toBeVisible();
+
+    const revised = text.replace("Preserve quorum", "Preserve the quorum");
+    const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, { ...draft, expectedRev: 1, changes: [{ ...draft.changes[0], text: revised }] });
+    expect(edit.status(), await edit.text()).toBe(201);
+    await author.reload();
+    await row.getByRole("link", { name: "Wording changed · rev 2" }).click();
+    const comparison = author.getByRole("dialog", { name: /Wording changes/ });
+    await expect(comparison.locator("ins")).toContainText("the");
+    await comparison.getByRole("button", { name: "Close", exact: true }).click();
+
+    await author.getByRole("button", { name: "Review against current wording" }).click();
+    const review = author.getByRole("dialog", { name: "Review against current wording" });
+    await review.getByRole("searchbox", { name: "Find a passage" }).fill("30 days");
+    await review.getByRole("button", { name: /30 days/ }).last().click();
+    await review.getByRole("button", { name: "Use selected wording" }).click();
+    await review.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
+    await review.getByRole("button", { name: "Accept reviewed wording" }).click();
+    await expect(author.getByText(/Accepted by Wording Author in revision 3/)).toBeVisible();
+    const record = await (await request.get(`/api/admin/export`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+    const stored = record.proposalRevisions.find((entry: Record<string, unknown>) => entry["proposal_id"] === id && entry["set_id"] === set && entry["rev"] === 3);
+    expect(JSON.parse(stored.changes_json)[0].text).toBe(revised.replace("or 30 days", "or 45 days"));
+    const denied = await request.get(`/api/passage-ideas/activity?set=${set}&numbers=${number}`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, "unlisted@e2e.example") } });
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).not.toContain("suggestionId");
+
+    await peer.reload();
+    await peer.getByRole("button", { name: "Suggest wording", exact: true }).click();
+    await composer.getByRole("searchbox", { name: "Find a passage" }).fill("quorum");
+    await composer.getByRole("button", { name: /Preserve the quorum/ }).click();
+    await composer.getByRole("button", { name: "Use selected wording" }).click();
+    await composer.getByLabel("Replacement wording").clear();
+    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+    await expect(composer.locator("del")).toContainText("quorum");
+    await composer.getByRole("checkbox", { name: "Remove the selected wording" }).check();
+    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeEnabled();
+    await composer.getByLabel("Replacement wording").fill("attendance");
+    const nextText = revised.replace("or 30 days", "or 45 days").replace("Preserve the quorum", "Confirm the quorum");
+    await peer.route("**/api/wording-suggestions", async (route) => {
+      expect(await composer.getByLabel("Replacement wording").isDisabled()).toBe(true);
+      const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, {
+        ...draft, expectedRev: 3, changes: [{ ...draft.changes[0], text: nextText }],
+      });
+      expect(edit.status(), await edit.text()).toBe(201);
+      await route.continue();
+    }, { times: 1 });
+    await composer.getByRole("button", { name: "Save suggestion" }).click();
+    await composer.getByRole("searchbox", { name: "Find a passage" }).fill("quorum");
+    await composer.getByRole("button", { name: /Confirm the quorum/ }).click();
+    await composer.getByRole("button", { name: "Use selected wording" }).click();
+    await expect(composer.getByLabel("Replacement wording")).toHaveValue("attendance");
+    await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+    await composer.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
+    await composer.getByRole("button", { name: "Save suggestion" }).click();
+    await expect(peer.getByText("Suggestion saved.", { exact: true })).toBeVisible();
+
+    await author.goto(`/#/${set}`);
+    await expect(row.getByRole("link", { name: /suggestions?$/ })).toBeVisible();
+    sql(`DELETE FROM member_roles WHERE set_id = '${set}' AND fingerprint = '${fingerprint(authorEmail)}'`);
+    await author.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(row.getByRole("link", { name: /suggestions?$/ })).toHaveCount(0);
+    await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
+
+  } finally {
+    await author.close();
+    await peer.close();
   }
 });

@@ -1,6 +1,7 @@
 // Route helpers: hash <-> Route mapping.
 // Framework-neutral (step 1 of the Svelte migration): screens import this,
 // never React.
+import type { ActivitySection } from "./proposalActivity";
 import { IDEA_ID } from "./passageIdeas";
 import type { Selection } from "./select";
 
@@ -9,7 +10,7 @@ export type Route =
   | { kind: "set"; set: string; sel?: Selection }
   | { kind: "combine"; set: string; sel: Selection }
   | { kind: "idea"; set: string; ideaId: string }
-  | { kind: "proposal"; set: string; id: string }
+  | { kind: "proposal"; set: string; id: string; activity?: ActivitySection }
   | { kind: "text"; set: string; doc?: string; line?: number }
   | { kind: "admin"; set: string }
   /** The official-package hub: the live draft Report and Notice (SPEC §8 item 6). Editions (`reports/<slug>`) are #13's. */
@@ -67,7 +68,10 @@ export function parseHash(hash: string): Route {
   const arg = path[2];
   if (page === "combine") return { kind: "combine", set, sel: parseQuery(query) };
   if (page === "idea" && arg !== undefined && IDEA_ID.test(arg) && path.length === 3) return { kind: "idea", set, ideaId: arg };
-  if (page === "p" && arg !== undefined) return { kind: "proposal", set, id: arg };
+  if (page === "p" && arg !== undefined) {
+    const activity = new URLSearchParams(query).get("activity");
+    return { kind: "proposal", set, id: arg, ...((activity === "wording" || activity === "comments" || activity === "suggestions" || activity === "amendments") && { activity }) };
+  }
   if (page === "text") {
     const at = new URLSearchParams(query).get("line");
     return { kind: "text", set, ...(arg !== undefined && { doc: arg }), ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }) };
@@ -85,7 +89,7 @@ export function hashFor(route: Route): string {
     return parts.length > 0 ? `#/${route.set}?${parts.join("&")}` : `#/${route.set}`;
   }
   if (route.kind === "idea") return `#/${route.set}/idea/${route.ideaId}`;
-  if (route.kind === "proposal") return `#/${route.set}/p/${route.id}`;
+  if (route.kind === "proposal") return `#/${route.set}/p/${route.id}${route.activity ? `?activity=${route.activity}` : ""}`;
   if (route.kind === "text") return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${route.line === undefined ? "" : `?line=${route.line}`}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
   if (route.kind === "reports") {

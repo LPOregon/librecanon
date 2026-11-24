@@ -21,7 +21,7 @@
   } from "./core/redline";
   import { composedText, conflictText } from "./core/compute";
   import { tokens, type Segment } from "./core/merge/merge";
-  import { blocksOf, textBlocks, type TextBlock } from "./core/outline";
+  import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "./core/outline";
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
@@ -172,21 +172,21 @@
   {/each}
 {/snippet}
 
-{#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[], source: boolean, blankOwners: string[][] | undefined = undefined)}
+{#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[], source: boolean, blankOwners: string[][] | undefined = undefined, suggestionLine: number | undefined = undefined)}
   {@const anchor = source && idPrefix ? `${idPrefix}-h-${b.line}` : undefined}
-  {#if b.level === 2}<h2 id={anchor} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h2>
-  {:else}<h3 id={anchor} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h3>{/if}
+  {#if b.level === 2}<h2 id={anchor} data-line={source ? b.line : undefined} data-suggestion-line={suggestionLine} data-line-prefix={3} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h2>
+  {:else}<h3 id={anchor} data-line={source ? b.line : undefined} data-suggestion-line={suggestionLine} data-line-prefix={4} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h3>{/if}
 {/snippet}
 
 <!-- Consecutive sentence lines flow as one <p>, each sentence its own span; a base line carries its 0-based source line (SPEC §4, §9). -->
-{#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, focusLine: number | undefined = undefined, blankOwners: string[][][] | undefined = undefined)}
+{#snippet flow(lines: string[], from: number, to: number, owners: string[], source: boolean, focusLine: number | undefined = undefined, blankOwners: string[][][] | undefined = undefined, suggestionStart: number | undefined = undefined)}
   {#each blocksOf(lines, from, to) as b, i (i)}
     {#if b.kind === "heading"}
-      {@render heading(b, focusLine === b.line, owners, source, blankOwners?.[b.line])}
+      {@render heading(b, focusLine === b.line, owners, source, blankOwners?.[b.line], suggestionStart === undefined ? undefined : suggestionStart + b.line)}
     {:else}
       {@const whole = source ? paraOf.get(b.start) : undefined}
       <p data-para={whole ? `${whole[0]}-${whole[1]}` : undefined} data-editor-preview-focus={focusLine !== undefined && focusLine >= b.start && focusLine < b.start + b.lines.length ? "" : undefined}>
-        {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={source ? b.start + k : undefined}>{@render marks(lineParts(l, blankOwners?.[b.start + k]), owners)}</span>{/each}
+        {#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={source ? b.start + k : undefined} data-suggestion-line={suggestionStart === undefined ? undefined : suggestionStart + b.start + k}>{@render marks(lineParts(l, blankOwners?.[b.start + k]), owners)}</span>{/each}
       </p>
     {/if}
   {/each}
@@ -284,7 +284,11 @@
     {@render note(hunkIds(h), hunkBlanks(h), h.segments.flatMap((s) => s.kind === "edit" && s.composed ? [s.from] : []))}
     {#if proposed && h.segments.every((s) => s.kind === "edit")}
       {@const passage = proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
-      {#if passage.some((line) => line.trim())}{@render flow(passage, 0, passage.length, hunkIds(h), false)}
+      {@const paragraphStart = paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart}
+      {@const preceding = segments.slice(0, segments.indexOf(h.segments[0]!))}
+      {@const safeOffset = preceding.every((segment) => segment.kind !== "edit" || segment.base[1] <= paragraphStart)}
+      {@const offset = preceding.reduce((delta, segment) => segment.kind === "edit" ? delta + segment.lines.length - (segment.base[1] - segment.base[0]) : delta, 0)}
+      {#if passage.some((line) => line.trim())}{@render flow(passage, 0, passage.length, hunkIds(h), false, undefined, undefined, safeOffset ? paragraphStart + offset : undefined)}
       {:else}<p>Passage removed{base[h.baseStart]?.match(/^#{2,3} (.+)$/)?.[1] ? `: ${base[h.baseStart]!.replace(/^#{2,3} /, "")}` : ""}.</p>{/if}
     {:else}
       {#each h.segments as s, j (s.kind + ":" + j)}

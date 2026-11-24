@@ -1,6 +1,8 @@
 import { setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
 import { DRAFT_PREFIX } from "./edit/draft";
+import { ACTIVITY_PREFIX } from "./proposalActivity";
+import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
 import type { Seed, SelectionHit } from "./edit/selection";
 import { hashFor, parseHash } from "./route";
 import { ROLES } from "./members";
@@ -10,10 +12,13 @@ export const session = atom<Session | null>(null);
 /** Signed in at Access but not in the committee's tables (`403 not-on-list`): the app shows a standing banner, never a dead Sign in (SPEC §8). */
 export const notOnList = atom<boolean>(false);
 
+export const SIGNOUT_KEY = "librecanon:sign-out";
+let signedOutInBrowser = false;
 let requestId = 0;
 let pendingSession: Promise<void> | undefined;
 
 export function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (signedOutInBrowser) return Promise.resolve();
   const pending = readSession(fetchImpl);
   pendingSession = pending;
   return pending.finally(() => {
@@ -109,7 +114,7 @@ export const mayPropose = (who: Session | null, set: string): boolean => who?.ro
 /** The Access caller's email, or null when not signed in. A login page is never an identity. */
 export async function whoami(fetchImpl: typeof fetch = fetch): Promise<string | null> {
   try {
-    const response = await fetchImpl("/api/whoami", { cache: "no-store" });
+    const response = await fetchImpl("/api/whoami", { cache: "no-store", signal: AbortSignal.timeout(10000) });
     if (!response.ok) return null;
     const value: unknown = await response.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -132,6 +137,7 @@ export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (
     if (resume?.passage && onOrigin()) pendingResume.set(resume);
     return;
   }
+  signedOutInBrowser = false;
   if (await whoami(fetchImpl)) {
     await loadSession(fetchImpl);
     await settleSession();
@@ -145,25 +151,39 @@ export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (
   go("/api/login");
 }
 
-/**
- * Leave: remove the browser's unsent wording and the stored return route (a shared-device privacy measure, SPEC §20), then go top-level to
- * Access's logout, a navigation so the CSP is unchanged. Each step is on its own: blocked storage (Safari private mode throws) never stops the sign-out.
- */
-export function signOut(
-  local: Pick<Storage, "length" | "key" | "removeItem"> | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
-  tab: Pick<Storage, "removeItem"> | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage,
-  go: (url: string) => void = (url) => window.location.assign(url),
+type DraftStorage = Pick<Storage, "length" | "key" | "removeItem">;
+type TabStorage = Pick<Storage, "removeItem">;
+
+/** A sibling tab receives the sign-out event and clears its own tab-local drafts. */
+export function clearBrowserSession(
+  local: DraftStorage | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
+  tab: TabStorage | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage,
 ): void {
+  signedOutInBrowser = true;
+  requestId++;
   try {
-    if (local) for (const k of Array.from({ length: local.length }, (_, i) => local.key(i)).filter((k): k is string => k !== null && k.startsWith(DRAFT_PREFIX))) local.removeItem(k);
+    if (local) for (const k of Array.from({ length: local.length }, (_, i) => local.key(i))) {
+      if (k?.startsWith(DRAFT_PREFIX) || (k?.startsWith(ACTIVITY_PREFIX) && !k.startsWith(`${ACTIVITY_PREFIX}public:`))) local.removeItem(k);
+    }
   } catch { /* nothing more can be forgotten */ }
   try {
     tab?.removeItem(RETURN_KEY);
+    tab?.removeItem(SUGGESTION_DRAFTS);
   } catch { /* as above */ }
   pendingResume.set(null);
   session.set(null);
   setPrivateRecovery();
   writeRecovery.set(null);
   notOnList.set(false);
+}
+
+/** Same-tab cleanup happens before the top-level Access logout. */
+export function signOut(
+  local?: DraftStorage, tab?: TabStorage,
+  go: (url: string) => void = (url) => window.location.assign(url),
+): void {
+  clearBrowserSession(local, tab);
+  try { localStorage.setItem(SIGNOUT_KEY, crypto.randomUUID()); }
+  catch { /* Storage can be disabled. Logout still proceeds. */ }
   go("/cdn-cgi/access/logout");
 }

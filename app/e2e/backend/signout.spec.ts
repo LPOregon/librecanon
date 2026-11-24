@@ -47,6 +47,11 @@ test("a listed person who signs out loses their unsent wording, after one warnin
     localStorage.setItem("librecanon/draft/signout/bylaws/adopted/new/3-4/abc", "my words");
     localStorage.setItem("librecanon/theme", "dark");
   });
+  const sibling = await page.context().newPage();
+  await sibling.goto("/#/signout");
+  await expect(sibling.getByRole("button", { name: /signed in as e2e admin/i })).toBeVisible();
+  await sibling.evaluate(() => sessionStorage.setItem("librecanon:suggestion-drafts", '{"draft":{}}'));
+
   const asked: string[] = [];
   page.on("dialog", (d) => { asked.push(d.message()); void d.accept(); });
   await page.getByRole("button", { name: /signed in as e2e admin/i }).click();
@@ -56,6 +61,9 @@ test("a listed person who signs out loses their unsent wording, after one warnin
   expect(asked).toEqual(["Signing out discards your unsaved wording."]);
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")))).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("librecanon/theme"))).toBe("dark");
+  await expect(sibling.getByRole("button", { name: /signed in as e2e admin/i })).toHaveCount(0);
+  expect(await sibling.evaluate(() => sessionStorage.getItem("librecanon:suggestion-drafts"))).toBeNull();
+  await sibling.close();
 });
 
 test("a listed person on a screen with no ruleset (the picker, an unknown route) can still sign out", async ({ page }) => {

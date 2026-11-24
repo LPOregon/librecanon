@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { activityChanged, activityLabel, activityOwner, forgetPrivateActivity, readActivity, unseenItems } from "../core/proposalActivity";
+  import { mayComment, session } from "../core/session";
+  import { watchPassage } from "../core/passageUpdates";
+  import { loadSuggestionActivity, SuggestionActivityDenied } from "../core/passageClient";
+  import ProposalActivity from "./ProposalActivity.svelte";
   import UpdateAll from "./UpdateAll.svelte";
   import NewProposal from "./NewProposal.svelte";
   import ReportOrder from "./ReportOrder.svelte";
@@ -6,10 +12,10 @@
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
   import { hashFor } from "../core/route";
-  import { navigate, snapshot } from "../core/state";
+  import { navigate, readPassively, snapshot } from "../core/state";
   import { ruleFor } from "../core/minority";
   import { dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
-  import type { SnapProposal, SetSnapshot } from "../core/snapshot";
+  import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
@@ -148,6 +154,83 @@
     return order.map((key) => ({ key, rows: members.get(key)! }));
   });
 
+  let owner = $state<string>();
+  let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, string[]> }>();
+  let privateError = $state(false);
+  let reloadActivity = $state(0);
+  const visibleNumbers = $derived(groups.flatMap((group) => group.rows.map((row) => row.p.number)).join(","));
+  $effect(() => {
+    const who = $session;
+    owner = undefined;
+    let alive = true;
+    void activityOwner(who).then((value) => { if (alive && session.get() === who) owner = value; });
+    return () => { alive = false; };
+  });
+  const liveRecord = $derived(isWorkerSnapshot($snapshot));
+  $effect(() => {
+    if (!liveRecord) return;
+    let mounted = true;
+    const read = (alive = () => mounted) => readPassively(undefined, () => mounted && alive());
+    void read().catch(() => {});
+    const stop = watchPassage(read);
+    return () => { mounted = false; stop(); };
+  });
+  $effect(() => {
+    const who = $session;
+    const setId = set.id;
+    const numbers = visibleNumbers ? visibleNumbers.split(",").map(Number) : [];
+    void reloadActivity;
+    privateActivity = undefined;
+    privateError = false;
+    if (!mayComment(who, setId) || !numbers.length) return;
+    const controller = new AbortController();
+    let issued = 0;
+    const read = async () => {
+      const sequence = ++issued;
+      const current = () => sequence === issued && !controller.signal.aborted && session.get() === who;
+      try {
+        const result = await loadSuggestionActivity(setId, numbers, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
+        if (result && current()) {
+          privateActivity = { who, byNumber: result };
+          privateError = false;
+        }
+      } catch (error) {
+        if (current()) {
+          if (who && error instanceof SuggestionActivityDenied) void forgetPrivateActivity(who, setId);
+          privateActivity = undefined;
+          privateError = true;
+        }
+      }
+    };
+    void read();
+    const stop = watchPassage(read);
+    return () => { controller.abort(); stop(); };
+  });
+  $effect(() => {
+    const setId = set.id;
+    try {
+      const last = sessionStorage.getItem("librecanon:return-to-proposal");
+      if (!last?.startsWith(`${setId}/`)) return;
+      sessionStorage.removeItem("librecanon:return-to-proposal");
+      void tick().then(() => document.getElementById(`proposal-row-${last.split("/")[1]}`)?.focus());
+    } catch { /* Browsers can disable session storage. */ }
+  });
+
+  function activityFor(proposal: SnapProposal) {
+    void $activityChanged;
+    const seen = readActivity(owner, set.id, proposal.number);
+    const suggestionIds = privateActivity && privateActivity.who === $session ? privateActivity.byNumber.get(proposal.number) : undefined;
+    const commentIds = proposal.comments.flatMap((comment) => comment.id === undefined ? [] : [comment.id]);
+    const children = set.proposals.filter((p) => p.parentId === proposal.id).map((p) => p.number);
+    const wording = proposal.wordingRevision ?? proposal.revision;
+    return {
+      wording: seen.wording !== undefined && seen.wording < wording ? wording : undefined,
+      comments: activityLabel("comment", proposal.comments.length, commentIds.length === proposal.comments.length ? unseenItems(commentIds, seen.comments).length : 0),
+      suggestions: suggestionIds && activityLabel("suggestion", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
+      amendments: activityLabel("amendment", children.length, unseenItems(children, seen.amendments).length),
+    };
+  }
+
   const checked = $derived(new Set(ids));
   const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel }));
 </script>
@@ -161,27 +244,25 @@
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
   {@const location = touchedText || (p.behind ? "" : "No changes")}
   {@const blanks = Object.keys(p.blanks)}
-  {@const nComments = p.comments.length}
-  {@const commentWord = `${nComments} ${nComments === 1 ? "comment" : "comments"}`}
   {@const blankWord = `${blanks.length} ${blanks.length === 1 ? "blank" : "blanks"}`}
   {@const behindWord = !p.behind ? "" : p.behind.result === "empty" ? "already in the adopted text" : p.behind.result === "conflict" ? "behind: conflict" : "behind"}
   {@const nConflicts = conflicts.get(p.id)?.length ?? 0}
   {@const conflictWord = nConflicts > 0 ? plural(nConflicts, "conflict") : ""}
   {@const selWord = conflictsWith(conflicts, p.id, ids) ? "conflicts with your selection" : ""}
-  {@const words = [nComments > 0 ? commentWord : "", blanks.length > 0 ? blankWord : "", behindWord, conflictWord, selWord].filter(Boolean).join(", ")}
+  {@const words = [blanks.length > 0 ? blankWord : "", behindWord, conflictWord, selWord].filter(Boolean).join(", ")}
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn}>
     <label class="check-cell">
       <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={withdrawn} onchange={() => toggle(p.id)} />
       <span class="visually-hidden">Select #{p.id}</span>
     </label>
     <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
-    <a class="title" href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
+    <div class="proposal-row-content">
+      <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
+      <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
+    </div>
     <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} /></span>
     {#if words}
       <span class="marks">
-        {#if nComments > 0}
-          <span><Icon name="comment" />{nComments}<span class="visually-hidden"> {nComments === 1 ? "comment" : "comments"}</span></span>
-        {/if}
         {#if blanks.length > 0}
           <span title={blanks.map((b) => `[[${b}]]`).join(", ")}>{blankWord}</span>
         {/if}
@@ -253,6 +334,7 @@
     </div>
   {/if}
 
+  {#if privateError}<p role="status">Couldn’t load suggestion activity. <button type="button" class="btn is-plain" onclick={() => { reloadActivity++; }}>Retry</button></p>{/if}
   {#each groups as g (g.key)}
     <section>
       <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>

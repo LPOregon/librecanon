@@ -1,3 +1,4 @@
+import { applySuggestion } from "../src/core/edit/suggestionTarget";
 // GET /api/admin/export and POST /api/admin/restore (SPEC.md §7, Portable backups; §10, §20). Admin only (a route flag in write.ts).
 // The archive is the tables as they are, with the columns they have, so a restore is a replacement and never a migration.
 // Restore checks the whole archive in memory first (shape, hashes, keys between tables, the status and lock each proposal's events
@@ -7,7 +8,7 @@ import { branding, minorityRule, organization } from "../src/core/instanceSettin
 import { isSafeName } from "../src/core/members";
 import { validateSetConfig } from "../src/core/setConfig";
 import { IDEA_ID } from "../src/core/passageIdeas";
-import { excerptOf, parseRange } from "./passageIdeas";
+import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { BACKUP_FORMAT_V } from "../src/core/snapshot";
 import { adminGuard, lost, problems } from "./admin";
 import type { D1Statement } from "./d1";
@@ -46,7 +47,7 @@ export const TABLES: Record<string, Table> = {
     cols: { set_id: "t", proposal_id: "t", rev: "i", editor_fingerprint: "t?", editor_name: "t", reason: "t", title: "t", sections_json: "t", blanks_json: "t", alternatives_json: "t", condition_text: "t?", origin_text: "t?", report_number: "t?", changes_json: "t", created_at: "t" },
   },
   passageIdeas: { sql: "passage_ideas", pk: ["idea_id"], cols: { idea_id: "t", set_id: "t", proposal_id: "t", doc_id: "t", base_sha: "t", start_line: "i", end_line: "i", question: "t", resolved_by: "t?", resolved_at: "t?" } },
-  passageSuggestions: { sql: "passage_suggestions", pk: ["suggestion_id"], order: ["rowid"], cols: { suggestion_id: "t", set_id: "t", proposal_id: "t", source_rev: "i", doc_id: "t", source_sha: "t", start_line: "i", end_line: "i", excerpt: "t", replacement: "t", author_fingerprint: "t", author_name: "t", created_at: "t", reviewed_by: "t?", reviewed_at: "t?", applied_rev: "i?", offered_id: "t?" } },
+  passageSuggestions: { sql: "passage_suggestions", pk: ["suggestion_id"], order: ["rowid"], cols: { suggestion_id: "t", set_id: "t", proposal_id: "t", source_rev: "i", doc_id: "t", source_sha: "t", start_line: "i", end_line: "i", start_column: "i?", end_column: "i?", excerpt: "t", replacement: "t", author_fingerprint: "t", author_name: "t", created_at: "t", reviewed_by: "t?", reviewed_at: "t?", applied_rev: "i?", offered_id: "t?" } },
   minorityReports: { sql: "minority_reports", pk: ["set_id", "proposal_id"], cols: { set_id: "t", proposal_id: "t", for_id: "t", declarer_fingerprint: "t?", declarer_name: "t?", created_at: "t" } },
   minoritySigners: { sql: "minority_signers", pk: ["set_id", "proposal_id", "fingerprint"], cols: { set_id: "t", proposal_id: "t", fingerprint: "t", name: "t", note: "t?", created_at: "t" } },
   comments: { sql: "comments", pk: ["id"], cols: { id: "i", set_id: "t", proposal_id: "t", author_fingerprint: "t?", author_name: "t", quote: "t?", body: "t", committee_only: "i", reply_id: "t?", created_at: "t" } },
@@ -135,7 +136,9 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
       bad(`${k} must be a list`);
       continue;
     }
-    rows[k] = given.filter((r, i) => shapeOk(`${k}[${i}]`, r, t.cols, bad));
+    const compatible = k === "passageSuggestions" ? given.map((row) => isObj(row) && !("start_column" in row) && !("end_column" in row)
+      ? { ...row, start_column: null, end_column: null } : row) : given;
+    rows[k] = compatible.filter((r, i) => shapeOk(`${k}[${i}]`, r, t.cols, bad));
   }
   if (list.length) return { list }; // later checks read these rows as what they claim to be
 
@@ -315,7 +318,10 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     const source = revs.find((r) => r["rev"] === s["source_rev"]);
     const applied = s["applied_rev"] === null || revs.some((r) => r["rev"] === s["applied_rev"]
       && ((r["reason"] === "edit" && r["editor_fingerprint"] === proposal?.["proposer_fingerprint"]) || r["reason"] === "agree"));
-    const range = parseRange({ docId: s["doc_id"], sha: s["source_sha"], start: s["start_line"], end: s["end_line"] });
+    const range = parseSuggestionRange({
+      docId: s["doc_id"], sha: s["source_sha"], start: s["start_line"], end: s["end_line"],
+      ...((s["start_column"] !== null || s["end_column"] !== null) && { startColumn: s["start_column"], endColumn: s["end_column"] }),
+    });
     const offer = s["offered_id"] === null ? null : byKey.get(`${set}/${str(s, "offered_id")}`);
     if (!proposal || !source || !applied || !range || !IDEA_ID.test(str(s, "suggestion_id"))
         || !HEX64.test(str(s, "author_fingerprint")) || str(s, "replacement").length > 20_000 || str(s, "replacement").includes("\u0000")
@@ -337,7 +343,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
       }
       ancestor = up["parent_id"];
     }
-    if (!original || excerptOf(original, range) !== s["excerpt"]) bad(`passageSuggestions[${i}]: source excerpt does not match the archived text`);
+    if (!original || applySuggestion(original, range, "")?.excerpt !== s["excerpt"]) bad(`passageSuggestions[${i}]: source excerpt does not match the archived text`);
   }
 
   // A declaration belongs to a proposal and answers another top-level proposal of the same set that is not itself a minority report (SPEC §5);

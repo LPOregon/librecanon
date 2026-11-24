@@ -161,6 +161,8 @@ CREATE TABLE passage_suggestions (
   source_sha TEXT NOT NULL,
   start_line INTEGER NOT NULL CHECK (start_line >= 0),
   end_line INTEGER NOT NULL CHECK (end_line > start_line),
+  start_column INTEGER CHECK (start_column >= 0),
+  end_column INTEGER CHECK (end_column >= 0),
   excerpt TEXT NOT NULL,
   replacement TEXT NOT NULL,
   author_fingerprint TEXT NOT NULL,
@@ -176,7 +178,8 @@ CREATE TABLE passage_suggestions (
   FOREIGN KEY (set_id, offered_id) REFERENCES proposals (set_id, id),
   CHECK ((reviewed_by IS NULL) = (reviewed_at IS NULL)),
   CHECK (applied_rev IS NULL OR (reviewed_by IS NOT NULL AND applied_rev > source_rev)),
-  CHECK (offered_id IS NULL OR reviewed_at IS NULL)
+  CHECK (offered_id IS NULL OR reviewed_at IS NULL),
+  CHECK ((start_column IS NULL) = (end_column IS NULL))
 ) STRICT;
 
 CREATE INDEX passage_suggestions_by_proposal ON passage_suggestions (set_id, proposal_id);

@@ -2,6 +2,10 @@ import type { Lock } from "./deriveState";
 
 export const IDEA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export type PassageRange = { docId: string; sha: string; start: number; end: number };
+export type SuggestionRange = PassageRange & (
+  | { startColumn: number; endColumn: number }
+  | { startColumn?: never; endColumn?: never }
+);
 export type IdeaSelector = { ideaId: string } | { number: number };
 export type PassageDraft = {
   title: string;
@@ -33,7 +37,7 @@ export type IdeaReply = { replyId: string; author: string; body: string; at: str
 export type WordingSuggestion = {
   suggestionId: string;
   sourceRev: number;
-  range: PassageRange;
+  range: SuggestionRange;
   excerpt: string;
   replacement: string;
   author: string;

@@ -4,6 +4,8 @@
     combine: "M5 3v5a5 5 0 0 0 5 5v4M15 3v5a5 5 0 0 1-5 5",
     text: "M5 3h10v14H5zM8 7h4M8 10h4",
     reports: "M5 3h10v14H5zM8 8l2 2 3-4M8 14h4",
+    pencil: "M4 16l1-4L13 4l3 3-8 8zM11.5 5.5l3 3",
+    branch: "M5 4v12M5 8h5a4 4 0 0 0 4-4m-9 8h5a4 4 0 0 1 4 4",
     comment: "M4 4h12v9H9l-4 3v-3H4z",
     conflict: "M10 3l8 14H2zM10 8v4M10 14.5v.5",
     more: "M5 10h.01M10 10h.01M15 10h.01",

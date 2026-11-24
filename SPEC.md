@@ -75,7 +75,7 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
   amendment, consideration and voting actions available when used. Informal suggestions, previews
   and consensus need no invented motion, tally or maker request. No instance-wide mode switch.
 
-**Handoffs within a passage (#48, #45, #49).** Return to a saved committee idea from another
+**Handoffs within a passage (#48, #45, #49, #59).** Return to a saved committee idea from another
 signed-in device. An anchored discussion can be resolved and found again with its attribution.
 Once a question is pending, a member can offer the saved suggestion as an amendment or the chair
 can open its exact wording in the pending preview and record what the committee agreed. Carry over
@@ -1046,7 +1046,9 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds fifteen
     `(doc_id, base_sha, start_line, end_line)`, question and attested resolution. Earlier adopted
     hashes remain in `base_texts`, so the original passage stays readable after import.
 15. **`passage_suggestions`** holds the submission UUID, target key and revision, exact source
-    range and hash, source excerpt, replacement and attested author. A review binds the acting name,
+    range and hash, source excerpt, replacement and attested author. A phrase range has two
+    UTF-16 column offsets within its first and last source lines. Whole-line ranges omit both
+    offsets. A review binds the acting name,
     date and applied revision, if any. A pending amendment offer links to the new amendment.
 
 Comments, status events and suggestions are indexed by `(set_id, proposal_id)`.
@@ -1511,12 +1513,37 @@ checks both, then assigns the working letter and formal number atomically. The p
 attributed replies and suggestions remain available to the committee. Only filed revisions can
 reach the ordinary snapshot and the formal proposal workflow.
 
-**Suggestions.** Comment-capable members can save exact replacement wording against a source
-revision and line range. The author can accept or dismiss while drafting. Acceptance appends a
-revision and records the suggestion disposition together. Concurrent suggestions retain their
-individual source wording. For a stale suggestion, select the current passage and review the
-replacement against it before applying. Pending suggestions can open an amendment preview and
-retain their provenance when offered. The chair can open a suggestion in the wording preview (**Open in preview**) and record the agreed wording (§5, Record agreed wording); the suggestion then reads “Used in the wording … recorded as revision N” (`disposition: 'recorded'`).
+**Suggestions (#59).** Comment-capable members start from a highlight in proposed wording or
+from a searchable passage finder grouped by article and section. The finder supports keyboard
+selection of a phrase and an explicit whole-passage choice. Search matches show their surrounding
+words. When the rendered highlight cannot be mapped to its exact source, ask the member to select
+the exact target or explicitly choose the whole passage. The composer shows document, passage,
+revision and a live redline before Save. Removing wording requires an explicit action. Returning
+to the passage restores focus and leaves an unsent draft available to resume. Saved suggestions
+can open the target in context.
+
+A suggestion binds a source revision and document hash to its exact target. Phrase replacements
+preserve all characters outside the target. The author can accept or dismiss while drafting.
+Acceptance appends a revision and records the suggestion disposition together. Concurrent
+suggestions retain their individual source wording. When the source changes during composition
+or review, retain unsent replacement wording, identify the earlier target and require a fresh
+comparison and explicit review against the current target. Pending suggestions can open an
+amendment preview and retain their provenance when offered. The chair can open a suggestion
+in the wording preview and record the agreed wording (§5, Record agreed wording). Opening
+the preview does not record agreement. A used suggestion reads “Used in the wording …
+recorded as revision N” (`disposition: 'recorded'`).
+
+**Proposal activity (#59).** The list row and proposal heading distinguish wording changes
+from comments, private suggestions and filed amendments using distinct icons and visible links.
+An activity link focuses its corresponding section or first unseen item. A substantive wording
+change links to a redline between the previous viewed revision and the new revision. If the
+earlier revision cannot be compared, offer the current wording. A newly filed amendment or a
+procedural status change does not mark the parent wording changed. Each activity type has its own
+viewing baseline. Show totals before a baseline exists. New counts refer to activity since the
+reader last viewed that category on this device. Marking one category read does not clear the
+others. A batched, access-checked read provides suggestion markers only to current members of
+the specified set. Private suggestion identity and text stay out of public snapshots, editions
+and links.
 
 The committee-only read uses `GET /api/passage-ideas` with a set and a document, idea ID or formal
 number. The Worker requires a current role in the specified set in every visibility mode, serves
@@ -1991,8 +2018,9 @@ purged with `texts/lpo` at 1.0 (#16).
 - Freshness (§7): a confirmed save returns the updated state at once — there is no rebuild delay
   and no separate read-back step. A stale `expectedRev` refuses with `409` and the complete draft
   is preserved; a failed or unconfirmed save is reported as such, with no instruction to resubmit
-  a known-saved proposal. Nothing about a saved change is written
-  to browser storage; a full reload shows the live snapshot with its revision. Responses carry the
+  a known-saved proposal. The live snapshot is the source after reload. Device-local activity
+  history stores viewed revisions and item identifiers, without saving proposal wording or comment
+  bodies. Responses carry the
   snapshot revision, and updates against different document SHAs never combine incompatible edit coordinates.
 
 - `uv run tools/check_seed.py <seed> <set folder> --fixtures <dir>` regenerates fixtures; run it once
@@ -2954,7 +2982,7 @@ from the current `schema.sql`.
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
-| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts (#21). Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
+| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that set's saved suggestion drafts and private activity markers. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
@@ -3058,7 +3086,9 @@ the documented bounds; it cannot retract downloaded records or previously public
 - A wording suggestion's id and author stay committee-only when the chair records it as agreed: the `agree` event, snapshot, editions and interim report name the recorder, never the suggestion or its author.
 - On private instances, operators must cover the static site with Access. The Worker
   independently gates snapshot, version and edition reads on a verified identity and current
-  D1 membership. Static assets bypass that check and must contain no committee records.
+  D1 membership. The filed-wording comparison read uses the same visibility gate and serves only
+  formal revisions. The suggestion activity read additionally requires a current role in the set
+  and answers `private, no-store`. Static assets must contain no committee records.
   The Worker refuses `/data/*` fixture requests. Review every serving hostname (§15).
 - Unpublished committee fixtures also live in the private development repository. Worker
   access checks cannot protect Git history, build artifacts or copies already downloaded.

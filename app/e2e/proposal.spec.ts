@@ -207,11 +207,11 @@ test("withdraw asks first", async ({ page }) => {
   await expect(dlg).toContainText("It stays in the record, marked withdrawn");
   await dlg.getByRole("button", { name: "Keep it" }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole("status")).not.toContainText("Withdrawn.");
+  await expect(page.getByRole("status").filter({ hasText: "Withdrawn." })).toHaveCount(0);
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   await dlg.getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole("status")).toContainText("Withdrawn.");
+  await expect(page.getByRole("status").filter({ hasText: "Withdrawn." })).toContainText("Withdrawn.");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/proposal/9/withdraw");
   // The revision the person was looking at, so a change that landed meanwhile is a 409, not a silent withdrawal.
@@ -233,7 +233,7 @@ test("record the committee's decision from the sheet", async ({ page }) => {
   await dlg.getByLabel(/^No\b/).fill("2");
   await dlg.getByRole("button", { name: "Record decision" }).click();
   await expect(dlg).toBeHidden();
-  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+  await expect(page.getByRole("status").filter({ hasText: "Decision recorded." })).toContainText("Decision recorded.");
   expect(sent[0]!.path).toBe("/api/status");
   expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), note: "After discussion.", tally: { yes: 7, no: 2, abstain: 0 } });
 });
@@ -310,7 +310,7 @@ test("the status sheet starts from the current status each time it opens", async
   await empty();
   await fill();
   await dlg.getByRole("button", { name: "Record decision" }).click();
-  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+  await expect(page.getByRole("status").filter({ hasText: "Decision recorded." })).toContainText("Decision recorded.");
   await open();
   await empty();
 });
@@ -350,7 +350,7 @@ test("the busy guard refuses a second write while one is in flight", async ({ pa
   });
   await expect(page.getByRole("alert")).toContainText("Wait for the last change to finish");
   release();
-  await expect(page.getByRole("status")).toContainText("Marked under consideration.");
+  await expect(page.getByRole("status").filter({ hasText: "Marked under consideration." })).toContainText("Marked under consideration.");
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(sent).toHaveLength(1);
 });

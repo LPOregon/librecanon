@@ -18,8 +18,8 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number",
-  "SELECT set_id, proposal_id, author_name, quote, body, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
+  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json)))) AS wording_rev, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number",
+  "SELECT id, set_id, proposal_id, author_name, quote, body, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
@@ -231,6 +231,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         ...opt(p["origin_text"], (origin) => ({ origin })),
         ...(reportBy.has(key) && { minorityReport: minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) }),
         revision: Number(p["current_rev"]),
+        wordingRevision: Number(p["wording_rev"] ?? p["current_rev"]),
         ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
         ...opt(p["parent_id"], (parentId) => ({ parentId })),
         depth: depthOf(setId, p),
@@ -241,7 +242,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         body: json(p["sections_json"]) as SnapProposal["body"],
         edits,
         ...(behind && { behind: { onto: p["parent_id"] == null ? "adopted" : s(p["parent_id"]), result: behind } }),
-        comments: (commentsBy.get(key) ?? []).map((c): SnapComment => ({ by: s(c["author_name"]), createdAt: s(c["created_at"]), ...(c["quote"] != null && { quote: s(c["quote"]) }), body: s(c["body"]) })),
+        comments: (commentsBy.get(key) ?? []).map((c): SnapComment => ({ id: Number(c["id"]), by: s(c["author_name"]), createdAt: s(c["created_at"]), ...(c["quote"] != null && { quote: s(c["quote"]) }), body: s(c["body"]) })),
         updatedAt: s(p["updated_at"]),
       };
     }));

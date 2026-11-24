@@ -1,15 +1,15 @@
 <script module lang="ts">
   import type { Seed } from "../core/edit/selection";
-  import type { PassageRange, PassageRecord } from "../core/passageIdeas";
+  import type { PassageRecord } from "../core/passageIdeas";
   import type { Sources } from "../core/edit/workbench";
   /** What the editor opens on: the passages (source-line ranges of a document's text) it starts with, and the changes already chosen to borrow from (Combined's selection). */
   export type EditOpen = {
     passages: Seed[];
     sources?: Sources;
     idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
-    suggestionOffer?: { suggestionId: string; expectedRev: number; range: PassageRange; replacement: string; suggestedBy: string };
+    suggestionOffer?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
     /** Preview wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
-    agree?: { suggestion?: { suggestionId: string; expectedRev: number; range: PassageRange; replacement: string; suggestedBy: string } };
+    agree?: { suggestion?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string } };
   };
 </script>
 
@@ -41,6 +41,9 @@
   import { editorPreviewContext, type PreviewScope } from "../core/edit/context";
   import { isDecided } from "../core/decision";
   import { mergeRanges } from "../core/edit/selection";
+  import { markOwnActivity } from "../core/proposalActivity";
+  import { applySuggestion } from "../core/edit/suggestionTarget";
+  import type { SuggestionRange } from "../core/passageIdeas";
   import { spliceRange, wordingOf } from "../core/edit/split";
 
   type Section = { heading: string; text: string };
@@ -143,16 +146,30 @@
       return null;
     }
   };
+  function exactSuggestion(docId: string): string | undefined {
+    const offer = open.suggestionOffer ?? open.agree?.suggestion;
+    if (offer?.range.docId !== docId || offer.range.startColumn === undefined) return undefined;
+    return applySuggestion(working(docId), offer.range, offer.replacement)?.nextText;
+  }
   let nextKey = 0;
   const makePassage = (seed: Seed): Passage => {
     const initial = seed.section ? "" : wordingOf(splitlines(working(seed.docId)), seed.start, seed.end);
     const draft = draftKeyOf(seed);
     // Opened from a suggestion, the editor starts on the suggestion: an earlier unsent draft on the same lines does not replace it.
-    const saved = open.agree?.suggestion ? null : readDraft(draft, splitlines(working(seed.docId)).length);
+    const saved = open.agree?.suggestion || open.suggestionOffer ? null : readDraft(draft, splitlines(working(seed.docId)).length);
     const section = !!seed.section;
     // A restored draft counts as typing, begun from the text the passage is written on.
     const offer = open.suggestionOffer ?? open.agree?.suggestion;
-    const suggested = !section && offer?.range.docId === seed.docId && offer.range.start === seed.start && offer.range.end === seed.end ? offer.replacement : null;
+    let suggested: string | null = null;
+    if (!section && offer?.range.docId === seed.docId && offer.range.start === seed.start && offer.range.end === seed.end) {
+      const exact = exactSuggestion(seed.docId);
+      if (exact === undefined) suggested = offer.replacement;
+      else {
+        const original = splitlines(working(seed.docId));
+        const updated = splitlines(exact);
+        suggested = wordingOf(updated, seed.start, updated.length - (original.length - seed.end));
+      }
+    }
     // A preview starts typed from the item's own wording: the selected changes feed only the comparison, never the wording that is recorded.
     const typedStart = open.agree !== undefined && !section;
     return { key: nextKey++, seed, kind: section ? "section" : "wording", initial, draft, heading: saved?.heading ?? "", text: section ? (saved?.text ?? "") : (saved?.text ?? suggested ?? (typedStart ? initial : null)), from: initial, span: section || (!saved && suggested === null && !typedStart) ? null : (saved?.span ?? [seed.start, seed.end]), filed: section ? [] : (saved?.filed ?? []) };
@@ -165,7 +182,7 @@
     }
   };
   // Opened from a suggestion, an earlier draft on the same lines was never shown or read, so it is not this editor's to delete.
-  const forgetOwn = (p: Passage) => { if (!open.agree?.suggestion) forget(p); };
+  const forgetOwn = (p: Passage) => { if (!open.agree?.suggestion && !open.suggestionOffer) forget(p); };
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
   let accepted = false;
@@ -180,6 +197,7 @@
   };
 
   let passages = $state<Passage[]>(untrack(() => open.passages.map(makePassage)));
+  const suggestionSeedText = untrack(() => new Map(passages.map((p) => [p.seed.docId, p.text])));
   const change = (key: number, patch: Partial<Pick<Passage, "text" | "heading">>) => {
     if (patch.text !== undefined) noteSeen(key);
     passages = passages.map((p) => {
@@ -505,10 +523,18 @@
       const base = splitlines(working(id));
       // Bottom-up, so an earlier passage's line numbers stay true while a later one is spliced.
       let built = base;
-      const here = ordered.filter((x) => x.seed.docId === id && dirty(x)).sort((a, b) => fspan(a)[0] - fspan(b)[0] || fspan(a)[1] - fspan(b)[1]);
-      for (const p of here.reverse()) built = spliceRange(built, fspan(p)[0], fspan(p)[1], wordingFor(p));
-      const changed = built.length !== base.length || built.some((l, i) => l !== base[i]);
-      return { id, base, built, changed, preview: changed ? mergeEdits(base, [["draft", editsOf(base, built)]]) : null };
+      const entries = ordered.filter((entry) => entry.seed.docId === id);
+      const entry = entries[0];
+      const seeded = entries.length === 1 && entry && entry.text === suggestionSeedText.get(id) && wordingFor(entry) === entry.text
+        ? exactSuggestion(id) : undefined;
+      if (seeded !== undefined) {
+        built = splitlines(seeded);
+      } else {
+        const edits = entries.filter(dirty).sort((a, b) => fspan(b)[0] - fspan(a)[0] || fspan(b)[1] - fspan(a)[1]);
+        for (const edit of edits) built = spliceRange(built, fspan(edit)[0], fspan(edit)[1], wordingFor(edit));
+      }
+      const changed = seeded !== undefined ? seeded !== working(id) : built.length !== base.length || built.some((line, i) => line !== base[i]);
+      return { id, base, built, changed, seeded, preview: changed ? mergeEdits(base, [["draft", editsOf(base, built)]]) : null };
     }),
   );
   const contexts = $derived(docs.map((d) => ({ id: d.id, list: ordered.filter((p) => p.seed.docId === d.id).map((p) => editorPreviewContext(d.base, [p.seed.start, p.seed.end])) })));
@@ -683,7 +709,7 @@
     const request = async (): Promise<Outcome> => {
       // The button is off while the text is stale, but a read can land between the click and here: never write over a revision never seen.
       if (stale) throw new Error("The text changed after you selected this passage. Cancel and select it again.");
-      const edited = docs.filter((d) => d.changed).map((d) => ({ doc: d.id, text: buildFileText(working(d.id), d.built) }));
+      const edited = docs.filter((d) => d.changed).map((d) => ({ doc: d.id, text: d.seeded ?? buildFileText(working(d.id), d.built) }));
       const written = sections.filter((s) => s.text.trim()).map((s) => ({ heading: s.heading, text: s.text.trim() }));
       // Only a blank whose `[[name]]` is still in a text is kept: one the person typed away is not sent.
       const texts = set.documents.map((d) => docs.find((x) => x.id === d.id)?.built.join("\n") ?? working(d.id));
@@ -780,6 +806,8 @@
         }
         const saved = typeof data["id"] === "string" ? data["id"] : undefined;
         filedId = saved;
+        if (proposal && !open.idea && typeof data["revision"] === "number") void markOwnActivity(set.id, proposal.number, "wording", data["revision"]);
+        if (parent && typeof data["number"] === "number") void markOwnActivity(set.id, parent.number, "amendments", data["number"]);
         goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
       }, open.idea ? async () => {
         const fresh = await open.idea?.read();

@@ -205,7 +205,7 @@ it("rolls back filing when the author loses their role or the batch fails after 
 
 it("offers a suggestion as an amendment without editing the pending proposal", async () => {
   expect((await capture()).status).toBe(201);
-  const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
+  const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days or 45 days.");
   expect((await edit(1, saved)).status).toBe(201);
   expect((await file(2)).status).toBe(201);
   await t.db.batch([
@@ -214,9 +214,9 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
     t.db.prepare("UPDATE proposals SET current_rev = 4, lock_state = 'considering' WHERE set_id = 'lpo' AND id = 'A'"),
   ]);
   expect(await detail()).toMatchObject({ revision: 3, currentRevision: 4, lock: "considering" });
-  const range = { ...anchor(), sha: await setSha(saved) };
+  const range = { ...anchor(), sha: await setSha(saved), startColumn: 17, endColumn: 24 };
   const suggested = await call("/api/wording-suggestions", {
-    set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "Allow 50 days.",
+    set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "50 days",
   }, lee);
   expect(suggested.status).toBe(201);
   const args = {
@@ -224,6 +224,15 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
     changes: [{ doc: "bylaws", baseSha: range.sha, text: saved.replace("45 days.", "50 days.") }],
     suggestionOffer: { suggestionId: FIRST, expectedRev: 3, range },
   };
+  const changedRange = await call("/api/wording-suggestions", {
+    set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3,
+    range: { ...range, startColumn: 6, endColumn: 13 }, replacement: "50 days",
+  }, lee);
+  expect(changedRange.status).toBe(409);
+  const beforeFiling = await call("/api/propose", {
+    ...args, changes: [{ ...args.changes[0], text: saved.replace("Allow 45 days", "Allow 50 days") }],
+  }, lee);
+  expect(beforeFiling.status).toBe(409);
   const offered = await call("/api/propose", args, lee);
   expect(offered.status, await offered.clone().text()).toBe(201);
   expect(await json(offered)).toMatchObject({ id: "A.a1", number: 2, revision: 1 });

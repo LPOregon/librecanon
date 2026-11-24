@@ -1,7 +1,7 @@
 import { deriveState, type Lock, type StatusConfig } from "../src/core/deriveState";
 import { nextLetter } from "../src/core/ids";
 import { splitlines } from "../src/core/merge/merge";
-import { IDEA_ID, type IdeaDetail, type IdeaReply, type IdeaSummary, type PassageRange, type PassageRecord, type WordingSuggestion } from "../src/core/passageIdeas";
+import { IDEA_ID, type IdeaDetail, type IdeaReply, type IdeaSummary, type PassageRange, type SuggestionRange, type PassageRecord, type WordingSuggestion } from "../src/core/passageIdeas";
 import type { D1, D1Statement } from "./d1";
 import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Draft } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
@@ -19,6 +19,26 @@ export function parseRange(value: unknown): PassageRange | undefined {
       || typeof start !== "number" || !Number.isSafeInteger(start) || start < 0
       || typeof end !== "number" || !Number.isSafeInteger(end) || end <= start) return undefined;
   return { docId, sha, start, end };
+}
+
+export function parseSuggestionRange(value: unknown): SuggestionRange | undefined {
+  if (!isObj(value)) return undefined;
+  if (Object.keys(value).length === 4) return parseRange(value);
+  const { startColumn, endColumn, ...lines } = value;
+  const range = parseRange(lines);
+  if (!range || typeof startColumn !== "number" || typeof endColumn !== "number"
+      || !Number.isSafeInteger(startColumn) || !Number.isSafeInteger(endColumn)
+      || startColumn < 0 || endColumn < 0) return undefined;
+  return { ...range, startColumn, endColumn };
+}
+
+export function suggestionRangeOf(row: {
+  doc_id: string; source_sha: string; start_line: number; end_line: number;
+  start_column: number | null; end_column: number | null;
+}): SuggestionRange {
+  const range = { docId: row.doc_id, sha: row.source_sha, start: row.start_line, end: row.end_line };
+  return row.start_column === null || row.end_column === null ? range
+    : { ...range, startColumn: row.start_column, endColumn: row.end_column };
 }
 
 export function excerptOf(source: string, { start, end }: PassageRange): string | undefined {
@@ -41,6 +61,7 @@ export type PassageTarget = RevisionRow & {
 };
 type SuggestionRow = {
   suggestion_id: string; source_rev: number; doc_id: string; source_sha: string; start_line: number; end_line: number;
+  start_column: number | null; end_column: number | null;
   excerpt: string; replacement: string; author_name: string; created_at: string; reviewed_by: string | null;
   reviewed_at: string | null; applied_rev: number | null; offered_id: string | null; applied_reason?: string | null;
 };
@@ -54,7 +75,7 @@ const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent
     AND r.rev = CASE WHEN p.lock_state = 'considering' THEN COALESCE(prior.bound_rev, pe.bound_rev) ELSE p.current_rev END
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
-const SUGGESTIONS = "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
+const SUGGESTIONS = "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
 
 export function storedDraft(row: RevisionRow): Draft {
   return {
@@ -87,7 +108,7 @@ function summary(row: SummaryRow): IdeaSummary {
 function viewSuggestion(row: SuggestionRow): WordingSuggestion {
   return {
     suggestionId: row.suggestion_id, sourceRev: row.source_rev, author: row.author_name, at: row.created_at,
-    range: { docId: row.doc_id, sha: row.source_sha, start: row.start_line, end: row.end_line },
+    range: suggestionRangeOf(row),
     excerpt: row.excerpt, replacement: row.replacement, reviewedBy: row.reviewed_by, reviewedAt: row.reviewed_at,
     appliedRev: row.applied_rev, offeredId: row.offered_id,
     disposition: row.applied_rev !== null ? (row.applied_reason === "agree" ? "recorded" : "accepted") : row.reviewed_at !== null ? "dismissed" : "open",
@@ -342,4 +363,30 @@ export async function resolveIdea(ctx: Ctx, [ideaId]: string[]): Promise<Respons
     db.prepare("UPDATE passage_ideas SET resolved_at = ?, resolved_by = ? WHERE idea_id = ? AND set_id = ?")
       .bind(resolved ? now : null, resolved ? member.name : null, ideaId, set),
   ], { ideaId, resolved });
+}
+
+export async function readSuggestionActivity(request: Request, deps: ReadDeps): Promise<Response> {
+  const who = await deps.verify(request);
+  if (who instanceof Response) return privately(who);
+  const params = new URL(request.url).searchParams;
+  const set = params.get("set");
+  const numbers = (params.get("numbers") ?? "").split(",");
+  if (!set || !SET_ID.test(set) || [...params].length !== 2 || numbers.length > 50 || !numbers.every((number) => NUMBER.test(number))) return bad();
+  const fingerprint = await deps.fingerprint(who.email).catch(() => null);
+  if (!fingerprint) return refuse(500, "not-configured");
+  const db = deps.db;
+  const permitted = "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2)";
+  try {
+    const [role, activity] = (await db.batch([
+      db.prepare(`SELECT ${permitted} AS allowed`).bind(fingerprint, set),
+      db.prepare(`SELECT p.number, s.suggestion_id AS suggestionId FROM passage_suggestions s
+        JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id
+        WHERE s.set_id = ?2 AND ${permitted} AND p.number IN (${numbers.map(() => "?").join(", ")}) ORDER BY s.rowid`)
+        .bind(fingerprint, set, ...numbers.map(Number)),
+    ])) as { results: Record<string, unknown>[] }[];
+    if (!role?.results?.[0]?.["allowed"]) return refuse(403, "forbidden");
+    return json(activity?.results ?? []);
+  } catch {
+    return refuse(503, "unavailable");
+  }
 }

@@ -100,7 +100,7 @@ export type ConsiderationEntry = {
 /** A change of the proposal's state, kept apart from its status history (SPEC §5): withdrawing, restoring, folding, closing with the cycle. */
 export type StateEvent = { event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string };
 
-export type SnapComment = { by: string; createdAt: string; quote?: string; body: string };
+export type SnapComment = { id?: number; by: string; createdAt: string; quote?: string; body: string };
 
 export type SnapProposal = {
   id: string;
@@ -123,6 +123,7 @@ export type SnapProposal = {
   revision: number;
   /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */
   revisedAt?: string;
+  wordingRevision?: number;
   parentId?: string;
   depth: number;
   alternatives: string[];
@@ -215,6 +216,11 @@ async function published(api: string, fixture: string, headers?: HeadersInit): P
 }
 
 const snapshotTags = new WeakMap<Snapshot, string>();
+const workerSnapshots = new WeakSet<Snapshot>();
+
+export function isWorkerSnapshot(value: Snapshot | null): boolean {
+  return value !== null && workerSnapshots.has(value);
+}
 
 export async function loadSnapshot(held?: Snapshot): Promise<Snapshot> {
   const tag = held && snapshotTags.get(held);
@@ -224,9 +230,12 @@ export async function loadSnapshot(held?: Snapshot): Promise<Snapshot> {
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
+  if (apiTag !== undefined) workerSnapshots.add(snap);
   if (apiTag) snapshotTags.set(snap, apiTag);
   // Passive reads keep the record at the same revision and visibility, even if its API validator changes.
   if (held && snap.revision === held.revision && snap.visibility === held.visibility) {
+    if (apiTag !== undefined) workerSnapshots.add(held);
+    else workerSnapshots.delete(held);
     if (apiTag) snapshotTags.set(held, apiTag);
     else snapshotTags.delete(held);
   }

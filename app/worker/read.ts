@@ -5,7 +5,7 @@ import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
 import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
-import { readPassageIdeas } from "./passageIdeas";
+import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { assembleSnapshot } from "./snapshot";
 import { PROPOSAL_ID } from "./propose";
 import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
@@ -249,8 +249,34 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   }
 }
 
+async function readWordingComparison(request: Request, deps: ReadDeps): Promise<Response> {
+  const allowed = await gate(request, deps, ["public", "redacted"]);
+  if (allowed instanceof Response) return allowed;
+  const params = new URL(request.url).searchParams;
+  const set = params.get("set") ?? "";
+  const number = Number(params.get("number"));
+  const from = Number(params.get("from"));
+  const to = Number(params.get("to"));
+  if (!SET_ID.test(set) || ![number, from, to].every((value) => Number.isSafeInteger(value) && value > 0) || from >= to) return refuse(400, "bad-request");
+  try {
+    const rows = await deps.db.prepare(`SELECT r.rev, r.changes_json, r.blanks_json FROM proposal_revisions r
+      JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
+      WHERE p.set_id = ? AND p.number = ? AND r.rev IN (?, ?) AND r.rev >= p.filed_rev AND r.rev <= p.current_rev
+      AND (SELECT data_version FROM instance_settings WHERE id = 1) = ? ORDER BY r.rev`)
+      .bind(set, number, from, to, allowed.dataVersion).all<{ rev: number; changes_json: string; blanks_json: string }>();
+    if (rows.results?.length !== 2) return refuse(404, "not-found");
+    return new Response(JSON.stringify(rows.results.map((row) => ({
+      revision: row.rev, changes: JSON.parse(row.changes_json), blanks: JSON.parse(row.blanks_json),
+    }))), { headers: PRIVATE });
+  } catch {
+    return unavailable("wording");
+  }
+}
+
 async function respond(request: Request, deps: ReadDeps): Promise<Response | null> {
   const path = new URL(request.url).pathname;
+  if (path === "/api/passage-ideas/activity" && (request.method === "GET" || request.method === "HEAD")) return readSuggestionActivity(request, deps);
+  if (path === "/api/proposal-wording" && (request.method === "GET" || request.method === "HEAD")) return readWordingComparison(request, deps);
   // Only the read of /api/members is here; its POST is the write route's.
   if (path === "/api/passage-ideas" && (request.method === "GET" || request.method === "HEAD")) return readPassageIdeas(request, deps);
   if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;

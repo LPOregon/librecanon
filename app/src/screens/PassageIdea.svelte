@@ -30,6 +30,7 @@
   let editor = $state.raw<{ open: EditOpen; proposal: SnapProposal } | null>(null);
   let choosing = $state(false);
   let getRecord = $state<() => Promise<PassageRecord | null>>(async () => null);
+  const discussionSet = $derived(set.id);
   const idea = $derived(record?.idea);
   const documents = $derived(new Map(set.documents.map((doc) => [doc.id, doc])));
   const currentAnchor = $derived(idea && documents.get(idea.anchor.docId)?.base.sha === idea.anchor.sha ? idea.anchor : undefined);
@@ -47,7 +48,7 @@
   }
   $effect(() => {
     const who = $session;
-    const setId = set.id, id = ideaId;
+    const setId = discussionSet, id = ideaId;
     clear();
     loaded = false;
     readError = false;
@@ -150,7 +151,13 @@
   <RecoveryBar />
   {#if idea && record}
     <div class="head">
-      <p class="meta"><a href={hashFor({ kind: "text", set: set.id, doc: idea.anchor.docId })}>Back to {set.config.documents.find((doc) => doc.id === idea?.anchor.docId)?.title ?? "adopted text"}</a></p>
+      <p class="meta">
+        {#if idea.filed}
+          <a href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id, activity: "suggestions" })}>Back to proposal #{idea.filed.id}</a>
+          <span aria-hidden="true"> · </span>
+        {/if}
+        <a href={hashFor({ kind: "text", set: set.id, doc: idea.anchor.docId, ...(currentAnchor && { line: currentAnchor.start }) })}>Back to {set.config.documents.find((doc) => doc.id === idea?.anchor.docId)?.title ?? "adopted text"}</a>
+      </p>
       <h1>{idea.title}</h1>
       <p class="meta">{idea.author} · Visible to members of {set.config.name}</p>
     </div>

@@ -229,7 +229,8 @@ test("blanks and comments are indicators, as words on phones", async ({ page }) 
   await expect(row.getByText("1 blank", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(row).toContainText("2 comments");
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(row.getByText("2 comments, 1 blank", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(row.getByRole("link", { name: "2 comments" })).toBeVisible();
+  await expect(row.getByText("1 blank", { exact: true }).filter({ visible: true })).toHaveCount(1);
 });
 
 test("an amendment shows nested, and promoted when its parent is filtered out", async ({ page }) => {

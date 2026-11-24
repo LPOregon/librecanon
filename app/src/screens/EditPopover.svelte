@@ -9,10 +9,11 @@
   import { readPassively, route } from "../core/state";
   import { passageSource, type PopoverAction } from "../popoverActions";
 
-  let { set, sourceIds = [], comparison, resolve }: {
+  let { set, sourceIds = [], comparison, resolve, suggest }: {
     set: SetSnapshot;
     sourceIds?: string[];
     comparison?: PassageResume["comparison"];
+    suggest?: (docId: string, range: Range) => PopoverAction | undefined;
     resolve: (pick: SelectionHit, comparison?: PassageResume["comparison"]) => PopoverAction[];
   } = $props();
   let menu: HTMLDivElement = $state()!;
@@ -102,7 +103,7 @@
     const start = parent(selection.anchorNode);
     const end = parent(selection.focusNode);
     const doc = start?.closest(".doc");
-    if (!doc || end?.closest(".doc") !== doc || start?.closest("dialog, [popover]") || end?.closest("dialog, [popover]") || selection.toString().trim().length < 3) return dismiss();
+    if (!doc || end?.closest(".doc") !== doc || start?.closest("dialog, [popover]") || end?.closest("dialog, [popover]") || !selection.toString().trim()) return dismiss();
     const range = selection.getRangeAt(0);
     // Strictly inside: a triple-click ends at the very start of the next block, which must not count as selecting it.
     const covers = (el: Element) => {
@@ -127,7 +128,8 @@
       text = (frag.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
     }
     const docId = doc.closest<HTMLElement>("[data-doc-id]")?.dataset["docId"];
-    const found = resolve({ quote: text, docId, paras, hunks });
+    const action = docId && suggest?.(docId, range.cloneRange());
+    const found = [...(action ? [action] : []), ...(text.trim().length >= 3 ? resolve({ quote: text, docId, paras, hunks }) : [])];
     if (found.length === 0) return dismiss();
     restored = undefined;
     notice = "";
