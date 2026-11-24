@@ -17,6 +17,7 @@
   import { dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
+  import ChoicePicker, { SEARCHABLE_LIST_SIZE } from "../ChoicePicker.svelte";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
   import ProcBadge from "../ProcBadge.svelte";
@@ -295,27 +296,34 @@
   </div>
 
   <div class="toolbar">
-    <div class="scroll-x" role="group" aria-label="Filter by status">
-      <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => (filter = "all")}>
-        All {countOf("all")}
-      </button>
-      {#each proposalStatuses as s (s.id)}
-        <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => (filter = filter === s.id ? "all" : s.id)}>
-          {s.label} {countOf(s.id)}
+    {#if proposalStatuses.length > SEARCHABLE_LIST_SIZE}
+      <ChoicePicker label="Filter by status" searchLabel="Find a status" value={filter} compact onChoose={(id) => (filter = id)}
+        options={[
+          { value: "all", label: `All ${countOf("all")}`, pinned: true },
+          ...proposalStatuses.filter((s) => s.id !== "all" && s.id !== "withdrawn").map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
+          { value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` },
+        ]} />
+    {:else}
+      <div class="scroll-x" role="group" aria-label="Filter by status">
+        <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => (filter = "all")}>
+          All {countOf("all")}
         </button>
-      {/each}
-      <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => (filter = filter === "withdrawn" ? "all" : "withdrawn")}>
-        Withdrawn {countOf("withdrawn")}
-      </button>
-    </div>
+        {#each proposalStatuses as s (s.id)}
+          <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => (filter = filter === s.id ? "all" : s.id)}>
+            {s.label} {countOf(s.id)}
+          </button>
+        {/each}
+        <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => (filter = filter === "withdrawn" ? "all" : "withdrawn")}>
+          Withdrawn {countOf("withdrawn")}
+        </button>
+      </div>
+    {/if}
     <span class="spacer"></span>
     <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" bind:value={query} />
-    <select class="input" aria-label="Filter by article" bind:value={section}>
-      <option value="">All articles</option>
-      {#each sections as key (key)}
-        <option value={key}>{sectionLabel(key)}</option>
-      {/each}
-    </select>
+    <div class="article-filter">
+      <ChoicePicker label="Filter by article" searchLabel="Find an article" value={section} compact onChoose={(key) => (section = key)}
+        options={[{ value: "", label: "All articles", pinned: true }, ...sections.map((key) => ({ value: key, label: sectionLabel(key) }))]} />
+    </div>
     <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
@@ -363,20 +371,16 @@
     margin: var(--s-2) 0 0;
   }
   /* The search field takes the toolbar's free width; the article filter stays its natural size. */
-  .toolbar select.input {
+  .article-filter {
     flex: 0 1 auto;
-    width: auto;
+    min-width: 0;
+    max-width: 11rem;
   }
   /* Phone: the article filter and Select package share the second row. */
   @media (width < 48rem) {
-    .toolbar select.input {
+    .article-filter {
       flex: 1 1 0;
-    }
-  }
-  /* The longest article title would otherwise push "Select package" to a second row; the open list still shows full titles. */
-  @media (width >= 48rem) {
-    .toolbar select.input {
-      max-width: 11rem;
+      max-width: none;
     }
   }
   .row > .meta {

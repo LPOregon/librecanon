@@ -26,9 +26,9 @@ test("the Proposals toolbar fits without sideways page scroll", async ({ page })
   await page.goto("/#/lpo");
   await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  const select = (await page.getByRole("combobox", { name: "Filter by article" }).boundingBox())!;
+  const filter = (await page.getByRole("button", { name: /^Filter by article/ }).boundingBox())!;
   const pkg = (await page.getByRole("button", { name: /^Select package/ }).boundingBox())!;
-  expect(Math.abs(select.y - pkg.y)).toBeLessThan(select.height); // they share a row
+  expect(Math.abs(filter.y - pkg.y)).toBeLessThan(filter.height); // they share a row
 });
 
 test("selecting text by touch alone opens the popover, above the selection", async ({ page }) => {

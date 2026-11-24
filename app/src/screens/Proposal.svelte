@@ -29,6 +29,7 @@
   import { hashFor } from "../core/route";
   import type { ConsiderationEntry, SetSnapshot, StateEvent, StatusEntry } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
+  import ChoicePicker from "../ChoicePicker.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
   import ProcBadge from "../ProcBadge.svelte";
@@ -257,6 +258,11 @@
   const minority = $derived(rule?.allowed ? record : null);
   const answeredBy = $derived(p && rule?.allowed ? reportsAgainst(set, p) : []);
   const forChoices = $derived(p ? declarable(set, p) : []);
+  const decisionChoices = $derived(forChoices.map((choice) => {
+    const date = standingDecision(set, choice)?.date;
+    return { value: choice.id, label: `#${choice.id} ${choice.title}`,
+      detail: [statusDef(choice.status)?.label, date && fmtDate(date), choice.author].filter(Boolean).join(" · ") };
+  }));
   // shortcut: matches the signed-in name, so a namesake sees the wrong button (the Worker still acts on the real caller); upgrade by serving the caller's own signatures from /api/session.
   const mySignature = $derived(redacted ? undefined : record?.signers.find((s) => s.name === $session?.name));
   const mayUnsign = $derived(!!record && (redacted || mySignature !== undefined));
@@ -1117,14 +1123,8 @@
     {/snippet}
     <Sheet bind:open={statusOpen} title="Set status" footer={statusFooter}>
       <div class="fields">
-      <label class="field">
-        Status
-        <select class="input" value={statusId} oninput={(e) => (stId = e.currentTarget.value)}>
-          {#each eligible as s (s.id)}
-            <option value={s.id}>{s.label}</option>
-          {/each}
-        </select>
-      </label>
+      <ChoicePicker label="Status" searchLabel="Find a status" value={statusId}
+        options={eligible.map((s) => ({ value: s.id, label: s.label }))} nativeForShortList onChoose={(id) => (stId = id)} />
       {@render recordFields("Date")}
       {@render countFields()}
       </div>
@@ -1142,14 +1142,8 @@
           </p>
         {/each}
         <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the motion as put: yes is for the motion (RONR 51:41). A vote by email counts only if the bylaws authorize it or every member agreed (RONR 9:30, 51:2).</p>
-        <label class="field">
-          Status
-          <select class="input" value={statusId} oninput={(e) => (stId = e.currentTarget.value)}>
-            {#each eligibleDecided as s (s.id)}
-              <option value={s.id}>{s.label}</option>
-            {/each}
-          </select>
-        </label>
+        <ChoicePicker label="Status" searchLabel="Find a status" value={statusId}
+          options={eligibleDecided.map((s) => ({ value: s.id, label: s.label }))} nativeForShortList onChoose={(id) => (stId = id)} />
         {@render recordFields("Date decided")}
         <Seg
           label="How it was decided"
@@ -1196,14 +1190,8 @@
     <Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
       <p>The views of committee members who do not concur with the committee's decision on another proposal, in their own names (RONR 51:64, 51:66). You sign it first; others may add their names.</p>
       <div class="fields">
-        <label class="field">
-          The committee's decision on
-          <select class="input" value={mrFor} oninput={(e) => (mrFor = e.currentTarget.value)}>
-            {#each forChoices as x (x.id)}
-              <option value={x.id}>#{x.id} {x.title}</option>
-            {/each}
-          </select>
-        </label>
+        <ChoicePicker label="The committee's decision on" searchLabel="Find a proposal" value={mrFor}
+          options={decisionChoices} placeholder="Choose a decision" onChoose={(id) => (mrFor = id)} />
         <label class="field">
           What you do not agree with in this report (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
         </label>
@@ -1211,7 +1199,7 @@
     </Sheet>
     {#snippet declareFooter()}
       <button type="button" class="btn is-plain" onclick={() => (declareOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !mrFor} onclick={() => submitDeclare(proposal)}>Declare</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !forChoices.some((choice) => choice.id === mrFor)} onclick={() => submitDeclare(proposal)}>Declare</button>
     {/snippet}
     <Sheet bind:open={signOpen} title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${proposal.minorityReport?.for ?? ""}`} footer={signFooter}>
       <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with (RONR 51:71).</p>

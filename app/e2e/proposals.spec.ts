@@ -141,12 +141,31 @@ test("article filter shows one group; group heads are headings with counts", asy
   await page.goto("/#/lpo");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2, name: /^Article VII · Executive Committee/ })).toBeVisible();
-  await page.getByRole("combobox", { name: "Filter by article" }).selectOption({ label: "Article XII · Elections" });
+  const filter = page.getByRole("button", { name: /^Filter by article/ });
+  await expect(filter).toContainText("All articles");
+  await filter.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Filter by article" });
+  const search = picker.getByRole("searchbox", { name: "Find an article" });
+  await expect(search).toBeFocused();
+  await search.fill("xii elections");
+  await search.press("ArrowDown");
+  await expect(picker.getByRole("button", { name: "Article XII · Elections" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(filter).toBeFocused();
+  await expect(filter).toContainText("Article XII · Elections");
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2, name: /^Article XII · Elections\s*2$/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Candidate membership, with seasoning requirement" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Allow non-Libertarian candidates only when a Libertarian is not available" })).toBeVisible();
   await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  const proposals = page.getByRole("searchbox", { name: "Find a proposal" });
+  await proposals.fill("seasoning");
+  await filter.press("Enter");
+  await expect(picker.getByRole("button", { name: "Article XII · Elections" })).toBeInViewport();
+  await picker.getByRole("button", { name: "All articles" }).press("Enter");
+  await expect(filter).toBeFocused();
+  await expect(proposals).toHaveValue("seasoning");
+  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
 });
 
 test("nav Combined count follows the selection made on the list", async ({ page }) => {

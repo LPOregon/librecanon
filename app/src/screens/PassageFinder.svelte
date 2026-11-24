@@ -1,6 +1,6 @@
 <script lang="ts">
   import { textBlocks } from "../core/outline";
-  import { placesOf } from "../core/edit/sections";
+  import { articleGroupsOf, placesOf } from "../core/edit/sections";
   import { splitlines } from "../core/merge/merge";
   import type { SuggestionRange } from "../core/passageIdeas";
   import { tick } from "svelte";
@@ -16,6 +16,8 @@
   let opener: { start: number; at: number } | undefined;
   const lines = $derived(splitlines(source));
   const places = $derived(placesOf(lines));
+  const articlesByPlace = $derived(new Map([...articleGroupsOf(places)].flatMap(([article, headings]) =>
+    headings.map((heading) => [heading, article] as const))));
   const blocks = $derived(textBlocks(lines).map((block) => block.kind === "para"
     ? { start: block.start, end: block.start + block.lines.length, text: block.lines.join("\n") }
     : { start: block.line, end: block.line + 1, text: lines[block.line]! }));
@@ -28,8 +30,8 @@
       const matches = search ? [...block.text.matchAll(search)].map((match) => ({ at: match.index, length: match[0].length }))
         : [{ at: 0, length: 0 }];
       if (!matches.length) continue;
-      const article = places.findLast((place) => place.line <= block.start && place.level === 2);
       const section = places.findLast((place) => place.line <= block.start);
+      const article = section && articlesByPlace.get(section);
       const articleKey = article?.line ?? -1;
       const sectionKey = section?.line ?? -1;
       const group = articles.get(articleKey) ?? { title: article?.text ?? "Before the first article", sections: new Map() };

@@ -14,6 +14,19 @@ export function placesOf(lines: readonly string[]): Place[] {
   return out;
 }
 
+/** Group headings in document order, including sections before the first article. */
+export function articleGroupsOf(places: readonly Place[]): Map<Place | undefined, Place[]> {
+  const groups = new Map<Place | undefined, Place[]>();
+  let article: Place | undefined;
+  for (const place of places) {
+    if (place.level === 2) article = place;
+    const headings = groups.get(article) ?? [];
+    headings.push(place);
+    groups.set(article, headings);
+  }
+  return groups;
+}
+
 /** The wording under a heading, up to the next heading of any level, without the blank lines around it; null when it has none. */
 export function bodyRange(lines: readonly string[], place: Place): [number, number] | null {
   let end = lines.length;

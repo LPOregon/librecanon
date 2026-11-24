@@ -1,7 +1,7 @@
 // The working passage (#43; SPEC §9): borrow proposed changes into the editor's wording, reconcile conflicts, file one motion.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { patchStructuralFixture, lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { chooseSection, patchStructuralFixture, lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
 const CHAIR = { name: "Seed import", roles: { lpo: "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
@@ -177,7 +177,7 @@ test("two changes that grow into each other stop Save", async ({ page }) => {
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, LINES[154]!);
   await dialog.getByRole("button", { name: "Add another change" }).click();
-  await dialog.getByLabel("Section", { exact: true }).selectOption({ label: "– Sec. 1. Budget" });
+  await chooseSection(dialog, "Sec. 1. Budget");
   await dialog.getByRole("button", { name: "Change this section" }).click();
   for (const box of await dialog.getByRole("checkbox", { name: "Select #X", exact: true }).all()) await box.check();
   await expect(dialog.getByText("Changes 1 and 2 now cover the same wording. Remove one of them.")).toBeVisible();
@@ -397,7 +397,7 @@ test("a new section filed in a staying save is not filed again", async ({ page }
   const dialog = await openPropose(page, NOTICE("30", "mail"));
   await twoChanges(page, dialog);
   await dialog.getByRole("button", { name: "Add another change" }).click();
-  await dialog.getByLabel("Section", { exact: true }).selectOption({ label: "Start of the document" });
+  await chooseSection(dialog, "Start of the document");
   await dialog.getByRole("button", { name: "Add a new section here" }).click();
   await dialog.getByLabel("Section heading").fill("Brand new");
   await dialog.getByLabel("Section wording").fill("A whole new rule.");

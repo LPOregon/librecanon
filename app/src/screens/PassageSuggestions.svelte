@@ -15,6 +15,7 @@
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
   import PassageFinder from "./PassageFinder.svelte";
+  import ChoicePicker from "../ChoicePicker.svelte";
 
   type Bounds = { start: number; end: number; startColumn?: number; endColumn?: number };
   type Highlight = { query?: string; docId: string; revision: number; source: string; origin: HTMLElement; bounds?: Bounds };
@@ -408,11 +409,8 @@
       {#if replacement && !form.suggestion}<blockquote>{replacement}</blockquote>{/if}
     {:else if choosing}
       {#if set.documents.length > 1 && !form.suggestion}
-        <label class="field">Document
-          <select value={form.docId} onchange={(event) => find(event.currentTarget.value)}>
-            {#each set.config.documents as doc (doc.id)}<option value={doc.id}>{doc.title}</option>{/each}
-          </select>
-        </label>
+        <ChoicePicker label="Document" searchLabel="Find a document" value={form.docId}
+          options={set.config.documents.map((doc) => ({ value: doc.id, label: doc.title }))} nativeForShortList onChoose={find} />
       {/if}
       <PassageFinder {source} bind:query onChoose={(bounds) => void choose(bounds)} onBack={previousTarget ? returnToTarget : undefined} />
     {:else if selected}

@@ -23,12 +23,46 @@ test("a member declares a proposal the minority report for a decided one, with a
   await page.goto("/#/lpo/p/2");
   await aside(page).getByRole("button", { name: "Declare as minority report" }).click();
   const sheet = page.getByRole("dialog");
-  const choices = sheet.getByRole("combobox", { name: "The committee's decision on" }).locator("option");
-  await expect(choices).toHaveCount(1); // only decided top-level proposals other than this one
-  await expect(choices.first()).toHaveText(/^#1 /);
+  await sheet.getByRole("button", { name: /^The committee's decision on #1 / }).click();
+  const picker = page.getByRole("dialog", { name: "The committee's decision on" });
+  await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#1 /]);
+  await page.keyboard.press("Escape");
   await sheet.getByRole("textbox", { name: /What you do not agree with/ }).fill("Except the proviso");
   await sheet.getByRole("button", { name: "Declare" }).click();
   await expect.poll(() => sent.map((s) => [s.path, s.body])).toContainEqual(["/api/proposal/5/minority-report", { set: "lpo", action: "declare", for: "1", note: "Except the proviso" }]);
+});
+
+test("find a minority report's decision by number or title among similar proposals", async ({ page }) => {
+  await fixture(page, undefined, (json) => {
+    const template = proposal(json, "1");
+    for (let number = 100; number < 145; number++) {
+      lpo(json).proposals.push({ ...template, id: `${number}`, number, title: "Review the standing rules",
+        author: number === 144 ? "Taylor Member" : "Alex Member" });
+    }
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: "Pat Member", roles: { lpo: "member" } });
+  await page.goto("/#/lpo/p/2");
+  await aside(page).getByRole("button", { name: "Declare as minority report" }).press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Declare #2 a minority report" });
+  const note = sheet.getByRole("textbox", { name: /What you do not agree with/ });
+  await note.fill("Keep this draft note.");
+  const trigger = sheet.getByRole("button", { name: /^The committee's decision on/ });
+  await trigger.press("Enter");
+  const picker = page.getByRole("dialog", { name: "The committee's decision on" });
+  const search = picker.getByRole("searchbox", { name: "Find a proposal" });
+  await search.fill("review standing rules");
+  await expect(picker.getByRole("button", { name: /^#\d+ Review the standing rules/ })).toHaveCount(45);
+  await search.fill("#144");
+  const result = picker.getByRole("button", { name: /#144 Review the standing rules.*Taylor Member/ });
+  await search.press("ArrowDown");
+  await expect(result).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toContainText("#144");
+  await expect(note).toHaveValue("Keep this draft note.");
+  await sheet.getByRole("button", { name: "Declare", exact: true }).press("Enter");
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "lpo", action: "declare", for: "144", note: "Keep this draft note." });
 });
 
 test("a declared report shows its signers with notes, how many more it needs, and Sign as the member's primary action", async ({ page }) => {

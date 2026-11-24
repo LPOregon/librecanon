@@ -13,6 +13,7 @@
   import { watchPassage } from "../core/passageUpdates";
   import { checkWriteRecord, navigate, writeRecovery } from "../core/state";
   import NewProposal from "./NewProposal.svelte";
+  import ChoicePicker from "../ChoicePicker.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
   import Contents from "../Contents.svelte";
@@ -252,9 +253,10 @@
           <Seg label="Document" name="doc" options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} bind:value={() => cur.id, showDoc} />
         </div>
       {:else if set.documents.length > 4}
-        <label class="field doc-switch">Document <select value={cur.id} oninput={(e) => showDoc(e.currentTarget.value)}>
-          {#each set.documents as d (d.id)}<option value={d.id}>{titleOf(d.id)}</option>{/each}
-        </select></label>
+        <div class="doc-switch">
+          <ChoicePicker label="Document" searchLabel="Find a document" value={cur.id}
+            options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} nativeForShortList onChoose={showDoc} />
+        </div>
       {/if}
       <div class="head">
         <p class="label">Adopted text</p>

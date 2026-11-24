@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { failSnapshot, lpo, mockWrites, patch, proposal, signIn, selectSentence } from "./helpers";
+import { chooseSection, failSnapshot, lpo, mockWrites, patch, proposal, signIn, selectSentence } from "./helpers";
 
 /** The seeded proposals were written by this name, so signing in as them makes the person their author. */
 const AUTHOR = "Seed import";
@@ -216,6 +216,72 @@ test("a behind but unlocked edit sends the current adopted base hash", async ({ 
 });
 
 const insertedArticle = "## Inserted article\n\nInserted rule.";
+
+test("browse and search a long section picker by keyboard without losing editor wording", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await patch(page, (snapshot) => {
+    const set = lpo(snapshot);
+    const text = Array.from({ length: 9 }, (_, article) => [
+      `## Article ${article + 1}${article === 8 ? ` ${"LongHeading".repeat(12)}` : ""}`,
+      ...Array.from({ length: 4 }, (_, section) => `### Section ${section + 1}\n\nRule ${article + 1}.${section + 1}.`),
+    ].join("\n\n")).join("\n\n");
+    set.documents[0].base = { text, sha: createHash("sha256").update(text).digest("hex") };
+    set.proposals = [];
+  });
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo");
+  await page.getByRole("button", { name: "New proposal", exact: true }).press("Enter");
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  const section = chooser.getByRole("button", { name: /^Section/ });
+  await section.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Section", exact: true });
+  await expect(picker.getByRole("button", { name: "Start of the document" })).toBeInViewport();
+  await expect(picker.getByRole("button", { name: "End of the document" })).toBeInViewport();
+  await picker.locator("summary").filter({ hasText: /^Article 1$/ }).press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Article 1", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(picker.getByRole("button", { name: "Section 1", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(section).toBeFocused();
+  await expect(section).toContainText("Section 1");
+  await section.press("Enter");
+  const search = picker.getByRole("searchbox", { name: "Find a section" });
+  await expect(search).toBeFocused();
+  await search.fill("Article 9 Section 4");
+  await page.keyboard.press("Escape");
+  await expect(section).toBeFocused();
+  await section.press("Enter");
+  await expect(search).toHaveValue("Article 9 Section 4");
+  await expect(picker.locator("summary")).toBeVisible();
+  expect(await picker.evaluate((dialog) => {
+    const results = dialog.querySelector(".results")!;
+    return [dialog, results].every((element) => element.scrollWidth <= element.clientWidth);
+  })).toBe(true);
+  await search.press("ArrowDown");
+  await expect(picker.getByRole("button", { name: "Section 4", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(section).toBeFocused();
+  await chooser.getByRole("button", { name: "Change this section" }).press("Enter");
+
+  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  const wording = editor.getByLabel("Your wording").first();
+  await expect(wording).toHaveValue("Rule 9.4.");
+  await wording.fill("Unsent wording.");
+  await editor.getByRole("button", { name: "Add another change" }).press("Enter");
+  const addSection = editor.getByRole("group", { name: "Add another change" }).getByRole("button", { name: /^Section/ });
+  await addSection.press("Enter");
+  await search.fill("Article 8 Section 3");
+  await search.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(addSection).toBeFocused();
+  await expect(wording).toHaveValue("Unsent wording.");
+  await editor.getByRole("button", { name: "Change this section" }).press("Enter");
+  await expect(editor.getByLabel("Your wording").first()).toHaveValue("Rule 8.3.");
+  await expect(editor.getByLabel("Your wording").last()).toHaveValue("Unsent wording.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 for (const [location, expected, headingless] of [
   ["Start of the document", `Introductory text.\n\n${insertedArticle}\n\n## First article`, false],
   ["First article", `First rule.\n\n${insertedArticle}\n\n## Next article`, false],
@@ -235,12 +301,11 @@ for (const [location, expected, headingless] of [
     await page.goto("/#/lpo");
     await page.getByRole("button", { name: "New proposal", exact: true }).click();
     const chooser = page.getByRole("dialog", { name: "New proposal" });
-    const section = chooser.getByLabel("Section", { exact: true });
     if (!headingless) {
-      await section.selectOption({ label: "– Its section" });
+      await chooseSection(chooser, "Its section");
       await expect(chooser.getByRole("button", { name: /Add a new article/ })).toBeDisabled();
     }
-    await section.selectOption({ label: location });
+    await chooseSection(chooser, location);
     await chooser.getByRole("button", { name: /Add a new article/ }).click();
     const editor = page.getByRole("dialog", { name: "Propose a change" });
     await editor.getByLabel("Article wording").fill("Inserted rule.");

@@ -145,6 +145,35 @@ test("document switch: a select for five documents", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Extra b" })).toBeVisible();
 });
 
+test("document switch and new proposal chooser can find the last of 20 documents", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = json.sets.find((s: { id: string }) => s.id === "lp-national");
+    for (let n = set.documents.length + 1; n <= 20; n++) {
+      set.config.documents.push({ id: `rules-${n}`, title: `Committee standing rules ${n}` });
+      set.documents.push({ ...set.documents[0], id: `rules-${n}` });
+    }
+  });
+  await signIn(page, { roles: { "lp-national": "member" } });
+  await page.goto("/#/lp-national/text");
+  await page.getByRole("button", { name: /^Document / }).press("Enter");
+  const picker = page.getByRole("dialog", { name: "Document", exact: true });
+  const search = picker.getByRole("searchbox", { name: "Find a document" });
+  await search.fill("standing 20");
+  await search.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/rules-20$/);
+  await expect(page.getByRole("button", { name: /^Document .*20$/ })).toBeFocused();
+  await page.getByRole("button", { name: "New proposal", exact: true }).press("Enter");
+  const chooser = page.getByRole("dialog", { name: "New proposal" });
+  const doc = chooser.getByRole("button", { name: /^Document / });
+  await expect(doc).toContainText("Committee standing rules 20");
+  await doc.press("Enter");
+  await search.fill("standing 19");
+  await page.keyboard.press("Escape");
+  await expect(doc).toBeFocused();
+  await expect(doc).toContainText("Committee standing rules 20");
+});
+
 test("contents: choosing an article lands its heading under the bar and marks it", async ({ page }) => {
   await page.goto("/#/lpo/text");
   await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toBeHidden();

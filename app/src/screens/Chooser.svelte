@@ -3,9 +3,10 @@
   // a new section after it (SPEC §9 Start a proposal). Used on its own in a sheet and, inline, by the Editor's "Add another change".
   import { untrack } from "svelte";
   import { splitlines } from "../core/merge/merge";
-  import { afterLine, bodyRange, placesOf } from "../core/edit/sections";
+  import { afterLine, articleGroupsOf, bodyRange, placesOf } from "../core/edit/sections";
   import type { Seed } from "../core/edit/selection";
   import type { SetSnapshot } from "../core/snapshot";
+  import ChoicePicker from "../ChoicePicker.svelte";
   import Sheet from "../Sheet.svelte";
 
   let {
@@ -33,21 +34,29 @@
   let doc = $state(untrack(() => (set.documents.some((d) => d.id === docId) ? docId! : set.documents[0]!.id)));
   const lines = $derived(splitlines(textOf(doc)));
   const places = $derived(placesOf(lines));
+  const groups = $derived([...articleGroupsOf(places)].map(([article, headings]) => ({
+    key: article?.line ?? -1,
+    label: article?.text ?? "Before the first article",
+    options: headings.map((heading) => ({ value: heading.line, label: heading.text })),
+  })));
+  const edges = [
+    { value: -2, label: "Start of the document", pinned: true },
+    { value: -1, label: "End of the document", pinned: true },
+  ];
   // The line of the chosen heading, or -2 / -1 for the start / the end of the document.
   let at = $state<number | null>(null);
   const chosen = $derived(at === null ? undefined : places.find((p) => p.line === at) ?? null);
   const sha = $derived(set.documents.find((d) => d.id === doc)?.base.sha);
   const body = $derived(chosen ? bodyRange(lines, chosen) : null);
-  const uid = $props.id();
   let isOpen = $state(true);
   $effect(() => {
     if (sheet && !isOpen) onCancel();
   });
-  // A different document has different headings: the old choice no longer names anything.
-  $effect(() => {
-    void doc;
+  function chooseDocument(id: string) {
+    if (id === doc) return;
+    doc = id;
     at = null;
-  });
+  }
 
   const change = () => {
     if (body) onChoose({ docId: doc, start: body[0], end: body[1], ...(sha && { baseSha: sha }) });
@@ -64,20 +73,13 @@
 {#snippet fields()}
   <div class="chooser">
     {#if set.documents.length > 1}
-      <label class="field" for={`${uid}-doc`}>Document
-        <select id={`${uid}-doc`} aria-label="Document" bind:value={doc}>
-          {#each set.documents as d (d.id)}<option value={d.id}>{titleOf(d.id)}</option>{/each}
-        </select>
-      </label>
+      <ChoicePicker label="Document" searchLabel="Find a document" value={doc}
+        options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} nativeForShortList onChoose={chooseDocument} />
     {/if}
-    <label class="field" for={`${uid}-at`}>Section
-      <select id={`${uid}-at`} aria-label="Section" value={at ?? ""} onchange={(e) => (at = e.currentTarget.value === "" ? null : Number(e.currentTarget.value))}>
-        <option value="" disabled>Choose a section</option>
-        <option value={-2}>Start of the document</option>
-        {#each places as p (p.line)}<option value={p.line}>{p.level === 3 ? "– " : ""}{p.text}</option>{/each}
-        <option value={-1}>End of the document</option>
-      </select>
-    </label>
+    {#key doc}
+      <ChoicePicker label="Section" searchLabel="Find a section" value={at} options={edges} {groups}
+        placeholder="Choose a section" onChoose={(line) => (at = line)} />
+    {/key}
     <div class="editor-actions">
       <button type="button" class="btn" disabled={!body} onclick={change}>Change this section</button>
       <button type="button" class="btn" disabled={at === null} onclick={() => addHeading()}>{addLabel}</button>

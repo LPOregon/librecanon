@@ -328,6 +328,40 @@ test("a refused status keeps what was typed for the next open", async ({ page })
   await expect(dlg.getByLabel("Note")).toHaveValue("Still here.");
 });
 
+test("the last of 40 configured statuses is searchable in the list and status form", async ({ page }) => {
+  await patch(page, (json) => {
+    const set = lpo(json);
+    for (let n = set.config.statuses.length + 1; n <= 40; n++) {
+      set.config.statuses.push({ id: `review-${n}`, label: `Review stage ${n}`, applies_to: ["proposal"] });
+    }
+  });
+  const sent = await mockWrites(page);
+  await signIn(page, { name: AUTHOR });
+  await page.goto("/#/lpo");
+  const filter = page.getByRole("button", { name: /^Filter by status/ });
+  await filter.press("Enter");
+  const listSearch = page.getByRole("searchbox", { name: "Find a status" });
+  await listSearch.fill("stage 40");
+  await listSearch.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(filter).toHaveText(/Review stage 40/);
+  await expect(page.getByText("No proposals match these filters.")).toBeVisible();
+
+  await page.goto("/#/lpo/p/4.2");
+  await aside(page).getByRole("button", { name: "Set status", exact: true }).press("Enter");
+  const form = page.getByRole("dialog", { name: "Set status" });
+  await form.getByLabel("Note").fill("Keep this status note.");
+  const status = form.getByRole("button", { name: /^Status / });
+  await status.press("Enter");
+  const formSearch = page.getByRole("searchbox", { name: "Find a status" });
+  await formSearch.fill("stage 40");
+  await formSearch.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(status).toBeFocused();
+  await form.getByRole("button", { name: "Set status", exact: true }).press("Enter");
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual(expect.objectContaining({ status: "review-40", note: "Keep this status note." }));
+});
+
 test("the busy guard refuses a second write while one is in flight", async ({ page }) => {
   const sent: string[] = [];
   let release!: () => void;

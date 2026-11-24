@@ -45,18 +45,22 @@ Omission is an explicit publishing choice with a recorded reason, not a way to h
 
 ## Before publishing
 
-- Confirm the package and report order reflect the committee's decisions.
+- Confirm the package, report order and any “if time permits” tier reflect the committee's
+  placement decisions. A vote to remove an item belongs with that motion in its history.
+  Keep the earlier vote on the proposal with the proposal.
 - Check each recommendation's wording, recorded outcome and any applicable minority report.
 - Complete the headings listed under **Fields needed for publication** in Reports. A required
   heading must match the committee template and contain text. Included top-level proposals and
-  minority reports use the template. Amendments are exempt.
+  minority reports use the template. Amendments are exempt. If members prepared a rationale
+  after passage, the chair records the accepted explanation for that exact wording (#65).
 
 - Check the notice against the organization's governing requirements, including the candidates or alternatives it must contain.
 - Decide whether the edition includes a Composite. If so, review its printed illustrative choices and confirm the illustrated selection has no hard conflict. Otherwise, record why it is omitted.
 - Review all included documents, their edition name and date, and their draft or final designation.
 
 The edition publisher (#13) must call `publicationFieldProblems` on the same package revisions
-and set configuration it freezes. An incomplete package is refused with the proposal IDs and
+and set configuration it freezes, including any accepted rationale for those revisions.
+An incomplete package is refused with the proposal IDs and
 missing headings before any edition row is written. This check also applies when the publisher
 omits the Composite. The frozen record uses filed content and formal histories.
 
@@ -65,3 +69,7 @@ These checks do not certify quorum, voting eligibility, floor admissibility or c
 ## After publication
 
 The included documents, illustrative choices and any Composite omission reason stay fixed in that edition. Use a later Draft, or a Supplement after Final, for later changes; do not overwrite or replace an existing published edition.
+
+When the printed Final has already gone to delegates, distribute the changed items as a
+stand-alone supplement. Its date, item identifiers and markup must survive grayscale printing.
+Readers can also open the complete package and trace the supplement back to its Final.

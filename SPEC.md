@@ -23,7 +23,7 @@ split; read it before §3. The first instance is the Libertarian Party of Oregon
 
 ## 1. Problem
 
-The committee works in a Google Doc. Each proposal restates whole sections with inline
+The Oregon committee works in a Google Doc. Each proposal restates whole sections with inline
 strikeouts, so:
 
 - it is unclear which proposal amends which, or which are alternatives to each other;
@@ -109,7 +109,7 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 | Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). Zero GitHub tokens in the browser or Worker. |
 | Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup-v1`) through `Admin` (§10, §11, §15). |
 | Discussion | In the app: comments are stored in D1 `comments` with the member's attested roster name and optional verbatim quote (§9, §10). |
-| Committee lifetime | One committee per convention cycle, active ~6–10 months (§11). |
+| Committee lifetime | One committee per convention cycle. The organization sets its dates. A term can span 18 months and ends through New term (§11). |
 | Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules guidance and formal actions when used (§5). |
 | Text format | Markdown, one sentence per line (§4). |
 | Merge | Three-way merge with same-sentence composition in the browser and Worker (§6). |
@@ -225,6 +225,8 @@ hand-edit without re-running the comparison.
 ### Mapping to Robert's Rules
 
 This table describes formal motions. Passage suggestions and committee-reported consensus use §1.
+For external ballots, report-placement votes and clerical corrections, the prompts describe the
+question the committee actually decided. #57 owns the corresponding changes to procedural help.
 An informal suggestion can become a formal amendment if a member chooses that action.
 
 | In the app | RONR |
@@ -253,8 +255,8 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
 - **Proposal ids are working letters.** The Worker assigns a new proposal the next unused letter of
   its set and cycle (`A` … `Z`, `AA`, `AB`, …) atomically inside the SQL transaction. The letter is
   permanent: never edited, never reused after a withdrawal, never renumbered, and it carries no
-  meaning. Numbers are kept for the **report number** (`report_number`, §17), the order the
-  committee wants proposals considered, which may change between drafts: "Proposal C is item 3".
+  meaning. A **report number** identifies an item in a report. Its position in the committee’s
+  chosen order can change between editions. Retain the working ID alongside both (§17).
   Relationships live in metadata (`alternatives`, `parent_id`), not in the id. Letters restart each
   cycle; a carried-forward proposal gets a new letter and its `origin` records the old one
   ("C, 2027").
@@ -290,6 +292,13 @@ requires an exact heading match with nonblank text. Amendments are exempt. A hea
 template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
 the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 
+**Rationales after passage (#65, publication target).** A member may draft the report explanation
+for a decided proposal. The chair records the committee’s acceptance of a rationale for that
+specific wording. Show the draft and its author to the committee. Use the accepted rationale in
+the Report and its required-heading check, falling back to the revision’s rationale when present.
+A newer motion revision requires review before reusing an editorial rationale. Keep the voted
+revision intact. Provisos, blanks, conditions and operative text use the wording decision path.
+
 ### Status and committee decisions
 
 Proposals and amendments share one status mechanism. The set's configuration lists the
@@ -308,7 +317,7 @@ statuses:
 
 - `applies_to`: a proposal has `parent_id IS NULL`, an amendment has `parent_id IS NOT NULL`.
 - Flags, each optional: `default` (the status a new item starts in; one per kind), `in_package`
-  (proposals in it form the committee's package: "Select package", the Notice, §8),
+  (initial package placement for Select package and the Notice, subject to a later placement vote, §5),
   `carry_forward` (New term offers to carry these into the next cycle, §19) and
   `enables_fold` (an amendment in it shows "Fold into #parent").
 - An `id` is lowercase letters, digits and hyphens, unique in the list. `proposals.status_id`
@@ -321,7 +330,8 @@ statuses:
 - A status may be **reserved**: `roles: [chair]` on its definition means only that role may
   record it (§10). Without `roles`, any `member` or `chair` may. LPO reserves `recommended`,
   `not-recommended`, `adopted`, `rejected` and `ratify` for the chair: every status that decides
-  something or puts a proposal in the package is reserved.
+  something or puts a proposal in the package is reserved. #64 permits explicitly delegated
+  transcription of external decisions in that set (§10).
 - **Decision meaning is explicit** (decided 2026-11-14): `decided: true` means the status records a
   substantive committee decision; absent or false means an ordinary workflow status. `roles`
   controls only who may record it, never whether it binds wording or locks an item. Package and
@@ -391,10 +401,18 @@ statuses:
   plank's adoption rule) reads "Rule not configured". Organization-specific values belong in
   configuration, not in engine code; RONR's defaults are the authority's, not the organization's,
   and live in `core/decision.ts` with their paragraph numbers.
-- **The tally is the vote on the motion as put** (RONR 10:12, 51:41). A question is stated in the
-  affirmative, so "yes" is a vote for the motion. A "Not recommended" or "Rejected" outcome is the
-  loss of the motion to recommend or to adopt: it reads with yes below no ("Not recommended
-  3–9–1"). The recorder enters the count as taken.
+- **The tally is the vote on the question as put.** Record the motion and counts in their original
+  direction. A yes to remove an item from the report supports removal. The recorder states whether
+  that motion carried. A subsequent placement vote (#63) keeps the original recommendation, bound
+  wording and its vote in history. Use the effective placement for Select package and every report
+  consumer. Start from the recommendation’s `in_package` flag and apply subsequent placement
+  decisions for that recommendation. A successful cut removes the item from the package and Notice.
+  A failed cut leaves its placement intact. A reserve recommendation can remain in the package and
+  Notice for consideration if time permits. Use the committee’s designation for each item.
+- **Clerical corrections (#63).** Reference the original event and append the sourced correction,
+  reason, recorder and date. Current displays identify the corrected count and link to its history.
+  The decision, bound wording and already published editions retain their identity. A change in
+  the committee’s actual decision requires its own decision record.
 - **Where the vote happened.** A committee's action stands only if taken at a properly called
   meeting with a quorum (RONR 51:2, 9:30). Deliberating by e-mail is not a meeting (9:34); a
   committee can meet electronically, or vote outside a meeting, only if the bylaws (or, for a committee
@@ -402,6 +420,13 @@ statuses:
   Where a meeting is impractical, a committee's report may contain what every one of its members
   agreed to (51:2). The decision sheet says so; the `ballot` reference is a pointer to the record,
   not proof that the vote was authorized or valid, and the recorder confirms it was.
+- **External question in progress (#62).** At consideration, identify the exact question and
+  revision. The recorder may supply its external ballot reference, sponsors and closing time with
+  zone. List each outstanding question by working ID, title and reference. Copy a plain-text notice
+  and a stable link to the bound wording for an email thread, agenda or chat. Separate the motion
+  from any illustrative combined result. A returning reader sees the cited version and the recorded
+  result when available. Use existing sign-in and visibility checks. The committee conducts and
+  closes its own ballot. Sponsor counts, time limits and vote eligibility come from its rules.
 - **A decision binds exact wording** (decided 2026-11-14). Every new substantive decision
   (`decided: true`) or formal consideration (`event_kind = 'consider'`) on a proposal or amendment
   records `bound_rev = current_rev` on the `status_events` row, permanently binding that immutable
@@ -520,7 +545,8 @@ statuses:
   refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
   three) and a stored `tally` that disagrees is ignored. The roll is what the recorder entered, not
   each member's own act; the app still runs no ballot. In-app ballots, one vote per signed-in
-  member, are a later version (§17).
+  member, are a later version (§17). #64 extends this recorder-entered roll to a seated alternate
+  under the set’s rules (§10). Until then a committee may record the sourced aggregate.
 - **Minority reports.** The minimum number of dissenting members needed to file a minority
   report is the organization's rule, set in D1 `instance_settings.minority_report_json` (`minSigners`,
   plus `allowed` and `basis`, §15). Where the bylaws are silent, the parliamentary authority governs:
@@ -620,6 +646,11 @@ statuses:
   listed follow the listed ones in document order (by the first place each changes), which is also the
   order when the list is absent. Nothing is ordered automatically by size or kind. Member ranking to
   inform the order is v1.1 (§17).
+  For committees using external ranking tools, #66 exports a worksheet keyed by working ID. The
+  chair can paste the agreed ID sequence, see changed positions and omissions, and confirm against
+  the same package and order. Refuse stale or invalid input atomically. Scores, ties, suggested
+  combinations and public polling are advisory. Combining two items creates a separately decided
+  proposal which cites both working IDs.
 - **Children** = proposals whose `parent_id` is this proposal's `id`.
 
 Selecting a child automatically includes its ancestors (`closeSelection`, shown as "included via #x")
@@ -1203,7 +1234,7 @@ may remember a selection in memory for the same ruleset only.
    citation (`Art. VII §4`; a numbered rule heading keeps its own token, `Rule 8 §1`; a heading with
    no number stays whole), proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
-   selection. Amendments nest under their proposal. Filter by status. "Select package" (statuses with `in_package`; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts conflicting pairs (among all open proposals, amendments included). The chair of the set or an admin has "Set report order" (move up/down over the open top-level proposals; §5 Report order).
+   selection. Amendments nest under their proposal. Filter by status. "Select package" (effective placement, §5; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts conflicting pairs (among all open proposals, amendments included). The chair of the set or an admin has "Set report order" (move up/down over the open top-level proposals; §5 Report order).
    A visible, quiet **New proposal** action starts drafting without selecting text (§9), including
    when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
    without proposing rights do not see a creation action. The selection tray's action ("Read in
@@ -1261,7 +1292,7 @@ may remember a selection in memory for the same ruleset only.
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest. Reports is the **official-package hub** and is always in
    the navigation, including before the first edition (decided 2026-11-19; #26 built, then #13): with no edition
-   it shows the live draft preview of the `in_package` Report and Notice (a **Report** / **Notice** switch under a
+   it shows the live draft preview of the Report and Notice for the effective package (§5) (a **Report** / **Notice** switch under a
    "Live draft from the current record — not a published edition." line, with Print), the interim record
    download (#12) and, once editions can be published (#13), the chair's **Publish edition…**; the
    Report preview is minimal until #13 adds the Interactions appendix. With nothing in the package it says why
@@ -1290,7 +1321,7 @@ the Reports screen links to the latest edition and, for the chair, to **Publish 
 the Google Doc). Markdown download and plain-text copy are disabled whenever `nConflicts > 0` (§6),
 with the reason shown in the menu.
 
-**Notice** (in Reports, decided 2026-11-19; built in #26, it is no longer in Combined's Export) is a committed-text document of the committee's package (`in_package` statuses) for the
+**Notice** (in Reports, decided 2026-11-19; built in #26, it is no longer in Combined's Export) is a committed-text document of the committee's package (effective placement, §5) for the
 convention call: per proposal its id, title, procedure (ordinary / exceptional / delayed effect),
 **the amendment stated formally** (RONR 57:14, §18), current text, proposed text, redline, and raw `[[blank]]` placeholders with every candidate value
 (never substituting interactive Combined URL picks, §6). Its header notes that under RONR, floor
@@ -1587,7 +1618,8 @@ decision date, which the app may send (a real `YYYY-MM-DD`, at most one day ahea
 which defaults to the day of recording (UTC). Text fields (`note`, `ballot`) are one line.
 ### Formal consideration
 
-Only the chair for the set may record Mark under consideration or Return to drafting (§5).
+The chair for the set may record Mark under consideration or Return to drafting (§5). #64 also
+lets a designated recorder mark the exact revision put to an external ballot. Release stays with the chair.
 Both append a consideration event validated against the current D1 state; neither changes the
 set's outcome vocabulary.
 Begin preserves the exact revision and base confirmed by the chair, as `bound_rev` (§5). Release names that pending
@@ -1700,6 +1732,13 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   There is no reader role. On a `public` instance anyone views without signing in; on a
   `private` one only the people in these tables get in. The Worker checks the role for the set
   being written, so two committees in one instance are separated for writing (§15, Several sets).
+- **Designated recorder (#64, target for committees using a separate secretary).** The chair
+  may designate or revoke a member of the set to transcribe external questions, decisions and
+  clerical corrections. Attribute each entry to its actual recorder. This grant covers recording
+  only. Roster management, publishing and changing motion wording keep their existing role checks.
+  Where the committee supplies its seating rule, record a seated alternate and the seat filled on
+  that roll call. Count the seat once, retain the source and preserve the membership of the set
+  across ballots. A later permanent appointment uses the ordinary roster change.
 - **The sign-in list follows the tables.** Adding or removing a person must also change the
   Cloudflare Access policy, and a chair does that without touching Cloudflare: the Worker
   changes the instance's one committee policy (its id is a Worker setting) with its
@@ -1974,7 +2013,8 @@ purged with `texts/lpo` at 1.0 (#16).
   immutable revision row, and a decision is refused when its base SHAs cannot be verified. A signed-out viewer can open the
   decided wording from the snapshot alone; an unresolvable binding says so and shows no text.
 - Formal consideration (§5, §9): informal discussion leaves a draft editable; only the set's chair
-  may freeze a confirmed revision or record its committee-authorized release. Release requires
+  may record its committee-authorized release. The chair, or a designated recorder for an
+  external ballot once #64 ships, may freeze the confirmed revision. Release requires
   authorization, preserves the earlier wording, permits drafting again, and is refused after a
   substantive decision. A stale client cannot bypass the lock through Edit, Withdraw, blank changes
   or Update. Members may propose amendments without unlocking the parent; an authorized fold records
@@ -2083,7 +2123,7 @@ a chair cannot change another set, assign
   with one D1 row read; atomic writes with `409` on stale `expectedRev`; `bound_rev` locks
   surviving edits, folds and rebases.
 - Interim record (§18): the zip's manifest hashes match its files and its revision matches the snapshot revision;
-  the approved package lists exactly the `in_package` proposals;
+  the approved package follows `in_package` and any later recorded placement decision (#63);
   and the same snapshot always yields the same zip bytes except the timestamp.
 - Snapshot parity (§7): the served snapshot's `edits` equal the seed builder's for every proposal
   of the seeded set: behind proposals (rebased, conflict, empty), changed and untouched documents,
@@ -2578,6 +2618,12 @@ The committee-flexibility assessment’s remaining proposals have these disposit
 - Member ranking and authorized in-app ballots stay in §17’s v1.1 scope. The chair can order items
   and record an external ballot under the existing rules. Transport selection for live revision
   updates belongs to #49; keep existing D1, access, rendering and merge-parity guarantees.
+- In #52, follow one actual handoff from email or the meeting agenda to the exact motion and back
+  to the recorded decision. Try the link as its intended reader. Check who supplies the tally and
+  rationale, how the package is ordered and what must be distributed next. On #39, bring forward
+  #62–#66 or the relevant part of #13 when that committee’s next task depends on it. An existing
+  worksheet, external ballot or printable packet can satisfy the rehearsal if it preserves the
+  exact wording, attribution, audience and outcome. Archive and rollover stay with #15.
 
 The milestones below still describe the broader rollout.
 
@@ -2624,8 +2670,46 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
 
 ## 17. Lessons from the LP national Bylaws Committee
 
-Sources: the 2024 committee's Google Group (public archive) and the 2026 committee report
-(v5.2) on lp.org, tested against the 2024 Bylaws and Convention Special Rules.
+Sources include the 2024 committee's Google Group and the 2026 committee report (v5.2)
+on lp.org, tested against the 2024 Bylaws and Convention Special Rules.
+
+### Committee work from intake to handover (archive review, 2026-11-24)
+
+These examples come from public discussions of the 2022 Platform and 2024 Bylaws and Rules
+committees and their published records. The two terms illustrate workflow requirements.
+An affiliate chooses its own procedures and dates.
+
+- **Intake and discussion.** Platform workshopped a prior committee’s wording and relayed a
+  member’s suggestion. Bylaws kept an idea log, discussed draft proposals on its public list and
+  invited feedback at successive town halls. Use a passage idea (§9) for an unfinished suggestion.
+  For a relayed or carried item retain its source in the origin or explanation, with the signed-in
+  filer identified separately. For public review, share filed wording or a dated packet under the
+  chosen visibility. Private ideas, internal replies and survey responses stay out of the packet.
+  [Platform workshop](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/I6ARwleBkug) · [Bylaws intake](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/_6jZzd3DQTY) · [Town-hall packet, pp. 5–6](https://www.lp.org/wp-content/uploads/2023/09/Town-Hall-Report-20230921-V1.pdf#page=5)
+- **Between meetings.** A Platform secretary had to reconcile four threads about one plank.
+  The maker distinguished its ballot wording from the reading if another proposal also passed.
+  Bylaws circulated several numbered questions at once and members reported access failures on
+  proposal links. #62 covers finding the external question and sharing its exact revision. #64
+  lets the secretary record the result once for use in minutes and reports, including which seat
+  an alternate filled when a named roll is needed.
+  [Platform clarification](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/jd7eoZ5UzxA) · [Ballot wording](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/SNplclU6Fe0) · [Bylaws access problem](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/2r2Dlrgp2u8) · [Secretary’s results](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/cX12tAmAU3c)
+- **Recommendation and priority.** Bylaws held a separate vote on cutting a recommendation and
+  used a worksheet to reconcile working IDs and proposed combinations. Platform compared its
+  committee ranking with a membership survey. Record the motion actually voted on (#63), import
+  the agreed order (#66) and label lower-priority recommendations that delegates may hear if time
+  permits (#13). A draft merger or advisory score changes neither underlying decision.
+  [Bylaws removal ballot](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/M2q0e40jNes) · [Ordering worksheet](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/rA36aNqYxOY) · [Platform order and overlap](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/50MEPF38coY)
+- **Preparing the packet.** Bylaws asked volunteers to draft rationales after passage. Platform
+  reviewed rationales across successive PDFs, corrected a recorded vote and issued a single late
+  proposal for printing and online distribution. #65 separates editorial work from the motion.
+  #63 preserves the correction trail. #13 freezes what delegates saw, shows changes between
+  packets and supplies the supplement on its own.
+  [Bylaws rationale work](https://groups.google.com/a/lp.org/g/bylaws-committee-2024/c/eFry5J9XN1Y) · [Platform draft review](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/ohYQsrgAwUM) · [Corrected ballot](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/W4ERywSPFDM) · [Proposal 20 print handoff](https://groups.google.com/a/lp.org/g/platform-committee-2022/c/5UdCx6tvG6Y)
+- **After convention.** The 2024 Bylaws report prioritized 15 items and linked a second tier.
+  The convention ran out of time for both committee reports. The minutes preserve them as
+  appendices. In #15, retain the recommendations and their report identities and let the next
+  committee pick up unheard work using the organization’s officially published text.
+  [Final convention minutes, p. 8 and Appendix A](https://lp.org/wp-content/uploads/2025/02/CONVENTION-MINUTES_2024-FINAL3.pdf#page=8)
 
 ### How that committee works
 
@@ -2634,8 +2718,9 @@ Sources: the 2024 committee's Google Group (public archive) and the 2026 committ
   (cut items go to an after-action report for the next committee).
 - Members rank the surviving proposals; the secretary compiles mean/median rankings; the
   report numbers proposals **in the order the committee wants them considered**.
-- Decisions are email ballots (yes / no / abstain, numbered, 7-day window, co-sponsor needed to
-  start one; alternates vote when a member is silent), plus chair rulings and appeals. Under RONR
+- Members decided questions in meetings and by numbered yes/no/abstain email ballot. The chair
+  could initiate a ballot under the committee’s rules. Members also sought co-sponsors. The list
+  records chair rulings, appeals and instances of alternate seating. Under RONR
   this is the national bylaws' own authorization, not the book's default: e-mail deliberation is
   not a meeting (9:34), a committee may act outside a meeting only as its bylaws or parent allow
   (9:30, 9:35), absentee and e-mail voting need express bylaw authority (45:56) and so do proxies, so a vote cannot be transferred to an alternate (45:70), and a report that was not
@@ -2736,10 +2821,10 @@ numbers below are LP-specific and belong in an instance's configuration, never i
   the report.
 - **Already covered:** changes after publication go out as supplements (§18 editions, `supplement-1`).
 - **Seen and declined (decided 2026-11-13):** cosponsors as a gate on late proposals, and a cutoff after
-  which only items already noticed are in order. Neither is built: the chair's `report_order` and
-  decisions already cover it. Revisit only when an organization asks.
-- **Not adopted from practice:** second-degree amendments were not seen, but RONR allows them and they stay
-  (§5). Seating alternates and in-app ballots remain v1.1.
+  which only items already noticed are in order. The engine imposes neither gate. #62 allows the recorder to include the reported sponsors
+  and closing time in the circulated notice. Revisit only when an organization asks.
+- **Formal amendments** remain available (§5). #64 covers recording an alternate seated on an
+  external ballot. In-app voting remains v1.1.
 
 v1.1:
 - **Floor sequence** view: apply the package in report order and show, after each adoption,
@@ -2747,10 +2832,8 @@ v1.1:
   passes.
 - Member ranking: each member ranks proposals in the app; mean and median shown; the chair
   sets the report order.
-- **Seating an alternate for one vote** without promoting them (the national committee's practice
-  when a member is absent). Only where the organization's rules provide for it, recorded with its
-  `basis`: RONR does not allow a member's vote to be transferred without bylaw authority (45:70), so there is no engine
-  default. Until then the roll call names only `member` and `chair` rows.
+- An in-app ballot that permits alternates must honor the same seat-specific authority and
+  single count as the external record (§10, #64).
 - **In-app ballots** (needs the write broker, §10): the chair opens and closes a ballot on a
   proposal; each signed-in member votes once; the app tallies and records the result with its roll
   call. Every vote is a roll-call vote (the database is readable by the committee, so no secret
@@ -2769,13 +2852,15 @@ v2:
 
 | Document | Reader | Contents |
 |---|---|---|
-| **Committee Report** | delegates, members | Front matter (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the latest decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section, each headed as the views of the named signers who do not concur, **not a report of the committee** (a committee report holds only what the committee agreed, RONR 51:2), opening "The undersigned, a minority of the committee…" (51:66) and noting that its presentation is by leave of the convention (51:65); the committee's own report is never called "the majority report" (51:64); **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
+| **Committee Report** | delegates, members | Front matter (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the recommendation decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section, each headed as the views of the named signers who do not concur, **not a report of the committee** (a committee report holds only what the committee agreed, RONR 51:2), opening "The undersigned, a minority of the committee…" (51:66) and noting that its presentation is by leave of the convention (51:65); the committee's own report is never called "the majority report" (51:64); **Interactions** appendix (§17); appendix of cut / held / carried-over proposals. |
 | **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26). Each statement is generated from the edit: insert, add, strike out, and strike out and insert are used for a single run of words (12:8, 12:26, 12:46, 12:56), with the place named when the words are ambiguous; anything else is struck out and inserted as whole sentences (12:47). Paragraph forms and "substitute" are not generated (Provisional). An amendment in the package with its parent also carries the parent's change (§5), so the two statements overlap; each is accurate against the current text. |
 | **Composite (optional)** | delegates | Each document as it would read under the illustrated selection: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. No Composite is produced while that selection has a hard conflict. Where recommendations are alternatives, the publisher may choose an illustration and print those choices in its header, or omit the Composite. This never removes recommendations from the Report or Notice. |
 
-Front matter is edited in the app (plain section editor, same save path as proposals) and is
-frozen into the edition at publish time; it is
-the only free text the publication adds.
+Front matter is edited in the app and frozen into the edition. When the committee accepts a
+report rationale under #65, freeze it alongside the voted wording. Label subsequent votes about
+placement separately from the recommendation vote. Use the effective, corrected count as of
+publication (#63). Freeze working IDs, report labels, priority tiers, placement and appendix
+inputs along with the package. Prior editions must render from their own records.
 
 ### Editions
 
@@ -2784,6 +2869,13 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 - Names per cycle: `Draft 1`, `Draft 2`, … then `Final` (once), then `Supplement 1`, `2`, …
   for corrections after Final. The app suggests the next name; slugs are `draft-1`, `final`,
   `supplement-1`.
+- **Circulation (#13).** A town-hall Draft gives readers the approved package as it stood on
+  that date. Include the committee’s feedback route in the front matter. A later edition identifies
+  what changed. A late addition after Final can be downloaded and printed as a stand-alone
+  supplement with its edition, item ID, rationale, decision and markup visible in grayscale.
+  Link it to the frozen Final and keep a complete current package available. The recipient can
+  use the edition link at the instance’s normal visibility or receive the exported document
+  through the committee’s existing distribution channel.
 - One edition = Report + Notice, with an optional Composite, from the same frozen state
   (decided 2026-11-14). Separately recommended alternatives or overlapping changes may prevent a
   single Composite without preventing a valid Report or Notice. The publisher chooses whether to
@@ -2801,15 +2893,16 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   never live proposals, so later edits cannot change a published edition. Refuses while any
   package proposal is behind (§5, committed text only) or an included top-level recommendation
   lacks a required report heading. Run `publicationFieldProblems` against the same proposal revisions
-  and configuration that the Worker freezes. Include the affected proposal IDs and headings in the
-  refusal. Composite omission leaves the Report and Notice checks in force.
-- **Frozen record.** `editions.snapshot_json` is `{ v, notes?, package, composite, documents, proposals }`
+  and configuration that the Worker freezes, resolving accepted rationales from the same snapshot.
+  Include the affected proposal IDs and headings in the refusal. Composite omission leaves the Report and Notice checks in force.
+- **Frozen record.** The existing read contract for `editions.snapshot_json` is `{ v, notes?, package, composite, documents, proposals }`
   (`EditionDoc` in `core/snapshot.ts`): `package` the proposal ids in report order; `composite`
   `{ included: true, choices? }` or `{ included: false, reason }`; `documents` each `{ id, sha }` (the
   text is `base_texts` by that hash); `proposals` each package proposal's number, title, author, status
   record, blanks, body sections, `revision`, `minorityReport`, `condition`, `origin` and `edits` at publish time.
   The response adds the row's `set`, `slug`, `name`, `designation`, `date` and `publishedBy`. The Worker
-  picks known fields only, so nothing else in a stored record is ever served.
+  picks known fields only. #13 extends the frozen record and its visibility projection together for
+  tier/appendix entries, accepted rationales and corrected decision records.
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
   from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
   `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
@@ -2831,8 +2924,8 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   to read it, so the primary download is the **report alone as a `.docx`** (the same content as
   `report.md`, with real headings, bullets and monospace passages; Word does not render Markdown).
   The **full record** is a zip:
-  - `report.md` (and a print view to PDF): first the **approved package** (proposals whose status has
-    `in_package`, in report order), each with its id, title, status, the vote with its roll call and
+  - `report.md` (and a print view to PDF): first the **approved package** (effective placement under §5,
+    in report order), each with its id, title, status, the vote with its roll call and
     tally, who recorded it and when, the full text of its change against the current text, its
     justification, its comments, and any minority report with its signers; then every other proposal
     and amendment briefly, with its status, so nothing is silently omitted.
@@ -2911,7 +3004,9 @@ steps, in the order of §11:
    that and the adopted text stays.
 2. **Outcomes, if wanted.** The chair or admin may mark each proposal with an ordinary status
    from the config ("adopted at convention", "failed", "not reached"). The minutes remain the
-   record of what happened on the floor.
+   record of what happened on the floor. If a whole report went unheard, allow one confirmed
+   “not reached” entry for the selected recommendations. Preserve the committee vote, published
+   tier and order. The handover also identifies cut and held items and their recorded reasons.
 3. **Carry forward.** Each unfinished proposal is rebased onto the new text (§5, §17). One
    adopted as written comes out `empty` ("already in") and is closed; one adopted with floor
    changes, or colliding with something else that passed, shows as a conflict for a person to
@@ -3106,7 +3201,10 @@ the documented bounds; it cannot retract downloaded records or previously public
   with the archive's, which is why it refuses an archive that leaves its caller without admin.
 - **The roster read (built in #22)** is a new disclosure surface: names,
   roles and admin flags of one set, to that set's chair or an admin only, by a member id that is
-  not the fingerprint, uncached and outside the snapshot, closed on every visibility.
+  not the fingerprint, uncached and outside the snapshot, closed on every visibility. For a
+  designated recorder (#64), expose only the set-scoped seat and member choices needed to
+  transcribe the roll. Recheck the grant on read and write. Keep administrative roster fields
+  private and redact structured sponsor, voter and substitute identities in published records.
 - **Sign out clears the browser's unsaved wording (decided 2026-11-19; built in #21; checked on the sandbox for a code sign-in, 2026-11-20).** This is
   a privacy measure for a shared device, not a defence against a hostile user of the same browser
   profile, and it cannot retract a copy already saved or exported.

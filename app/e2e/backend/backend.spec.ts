@@ -256,7 +256,10 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await page.goto("/#/lpo/p/3");
   await page.getByRole("button", { name: "Declare as minority report", exact: true }).click();
   const declare = page.getByRole("dialog", { name: "Declare #3 a minority report" });
-  await expect(declare.getByLabel("The committee's decision on").locator("option")).toHaveText([/^#2 /]); // the one decided top-level proposal
+  await declare.getByRole("button", { name: /^The committee's decision on #2 / }).click();
+  const picker = page.getByRole("dialog", { name: "The committee's decision on" });
+  await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#2 /]);
+  await page.keyboard.press("Escape");
   await declare.getByRole("button", { name: "Declare", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Declared the minority report for #2.");
   await expect(page.locator(".head")).toContainText("Minority report on #2");

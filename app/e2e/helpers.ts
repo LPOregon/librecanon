@@ -2,7 +2,14 @@
 // (no Worker), so `/api/snapshot` and `/api/version` fall back to the static fixture and every write is answered here. Selectors stay
 // role/text-based so these specs survive a framework change. The real Worker + D1 is covered by backend.spec.ts.
 import { readFileSync } from "node:fs";
-import type { Page, Route } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
+
+export async function chooseSection(scope: Locator, label: string) {
+  await scope.getByRole("button", { name: /^Section / }).click();
+  const picker = scope.page().getByRole("dialog", { name: "Section", exact: true });
+  await picker.getByRole("searchbox", { name: "Find a section" }).fill(label);
+  await picker.getByRole("button", { name: label, exact: true }).click();
+}
 
 export type Sent = { url: string; path: string; method: string; body: Record<string, any> };
 

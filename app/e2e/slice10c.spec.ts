@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mockWrites, selectSentence, signIn } from "./helpers";
+import { chooseSection, mockWrites, selectSentence, signIn } from "./helpers";
 
 const MEMBER = { name: "Member", roles: { lpo: "member" } };
 const QUORUM = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
@@ -207,7 +207,7 @@ test("New proposal: choose a document and section, add a second document's secti
   await page.getByRole("button", { name: "New proposal" }).click();
   const chooser = page.getByRole("dialog", { name: "New proposal" });
   await chooser.getByLabel("Document", { exact: true }).selectOption({ index: 0 });
-  await chooser.getByLabel("Section", { exact: true }).selectOption({ label: "– Section 1" });
+  await chooseSection(chooser, "Section 1");
   await chooser.getByRole("button", { name: "Change this section" }).click();
   const editor = page.getByRole("dialog", { name: "Propose a change" });
   await expect(editor).toBeVisible();
@@ -216,7 +216,7 @@ test("New proposal: choose a document and section, add a second document's secti
   await editor.getByRole("button", { name: "Add another change" }).click();
   const add = editor.getByRole("group", { name: "Add another change" });
   await add.getByLabel("Document", { exact: true }).selectOption({ index: 1 });
-  await add.getByLabel("Section", { exact: true }).selectOption({ index: 2 });
+  await chooseSection(add, "Rule 8 – Election of Officers and National Committee");
   await add.getByRole("button", { name: "Add a new section after it" }).click();
   await editor.getByLabel("Section heading").fill("Section 9");
   await editor.getByLabel("Section wording").fill("A brand new rule.");
