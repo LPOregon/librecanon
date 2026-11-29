@@ -18,6 +18,13 @@ import { editionDoc, refuse } from "./read";
 import { byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
 
 export const BACKUP_FORMAT = "librecanon-backup-v1";
+export const MAX_BACKUP_BYTES = 10_000_000;
+// Admin adds this field when a restore would open the destination to a wider audience.
+export function fitsRestoreRequest(archiveBytes: number, visibility: unknown): boolean {
+  const confirmationBytes = visibility === "private" ? 0 : ',"confirmOpen":true'.length;
+  return archiveBytes + confirmationBytes <= MAX_BACKUP_BYTES;
+}
+
 const MAX_PROBLEMS = 50;
 const MAX_ECHO = 300; // characters of a problem: an archive value in it is cut, so a huge id cannot make a huge refusal
 const MAX_ROW = 2_000_000; // bytes: what a D1 row holds
@@ -62,13 +69,18 @@ const NAMES = Object.keys(TABLES);
 
 /** GET /api/admin/export: the whole instance as one download. Every table is read in ONE batch, so the archive is one moment of it. */
 // shortcut: built in memory, not streamed, and restore takes 10 MB at most; stream table by table when an instance nears that.
-export async function exportArchive({ db, now }: Ctx): Promise<Response> {
+export async function exportArchive({ db, now, member }: Ctx): Promise<Response> {
   const select = (sql: string, cols: Cols, order: string[], where = "") => db.prepare(`SELECT ${Object.keys(cols).join(", ")} FROM ${sql}${where} ORDER BY ${order.join(", ")}`);
   const out = (await db.batch([select("instance_settings", SETTINGS, ["id"], " WHERE id = 1"), ...NAMES.map((k) => select(TABLES[k]!.sql, TABLES[k]!.cols, TABLES[k]!.order ?? TABLES[k]!.pk))])) as Array<{ results: Row[] }>;
   const settings = out[0]?.results[0];
   if (!settings) throw new Error("instance_settings row is missing");
   const archive = { format: BACKUP_FORMAT, v: BACKUP_FORMAT_V, exportedAt: now, instanceSettings: settings, ...Object.fromEntries(NAMES.map((k, i) => [k, out[i + 1]?.results ?? []])) };
-  return new Response(JSON.stringify(archive), {
+  const serialized = JSON.stringify(archive);
+  if (!fitsRestoreRequest(byteLength(serialized), settings["visibility"])) return problems(409, "invalid-archive", ["Backup exceeds the 10 MB restore limit."]);
+  const { list, lockout } = await check(archive, member.fingerprint);
+  if (lockout) return refuse(409, "no-admin-in-archive");
+  if (list.length) return problems(409, "invalid-archive", list);
+  return new Response(serialized, {
     headers: { "content-type": "application/json", "cache-control": "private, no-store", "x-content-type-options": "nosniff", "content-disposition": `attachment; filename="librecanon-backup-${now.slice(0, 10)}.json"` },
   });
 }
@@ -412,7 +424,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     const mine = events.map((e) => ({ id: e["id"] as number, kind: str(e, "event_kind") as EventKind, status: str(e, "status_id"), reconsiders: e["reconsiders_event_id"] as number | null }));
     try {
       const d = deriveState(mine, config, p["parent_id"] === null ? "proposal" : "amendment");
-      if (d.status !== p["status_id"] || d.lock !== p["lock_state"]) bad(`#${str(p, "number")}: ${str(p, "status_id")}/${str(p, "lock_state")} would read as ${d.status}/${d.lock} from its recorded events`);
+      if (d.status !== p["status_id"] || d.lock !== p["lock_state"]) bad(`${idOf(p, ["set_id", "id"])} #${str(p, "number")}: ${str(p, "status_id")}/${str(p, "lock_state")} would read as ${d.status}/${d.lock} from its recorded events`);
     } catch {
       bad(`#${str(p, "number")}: its set has no default status for it`);
     }

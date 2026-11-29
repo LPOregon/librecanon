@@ -125,8 +125,8 @@ Colour comes from what the status *does*:
 | Kind (SPEC §5) | Condition | Chip |
 |---|---|---|
 | Undecided | `decided` absent or false, regardless of `roles` | `.chip` (outline, `--ink-2` text) |
-| Decided, in the report | `decided: true`, plus either `in_package` or an amendment's `enables_fold` | `.chip.is-gold` (gold fill, black text) |
-| Decided, not in the report | `decided: true` and neither flag above | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
+| Decided, in the report | `decided: true`, plus effective package placement for a proposal (SPEC §5, #63) or `enables_fold` for an amendment | `.chip.is-gold` (gold fill, black text) |
+| Decided, not in the report | `decided: true` and the proposal is outside the package or the amendment lacks `enables_fold` | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
 | Withdrawn | closed without merge | `.chip.is-off` (struck through, `--ink-3`) |
 
 Gold on a chip means exactly one thing: this is in the committee's report. A proposal the
@@ -779,4 +779,4 @@ Review checklist (builder first, then the reviewer):
 - [ ] Keyboard: tab order follows reading order, focus ring always visible, Esc closes overlays, focus returns.
 - [ ] Loading, empty, error and long-content states exist and were looked at (a 140-character title, 0 proposals, 60 proposals).
 - [ ] Reduced motion honoured; no layout shift on load.
-- [ ] Nothing from section 11.
+- [ ] Check the screen against every prohibition in §11.

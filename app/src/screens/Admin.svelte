@@ -443,12 +443,18 @@
   // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
   const exportBackup = async () => {
     area = "backup";
+    problems = [];
     error = null;
     notice = null;
     busy = true;
     try {
       const res = await fetch("/api/admin/export", { cache: "no-store" });
-      if (!res.ok || res.redirected || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
+      if (res.redirected || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
+      if (!res.ok) {
+        const refusal = await res.json();
+        if (Array.isArray(refusal?.problems)) problems = refusal.problems.filter((p: unknown) => typeof p === "string");
+        throw new Error("The backup could not be made.");
+      }
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
 import { assembleSnapshot } from "./snapshot";
-import { TABLES } from "./backup";
+import { fitsRestoreRequest, MAX_BACKUP_BYTES, TABLES } from "./backup";
 import { addComment, addEdition, addMember } from "./seedD1";
 import { KEY, NOW, ORIGIN, afterBatch, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -115,6 +115,26 @@ describe("the archive's columns", () => {
 });
 
 describe("export", () => {
+  it.each(["private", "redacted", "public"])("accounts for the full %s restore request at the size limit", (visibility) => {
+    const extra = visibility === "private" ? 0 : JSON.stringify({ confirmOpen: true }).length - 1;
+    expect(fitsRestoreRequest(MAX_BACKUP_BYTES - extra, visibility)).toBe(true);
+    expect(fitsRestoreRequest(MAX_BACKUP_BYTES - extra + 1, visibility)).toBe(false);
+  });
+
+  it("refuses to download a decision missing its history and restores an explicitly confirmed unbound decision", async () => {
+    await build();
+    await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'A.a1'").run();
+    const rejected = await get();
+    expect(rejected.status).toBe(409);
+    expect(rejected.headers.has("content-disposition")).toBe(false);
+    expect(await rejected.text()).toContain("A.a1");
+
+    await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 'Chris Chair', '2026-11-17', 'n')").run();
+    const archive = await exported();
+    expect(find(archive, "statusEvents", { proposal_id: "A.a1" })["bound_rev"]).toBeNull();
+    expect((await restore(archive)).status).toBe(201);
+  });
+
   it("is a download: the whole instance, uncacheable, named by date", async () => {
     await build();
     const res = await get();

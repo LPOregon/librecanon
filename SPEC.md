@@ -103,7 +103,7 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 | Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: fifteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
-| Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. Third-degree drafting is warned about but not refused (§5). |
+| Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. The Worker refuses a third-degree amendment (§5). |
 | Hosting | Cloudflare (one Worker serving static assets and `/api/*` against D1) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | On `public` or `redacted` instances, no sign-in needed; `GET /api/snapshot` is served from Cloudflare's edge cache (`caches.default`) with one D1 row read between writes (§7). A `private` instance requires Cloudflare Access sign-in and current D1 membership (`Cache-Control: private, no-store`, §7, §10, §15). |
 | Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). Zero GitHub tokens in the browser or Worker. |
@@ -149,7 +149,7 @@ app/                            the Vite + Svelte 5 app; `src/core/` is framewor
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (twelve STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (fifteen STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -227,6 +227,7 @@ hand-edit without re-running the comparison.
 This table describes formal motions. Passage suggestions and committee-reported consensus use §1.
 For external ballots, report-placement votes and clerical corrections, the prompts describe the
 question the committee actually decided. #57 owns the corresponding changes to procedural help.
+The workflows tracked in #62–#66 are implementation targets.
 An informal suggestion can become a formal amendment if a member chooses that action.
 
 | In the app | RONR |
@@ -454,8 +455,8 @@ statuses:
   "Exact wording not recorded"; the reader never guesses their wording from today's revision.
   This binding does not change when an author may edit or withdraw (§5 below).
 - **Three kinds of status, by what they do,** which is also how they are drawn (§8, DESIGN.md §3):
-  undecided (`decided` absent or false); decided and in the report (`decided: true` with `in_package`,
-  or `enables_fold` for an amendment); decided and not in the report (`decided: true`, neither flag). A proposal the committee
+  undecided, decided and in the report, or decided and outside the report. For a decided proposal,
+  use effective package placement (initially `in_package`, subject to #63 above). For a decided amendment, use `enables_fold`. A proposal the committee
   does not recommend is settled, not condemned: it is drawn quietly, and it leaves the report's main
   body for the appendix (§18). Labels stay the organization's own ("Adopted", "Approved" and "Passed"
   are all in use for the same thing).
@@ -1122,7 +1123,11 @@ retries the read only. Each screen owns its draft, focus and feedback.
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
   minorityReports, minoritySigners, comments, statusEvents, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
   `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
-  one `db.batch`, so the file is one moment of the instance. Format version 2 includes the
+  one `db.batch`, so the file is one moment of the instance. Before offering the download, export checks the restore size limit and runs
+  the same in-memory archive validation. Admin shows any integrity problems. For missing decision history,
+  preserve a private copy and verify the outcome against committee records or explicit operator confirmation.
+  Reconcile a copy, leave unknown wording unbound, and verify restore on an isolated instance before
+  replacing live data. Format version 2 includes the
   private passage record and the first filed revision. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
@@ -1655,7 +1660,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: twelve tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: fifteen tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,

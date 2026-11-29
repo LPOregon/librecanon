@@ -7,7 +7,7 @@ import { isSafeName } from "../src/core/members";
 import { privately, refuse } from "./read";
 import { MAY, memberOf, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
 import { importSet, seed } from "./admin";
-import { exportArchive, restore } from "./backup";
+import { exportArchive, MAX_BACKUP_BYTES, restore } from "./backup";
 import { committeeSettings } from "./committee";
 import { members } from "./members";
 import { minorityReport, reportOrder } from "./reports";
@@ -108,7 +108,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
   // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
-  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: 10_000_000, admin: true, run: restore },
+  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */
