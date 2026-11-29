@@ -239,9 +239,10 @@
       </main>
     {:else if !snap && $accessRefused}
       <main>
-        <div class="empty" role="alert">
-          <h1 class="lead">Your access has ended.</h1>
-          <p>Your session expired or your access to this committee changed. Wording you were typing is kept on this device. Sign in again to continue.</p>
+        <!-- The editor that held focus is gone: focus starts on the heading, which reads its explanation with it, so no alert repeats it (#56). -->
+        <div class="empty">
+          <h1 class="lead" tabindex="-1" aria-describedby="access-ended-why" {@attach (el) => el.focus()}>Your access has ended.</h1>
+          <p id="access-ended-why">Your session expired or your access to this committee changed. Wording you were typing is kept on this device. Sign in again to continue.</p>
           <button class="btn" onclick={() => void signInAgain()}>Sign in</button>
         </div>
       </main>

@@ -7,6 +7,9 @@ import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
 import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
+import { combineSet } from "../../src/core/compute";
+import { combinedStatus, mergedLines, splitlines, type Segment, type SoftConflict } from "../../src/core/merge/merge";
+import type { SetSnapshot } from "../../src/core/snapshot";
 
 test.describe.configure({ mode: "serial" });
 
@@ -381,6 +384,40 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ALICE)}', 'Alice Member', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(BOB)}', 'Bob Member', 0, '2026-11-22T00:00:00Z')`);
   sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ALICE)}', 'lp-national', 'member'), ('${fingerprint(BOB)}', 'lp-national', 'member')`);
 
+  // The reference merge (tools/check_seed.py writes combos.json): the record the Worker serves from D1 must combine to it exactly.
+  // It runs on the record exactly as this test's own import and seed left it, before anyone here revises a proposal.
+  type DocResult = { status: string; soft: SoftConflict[]; segments: Segment[]; merged: string | null };
+  const fixture = JSON.parse(read("fixtures/lp-national-2026/combos.json")) as { combos: Array<{ combo: string[]; status: string; documents: Record<string, DocResult> }> };
+  const servedRes = await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ALICE) } });
+  expect(servedRes.ok(), await servedRes.text()).toBe(true);
+  const nationalSet = ((await servedRes.json()) as { sets: SetSnapshot[] }).sets.find((s) => s.id === "lp-national");
+  if (!nationalSet) throw new Error("the served snapshot has no lp-national set");
+  for (const want of fixture.combos) {
+    const label = want.combo.join(" + ");
+    // A missing proposal would merge as no change at all, so each one must be in the record.
+    expect(want.combo.filter((id) => !nationalSet.proposals.some((p) => p.id === id)), label).toEqual([]);
+    const got = combineSet(nationalSet, want.combo);
+    for (const [doc, exp] of Object.entries(want.documents)) {
+      const r = got.perDoc[doc];
+      expect(r, `${label} ${doc}`).toBeDefined();
+      expect(r!.segments, `${label} ${doc}`).toStrictEqual(exp.segments);
+      expect(r!.soft, `${label} ${doc}`).toEqual(exp.soft);
+      const text = mergedLines(splitlines(nationalSet.documents.find((d) => d.id === doc)!.base.text), r!);
+      expect(text === null ? null : text.join("\n") + "\n", `${label} ${doc}`).toBe(exp.merged);
+    }
+    expect(combinedStatus(Object.values(got.perDoc)), label).toBe(want.status);
+  }
+  // The Rule 8 §2 conflict (adopted lines 19-30, opened below from FLOOR = rules[18]).
+  const conflict48 = fixture.combos.find((c) => c.combo.join() === "4,8")?.documents["special-rules"]?.segments
+    .find((s): s is Extract<Segment, { kind: "conflict" }> => s.kind === "conflict" && s.base[0] === 19);
+  if (!conflict48) throw new Error("combos.json: #4 + #8 should conflict at Rule 8 §2 (line 19)");
+  /** A version's wording as the reader takes it: struck words, the #id and buttons left out, whitespace as one space. */
+  const readWording = (version: Locator) => version.evaluate((el) => {
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll("del, .id, button").forEach((n) => n.remove());
+    return copy.textContent!.replace(/\s+/g, " ").trim();
+  });
+
   const rules = files["special-rules-2024-excerpt.md"].split("\n");
   const FLOOR = rules[18]!; // the nominations sentence of Rule 8 §2
   const TIE = rules[29]!; // its last sentence
@@ -433,6 +470,10 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   await expect(result.locator(".conflict .heading")).toHaveText("Choose a version or reword it");
   await expect(result.locator(".conflict .version")).toHaveCount(2);
   await expect(result.locator(".conflict .version .id")).toHaveText(["#4", "#8"]);
+  // Each version reads as the reference merge's side, word for word.
+  for (const [i, side] of conflict48.sides.entries()) {
+    expect(await readWording(result.locator(".conflict .version").nth(i)), `#${side.id}`).toBe(side.lines.filter((l) => l.trim()).join(" ").replace(/\s+/g, " "));
+  }
   await expect(result).toContainText("no clean wording yet");
 
   // A reconciles the procedure in their own wording, leaving the nominations sentence to the next member's edit.

@@ -643,6 +643,78 @@ test("a shared revision is reviewed before it is used, and typing is never distu
   await expect(tick(group, "6")).toBeChecked();
 });
 
+// #56: a draft restored after a reload, with a revision review pending, files exactly the revision the member chose.
+const REV1 = "Candidates for public office must be present in person.";
+for (const choice of ["keep", "accept"] as const) {
+  test(`a restored draft with a pending revision review files the revision kept or accepted (${choice})`, async ({ page }) => {
+    const sent = await mockWrites(page);
+    const live = await sharedRecord(page);
+    live.wording = REV1;
+    await page.clock.install();
+    await signIn(page, CHAIR);
+    let dialog = await openPropose(page, L245);
+    await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+    await page.reload();
+    dialog = await openPropose(page, L245);
+    await expect(field(dialog)).toHaveValue(/Typed sentence\./);
+    const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
+    await tick(group, "6").check();
+    Object.assign(live, { bump: 1, revision: 2, wording: NEW6 });
+    await page.clock.runFor(10_000);
+    await group.getByRole("button", { name: "Review the new wording of #6" }).click();
+    const pending = group.getByRole("group", { name: "Review revision 2 of #6" });
+    await pending.getByRole("button", { name: choice === "keep" ? "Keep using revision 1" : "Use revision 2" }).click();
+    await expect(pending).toHaveCount(0);
+    await expect(field(dialog)).toHaveValue(/Typed sentence\./);
+    await dialog.getByRole("button", { name: "Use the selected changes’ wording" }).click();
+    await dialog.getByRole("button", { name: "Replace my wording" }).click();
+    const chosen = choice === "keep" ? REV1 : NEW6;
+    const other = choice === "keep" ? NEW6 : REV1;
+    await expect(field(dialog)).toHaveValue(has(chosen));
+    // A second, separate change: the motion offers each one, and the member leaves this one out.
+    await field(dialog).fill((await field(dialog).inputValue()).replace("Special Convention", "Special Meeting"));
+    const changes = review(dialog).getByRole("checkbox");
+    await expect(changes).toHaveCount(2);
+    const meeting = review(dialog).getByRole("checkbox", { name: /“Convention” to “Meeting”/ });
+    await meeting.uncheck();
+    await expect(changes.and(page.locator(":checked"))).toHaveCount(1);
+    await expect(meeting).not.toBeChecked();
+    await dialog.getByLabel("Justification").fill("Restored.");
+    await dialog.getByRole("button", { name: "Propose", exact: true }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    const body = sent[0]!.body;
+    // No title was typed: the motion is named from the passage's first line (its paragraph opens at line 244), as for any new draft.
+    expect(body["title"]).toBe(LINES[244]!.slice(0, 80));
+    const text = body["changes"][0].text as string;
+    expect(text).toContain(chosen);
+    expect(text).not.toContain(other);
+    expect(text).toContain("convene a Special Convention");
+    expect(text).not.toContain("convene a Special Meeting");
+    expect(text).not.toContain("Typed sentence");
+  });
+}
+
+test("with several passages open, the revision review names each passage's wording (#56)", async ({ page }) => {
+  const live = await sharedRecord(page);
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  await dialog.getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(dialog, "Sec. 1. Budget");
+  await dialog.getByRole("button", { name: "Change this section" }).click();
+  await tick(dialog.getByRole("group", { name: "Proposed changes to these passages" }), "6").check();
+  Object.assign(live, { bump: 1, revision: 2, wording: NEW6 });
+  await page.clock.runFor(10_000);
+  const group = dialog.getByRole("group", { name: "Proposed changes to these passages" });
+  await group.getByRole("button", { name: "Review the new wording of #6" }).click();
+  const pending = group.getByRole("group", { name: "Review revision 2 of #6" });
+  // Budget (adopted line ~152) comes before the nominations paragraph: each revision's wording is shown under its passage's name.
+  await expect(pending.locator("p.meta:has(+ blockquote)")).toHaveText(["Change 1", "Change 2", "Change 1", "Change 2"]);
+  await expect(pending.getByRole("blockquote", { name: "Change 2" })).toHaveCount(2);
+  await expect(pending.locator("blockquote").nth(1)).toContainText(OLD6);
+  await expect(pending.locator("blockquote").nth(3)).toContainText(NEW6);
+});
+
 test("a source withdrawn while the passage is open stops contributing and the wording is kept", async ({ page }) => {
   const live = await sharedRecord(page);
   await page.clock.install();
@@ -669,6 +741,8 @@ test("a confirmed refusal ends the shared view and keeps the typed wording on th
   live.refuse = true;
   await page.clock.runFor(10_000);
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeVisible();
+  // The editor that held focus is gone: focus starts on the heading, not the page body (#56).
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
 });

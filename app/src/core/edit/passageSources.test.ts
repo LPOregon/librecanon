@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Edit } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { acceptSource, freshOffers, inputsKey, pinnedSet, pinSources, sourceUpdates, wordingOver } from "./passageSources";
+import { acceptSource, freshOffers, inputsKey, keptPicks, pinnedSet, pinSources, sourceUpdates, wordingOver } from "./passageSources";
 import { NO_SOURCES, offersFor } from "./workbench";
 
 const prop = (id: string, revision: number, edits: Edit[], more: Partial<SnapProposal> = {}): SnapProposal =>
@@ -104,6 +104,19 @@ describe("accepting a revision", () => {
     expect(acceptSource(setOf([]), pins, "B", "x").accepted).toBe(false);
     const w = setOf([{ ...prop("B", 3, [[1, 2, ["b3"]]]), state: "withdrawn" } as SnapProposal]);
     expect(acceptSource(w, pins, "B", inputsKey(w.proposals[0]!)).accepted).toBe(false);
+  });
+});
+
+describe("keptPicks", () => {
+  const defs = { X: { label: "Days", candidates: ["30", "45"] }, Y: { label: "Method", candidates: ["mail"] } };
+  it("keeps a pick the accepted revision still offers and drops one it no longer offers", () => {
+    expect(keptPicks({ X: "45", Y: "email" }, defs)).toEqual({ X: "45" });
+  });
+  it("drops a pick for a blank the revision removed, including names that only exist on Object.prototype", () => {
+    expect(keptPicks({ Z: "30", constructor: "30", toString: "x" }, defs)).toEqual({});
+  });
+  it("keeps nothing when there was nothing picked", () => {
+    expect(keptPicks({}, defs)).toEqual({});
   });
 });
 

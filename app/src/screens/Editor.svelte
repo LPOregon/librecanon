@@ -24,7 +24,7 @@
   import { watchPassage } from "../core/passageUpdates";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
-  import { acceptSource, freshOffers, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
+  import { acceptSource, freshOffers, keptPicks, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
   import { combineSet, isSwappable, softText } from "../core/compute";
   import { docTitle, missingRequiredHeadings } from "../core/report";
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
@@ -326,10 +326,7 @@
     if (!got.accepted) return false;
     pins = got.pins;
     const mine = sources.blanks[id];
-    if (mine) {
-      const defs = got.pins[id]!.blanks;
-      sources = { ...sources, blanks: { ...sources.blanks, [id]: Object.fromEntries(Object.entries(mine).filter(([name, v]) => defs[name]?.candidates.includes(v))) } };
-    }
+    if (mine) sources = { ...sources, blanks: { ...sources.blanks, [id]: keptPicks(mine, got.pins[id]!.blanks) } };
     return true;
   };
   /** The member's own wording together with the selected changes, kept per sources-only view and per wording: a keystroke merges only its own passage. */
@@ -969,7 +966,8 @@
 {#snippet sourcesBlock()}
   {#if wordingPassages.length > 0}
     <CitationWarnings {set} warnings={combined.citations} />
-    <EditorSources {set} {offers} {sources} {alternatives} {updates} {gone} fresh={freshOffers(offers, knownOffers)} wordingFor={reviewWording} onAccept={acceptUpdate} many={wordingPassages.length > 1} onChange={chooseSources} />
+    <!-- The review shows one quote per wording passage, so it names them only when there are several of those; a new section has no quote. -->
+    <EditorSources {set} {offers} {sources} {alternatives} {updates} {gone} fresh={freshOffers(offers, knownOffers)} wordingFor={reviewWording} passageLabels={wordingPassages.map((p) => `Change ${ordered.indexOf(p) + 1}`)} onAccept={acceptUpdate} many={wordingPassages.length > 1} onChange={chooseSources} />
   {/if}
   {#if allConflicts.length > 0 && !agreeing}
     <div class="editor-conflicts" role="group" aria-label="Conflicts in the selected changes">

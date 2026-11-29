@@ -15,6 +15,7 @@
     gone = [],
     fresh = [],
     wordingFor = () => [],
+    passageLabels = [],
     onAccept = () => false,
     many,
     onChange,
@@ -32,6 +33,8 @@
     gone?: string[];
     /** A source's wording over the passage(s), as pinned or as now shared. */
     wordingFor?: (id: string, which: "pinned" | "live") => string[];
+    /** Each passage's name ("Change 2"), in `wordingFor`'s order: shown over its wording when there are several. */
+    passageLabels?: string[];
     /** Use exactly the reviewed revision; false when a newer one arrived since. */
     onAccept?: (id: string, key: string) => boolean;
     many: boolean;
@@ -121,10 +124,10 @@
                   <button type="button" class="btn is-plain" onclick={() => { reviewing = { id: u.id, key: u.key }; void tick().then(() => document.getElementById(`${uid}-review-panel-${u.id}`)?.focus()); }}>Review the newer wording</button></p>
               {:else}
                 <p class="meta">Revision {u.pinnedRevision} (in use)</p>
-                {#each wordingFor(u.id, "pinned") as w}<blockquote class="editor-quote">{w || "(no wording here)"}</blockquote>{/each}
+                {#each wordingFor(u.id, "pinned") as w, i}{#if many}<p class="meta" id={`${uid}-pinned-${u.id}-${i}`}>{passageLabels[i]}</p>{/if}<blockquote class="editor-quote" aria-labelledby={many ? `${uid}-pinned-${u.id}-${i}` : undefined}>{w || "(no wording here)"}</blockquote>{/each}
                 <p class="meta">Revision {u.availableRevision}</p>
                 {#if u.state === "moved"}<p>This revision does not change this passage, so the adopted wording stands here.</p>
-                {:else}{#each wordingFor(u.id, "live") as w}<blockquote class="editor-quote">{w || "(no wording here)"}</blockquote>{/each}{/if}
+                {:else}{#each wordingFor(u.id, "live") as w, i}{#if many}<p class="meta" id={`${uid}-live-${u.id}-${i}`}>{passageLabels[i]}</p>{/if}<blockquote class="editor-quote" aria-labelledby={many ? `${uid}-live-${u.id}-${i}` : undefined}>{w || "(no wording here)"}</blockquote>{/each}{/if}
                 <div class="editor-actions">
                   <button type="button" class="btn is-plain" onclick={() => { reviewing = null; void back(u.id); }}>Keep using revision {u.pinnedRevision}</button>
                   <button type="button" class="btn" onclick={() => accept(u.id, review.key)}>Use revision {u.availableRevision}</button>

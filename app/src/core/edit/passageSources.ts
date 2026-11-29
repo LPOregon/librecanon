@@ -74,6 +74,10 @@ export function acceptSource(live: SetSnapshot, pins: Pins, id: string, key: str
   return { pins: { ...pins, [id]: pinOf(now) }, accepted: true };
 }
 
+/** The member's blank picks for one source that its accepted revision still offers: a value it dropped is chosen again. */
+export const keptPicks = (picks: Readonly<Record<string, string>>, defs: Pin["blanks"]): Record<string, string> =>
+  Object.fromEntries(Object.entries(picks).filter(([name, v]) => Object.hasOwn(defs, name) && defs[name]!.candidates.includes(v)));
+
 /** Offered proposals the member had not been shown when the editor opened. */
 export const freshOffers = (offers: readonly Offer[], known: ReadonlySet<string>): string[] => offers.filter((o) => !known.has(o.id)).map((o) => o.id);
 
