@@ -1654,15 +1654,17 @@ recorded as revision N” (`disposition: 'recorded'`).
 
 **Proposal activity (#59).** The list row and proposal heading distinguish wording changes
 from comments, private suggestions and filed amendments using distinct icons and visible links.
-An activity link focuses its corresponding section or first unseen item. A substantive wording
-change links to a redline between the previous viewed revision and the new revision. If the
-earlier revision cannot be compared, offer the current wording. A newly filed amendment or a
-procedural status change does not mark the parent wording changed. Each activity type has its own
-viewing baseline. Show totals before a baseline exists. New counts refer to activity since the
-reader last viewed that category on this device. Marking one category read does not clear the
-others. A batched, access-checked read provides suggestion markers only to current members of
-the specified set. Private suggestion identity and text stay out of public snapshots, editions
-and links.
+Suggestion links read “N wording suggestions”, never bare “suggestions”, and the Suggest wording
+sheet says saving one does not file a proposal or amendment (#58). An activity link focuses its
+corresponding section or first unseen item. A substantive wording change links to a redline
+between the previous viewed revision and the new revision. If the earlier revision cannot be
+compared, offer the current wording. A newly filed amendment or a procedural status change does
+not mark the parent wording changed. Each activity type has its own viewing baseline. Show
+totals before a baseline exists. New counts refer to activity since the reader last viewed that
+category on this device. Marking one category read does not clear the others. A batched,
+access-checked read provides suggestion markers only to current members of the specified set;
+a refusal clears them without offering a retry. Private suggestion identity and text stay out
+of public snapshots, editions and links.
 
 Report explanations supplied after the vote (§5, #65) have their own committee-only read,
 `GET /api/report-rationales?set=&number=`, under the same rules: a current role in the set in every

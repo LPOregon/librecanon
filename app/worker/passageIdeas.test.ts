@@ -203,6 +203,36 @@ it("rolls back filing when the author loses their role or the batch fails after 
   expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toEqual([]);
 });
 
+it("gives suggestion activity markers only to a current role in the set (#58)", async () => {
+  expect((await capture()).status).toBe(201);
+  const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
+  expect((await edit(1, saved)).status).toBe(201);
+  expect((await file(2)).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(saved) };
+  expect((await call("/api/wording-suggestions", { set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "Allow 50 days." }, lee)).status).toBe(201);
+  const activity = async (query: string, as?: string) => (await handleRead(new Request(`${ORIGIN}/api/passage-ideas/activity?${query}`, { headers: as ? { "x-email": as } : {} }),
+    { ...deps(), verify: async (r) => r.headers.has("x-email") ? { email: r.headers.get("x-email")! } : new Response(null, { status: 401 }) }))!;
+  for (const reader of [pat, alex]) {
+    const allowed = await activity("set=lpo&numbers=1,2", reader);
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("cache-control")).toBe("private, no-store");
+    expect(await json(allowed)).toEqual([{ number: 1, suggestionId: FIRST }]);
+  }
+  for (const [query, reader, status] of [
+    ["set=lpo&numbers=1", undefined, 401],
+    ["set=lpo&numbers=1", "outsider@example.org", 403],
+    ["set=lpo&numbers=1", "admin@example.org", 403],
+    ["set=other&numbers=1", lee, 403],
+    [`set=lpo&numbers=${Array.from({ length: 51 }, (_, i) => i + 1).join(",")}`, lee, 400],
+    ["set=lpo&numbers=1&extra=1", lee, 400],
+  ] as const) {
+    const refused = await activity(query, reader);
+    expect(refused.status, `${query} ${reader}`).toBe(status);
+    expect(refused.headers.get("cache-control"), `${query} ${reader}`).toBe("private, no-store");
+    expect(await refused.text()).not.toContain(FIRST);
+  }
+});
+
 it("offers a suggestion as an amendment without editing the pending proposal", async () => {
   expect((await capture()).status).toBe(201);
   const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days or 45 days.");

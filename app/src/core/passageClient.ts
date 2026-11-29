@@ -49,7 +49,7 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
     const params = new URLSearchParams({ set, numbers: numbers.slice(from, from + 50).join(",") });
     requests.push(fetch(`/api/passage-ideas/activity?${params}`, { cache: "no-store", signal }).then(async (response) => {
       if (response.redirected || response.status === 401 || response.status === 403) throw new SuggestionActivityDenied();
-      if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t read suggestion activity.");
+      if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t read wording suggestion activity.");
       return await response.json() as { number: number; suggestionId: string }[];
     }));
   }

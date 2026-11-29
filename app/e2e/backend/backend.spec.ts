@@ -774,6 +774,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await peer.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
     const composer = peer.getByRole("dialog", { name: "Suggest wording" });
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("30 days");
+    await expect(composer.getByText("Saving a suggestion does not file a proposal or amendment.", { exact: false })).toBeVisible();
     await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
     await composer.getByLabel("Replacement wording").fill("45 days");
     await composer.getByRole("button", { name: "Return to passage" }).click();
@@ -788,7 +789,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     expect(child.status(), await child.text()).toBe(201);
     await author.goto(`/#/${set}`);
     const row = author.locator(`#proposal-row-${id}`).locator("../..");
-    await expect(row.getByRole("link", { name: "1 new suggestion" })).toBeVisible();
+    await expect(row.getByRole("link", { name: "1 new wording suggestion" })).toBeVisible();
     await expect(row.getByRole("link", { name: "1 new amendment" })).toBeVisible();
     await expect(row.getByRole("link", { name: "1 new comment" })).toBeVisible();
     await expect(row.getByText("Wording changed", { exact: false })).toHaveCount(0);
@@ -798,6 +799,21 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await author.getByRole("link", { name: "← Proposals" }).click();
     await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
     await expect(row.getByRole("link", { name: "1 new amendment" })).toBeVisible();
+    await row.getByRole("link", { name: "1 new wording suggestion" }).focus();
+    await author.keyboard.press("Enter");
+    await expect(author.locator("article[id^='wording-']")).toBeFocused();
+    await expect(author.locator("article[id^='wording-']")).toContainText("45 days");
+    // A pasted link in a fresh browser has no viewing baseline, so it lands on the section heading.
+    const direct = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+    try {
+      await as(direct, authorEmail);
+      await direct.goto(author.url());
+      await expect(direct).toHaveURL(/\?activity=suggestions$/);
+      await expect(direct.getByRole("heading", { name: "Wording suggestions (1)" })).toBeFocused();
+    } finally {
+      await direct.close();
+    }
+    await author.goto(`/#/${set}`);
 
     const revised = text.replace("Preserve quorum", "Preserve the quorum");
     const edit = await post(request, authorEmail, `/api/proposal/${number}/edit`, { ...draft, expectedRev: 1, changes: [{ ...draft.changes[0], text: revised }] });
@@ -859,6 +875,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await author.evaluate(() => window.dispatchEvent(new Event("online")));
     await expect(row.getByRole("link", { name: /suggestions?$/ })).toHaveCount(0);
     await expect(row.getByRole("link", { name: "1 comment" })).toBeVisible();
+    await expect(author.getByText("Couldn’t load wording suggestion activity.")).toHaveCount(0);
 
   } finally {
     await author.close();

@@ -924,7 +924,7 @@
     </div>
     <ProposalActivity set={set.id} id={proposal.id}
       wording={wordingNew ? wordingRev : undefined} comments={activityLabel("comment", proposal.comments.length, newComments.length)}
-      suggestions={suggestionIds && activityLabel("suggestion", suggestionIds.length, newSuggestions.length)}
+      suggestions={suggestionIds && activityLabel("wording suggestion", suggestionIds.length, newSuggestions.length)}
       amendments={activityLabel("amendment", children.length, newAmendments.length)} onOpen={(section) => void openActivity(section)} />
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
     {#if uncertain}<p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button> to see whether it was saved before trying again.</p>{/if}
@@ -1011,12 +1011,12 @@
           <p class="note no-print"><a href={hashFor({ kind: "idea", set: set.id, ideaId: privateDiscussion.idea.ideaId })}>Committee passage discussion</a></p>
         {/if}
         {#if discussionError}
-          <p role="status">Couldn’t load committee suggestions. <button type="button" class="btn is-plain" onclick={() => void readDiscussion().catch(() => {})}>Try again</button></p>
+          <p role="status">Couldn’t load wording suggestions. <button type="button" class="btn is-plain" onclick={() => void readDiscussion().catch(() => {})}>Try again</button></p>
         {:else if discussionLoading}
-          <p role="status">Loading committee suggestions…</p>
+          <p role="status">Loading wording suggestions…</p>
         {/if}
         {#if privateDiscussion}
-          {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>Mark suggestions read</button>{/if}
+          {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>Mark wording suggestions read</button>{/if}
           <PassageSuggestions unseen={newSuggestions.length} bind:this={suggestionPanel} {set} target={{ number: proposal.number }} record={privateDiscussion}
             read={async () => { await readDiscussion(); await tick(); }}
             returnToRange={(range) => {

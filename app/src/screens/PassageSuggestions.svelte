@@ -393,7 +393,7 @@
 
 <Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"} wide beforeClose={() => { if ($writeRecovery !== "pending") close(); return false; }}>
   {#if form}
-    <p class="help">Visible to members of {set.config.name}.</p>
+    <p class="help">Visible to members of {set.config.name}.{#if !form.suggestion} Saving a suggestion does not file a proposal or amendment.{/if}</p>
     {#if form.suggestion}
       <h3>Original suggestion · revision {form.suggestion.sourceRev}</h3>
       {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}

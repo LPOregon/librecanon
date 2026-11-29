@@ -202,7 +202,8 @@
         if (current()) {
           if (who && error instanceof SuggestionActivityDenied) void forgetPrivateActivity(who, setId);
           privateActivity = undefined;
-          privateError = true;
+          // A removed role is not a load failure: there is nothing to retry.
+          privateError = !(error instanceof SuggestionActivityDenied);
         }
       }
     };
@@ -230,7 +231,7 @@
     return {
       wording: seen.wording !== undefined && seen.wording < wording ? wording : undefined,
       comments: activityLabel("comment", proposal.comments.length, commentIds.length === proposal.comments.length ? unseenItems(commentIds, seen.comments).length : 0),
-      suggestions: suggestionIds && activityLabel("suggestion", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
+      suggestions: suggestionIds && activityLabel("wording suggestion", suggestionIds.length, unseenItems(suggestionIds, seen.suggestions).length),
       amendments: activityLabel("amendment", children.length, unseenItems(children, seen.amendments).length),
     };
   }
@@ -345,7 +346,7 @@
     </div>
   {/if}
 
-  {#if privateError}<p role="status">Couldn’t load suggestion activity. <button type="button" class="btn is-plain" onclick={() => { reloadActivity++; }}>Retry</button></p>{/if}
+  {#if privateError}<p role="status">Couldn’t load wording suggestion activity. <button type="button" class="btn is-plain" onclick={() => { reloadActivity++; }}>Retry</button></p>{/if}
   {#each groups as g (g.key)}
     <section>
       <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
