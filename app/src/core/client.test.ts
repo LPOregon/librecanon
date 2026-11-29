@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ loadVersion: vi.fn(), checkVersion: vi.fn(), r
 vi.mock("./snapshot", () => ({ loadVersion: mocks.loadVersion, checkVersion: mocks.checkVersion }));
 vi.mock("./state", async (original) => ({ ...(await original<typeof import("./state")>()), refreshSnapshot: mocks.refreshSnapshot }));
 
-import { writeRecovery } from "./state";
+import { accessRefused, writeRecovery } from "./state";
 import { acceptRationale, loadRationales, loadRoster, refusalText, saveWrite, send, submitRationale, WriteUncertain, type Outcome } from "./client";
 
 const answer = (status: number, body: unknown, over: Partial<{ redirected: boolean; type: string }> = {}) =>
@@ -128,6 +128,24 @@ describe("saveWrite", () => {
       expect(onConfirmed).not.toHaveBeenCalled();
       expect(mocks.refreshSnapshot).not.toHaveBeenCalled();
     }
+  });
+  it("sends no POST when the version read is redirected or refused, and says the session ended only when the record read confirms it (#73)", async () => {
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    for (const [status, confirmed, message] of [
+      [0, true, "Your session has ended. Sign in again to save."],
+      [403, true, "Your session has ended. Sign in again to save."],
+      [0, false, "Couldn't check the current version. Try again."],
+    ] as const) {
+      accessRefused.set(false);
+      mocks.refreshSnapshot.mockReset().mockImplementation(async () => { if (confirmed) accessRefused.set(true); return {}; });
+      mocks.loadVersion.mockReset().mockRejectedValue(new SnapshotRefused(status));
+      const request = vi.fn(async () => ok);
+      expect(await saveWrite(request)).toEqual({ kind: "preflight-failed", message });
+      expect(request).not.toHaveBeenCalled();
+      expect(mocks.refreshSnapshot).toHaveBeenCalledTimes(1);
+      expect(writeRecovery.get()).toBeNull();
+    }
+    accessRefused.set(false);
   });
   it("holds writeRecovery at pending while in flight and clears it after a confirmed, read save", async () => {
     let during: unknown;

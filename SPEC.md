@@ -1596,8 +1596,9 @@ member to choose wording or reconcile in the wording field.
   reviewed (a revision that lands during review must be reviewed again). Newly shared proposals that touch the passage are offered
   unchecked as new. A withdrawn source (or one with a withdrawn ancestor) stops contributing at once and the member's wording is kept.
   Typing, focus and caret are never moved by an arrival. A passive read never clears a pending or uncertain write; an equal revision for
-  the same audience changes nothing; a different audience (visibility) replaces the held record at once; a confirmed 401/403 removes the
-  shared record from memory and says so ("Your access has ended."), while the member's draft stays in this browser (§20). A conflict
+  the same audience changes nothing; a different audience (visibility) replaces the held record at once; a confirmed 401/403, or Access
+  redirecting an expired session to its login (the read does not follow it, #73), removes the shared record from memory and says so
+  ("Your access has ended."), while the member's draft stays in this browser (§20). A conflict
   choice belongs to the wording of its sides, so a side revised in place reopens it; a rewording settles only the conflicts the member
   had in front of them while typing, so a source that joins or a revision that is accepted later reopens its conflict.
   **Cost (#55):** about 360 requests per open editor-hour. An unchanged private poll reads the
@@ -3217,7 +3218,7 @@ from the current `schema.sql`.
   committee as advice. It adds three things to this model:
   - *Assets:* the provider's API key, which is spend authority on someone's account, and the provider bill.
   - *Actors:* the **review provider**. It receives committee text, may keep it under its own terms, and returns untrusted text. It is a recipient chosen by the operator, not a trusted dependency like Cloudflare.
-  - *Flow:* browser → Worker (`POST /api/review`) → D1 read → provider → D1 `reviews` → `GET /api/review` → browser.
+  - *Flow:* browser → Worker (`POST /api/review`, or `waitUntil` after a filed draft save; admin `POST /api/admin/review-test`) → D1 read → provider → D1 `reviews` → `GET /api/review` → browser.
 
   The endpoint address (`REVIEW_BASE_URL`) and the key (`REVIEW_API_KEY`) are Cloudflare settings and are never stored in D1. Pointing
   committee text at a third party therefore needs Cloudflare-account access, the same authority that already reaches every secret
@@ -3238,7 +3239,7 @@ from the current `schema.sql`.
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that set's saved suggestion drafts and private activity markers. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
-| Worker → review endpoint configured in Cloudflare (planned, #70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout and a reply byte cap. The prompt holds proposal titles, sections, blanks, changes and adopted text, and never member names, fingerprints, comments, passage ideas, wording suggestions or status-event notes. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status at most). A review never writes proposal data, never bumps `data_version` and never blocks a save. |
+| Worker → review endpoint configured in Cloudflare (planned, #70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never member names, fingerprints, comments, passage ideas, wording suggestions or status-event notes. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -3376,13 +3377,18 @@ the documented bounds; it cannot retract downloaded records or previously public
   responses. They expose the caller’s own identity or session, or a fixed redirect to
   `/`. Session additionally requires current membership. These reads have no per-person
   write limit or Fetch Metadata gate. Session looks up the member and roles in one D1 batch.
+- The browser's `/api/snapshot` and `/api/version` reads do not follow redirects. The Worker never redirects them, so a redirect is
+  Access sending an expired session to its login: it counts as a confirmed refusal, never as a network failure retried quietly with
+  the old record still shown (#73). A held record is dropped and the screen says access ended; with nothing held, the load fails. A
+  redirected or refused (401/403) version check before a write sends nothing and reads the record, so a Save on an ended session
+  says so too. Other reads still follow redirects (#74).
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is
   not listed; the onboarding text says so.
 - **Machine review (planned, #70)** discloses committee text to the provider by design. Once it is on, every review sends that text out
   of Cloudflare under the provider's retention terms. Removal, redaction and visibility cannot retract what was sent.
-  - *What is reviewed:* only open, filed proposals. Unfiled `~` drafts, withdrawn items and folded items are never sent.
-  - *Who reads reviews:* anyone with a role in the set (chair, member, alternate, nonvoting) or an instance admin, `private, no-store`, on every visibility.
+  - *What is reviewed:* only open, filed proposals (`state = 'open'` and `number` set, amendments included). Unfiled `~` drafts, withdrawn, folded and cycle-closed items are never sent.
+  - *Who reads reviews:* anyone with a role in the set (chair, member, alternate, nonvoting) or an instance admin, `private, no-store`, on every visibility (`GET /api/review`, a read route not counted against `WRITE_LIMIT`; `GET /api/admin/review` is the admin settings read). Browser review calls use `redirect: "manual"` (#74).
   - *Reviews are never published.* They stay out of the snapshot, editions, the interim report, downloads and the admin archive, so `redacted` has nothing to strip.
   - *Restore:* it deletes every review and per-person usage counter, and leaves the review settings as they are. Those settings belong to the deployment, like the endpoint secret, and are not in the archive either.
   - *Personal data:* the per-person counter keys a fingerprint to an hour's count, a pseudonym like every other `*_fingerprint` column.
@@ -3403,10 +3409,10 @@ the documented bounds; it cannot retract downloaded records or previously public
   A snapshot assembly failure returns an unavailable
   response. Validate configuration and imports before committing their changes.
 - **Machine review (planned, #70)** spends the provider account's money and the Worker's time. Bounds:
-  - one review in flight per proposal or set, where a run past its deadline stops blocking;
-  - one instance-wide hourly pool and a per-person hourly cap, both set by the admin, which every run counts against;
+  - one review in flight per proposal or set, where a run past its deadline stops blocking and reads back as a timed-out failure so the UI never stays stuck;
+  - one instance-wide hourly pool and a per-person hourly cap, both set by the admin, which every run counts against (`review-test` caps `max_tokens` and uses a 15 s timeout);
   - a prompt-size cap (refused, never truncated);
-  - the generic `WRITE_LIMIT` when that binding exists.
+  - the generic `WRITE_LIMIT` on `POST` routes when that binding exists (never on `GET /api/review` or `GET /api/admin/review`).
 
   Members and chairs of a set may run, and re-run, a review of one proposal. Only the set's chair may run the whole-set review, so the
   chair manages that use themselves. The limits cap runs, not cost: the worst case is runs × the prompt cap per hour. Members together

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { checkVersion, ENGINE_VERSION, isSupported, loadSnapshot, type Snapshot, type VersionInfo } from "./snapshot";
+import { checkVersion, ENGINE_VERSION, isSupported, loadSnapshot, loadVersion, type Snapshot, type VersionInfo } from "./snapshot";
 describe("snapshot shape", () => {
   it("fixture snapshot has the D1 shape", () => {
     const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
@@ -53,9 +53,25 @@ describe("a refused snapshot read", () => {
       try {
         await expect(loadSnapshot()).rejects.toBeInstanceOf(SnapshotRefused);
         expect(calls).toEqual(["/api/snapshot"]);
+        await expect(loadVersion()).rejects.toBeInstanceOf(SnapshotRefused);
       } finally {
         vi.unstubAllGlobals();
       }
+    }
+  });
+
+  it("is a refusal when Access redirects it to the login, and the redirect is never followed (#73)", async () => {
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    const inits: RequestInit[] = [];
+    // What a browser hands `redirect: "manual"` for a 302: an opaque answer with status 0.
+    const opaque = Object.defineProperties(new Response(null, { status: 200 }), { type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false } });
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => (inits.push(init), opaque));
+    try {
+      await expect(loadSnapshot()).rejects.toBeInstanceOf(SnapshotRefused);
+      expect(inits.map((i) => i.redirect)).toEqual(["manual"]);
+      await expect(loadVersion()).rejects.toBeInstanceOf(SnapshotRefused);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

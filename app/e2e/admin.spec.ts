@@ -263,6 +263,31 @@ test("a saved setting whose read fails offers only Retry refresh, then shows the
   expect(sent).toHaveLength(1);
 });
 
+test("Save on a session Access now redirects to its login sends nothing and says access ended (#73)", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/admin");
+  const save = page.getByRole("button", { name: "Save settings" });
+  await expect(save).toBeVisible();
+  const login = { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } };
+  await page.route("**/api/version", (route) => route.fulfill(login));
+  await page.route("**/api/snapshot", (route) => route.fulfill(login));
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+  expect(sent).toHaveLength(0);
+});
+
+test("returning to the tab on a session Access now redirects says access ended at once (#73)", async ({ page }) => {
+  await signIn(page, admin);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
+  const login = { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } };
+  await page.route("**/api/version", (route) => route.fulfill(login));
+  await page.route("**/api/snapshot", (route) => route.fulfill(login));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+});
+
 test("an uncertain admin write is not repeated, and a failed check leaves it off", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page, [{ path: "/api/admin/settings", status: 503, json: { error: "unavailable" } }]);

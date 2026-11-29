@@ -17,6 +17,7 @@
   import { hashFor, parseHash } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, ENGINE_VERSION, loadVersion } from "./core/snapshot";
+  import { SnapshotRefused } from "./core/snapshotRefused";
   import { readSuggestionDrafts } from "./core/edit/suggestionDraft";
   import { DRAFT_PREFIX } from "./core/edit/draft";
   import { clearBrowserSession, ensureWorkerSession, SIGNOUT_KEY, loadSession, notOnList, pendingResume, session, settleSession, signOut, takeReturn } from "./core/session";
@@ -98,8 +99,9 @@
       if (version && !checkVersion(version)) versionNotice = version.engine === ENGINE_VERSION && version.formats?.snapshot === 1 && version.formats?.config === 1
         ? "This data requires migration before saving."
         : "A newer version of this site is available — reload.";
-    } catch {
-      // Saving checks again and reports a failed version check.
+    } catch (e) {
+      // An ended session (#73): reading the record says so now. Anything else: saving checks again and reports it.
+      if (e instanceof SnapshotRefused) void refreshSnapshot().catch(() => {});
     }
   }
 

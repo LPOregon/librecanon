@@ -3,7 +3,8 @@
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView } from "./snapshot";
-import { checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
+import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
+import { SnapshotRefused } from "./snapshotRefused";
 
 export class WriteUncertain extends Error {
   constructor() {
@@ -22,8 +23,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 /**
  * POST a JSON body. A 2xx answers `{ ok: true, data }`; a 4xx answers `{ ok: false, refusal }`, and the caller keeps the person's draft.
- * A network failure, a 5xx, a redirect (an expired Access session sends the browser to the login page) or an answer that is not
- * the Worker's JSON throws `WriteUncertain`, except a 401 or 403 that does say so, which is a refusal (`signed-out`, `not-on-list`).
+ * A network failure (an expired Access session's cross-origin redirect to the login arrives as one), a 5xx, a followed redirect or an
+ * answer that is not the Worker's JSON throws `WriteUncertain`, except a 401 or 403 that does say so, which is a refusal (`signed-out`, `not-on-list`).
  */
 export async function send(path: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<Outcome> {
   let response: Response;
@@ -183,7 +184,13 @@ async function ensureFresh(): Promise<void> {
   let version;
   try {
     version = await loadVersion();
-  } catch {
+  } catch (e) {
+    if (e instanceof SnapshotRefused) {
+      // The session ended (#73): reading the record drops it and shows the access-ended screen; the write is never sent. Say "ended"
+      // only when that read confirmed it, never over a record still shown.
+      await refreshSnapshot().catch(() => {});
+      if (accessRefused.get()) throw new Error("Your session has ended. Sign in again to save.");
+    }
     throw new Error("Couldn't check the current version. Try again.");
   }
   if (!version) throw new Error("Couldn't check the current version. Try again.");

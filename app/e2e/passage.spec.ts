@@ -747,6 +747,22 @@ test("a confirmed refusal ends the shared view and keeps the typed wording on th
   expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
 });
 
+test("an expired session that Access redirects to its login ends the shared view, not a quiet retry (#73)", async ({ page }) => {
+  await sharedRecord(page);
+  let redirect = false;
+  await page.route("**/api/snapshot", (route) =>
+    redirect ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } }) : route.fallback());
+  await page.clock.install();
+  await signIn(page, CHAIR);
+  const dialog = await openPropose(page, L245);
+  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  redirect = true;
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
+});
+
 test("a target revised while the editor is open stops Save, writes nothing, and the member's wording stays", async ({ page }) => {
   const sent = await mockWrites(page);
   const live = await sharedRecord(page);

@@ -281,7 +281,10 @@ export function checkVersion(deployed: VersionInfo): boolean {
  */
 async function published(api: string, fixture: string, headers?: HeadersInit): Promise<{ res: Response; apiTag?: string | null }> {
   // A read that never answers must not hold the whole app's writes off (SPEC §7 recovery): time out as a failed read.
-  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers });
+  // The Worker never redirects these reads, so a redirect is Access sending an expired session to its login (#73). Followed, it would
+  // fail CORS as a TypeError (a network blip); unfollowed it is an `opaqueredirect` (status 0) and never falls back to the fixture.
+  // A static demo host must therefore answer a missing `/api/*` with a 404 or HTML, never a redirect.
+  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers, redirect: "manual" });
   const json = (res.headers.get("content-type") ?? "").includes("json");
   if (res.status === 404 || (res.ok && !json)) {
     return { res: await fetch(fixture, { cache: "no-store", signal: AbortSignal.timeout(20_000) }) };
@@ -300,7 +303,7 @@ export async function loadSnapshot(held?: Snapshot): Promise<Snapshot> {
   const tag = held && snapshotTags.get(held);
   const { res, apiTag } = await published("/api/snapshot", "./data/snapshot.json", tag ? { "if-none-match": tag } : undefined);
   if (res.status === 304 && held && tag) return held;
-  if (res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);
   const snap = (await res.json()) as Snapshot;
   if (!isSupported(snap)) throw new Error(`snapshot v${snap.v}: reload/upgrade`);
@@ -319,5 +322,7 @@ export async function loadSnapshot(held?: Snapshot): Promise<Snapshot> {
 /** The deployed engine and formats (`/api/version`, or a static build's `./data/version.json`); null when they cannot be read. */
 export async function loadVersion(): Promise<VersionInfo | null> {
   const { res } = await published("/api/version", "./data/version.json");
+  // Access sending an expired session to its login, or the Worker refusing it (#73): the caller reads the record, which then says so.
+  if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
   return res.ok ? ((await res.json()) as VersionInfo) : null;
 }

@@ -77,7 +77,7 @@ let heldSeq = 0;
 /** Bumped when earlier reads must be discarded (a refusal, or a change of who the record is shown to). */
 let generation = 0;
 
-/** The Worker confirmed this session may no longer read the record: nothing read before may be shown again. */
+/** The Worker (401/403) or Access (a redirect to its login, #73) confirmed this session may no longer read the record: nothing read before may be shown again. */
 function revoke(): void {
   generation++;
   snapshot.set(null);
@@ -112,7 +112,7 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnap
   return fresh;
 }
 
-/** True after the Worker confirmed (401/403) that this session may no longer read the record: the screens show how to sign in again. */
+/** True after the Worker (401/403) or Access (a redirect to its login, #73) confirmed this session may no longer read the record: the screens show how to sign in again. */
 export const accessRefused = atom(false);
 
 /**
