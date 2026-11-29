@@ -13,7 +13,9 @@ type Counted = Pick<Recorded, "tally" | "roll" | "corrections">;
 export function countOf(e: Counted): { tally?: Recorded["tally"]; roll?: Recorded["roll"]; corrected: boolean } {
   const c = e.corrections?.at(-1);
   if (c) return { tally: c.tally, ...(c.roll && { roll: c.roll }), corrected: true };
-  return { ...(e.tally && { tally: e.tally }), ...(e.roll && { roll: e.roll }), corrected: false };
+  // A roll recorded without a tally (a restored archive may hold one) counts as its own count.
+  const tally = e.tally ?? (e.roll ? rollTally(e.roll) : undefined);
+  return { ...(tally && { tally }), ...(e.roll && { roll: e.roll }), corrected: false };
 }
 
 /** "7–2–0", "without objection", "by consensus", or "", with " · corrected" after a corrected count and " · as amended" when recorded. */

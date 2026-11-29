@@ -172,7 +172,7 @@ it("archives the exact historical bases and refuses a corrupt base without repla
     payload.cut = appendix({}, { amendments: [{ id: "9.1", title: "Shorten it" }] });
     row.snapshot_json = JSON.stringify(payload);
     expect((await call("/api/admin/restore", archive, chair, other)).status).toBe(201);
-    expect(editionOutput(await load(other), "report", true)).toMatch(/### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nPlacement vote · Remove #9\? · removed from the report · carried\n\nWith its amendments #9\.1 Shorten it/);
+    expect(editionOutput(await load(other), "report", true)).toMatch(/### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nPlacement vote in effect · Remove #9\? · removed from the report · carried\n\nWith its amendments #9\.1 Shorten it/);
   } finally {
     await destination.dispose();
   }
@@ -244,8 +244,37 @@ it("keeps an earlier edition's count after a correction, and the next edition sh
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).not.toContain("corrected");
   expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3–2–0 · corrected");
   expect(diffEditions(d1, d2).changed).toEqual([{ id: "2", reasons: ["decision record changed"] }]);
-  expect(editionOutput(d2, "report", true)).toContain("Count corrected to 3 yes, 2 no, 0 abstaining · Miscopied · source Minutes p. 2");
+  expect(editionOutput(d2, "report", true)).toContain("Count corrected from 4–1–0 to 3–2–0 · Miscopied · source Minutes p. 2");
   expect(editionOutput(d1, "report", true)).not.toContain("Count corrected");
+});
+
+it("prints the count first recorded, each correction, and which placement applies to the recommendation that stands, redacted too", async () => {
+  await t.db.prepare("UPDATE status_events SET tally_json = ?, roll_json = ?, recorded_date = '2026-03-01' WHERE proposal_id = '2'")
+    .bind(JSON.stringify({ yes: 7, no: 2, abstain: 0 }), JSON.stringify([{ member: "Roll Voter", vote: "yes" }])).run();
+  const first = await decisionId();
+  expect((await call("/api/proposal/2/correction", { set: "lpo", corrects: first, expected: 0, tally: { yes: 6, no: 3, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
+  expect((await place("cut", true)).status).toBe(201);
+  // Reconsidered and recommended again on the same wording: the cut targeted the replaced decision.
+  await addStatusEvent(t.db, { proposal: "2", status: "discussing", note: "Reopened" });
+  await t.db.prepare("UPDATE status_events SET reconsiders_event_id = ? WHERE id = (SELECT MAX(id) FROM status_events)").bind(first).run();
+  await addStatusEvent(t.db, { proposal: "2", status: "recommended", boundRev: 1, tally: { yes: 8, no: 1, abstain: 0 } });
+  expect((await place("reserve", true)).status).toBe(201);
+  expect((await publish({ expectedRevision: await version() })).status).toBe(201);
+  const check = (e: EditionDoc) => {
+    expect(e.package).toEqual(["2"]);
+    const report = editionOutput(e, "report", false);
+    expect(report).toMatch(/Reconsidered decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0 · 2026-03-01/);
+    expect(report).toMatch(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes p\. 2 · [^\n]+ · this count stands/);
+    expect(report).toMatch(/Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Move #2\? · removed from the report · carried · 3–2–0/);
+    expect(report).toMatch(/Standing decision · Recommended · 8–1–0/);
+    expect(report).toMatch(/Placement vote in effect · Move #2\? · to the if-time-permits list · carried · 3–2–0/);
+  };
+  check(await read("draft-1"));
+  expect(editionOutput(await read("draft-1"), "report", false)).toContain("Roll call as first recorded: Roll Voter: yes\n\nCount corrected from 7–2–0 to 6–3–0");
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
+  const redacted = await read("draft-1");
+  check(redacted);
+  for (const hidden of ["Chair Person", "Roll Voter", "Roll call"]) expect(editionOutput(redacted, "report", false)).not.toContain(hidden);
 });
 
 it("lists a reserve placement between editions as a placement change", async () => {
@@ -283,7 +312,7 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
     vote: expect.objectContaining({ question: "Move #2?", placement: "cut", carried: true }) }]);
   expect(d3.v === 2 && d3.cut![0]!.decision).not.toHaveProperty("wording");
   const report = editionOutput(d3, "report", true);
-  expect(report).toMatch(/## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4–1–0[^\n]*\n\nRoll Voter: yes\n\nPlacement vote · Move #2\? · removed from the report · carried · 3–2–0[^\n]*\n\nWith its amendments #2\.1 /);
+  expect(report).toMatch(/## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4–1–0[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3–2–0[^\n]*\n\nWith its amendments #2\.1 /);
   const diff = diffEditions(await read("draft-2"), d3);
   expect(diff).toMatchObject({ cut: { "2": "2" }, cutNew: ["2"], cutChanged: [], cutDropped: [] });
   expect(diffEditions(d1, await read("draft-2"))).toMatchObject({ cut: {}, cutNew: [], cutChanged: [], cutDropped: [] });
@@ -317,7 +346,7 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   expect((await publish({ designation: "supplement", slug: "supplement-2", expectedRevision: 5, ...omit })).status).toBe(201);
   const corrected = await read("supplement-2");
   expect(corrected.v === 2 && corrected.supplement?.changed).toEqual(["2"]);
-  expect(editionOutput(corrected, "supplement", true)).toMatch(/## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected to 3 yes, 1 no, 1 abstaining/);
+  expect(editionOutput(corrected, "supplement", true)).toMatch(/## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3–2–0 to 3–1–1/);
   expect(editionOutput(corrected, "supplement", true)).not.toContain("Removed from the package");
 });
 
@@ -330,7 +359,7 @@ it("marks a reserve item in the edition and keeps it in the Notice under If time
   const notice = editionOutput(d1, "notice", true);
   expect(notice).toContain("#2");
   expect(notice).toMatch(/#2[^\n]*\n\nIf time permits/);
-  expect(editionOutput(d1, "report", true)).toContain("Placement vote · Move #2? · to the if-time-permits list · carried · 3–2–0");
+  expect(editionOutput(d1, "report", true)).toContain("Placement vote in effect · Move #2? · to the if-time-permits list · carried · 3–2–0");
 });
 
 it("freezes the accepted rationale with its acceptor; a later correction reaches only the next edition, and pending text neither (#65)", async () => {

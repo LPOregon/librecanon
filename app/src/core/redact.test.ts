@@ -197,6 +197,19 @@ describe("redactSnapshot, placement votes and corrections", () => {
     if (e.v === 2) e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: { ...p.statusHistory[0]!, sneaky: "S-recorder" } as StatusEntry, vote: p.placementHistory![0]! }];
     expect(JSON.stringify(redactEdition(e))).not.toContain("sneaky");
   });
+  it("keeps a roll-only vote's count once the roll goes, and prints no name or roll from a redacted edition", async () => {
+    const { editionOutput } = await import("./editionOutput");
+    const e = edition2();
+    const p = e.proposals[0]!;
+    Object.assign(p.statusHistory[0]!, { tally: undefined, roll: [{ member: "S-voter", vote: "yes" }, { member: "S-other", vote: "no" }] });
+    p.statusHistory[0]!.corrections = sentinel().sets[0]!.proposals[0]!.statusHistory[0]!.corrections;
+    p.placementHistory = [{ ...sentinel().sets[0]!.proposals[0]!.placementHistory![0]!, tally: undefined }];
+    const out = redactEdition(e);
+    expect(out.proposals[0]!.statusHistory[0]!.tally).toEqual({ yes: 1, no: 1, abstain: 0 });
+    expect(out.proposals[0]!.placementHistory![0]!.tally).toEqual({ yes: 1, no: 0, abstain: 0 });
+    const report = editionOutput(out, "report", false);
+    for (const hidden of ["S-voter", "S-other", "S-recorder", "Roll call"]) expect(report).not.toContain(hidden);
+  });
   it("redacts them in a frozen edition too", () => {
     const e = edition2();
     const p = e.proposals[0]!;

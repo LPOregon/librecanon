@@ -32,21 +32,82 @@ export const editionItems = (e: EditionDoc, view: EditionView) => {
   const ids = view === "notice" ? e.package : view === "supplement" && e.v === 2 ? e.supplement?.changed ?? [] : all;
   return ids.flatMap(id => byId.get(id) ?? []);
 };
-export const editionDecisions = (p: FrozenProposal) => p.statusHistory.filter(e => e.wording || e.id === p.decisionId);
-export const editionDecisionText = (p: Pick<FrozenProposal, "statusHistory" | "decisionId" | "status" | "statusLabel">, e: FrozenProposal["statusHistory"][number]) =>
+/** The decisions an edition prints: those that bound wording, the standing one, and any a placement vote targeted (its label names it). */
+export const editionDecisions = (p: FrozenProposal) =>
+  p.statusHistory.filter(e => e.wording || e.id === p.decisionId || p.placementHistory?.some(v => v.decision === e.id));
+type DecisionOwner = Pick<FrozenProposal, "statusHistory" | "decisionId" | "status" | "statusLabel">;
+type Status = FrozenProposal["statusHistory"][number];
+type PlacementVote = NonNullable<FrozenProposal["placementHistory"]>[number];
+type Roll = NonNullable<Correction["roll"]>;
+
+/** `manner` defaults to the record's count now (corrected, if it was); an edition's history passes the count first recorded. */
+export const editionDecisionText = (p: DecisionOwner, e: Status, manner = mannerText(e)) =>
   [
     p.statusHistory.some(event => event.reconsiders === e.id) ? "Reconsidered decision" : p.decisionId === e.id ? "Standing decision" : "Earlier decision",
-    e.status === p.status ? p.statusLabel ?? p.status : e.status, mannerText(e), e.date, e.by, e.note, e.ballot,
+    e.status === p.status ? p.statusLabel ?? p.status : e.status, manner, e.date, e.by, e.note, e.ballot,
   ].filter(Boolean).join(" · ");
 
-/** A placement vote as published: the question, what it proposed, whether it carried, how, when, by whom and on what reference. */
-export const editionPlacementText = (e: NonNullable<FrozenProposal["placementHistory"]>[number]) =>
-  ["Placement vote", e.question, PLACEMENT_PHRASE[e.placement], e.carried ? "carried" : "did not carry", mannerText(e), e.date, e.by, e.ballot].filter(Boolean).join(" · ");
-/** A count correction as published: the corrected count, why, from what source, when and by whom. */
-export const editionCorrectionText = (c: Correction) =>
-  [`Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstaining`, c.reason, `source ${c.source}`, c.date, c.by].join(" · ");
-/** A recorded roll call as published ("Name: yes, …"); empty when there is none. */
-export const editionRollText = (e: Parameters<typeof countOf>[0]) => countOf(e).roll?.map(entry => `${entry.member}: ${entry.vote}`).join(", ") ?? "";
+/** A placement vote: `label` says whether it applies (see `editionPlacementLabelOf`), then the question, what it proposed, whether it carried, how, when, by whom and on what reference. */
+export const editionPlacementText = (e: PlacementVote, label = "Placement vote", manner = mannerText(e)) =>
+  [label, e.question, PLACEMENT_PHRASE[e.placement], e.carried ? "carried" : "did not carry", manner, e.date, e.by, e.ballot].filter(Boolean).join(" · ");
+
+/** Whether a frozen placement vote applies to the standing recommendation: only the last carried vote on that decision does (as `placementOf`). */
+export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, "placementHistory">, vote: PlacementVote): string {
+  if (vote.decision !== p.decisionId) {
+    const target = p.statusHistory.find(e => e.id === vote.decision);
+    const kind = p.statusHistory.some(e => e.reconsiders === vote.decision) ? "a reconsidered" : "an earlier";
+    const count = target && countOf(target).tally;
+    const which = [target?.date && `of ${target.date}`, count && `(${dash(count)})`].filter(Boolean).join(" ");
+    return `Placement vote on ${kind} decision${which ? ` ${which}` : ""}${vote.carried ? ", no longer applies" : ""}`;
+  }
+  if (!vote.carried) return "Placement vote";
+  return (p.placementHistory ?? []).filter(v => v.carried && v.decision === p.decisionId).at(-1)?.id === vote.id
+    ? "Placement vote in effect" : "Placement vote, replaced by a later placement vote";
+}
+
+const dash = (t: Correction["tally"]) => `${t.yes}–${t.no}–${t.abstain}`;
+const same = (a: Correction["tally"], b: Correction["tally"]) => dash(a) === dash(b);
+const rollText = (roll: Roll) => roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ");
+/** The votes a corrected roll changed ("Name: yes → no"); empty when none did. */
+function rollChange(was: Roll, now: Roll): string {
+  const before = new Map(was.map(entry => [entry.member, entry.vote]));
+  const after = new Map(now.map(entry => [entry.member, entry.vote]));
+  const changed = [...new Set([...before.keys(), ...after.keys()])].filter(m => before.get(m) !== after.get(m))
+    .map(m => `${m}: ${before.get(m) ?? "not listed"} → ${after.get(m) ?? "not listed"}`);
+  return changed.length ? `Roll call corrected: ${changed.join(", ")}` : "";
+}
+
+/**
+ * A vote as an edition prints it, from its frozen record (SPEC §5, §18): `head` with the count that stands and, when a correction
+ * changed it, the one first recorded; the roll call that stands and the one first recorded; then each correction: the count it replaced
+ * and the count it made, and what it did to the roll call, the last marked as the count that stands. Redacted editions carry no rolls.
+ */
+function voteLines(e: Status | PlacementVote, head: (manner: string) => string): string[] {
+  const list = e.corrections ?? [];
+  if (!list.length) return [head(mannerText(e)), ...(e.roll ? [`Roll call: ${rollText(e.roll)}`] : [])];
+  // The count that stands leads (SPEC §18: the effective count as of publication); a correction is always a count (SPEC §5).
+  const first = countOf({ tally: e.tally, roll: e.roll }).tally, now = countOf(e); // first: the record without its corrections
+  const count = `${dash(now.tally!)} · corrected${first && !same(first, now.tally!) ? `, first recorded ${dash(first)}` : ""}`;
+  const lines = [head("asAmended" in e && e.asAmended ? `${count} · as amended` : count),
+    ...(now.roll && e.roll && rollText(now.roll) === rollText(e.roll) ? [`Roll call as first recorded and as corrected: ${rollText(e.roll)}`]
+      : [...(now.roll ? [`Roll call as corrected: ${rollText(now.roll)}`] : []), ...(e.roll ? [`Roll call as first recorded: ${rollText(e.roll)}`] : [])])];
+  let tally = first, roll = e.roll;
+  list.forEach((c, i) => {
+    const last = i === list.length - 1;
+    const what = tally && same(tally, c.tally) ? `Correction kept the count at ${dash(c.tally)}` : `Count corrected ${tally ? `from ${dash(tally)} ` : ""}to ${dash(c.tally)}`;
+    lines.push([what, c.reason, `source ${c.source}`, c.date, c.by, last && "this count stands"].filter(Boolean).join(" · "));
+    if (c.roll && roll) { const change = rollChange(roll, c.roll); if (change) lines.push(change); }
+    else if (c.roll) lines.push(last ? "Roll call first recorded with this correction (shown as corrected)" : `Roll call recorded with this correction: ${rollText(c.roll)}`);
+    else if (roll) lines.push("Roll call not recorded with this correction");
+    tally = c.tally;
+    roll = c.roll;
+  });
+  return lines;
+}
+/** A decision's lines in an edition: its record, the roll call and each correction. */
+export const editionDecisionLines = (p: DecisionOwner, e: Status) => voteLines(e, manner => editionDecisionText(p, e, manner));
+/** A placement vote's lines in an edition, labelled by whether it applies to the standing recommendation. */
+export const editionPlacementLines = (vote: PlacementVote, label: string) => voteLines(vote, manner => editionPlacementText(vote, label, manner));
 /** Ids the edition's appendix explains: each cut item and the amendments that left with it. */
 export const editionCutIds = (e: EditionDoc) => new Set(e.v === 2 ? (e.cut ?? []).flatMap(c => [c.id, ...(c.amendments ?? []).map(a => a.id)]) : []);
 /** The appendix entries a view shows: all of them, or in a supplement only those its changed list names. */
@@ -55,11 +116,10 @@ export const editionCutItems = (e: EditionDoc, view: EditionView): CutItem[] =>
 /** An appendix entry (#13): the recommendation it removed, the placement vote that removed it, each with its roll and corrections, and the amendments that left with it. */
 export function editionCutLines(item: CutItem): string[] {
   const { decision, vote } = item;
-  const roll = (e: Parameters<typeof countOf>[0]) => [editionRollText(e)].filter(Boolean);
   return [
-    editionDecisionText({ statusHistory: [decision], decisionId: decision.id, status: decision.status, statusLabel: item.statusLabel }, decision),
-    ...roll(decision), ...(decision.corrections ?? []).map(editionCorrectionText),
-    editionPlacementText(vote), ...roll(vote), ...(vote.corrections ?? []).map(editionCorrectionText),
+    ...editionDecisionLines({ statusHistory: [decision], decisionId: decision.id, status: decision.status, statusLabel: item.statusLabel }, decision),
+    // The vote that removed it is by construction the one in effect on its standing decision.
+    ...editionPlacementLines(vote, "Placement vote in effect"),
     ...(item.amendments?.length ? [`With its amendments ${item.amendments.map(a => `#${a.id} ${a.title}`).join(", ")}`] : []),
   ];
 }
@@ -147,10 +207,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
         if (note) lines.push(note);
       }
       for (const decision of editionDecisions(p)) {
-        lines.push(editionDecisionText(p, decision));
-        const roll = editionRollText(decision);
-        if (roll) lines.push(roll);
-        lines.push(...(decision.corrections ?? []).map(editionCorrectionText));
+        lines.push(...editionDecisionLines(p, decision));
         if (decision.wording && decision.wording.edits !== "current") {
           lines.push(`Wording bound to revision ${decision.wording.boundRev}`);
           const bound = editionBoundPassages(e, p, decision);
@@ -159,12 +216,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
           lines.push(...editionBlankCandidates(decision.wording.blanks));
         }
       }
-      for (const vote of p.placementHistory ?? []) {
-        lines.push(editionPlacementText(vote));
-        const roll = editionRollText(vote);
-        if (roll) lines.push(roll);
-        lines.push(...(vote.corrections ?? []).map(editionCorrectionText));
-      }
+      for (const vote of p.placementHistory ?? []) lines.push(...editionPlacementLines(vote, editionPlacementLabelOf(p, vote)));
     }
     for (const passage of p.passages ?? []) addPassage(passage);
     lines.push(...editionBlankCandidates(p.blanks ?? {}));

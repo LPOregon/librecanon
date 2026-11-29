@@ -321,19 +321,35 @@ test("a slow edition fetch cannot replace the newly selected edition", async ({ 
   await expect(page.getByRole("heading", { name: "Earlier packet" })).toHaveCount(0);
 });
 
-test("an edition lists each item removed from the report with the recommendation and the vote that removed it (#13)", async ({ page }) => {
+const fix = (id: string, yes: number, no: number) => ({ id, tally: { yes, no, abstain: 0 }, reason: "Miscopied", source: "Minutes", by: "Chair", date: "2026-03-05", recordedAt: "2026-03-05T10:00:00Z" });
+
+test("an edition lists each item removed from the report with the recommendation and the vote that removed it and the vote history it was published with (#13, #39)", async ({ page }) => {
   await page.route("**/api/editions/lpo/draft-1", route => route.fulfill({ json: {
     v: 2, set: "lpo", slug: "draft-1", name: "Draft with a cut", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
-    publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
-    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
+    publishedBy: "Chair", package: ["8"], composite: { included: false, reason: "Separate consideration." },
+    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], baseTexts: {},
+    proposals: [{ id: "8", title: "Hold the seat", number: 8, author: "A", status: "recommended", statusLabel: "Recommended", decisionId: "12", body: [], edits: {}, blanks: {}, passages: [],
+      statusHistory: [{ id: "10", status: "recommended", date: "2026-03-01", tally: { yes: 7, no: 2, abstain: 0 }, wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: "current" }, corrections: [fix("11", 6, 3)] },
+        { id: "11", status: "discussing", reconsiders: "10" }, { id: "12", status: "recommended", date: "2026-04-01", tally: { yes: 8, no: 1, abstain: 0 } }],
+      placementHistory: [{ id: "13", decision: "10", question: "Remove #8 for time?", placement: "cut", carried: true, boundRev: 1, tally: { yes: 3, no: 2, abstain: 0 } },
+        { id: "14", decision: "12", question: "Move #8 later?", placement: "reserve", carried: true, boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } }] }],
     cut: [{ id: "7", title: "Move the seat", number: 7, statusLabel: "Recommended", amendments: [{ id: "7.1", title: "Keep the seat" }],
       decision: { id: "3", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } },
-      vote: { id: "4", decision: "3", question: "Remove #7 for time?", placement: "cut", carried: true, boundRev: 1, tally: { yes: 3, no: 2, abstain: 0 } } }],
+      vote: { id: "4", decision: "3", question: "Remove #7 for time?", placement: "cut", carried: true, boundRev: 1, tally: { yes: 2, no: 1, abstain: 0 },
+        roll: [{ member: "Ann", vote: "yes" }, { member: "Bo", vote: "yes" }, { member: "Cy", vote: "no" }],
+        corrections: [{ ...fix("5", 1, 2), roll: [{ member: "Ann", vote: "yes" }, { member: "Bo", vote: "no" }, { member: "Cy", vote: "no" }] }] } }],
   } }));
   await page.goto("/#/lpo/reports/draft-1");
   await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
   await expect(page.getByText(/Standing decision · Recommended · 9–3–1/)).toBeVisible();
-  await expect(page.getByText(/Placement vote · Remove #7 for time\? · removed from the report · carried · 3–2–0/)).toBeVisible();
+  await expect(page.getByText(/Placement vote in effect · Remove #7 for time\? · removed from the report · carried · 1–2–0 · corrected, first recorded 2–1–0/)).toBeVisible();
+  await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
+  await expect(page.getByText("Roll call corrected: Bo: yes → no")).toBeVisible();
+  // A packaged item: the corrected count leads, the first one is kept, and the cut on the replaced decision no longer applies.
+  await expect(page.getByText(/Reconsidered decision · Recommended · 6–3–0 · corrected, first recorded 7–2–0/)).toBeVisible();
+  await expect(page.getByText(/Count corrected from 7–2–0 to 6–3–0 · Miscopied · source Minutes · [^·]+ · Chair · this count stands/)).toBeVisible();
+  await expect(page.getByText(/Placement vote on a reconsidered decision of 2026-03-01 \(6–3–0\), no longer applies · Remove #8 for time\?/)).toBeVisible();
+  await expect(page.getByText(/Placement vote in effect · Move #8 later\?/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
 });

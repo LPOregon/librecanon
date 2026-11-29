@@ -3,7 +3,7 @@
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
   import { editionHistory } from "../core/edition";
-  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionCutIds, editionCutItems, editionCutLines, editionRollText, editionDecisions, editionDecisionText, editionCorrectionText, editionDesignation, editionPlacementLabel, editionPlacementText, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
+  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionCutIds, editionCutItems, editionCutLines, editionDecisions, editionDecisionLines, editionDesignation, editionPlacementLabel, editionPlacementLabelOf, editionPlacementLines, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
   import { diffEditions } from "../core/report";
   import { hashFor } from "../core/route";
   import type { EditionDoc, FrozenPassage, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
@@ -168,10 +168,7 @@
         {#if note}<p class="meta">{note}</p>{/if}
       {/each}
       {#each editionDecisions(p) as decision}
-        <p>{editionDecisionText(p, decision)}</p>
-        {@const roll = editionRollText(decision)}
-        {#if roll}<p>{roll}</p>{/if}
-        {#each decision.corrections ?? [] as c (c.id)}<p>{editionCorrectionText(c)}</p>{/each}
+        {#each editionDecisionLines(p, decision) as line}<p>{line}</p>{/each}
         {#if decision.wording && decision.wording.edits !== "current"}
           {@const bound = editionBoundPassages(doc, p, decision)}
           <h4>Wording bound to revision {decision.wording.boundRev}</h4>
@@ -181,10 +178,7 @@
         {/if}
       {/each}
       {#each p.placementHistory ?? [] as vote (vote.id)}
-        {@const roll = editionRollText(vote)}
-        <p>{editionPlacementText(vote)}</p>
-        {#if roll}<p>{roll}</p>{/if}
-        {#each vote.corrections ?? [] as c (c.id)}<p>{editionCorrectionText(c)}</p>{/each}
+        {#each editionPlacementLines(vote, editionPlacementLabelOf(p, vote)) as line}<p>{line}</p>{/each}
       {/each}
     {/if}
     {#each p.passages ?? [] as item}{@render passage(doc, item, notice)}{/each}

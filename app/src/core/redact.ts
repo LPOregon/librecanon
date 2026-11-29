@@ -2,6 +2,7 @@
 // Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
 // snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
+import { rollTally } from "./decision";
 import type { AcceptedRationale, ConsiderationEntry, Correction, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, PlacementEntry, Wording } from "./snapshot";
 
 export const ANONYMOUS = "Committee member";
@@ -20,6 +21,10 @@ const tally = (t: NonNullable<StatusEntry["tally"]>) => ({ yes: t.yes, no: t.no,
 const correction = (c: Correction): Correction => ({ id: c.id, tally: tally(c.tally), reason: c.reason, source: c.source, by: ANONYMOUS, date: c.date, recordedAt: c.recordedAt });
 const corrections = (list: Correction[] | undefined) => (list !== undefined ? { corrections: list.map(correction) } : {});
 
+/** The count a vote keeps once its roll goes: its tally, or the roll's own count when only a roll was recorded (a restored archive may hold one). */
+const counted = (e: { tally?: StatusEntry["tally"]; roll?: StatusEntry["roll"] }) =>
+  e.tally !== undefined ? { tally: tally(e.tally) } : e.roll !== undefined ? { tally: rollTally(e.roll) } : {};
+
 /** A placement vote: the question, the placement, the outcome and the count stay; the recorder and the roll go. */
 const placementEntry = (e: PlacementEntry): PlacementEntry => ({
   id: e.id,
@@ -32,7 +37,7 @@ const placementEntry = (e: PlacementEntry): PlacementEntry => ({
   by: ANONYMOUS,
   ...(e.note !== undefined && { note: e.note }),
   ...(e.ballot !== undefined && { ballot: e.ballot }),
-  ...(e.tally !== undefined && { tally: tally(e.tally) }),
+  ...counted(e),
   ...(e.withoutObjection !== undefined && { withoutObjection: e.withoutObjection }),
   ...(e.consensus !== undefined && { consensus: e.consensus }),
   ...corrections(e.corrections),
@@ -48,7 +53,7 @@ const status = (e: StatusEntry): StatusEntry => ({
   ...(e.date !== undefined && { date: e.date }),
   ...(e.by !== undefined && { by: ANONYMOUS }),
   ...(e.note !== undefined && { note: e.note }),
-  ...(e.tally !== undefined && { tally: tally(e.tally) }),
+  ...counted(e),
   ...(e.ballot !== undefined && { ballot: e.ballot }),
   ...(e.withoutObjection !== undefined && { withoutObjection: e.withoutObjection }),
   ...(e.consensus !== undefined && { consensus: e.consensus }),

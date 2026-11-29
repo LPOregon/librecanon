@@ -1,4 +1,4 @@
-import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally } from "./decision";
+import { countOf, mannerText, PLACEMENT_PHRASE, placementOf } from "./decision";
 import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
@@ -51,8 +51,8 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
   if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
   if (decision) {
-    const counted = countOf(decision); // the latest correction's count, when there is one
-    const tally = counted.tally ?? (counted.roll ? rollTally(counted.roll) : undefined);
+    const counted = countOf(decision); // the latest correction's count, when there is one; a roll's own count without a tally
+    const { tally } = counted;
     lines.push(`Decision: ${status(set, decision.status)}${decision.asAmended ? " as amended" : ""}`);
     if (decision.withoutObjection) lines.push("Vote: without objection");
     if (decision.consensus) lines.push("Manner: by consensus");
