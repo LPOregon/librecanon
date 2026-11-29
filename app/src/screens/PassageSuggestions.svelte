@@ -385,8 +385,8 @@
 
 {#snippet phraseDifference(before: string, after: string)}
   <div class="doc"><p>{#each diffWordsWithSpace(before, after) as part}
-    {#if part.added}<ins><span class="visually-hidden">Inserted: </span>{part.value}</ins>
-    {:else if part.removed}<del><span class="visually-hidden">Deleted: </span>{part.value}</del>
+    {#if part.added}<ins>{part.value}</ins>
+    {:else if part.removed}<del>{part.value}</del>
     {:else}{part.value}{/if}
   {/each}</p></div>
 {/snippet}
@@ -432,8 +432,8 @@
           {@const prefix = context[0]?.slice(0, selected.startColumn)}
           {@const suffix = context.at(-1)?.slice(selected.endColumn)}
           <div class="doc"><p>{prefix}{#each diffWordsWithSpace(excerpt, replacement) as part}
-            {#if part.added}<ins><span class="visually-hidden">Inserted: </span>{part.value}</ins>
-            {:else if part.removed}<del><span class="visually-hidden">Deleted: </span>{part.value}</del>
+            {#if part.added}<ins>{part.value}</ins>
+            {:else if part.removed}<del>{part.value}</del>
             {:else}{part.value}{/if}
           {/each}{suffix}</p></div>
         {:else}{@render difference(excerpt, replacement)}{/if}

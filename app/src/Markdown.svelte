@@ -30,7 +30,7 @@
     {:else}<h6>{@render kids(n)}</h6>{/if}
   {:else if n.type === "emphasis"}<em>{@render kids(n)}</em>
   {:else if n.type === "strong"}<strong>{@render kids(n)}</strong>
-  {:else if n.type === "delete"}<del>{@render kids(n)}</del>
+  {:else if n.type === "delete"}<s>{@render kids(n)}</s>
   {:else if n.type === "code"}<pre><code>{n.value}</code></pre>
   {:else if n.type === "link"}
     {#if !n.url || !isSafeHref(n.url)}{@render kids(n)}

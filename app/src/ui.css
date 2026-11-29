@@ -2,7 +2,10 @@
    every one is rendered with its states in app/design.html. Tokens only: no
    literal colours, sizes or durations here. */
 
-.visually-hidden {
+/* del/ins::before: the redline's screen-reader words (#69), visually hidden like this class. */
+.visually-hidden,
+del::before,
+ins::before {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -893,6 +896,15 @@ label.chip:has(:checked) {
   background: var(--del-bg);
   color: var(--del-fg);
   text-decoration: line-through;
+}
+/* Screen readers hear which wording is struck or inserted; generated text stays out of copy and
+   paste (#69). The leading space keeps "thirty" from running into "Inserted:" where runs meet. */
+del::before { content: " Deleted: "; }
+ins::before { content: " Inserted: "; }
+/* Strike and underline carry the meaning on paper; keep the words out of a saved PDF's text. */
+@media print {
+  del::before,
+  ins::before { content: none; }
 }
 
 .hunk {

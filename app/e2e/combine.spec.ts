@@ -99,6 +99,32 @@ test("conflict block versions and drop", async ({ page }) => {
   await expect(page).toHaveURL(/sel=(4\.2|4\.3)$/);
 });
 
+test("redline names deleted and inserted wording for screen readers, not for copy and paste (#69)", async ({ page }) => {
+  await page.goto("/#/lpo/combine?sel=4.2,4.3");
+  const version = page.locator(".doc .conflict .version").nth(1);
+  await expect(version.locator("ins").first()).toBeVisible();
+  const tree = await version.ariaSnapshot();
+  expect(tree).toContain("Deleted:");
+  expect(tree).toContain("Inserted:");
+  const copied = await version.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    return getSelection()!.toString();
+  });
+  expect(copied).toContain("sixty");
+  expect(copied).not.toMatch(/Deleted:|Inserted:/);
+  const before = (tag: string) => version.locator(tag).first().evaluate((el) => getComputedStyle(el, "::before"));
+  expect((await before("ins")).clipPath).toBe("inset(50%)");
+  // A leading space, so a reader that joins runs hears "thirty Inserted:", not "thirtyInserted:".
+  expect((await before("del")).content).toBe('" Deleted: "');
+  expect((await before("ins")).content).toBe('" Inserted: "');
+  await page.emulateMedia({ media: "print" });
+  expect((await before("del")).content).toBe("none");
+  expect((await before("ins")).content).toBe("none");
+});
+
 for (const view of ["Redline", "Changes only"]) {
   test(`${view}: same-page selection changes edit to conflict and back`, async ({ page }) => {
     const errors: string[] = [];

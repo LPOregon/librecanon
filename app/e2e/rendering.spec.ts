@@ -25,10 +25,10 @@ for (const view of ["Redline", "Changes only"]) {
     const conflict = page.locator(".doc .conflict");
     const attendance = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.0", exact: true }) });
     const seasoning = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.2", exact: true }) });
-    await expect(attendance.getByRole("heading", { level: 2, name: "Attendance eligibility", exact: true })).toBeVisible();
-    await expect(attendance.getByRole("heading", { level: 3, name: "Registered members", exact: true })).toBeVisible();
-    await expect(seasoning.getByRole("heading", { level: 2, name: "Seasoning eligibility", exact: true })).toBeVisible();
-    await expect(seasoning.getByRole("heading", { level: 3, name: "Seasoned members", exact: true })).toBeVisible();
+    await expect(attendance.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
+    await expect(attendance.getByRole("heading", { level: 3, name: "Inserted: Registered members", exact: true })).toBeVisible();
+    await expect(seasoning.getByRole("heading", { level: 2, name: "Inserted: Seasoning eligibility", exact: true })).toBeVisible();
+    await expect(seasoning.getByRole("heading", { level: 3, name: "Inserted: Seasoned members", exact: true })).toBeVisible();
     await expect(attendance.getByText("Attendance requires X registered members.", { exact: true })).toBeVisible();
     await expect(attendance.locator(".blank.is-empty")).toHaveText("X");
     await expect(seasoning.getByText("Members must register forty-five days before the convention.", { exact: true })).toBeVisible();
@@ -40,8 +40,8 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(attendance.getByText("Attendance requires 12 registered members.", { exact: true })).toBeVisible();
     await expect(attendance.locator(".blank")).toHaveText("12");
     await page.getByRole("button", { name: "Present", exact: true }).click();
-    await expect(conflict.getByRole("heading", { level: 2, name: "Attendance eligibility", exact: true })).toBeVisible();
-    await expect(conflict.getByRole("heading", { level: 3, name: "Seasoned members", exact: true })).toBeVisible();
+    await expect(conflict.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
+    await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Seasoned members", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Exit present", exact: true }).click();
     await page.getByText("Clean", { exact: true }).click();
     await expect(page.locator(".doc")).toContainText(baseWording);
@@ -51,7 +51,7 @@ for (const view of ["Redline", "Changes only"]) {
     await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.0&/);
     await expect(conflict).toHaveCount(0);
-    await expect(page.locator(".doc").getByRole("heading", { level: 2, name: "Attendance eligibility", exact: true })).toBeVisible();
+    await expect(page.locator(".doc").getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }
