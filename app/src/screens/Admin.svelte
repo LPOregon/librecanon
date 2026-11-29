@@ -72,6 +72,7 @@
    * Every action goes through `saveWrite` (stale-tab guard, one POST, one snapshot read). A refusal says why and lists what the Worker
    * listed; an answer that cannot be known is never repeated for the person. Returns the Worker's answer when it accepted the request.
    */
+  // Each `where` has a heading `admin-<where>`: a recovery returns focus to it (#19).
   const run = async (where: string, label: string, request: () => Promise<Outcome>, fields?: (problems: string[]) => FieldErrors): Promise<Record<string, unknown> | null> => {
     area = where;
     fieldErr = {};
@@ -126,6 +127,15 @@
       // Only a settings or backup action (or a form left stale by a remount) follows the record: other recoveries keep unsaved edits.
       if (staleForm) refill("backup");
       else refill(recoveryArea);
+      // The recovery button is gone and Admin has no single primary control: focus the heading of the section that was saved, whose
+      // notice sits under it (the page heading when a remount lost which one).
+      const at = recoveryArea;
+      void tick().then(() => {
+        const now = document.activeElement;
+        // Only where focus was lost with the button: never pull it back from somewhere the person moved it during the read.
+        if (now && now !== document.body && now.isConnected) return;
+        (document.getElementById(`admin-${at}`) ?? document.getElementById("admin-top"))?.focus();
+      });
       recoveryArea = "";
       error = null;
     } catch {
@@ -528,7 +538,7 @@
 {/snippet}
 
 <main class="admin">
-  <h1>Admin</h1>
+  <h1 id="admin-top" tabindex="-1">Admin</h1>
   {#if refreshFailed}
     <p role="alert">The change was saved, but the page could not refresh.</p>
     <p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Retry refresh</button></p>
@@ -546,7 +556,7 @@
     <h2>Committee</h2>
   {#if isAdmin || isChair}
     <section>
-      <h3>People</h3>
+      <h3 id="admin-people" tabindex="-1">People</h3>
       <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
       {#if rosterNote}<p role="alert">{rosterNote}</p>{/if}
       {#if roster === null && !rosterNote}<p class="help">Loading the people…</p>{/if}
@@ -625,7 +635,7 @@
     </section>
 
     <section>
-      <h3>Committee settings</h3>
+      <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
       <p class="help">{#if isAdmin}These are the committee's own facts. Quorum and recommendation guidance records the rule and where it comes from; it does not set the rule.{:else}Only an admin can change these.{/if}</p>
       <div class="fields" oninput={unmark} onchange={unmark}>
         <label class="field">Cycle <input class="input" {...fa("committee-cycle")} value={cycle} readonly={!isAdmin} oninput={(e) => (cycle = e.currentTarget.value)} />{@render why("committee-cycle")}</label>
@@ -678,7 +688,7 @@
     <section class="part">
     <h2>Instance</h2>
     <section>
-      <h3>Instance settings</h3>
+      <h3 id="admin-settings" tabindex="-1">Instance settings</h3>
       <div class="fields" oninput={unmark} onchange={unmark}>
         <fieldset class="field">
           <legend>Who can read</legend>
@@ -705,7 +715,7 @@
     </section>
 
     <section>
-      <h3>Import a set</h3>
+      <h3 id="admin-import" tabindex="-1">Import a set</h3>
       <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. A set that exists is replaced; the old text stays for rebasing. To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone: it must list the same documents, whose stored text is kept, and the committee's report order stays.</p>
       <div class="fields">
         <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
@@ -715,7 +725,7 @@
     </section>
 
     <section>
-      <h3>Seed proposals</h3>
+      <h3 id="admin-seed" tabindex="-1">Seed proposals</h3>
       <div class="fields">
         <label class="field">Seed file (YAML)
           <textarea class="input" rows={8} value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)}></textarea>
@@ -727,7 +737,7 @@
     </section>
 
     <section>
-      <h3>Backup</h3>
+      <h3 id="admin-backup" tabindex="-1">Backup</h3>
       <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key.</p>
       <div class="actions"><button class="btn" disabled={busy} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
       <div class="fields">

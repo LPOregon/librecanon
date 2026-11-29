@@ -257,6 +257,8 @@ test("a saved setting whose read fails offers only Retry refresh, then shows the
   await expect(save).toBeDisabled();
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(save).toBeEnabled();
+  // The recovery button is gone: focus lands on the heading of the section that was saved, not the body (#19).
+  await expect(page.getByRole("heading", { name: "Instance settings" })).toBeFocused();
   await expect(page.getByLabel("Organization name")).toHaveValue("");
   expect(sent).toHaveLength(1);
 });
@@ -275,6 +277,7 @@ test("an uncertain admin write is not repeated, and a failed check leaves it off
   await expect(save).toBeDisabled();
   await page.getByRole("button", { name: "Check the record" }).click();
   await expect(save).toBeEnabled();
+  await expect(page.getByRole("heading", { name: "Instance settings" })).toBeFocused();
   expect(sent).toHaveLength(1);
 });
 
@@ -295,6 +298,8 @@ test("leaving Admin after a saved setting whose read failed, then retrying, show
   await page.getByLabel("Cycle").fill("2099"); // the committee form, filled from a record that may predate the save, is refilled too
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(save).toBeEnabled();
+  // A remount lost which section was saved: focus lands on the page heading.
+  await expect(page.getByRole("heading", { name: "Admin", level: 1 })).toBeFocused();
   await expect(page.getByLabel("Organization name")).toHaveValue("");
   await expect(page.getByLabel("Cycle")).toHaveValue(cycle);
   expect(sent).toHaveLength(1);
@@ -430,6 +435,7 @@ test("a committee save whose read fails refills only the committee form on Retry
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Committee settings" })).toBeFocused();
   await expect(page.getByLabel("Cycle")).toHaveValue(original);
   await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
 });
