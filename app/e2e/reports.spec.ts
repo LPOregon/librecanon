@@ -216,3 +216,62 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   await expect(page.getByText(/Renumber Sections 4 and 5 as Sections 5 and 6, respectively/).first()).toBeVisible();
 });
+
+test("a chair confirms publication once and reaches its permanent link", async ({ page }) => {
+  await signIn(page);
+  await patch(page, (snapshot) => { pack(snapshot); lpo(snapshot).config.template = []; });
+  const writes = await mockWrites(page);
+  await page.route("**/api/editions/lpo/draft-1", route => route.fulfill({ json: {
+    v: 2, set: "lpo", slug: "draft-1", name: "Town hall packet", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
+    publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
+    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
+  } }));
+  await page.goto("/#/lpo/reports");
+  const opener = page.getByRole("button", { name: "Publish edition…" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Publish edition" });
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(opener).toBeFocused();
+  expect(writes).toHaveLength(0);
+  await opener.click();
+  await dialog.getByLabel("Title").fill("Town hall packet");
+  await dialog.getByRole("button", { name: "Confirm publication" }).click();
+  await expect(page).toHaveURL(/reports\/draft-1$/);
+  await expect(page.getByRole("heading", { name: "Town hall packet" })).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Composite", exact: true })).toHaveCount(0);
+  expect(writes.map(write => write.path)).toEqual(["/api/editions"]);
+});
+
+test("an ordinary member can open an edition but cannot publish", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "member" } });
+  await page.goto("/#/lpo/reports");
+  await expect(page.getByRole("button", { name: "Publish edition…" })).toHaveCount(0);
+  await page.route("**/api/editions/lpo/missing", route => route.fulfill({ status: 404, json: { error: "not-found" } }));
+  await page.goto("/#/lpo/reports/missing");
+  await expect(page.getByRole("alert")).toContainText("Edition not found.");
+  await page.getByRole("link", { name: "Reports and edition history" }).click();
+  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
+});
+
+test("a slow edition fetch cannot replace the newly selected edition", async ({ page }) => {
+  let release: () => void = () => {};
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  const packet = (slug: string, name: string) => ({
+    v: 2, set: "lpo", slug, name, designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
+    publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
+    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
+  });
+  await page.route("**/api/editions/lpo/draft-1", async route => {
+    await slow;
+    await route.fulfill({ json: packet("draft-1", "Earlier packet") }).catch(() => {});
+  });
+  await page.route("**/api/editions/lpo/draft-2", route => route.fulfill({ json: packet("draft-2", "Newer packet") }));
+  const started = page.waitForRequest("**/api/editions/lpo/draft-1");
+  await page.goto("/#/lpo/reports/draft-1");
+  await started;
+  await page.goto("/#/lpo/reports/draft-2");
+  await expect(page.getByRole("heading", { name: "Newer packet" })).toBeVisible();
+  release();
+  await expect(page.getByRole("heading", { name: "Earlier packet" })).toHaveCount(0);
+});

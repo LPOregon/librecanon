@@ -1,4 +1,8 @@
 <script lang="ts">
+  import PublishEdition from "./PublishEdition.svelte";
+  import PublishedEdition from "./PublishedEdition.svelte";
+  import { editionHistory } from "../core/edition";
+  import { editionDesignation } from "../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../core/compute";
   import { fmtDate } from "../core/format";
@@ -15,7 +19,13 @@
   import Seg from "../Seg.svelte";
   import StatusChip from "../StatusChip.svelte";
 
-  let { set, snapshot, illustration }: { set: SetSnapshot; snapshot: Snapshot; illustration?: Selection } = $props();
+  let { set, snapshot, illustration, edition, complete, compare, canPublish }: {
+    set: SetSnapshot; snapshot: Snapshot; illustration?: Selection | undefined;
+    edition?: string | undefined; complete?: boolean | undefined; compare?: [string, string] | undefined; canPublish: boolean;
+  } = $props();
+  const history = $derived(editionHistory(set.editions));
+  let compareOlder = $state("");
+  let compareNewer = $state("");
 
   let view = $state<"report" | "notice" | "composite">("report");
   const illustrated = $derived(illustration ? illustratedReport(set, illustration) : undefined);
@@ -66,9 +76,39 @@
   }
 </script>
 
+{#if edition || compare}
+  <PublishedEdition {set} {edition} {complete} {compare} visibility={snapshot.visibility} revision={snapshot.revision} />
+{:else}
 <main class:print-composite={shown === "composite" && !illustrated?.problem && behind.length === 0}>
   <h1>Reports</h1>
   <p class="meta">Live draft from the current record — not a published edition.</p>
+  {#if canPublish}<div class="no-print"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
+  {#if history.length}
+    <section class="no-print" aria-label="Published editions">
+      <h2>Published editions</h2>
+      <p><a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>Latest edition</a></p>
+      <ul>
+        {#each history as item (item.slug)}
+          <li><a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a> · {editionDesignation(item)} · published {fmtDate(item.date)}</li>
+        {/each}
+      </ul>
+      {#if history.length > 1}
+        <div class="toolbar">
+          <label>Older edition <select bind:value={compareOlder}>
+            <option value="">Choose edition</option>
+            {#each history as item (item.slug)}<option value={item.slug}>{item.name} · {editionDesignation(item)}</option>{/each}
+          </select></label>
+          <label>Newer edition <select bind:value={compareNewer}>
+            <option value="">Choose edition</option>
+            {#each history as item (item.slug)}<option value={item.slug}>{item.name} · {editionDesignation(item)}</option>{/each}
+          </select></label>
+          {#if compareOlder && compareNewer && compareOlder !== compareNewer}
+            <a href={hashFor({ kind: "reports", set: set.id, compare: [compareOlder, compareNewer] })}>Compare editions</a>
+          {/if}
+        </div>
+      {/if}
+    </section>
+  {/if}
 
   <p class="no-print">
     <button type="button" class="btn" disabled={downloading} onclick={() => downloadInterim("docx")}>
@@ -242,6 +282,7 @@
     {/if}
   {/if}
 </main>
+{/if}
 
 <style>
   @media print {

@@ -1,6 +1,7 @@
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
+import { editionBaseShas } from "../src/core/edition";
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
 import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
@@ -99,16 +100,16 @@ type Built = { body: string; revision: number; visibility: Visibility } | Respon
 const FROZEN_PROPOSAL_FIELDS = new Set<string>([
   "id", "title", "number", "author", "cycle", "status", "statusHistory", "considerationHistory",
   "reportNumber", "origin", "minorityReport", "condition", "revision", "blanks", "body", "edits",
+  "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations",
 ] satisfies (keyof FrozenProposal)[]);
 
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
-  if (typeof f !== "object" || f === null || typeof f["v"] !== "number" || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
+  if (typeof f !== "object" || f === null || (f["v"] !== 1 && f["v"] !== EDITION_FORMAT_V) || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
       || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field)))) throw new Error("edition has unsupported proposal fields");
-  return {
-    v: f["v"],
+  const common = {
     set,
     slug,
     name: String(row["title"]),
@@ -118,8 +119,53 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     ...(typeof f["notes"] === "string" && { notes: f["notes"] }),
     package: f["package"] as EditionDoc["package"],
     composite: f["composite"] as EditionDoc["composite"],
-    documents: f["documents"] as EditionDoc["documents"],
     proposals: f["proposals"] as EditionDoc["proposals"],
+  };
+  if (f["v"] === 1) return { ...common, v: 1, documents: f["documents"] as Extract<EditionDoc, { v: 1 }>["documents"] };
+
+  const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+  const proposalIds = new Set(common.proposals.map(p => p.id));
+  if (!strings(f["package"]) || new Set(f["package"]).size !== f["package"].length ||
+      f["package"].some(id => !proposalIds.has(id)) || proposalIds.size !== common.proposals.length) throw new Error("edition package unreadable");
+  for (const p of common.proposals) {
+    if (!Array.isArray(p.body) || p.body.some(part => !isObj(part) || typeof part.heading !== "string" || typeof part.text !== "string") ||
+        !Array.isArray(p.passages) || p.passages.some(item => !isObj(item) || typeof item.doc !== "string" ||
+          typeof item.statement !== "string" || !strings(item.current) || !strings(item.proposed) ||
+          (item.consequential !== undefined && typeof item.consequential !== "string")) ||
+        !Array.isArray(p.statusHistory) || !Array.isArray(p.considerationHistory) ||
+        !isObj(p.edits) || !isObj(p.blanks) || typeof p.title !== "string") throw new Error("edition proposal unreadable");
+  }
+  const { date, organization, committee, cycle, baseTexts } = f;
+  if (typeof date !== "string" || typeof organization !== "string" || typeof committee !== "string" || typeof cycle !== "string" || !isObj(baseTexts)) throw new Error("edition metadata unreadable");
+  const documents = (f["documents"] as unknown[]).map((d) => {
+    if (!isObj(d) || typeof d["id"] !== "string" || typeof d["sha"] !== "string" || typeof d["title"] !== "string") throw new Error("edition document unreadable");
+    return { id: d["id"], sha: d["sha"], title: d["title"], ...(d["structure"] !== undefined && { structure: d["structure"] as NonNullable<Extract<EditionDoc, { v: 2 }>["documents"][number]["structure"]> }) };
+  });
+  const hashes = editionBaseShas(documents, common.proposals);
+  if (Object.keys(baseTexts).length !== hashes.size || [...hashes].some((sha) => !/^[a-f0-9]{64}$/.test(sha) || typeof baseTexts[sha] !== "string")) throw new Error("edition bases unreadable");
+  const { compositeTexts, compositeBadges, interactions, supplement } = f;
+  if (common.composite.included === true) {
+    if (!isObj(compositeTexts) || Object.keys(compositeTexts).length !== documents.length ||
+        documents.some(d => typeof compositeTexts[d.id] !== "string") || !strings(common.composite.ids) ||
+        common.composite.ids.some(id => !common.package.includes(id))) throw new Error("edition composite unreadable");
+  } else if (common.composite.included !== false || typeof common.composite.reason !== "string" || compositeTexts !== undefined) {
+    throw new Error("edition omission unreadable");
+  }
+  if (compositeBadges !== undefined && (!common.composite.included || !isObj(compositeBadges) ||
+      Object.entries(compositeBadges).some(([doc, badges]) => !documents.some(d => d.id === doc) ||
+        !Array.isArray(badges) || badges.some((badge: unknown) => !isObj(badge) ||
+          typeof badge["line"] !== "number" || !Number.isSafeInteger(badge["line"]) || badge["line"] < 0 ||
+          !strings(badge["ids"]) || badge["ids"].some(id => !common.package.includes(id)))))) throw new Error("edition badges unreadable");
+  if (interactions !== undefined && !strings(interactions)) throw new Error("edition interactions unreadable");
+  if (supplement !== undefined && (!isObj(supplement) || typeof supplement["final"] !== "string" ||
+      typeof supplement["previous"] !== "string" || !strings(supplement["changed"]))) throw new Error("edition supplement unreadable");
+  return {
+    ...common, v: 2, publishedAt: common.date, date, organization, committee, cycle, documents,
+    baseTexts: baseTexts as Record<string, string>,
+    ...(compositeTexts !== undefined && { compositeTexts: compositeTexts as Record<string, string> }),
+    ...(compositeBadges !== undefined && { compositeBadges: compositeBadges as NonNullable<Extract<EditionDoc, { v: 2 }>["compositeBadges"]> }),
+    ...(interactions !== undefined && { interactions }),
+    ...(supplement !== undefined && { supplement: { final: supplement["final"] as string, previous: supplement["previous"] as string, changed: supplement["changed"] as string[] } }),
   };
 }
 

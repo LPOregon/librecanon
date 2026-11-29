@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
+import { freezeEdition, type PublishEditionInput } from "./edition";
+import { editionOutput } from "./editionOutput";
+import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
-import { behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportList, publicationFieldProblems } from "./report";
+import { diffEditions, behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportList, publicationFieldProblems } from "./report";
 
 const lpo = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
@@ -170,4 +172,68 @@ it("states where a heading is inserted within a passage", () => {
   const text = packageEntries(withProposals(s, [a]))[0]?.passages[0]?.statement;
   expect(text).toContain("after the sentence “First paragraph.”");
   expect(text).not.toContain("before Article I, Section 2");
+});
+
+describe("published packets", () => {
+  const s = lpo();
+  const snap = (set: SetSnapshot): Snapshot => ({
+    v: 2, generatedAt: "2026-11-20", visibility: "public", revision: 1, minorityReport: { allowed: true, minSigners: 1 },
+    organization: { name: "Original organization" }, easterEggs: false, sets: [{ ...set, config: { ...set.config, template: [] } }],
+  });
+  const status = s.config.statuses.find(x => x.in_package)!.id;
+  const recommended = (id: string, number: number, text: string, extra: Partial<SnapProposal> = {}) => mk(s, id, number, text, {
+    status, considerationHistory: [], behind: undefined, ...extra,
+  } as Partial<SnapProposal>);
+  const request: PublishEditionInput = {
+    set: s.id, expectedRevision: 1, slug: "draft-1", title: "Town hall packet", date: "2026-11-19", designation: "draft", composite: { included: true },
+  };
+  const published = (set: SetSnapshot, changes: Partial<PublishEditionInput> = {}): EditionDoc => {
+    const input = { ...request, ...changes };
+    const frozen = freezeEdition(snap(set), input);
+    if (!frozen.ok) throw new Error(JSON.stringify(frozen.problems));
+    return { ...frozen.payload, set: s.id, slug: input.slug, name: input.title, designation: input.designation, publishedAt: "2026-11-20", publishedBy: "Chair" };
+  };
+
+  it("keeps alternatives and raw blank candidates in Notice while an explicit Composite selection fills its own blank", () => {
+    const a = recommended("2", 2, "The limit is [[DAYS]] days.", { alternatives: ["4"], blanks: { DAYS: { label: "Days", candidates: ["20", "30"] } } });
+    const b = recommended("4", 4, "There is no time limit.", { alternatives: ["2"], condition: "If time permits" });
+    const e = published(withProposals(s, [a, b], ["4", "2"]), { composite: { included: true, ids: ["2"], blanks: { "2": { DAYS: "30" } } } });
+    const notice = editionOutput(e, "notice", true);
+    expect(e.package).toEqual(["4", "2"]);
+    for (const value of ["#2", "#4", "[[DAYS]]", "20, 30", "If time permits"]) expect(notice).toContain(value);
+    const composite = editionOutput(e, "composite", true);
+    expect(composite).toContain("Illustrated selection: #2");
+    expect(composite).toContain("The limit is 30 days.");
+    expect(composite).not.toContain("The limit is [[DAYS]] days.");
+  });
+
+  it("freezes the selected insertion order and keys each Composite change to its proposal", () => {
+    const a = recommended("2", 2, "", { edits: { [doc(s)]: [[3, 3, ["First wording."]]] } });
+    const b = recommended("4", 4, "", { edits: { [doc(s)]: [[3, 3, ["Second wording."]]] } });
+    const edition = published(withProposals(s, [a, b]), { composite: { included: true, ids: ["2", "4"], order: ["2", "4"] } });
+    const output = editionOutput(edition, "composite", false);
+    expect(output).toContain("Illustrated selection: #4, #2");
+    expect(output.indexOf("Second wording.")).toBeLessThan(output.indexOf("First wording."));
+    expect(edition.v === 2 && edition.compositeBadges?.[doc(s)]?.flatMap(badge => badge.ids)).toEqual(expect.arrayContaining(["2", "4"]));
+  });
+
+  it("retains both printable outputs when a Composite has an incompatible edit", () => {
+    const e = published(withProposals(s, [recommended("2", 2, "Change A."), recommended("4", 4, "Change B.")]));
+    expect(e.composite).toEqual({ included: false, reason: expect.stringMatching(/incompatible/) });
+    for (const kind of ["report", "notice"] as const) {
+      expect(editionOutput(e, kind, false)).toContain("Change A.");
+      expect(editionOutput(e, kind, false)).toContain("Change B.");
+    }
+  });
+
+  it("distinguishes reorder, renumber and wording changes by stable working ID", () => {
+    const a = recommended("2", 2, "Old wording.", { reportNumber: "2" });
+    const b = recommended("4", 4, "Unchanged wording.", { reportNumber: "4" });
+    const omit = { composite: { included: false as const, reason: "For separate consideration." } };
+    const before = published(withProposals(s, [a, b], ["2", "4"]), omit);
+    const after = published(withProposals(s, [{ ...a, reportNumber: "1", edits: { [doc(s)]: [[0, 1, ["New wording."]]] } }, b], ["4", "2"]), omit);
+    expect(diffEditions(before, after)).toMatchObject({ added: [], removed: [], reordered: true, changed: [{ id: "2", reasons: ["renumbered", "wording revised"] }] });
+    expect(editionOutput(before, "report", false)).toContain("Old wording.");
+    expect(editionOutput(after, "report", false)).toContain("New wording.");
+  });
 });

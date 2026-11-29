@@ -13,8 +13,7 @@ export type Route =
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection }
   | { kind: "text"; set: string; doc?: string; line?: number }
   | { kind: "admin"; set: string }
-  /** The official-package hub: the live draft Report and Notice (SPEC §8 item 6). Editions (`reports/<slug>`) are #13's. */
-  | { kind: "reports"; set: string; illustration?: Selection }
+  | { kind: "reports"; set: string; illustration?: Selection; edition?: string; complete?: boolean; compare?: [string, string] }
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
   | { kind: "instance" };
 
@@ -77,7 +76,14 @@ export function parseHash(hash: string): Route {
     return { kind: "text", set, ...(arg !== undefined && { doc: arg }), ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }) };
   }
   if (page === "admin") return { kind: "admin", set };
-  if (page === "reports") return { kind: "reports", set, ...(query.startsWith("sel=") && { illustration: parseQuery(query) }) };
+  if (page === "reports") {
+    const slug = (value: string | undefined): value is string => value !== undefined && /^[a-z0-9][a-z0-9-]*$/.test(value);
+    const older = path[3];
+    const newer = path[4];
+    if (arg === "compare" && path.length === 5 && slug(older) && slug(newer)) return { kind: "reports", set, compare: [older, newer] };
+    if (path.length === 3 && slug(arg)) return { kind: "reports", set, edition: arg, ...(new URLSearchParams(query).get("view") === "complete" && { complete: true }) };
+    return { kind: "reports", set, ...(query.startsWith("sel=") && { illustration: parseQuery(query) }) };
+  }
   return { kind: "set", set, sel: parseQuery(query) };
 }
 
@@ -93,6 +99,8 @@ export function hashFor(route: Route): string {
   if (route.kind === "text") return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${route.line === undefined ? "" : `?line=${route.line}`}`;
   if (route.kind === "admin") return `#/${route.set}/admin`;
   if (route.kind === "reports") {
+    if (route.compare) return `#/${route.set}/reports/compare/${route.compare.join("/")}`;
+    if (route.edition) return `#/${route.set}/reports/${route.edition}${route.complete ? "?view=complete" : ""}`;
     const sel = route.illustration;
     return `#/${route.set}/reports${sel ? "?" + [`sel=${sel.ids.join(",")}`, ...extraParts(sel)].join("&") : ""}`;
   }

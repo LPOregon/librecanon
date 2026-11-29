@@ -1,0 +1,134 @@
+import { mannerText } from "./decision";
+import { splitlines } from "./merge/merge";
+import { hashFor } from "./route";
+import { formalStatement } from "./notice";
+import type { EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
+
+export type EditionView = "report" | "notice" | "composite" | "supplement";
+
+export const editionDesignation = (e: Pick<EditionDoc, "slug" | "designation">) =>
+  e.designation === "final" ? "Final" : `${e.designation === "draft" ? "Draft" : "Supplement"} ${e.slug.split("-").at(-1)}`;
+export const editionWarning = (e: EditionDoc, view: EditionView) =>
+  [e.designation === "draft" && "DRAFT — not for adoption", view === "composite" && "Unofficial composite — not adopted text"].filter(Boolean).join(" · ");
+export const editionIllustrationText = (composite: Extract<EditionDoc["composite"], { included: true }>) => {
+  const ids = composite.ids ?? Object.keys(composite.choices ?? {});
+  const picks = Object.entries(composite.blanks ?? {}).flatMap(([id, blanks]) => Object.entries(blanks).map(([key, value]) => `#${id} ${key}: ${value}`));
+  return [`Illustrated selection: ${ids.map(id => "#" + id).join(", ")}`, ...picks].join(" · ");
+};
+export const editionMasthead = (e: EditionDoc) =>
+  [e.v === 2 && e.organization, e.v === 2 && [e.committee, "Report", e.cycle].join(" "), editionDesignation(e), e.date].filter(Boolean).join(" · ");
+export const editionItems = (e: EditionDoc, view: EditionView) => {
+  const byId = new Map(e.proposals.map(p => [p.id, p]));
+  const all = [...new Set([...e.package, ...e.proposals.filter(p => p.minorityReport).map(p => p.id)])];
+  const ids = view === "notice" ? e.package : view === "supplement" && e.v === 2 ? e.supplement?.changed ?? [] : all;
+  return ids.flatMap(id => byId.get(id) ?? []);
+};
+export const editionDecisions = (p: FrozenProposal) => p.statusHistory.filter(e => e.wording || e.id === p.decisionId);
+export const editionDecisionText = (p: FrozenProposal, e: FrozenProposal["statusHistory"][number]) =>
+  [
+    p.statusHistory.some(event => event.reconsiders === e.id) ? "Reconsidered decision" : p.decisionId === e.id ? "Standing decision" : "Earlier decision",
+    e.status === p.status ? p.statusLabel ?? p.status : e.status, mannerText(e), e.date, e.by, e.note, e.ballot,
+  ].filter(Boolean).join(" · ");
+
+export const editionBlankCandidates = (blanks: FrozenProposal["blanks"]) =>
+  Object.entries(blanks).map(([key, blank]) => `[[${key}]] ${blank.label}: ${blank.candidates.join(", ")}`);
+export const editionDocumentTitle = (e: EditionDoc, id: string) => e.v === 2 ? e.documents.find(d => d.id === id)?.title ?? id : id;
+
+export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: FrozenProposal["statusHistory"][number]): FrozenPassage[] | undefined {
+  const binding = event.wording;
+  if (!binding || binding.edits === null || e.v !== 2) return undefined;
+  const edits = binding.edits === "current" ? Object.fromEntries(e.documents.map(d => [d.id, { baseSha: d.sha, edits: p.edits[d.id] ?? [] }])) : binding.edits;
+  return Object.entries(edits).flatMap(([doc, bound]) => {
+    const text = e.baseTexts[bound.baseSha];
+    if (text === undefined) throw new Error("Published wording base is unavailable");
+    const base = splitlines(text);
+    return bound.edits.map(edit => ({
+      doc, current: base.slice(edit[0], edit[1]), proposed: edit[2],
+      statement: formalStatement(base, edit, editionDocumentTitle(e, doc)),
+    }));
+  });
+}
+
+export const editionLinks = (e: EditionDoc, browserUrl: string) => {
+  const final = e.v === 2 ? e.supplement?.final : undefined;
+  const url = (edition: string, complete = false) =>
+    new URL(hashFor({ kind: "reports", set: e.set, edition, complete }), browserUrl).href;
+  return { ...(final && { final: url(final) }), complete: url(e.slug, true) };
+};
+
+export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolean, browserUrl?: string): string {
+  const heading = (text: string, level: number) => markdown ? `${"#".repeat(level)} ${text}` : text;
+  const lines: string[] = [heading(e.name, 1), editionMasthead(e)];
+  const warn = editionWarning(e, view);
+  if (warn) lines.push(warn);
+  if (e.notes) lines.push(e.notes);
+  if (view === "composite") {
+    if (!e.composite.included || e.v !== 2 || !e.compositeTexts) throw new Error("Composite unavailable");
+    lines.push(editionIllustrationText(e.composite));
+    for (const doc of e.documents) {
+      lines.push(heading(doc.title, 2), e.compositeTexts[doc.id] ?? "");
+      for (const badge of e.compositeBadges?.[doc.id] ?? []) lines.push(`Line ${badge.line + 1}: ${badge.ids.map(id => "#" + id).join(", ")}`);
+    }
+    return lines.join("\n\n") + "\n";
+  }
+  lines.push(heading(view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report", 2));
+  if (view === "notice") lines.push("Scope of notice: the committee’s proposed amendments and alternatives listed below.");
+  else lines.push("Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.");
+  lines.push("Deletions precede insertions in each redline.");
+  if (view === "supplement" && browserUrl) {
+    const links = editionLinks(e, browserUrl);
+    if (links.final) lines.push(`Final: ${links.final}`);
+    lines.push(`Complete package: ${links.complete}`);
+  }
+  if (e.v === 1) lines.push("Historical base text is unavailable for this edition.");
+  const items = editionItems(e, view);
+  const primary = items.filter(p => !p.minorityReport);
+  const minority = items.filter(p => p.minorityReport);
+  function addPassage(passage: FrozenPassage) {
+    lines.push(heading(editionDocumentTitle(e, passage.doc), 4));
+    if (view === "notice") lines.push(passage.statement);
+    lines.push(`Current wording:\n${passage.current.join("\n") || "(insertion point)"}`,
+      `Proposed amendment:\n${[...passage.current.map(line => "− " + line), ...passage.proposed.map(line => "+ " + line)].join("\n")}`,
+      `Will read:\n${passage.proposed.join("\n") || "(deletion)"}`);
+    if (passage.consequential && view !== "notice") lines.push(passage.consequential);
+  }
+  function addItem(p: FrozenProposal) {
+    lines.push(heading(`#${p.id} — ${p.title}${p.reportNumber ? ` (Report ${p.reportNumber})` : ""}`, 3));
+    if (p.origin) lines.push(`Origin: ${p.origin}`);
+    if (p.locations?.length) lines.push(p.locations.join(" · "));
+    if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
+    if (p.condition) lines.push(`Condition: ${p.condition}`);
+    if (p.alternatives?.length) lines.push(`Alternatives: ${p.alternatives.map(id => "#" + id).join(", ")}`);
+    const answers = minority.filter(report => report.minorityReport?.for === p.id);
+    if (view !== "notice" && answers.length) lines.push(`Minority report: ${answers.map(report => "#" + report.id).join(", ")}`);
+    if (p.minorityReport) lines.push(`The undersigned, a minority of the committee, present their views on #${p.minorityReport.for} by leave of the convention.`,
+      p.minorityReport.signers.map(s => s.note ? `${s.name} · ${s.note}` : s.name).join(", "));
+    if (view !== "notice") {
+      for (const part of p.body) lines.push(heading(part.heading, 4), part.text);
+      for (const decision of editionDecisions(p)) {
+        lines.push(editionDecisionText(p, decision));
+        if (decision.roll?.length) lines.push(decision.roll.map(entry => `${entry.member}: ${entry.vote}`).join(", "));
+        if (decision.wording && decision.wording.edits !== "current") {
+          lines.push(`Wording bound to revision ${decision.wording.boundRev}`);
+          const bound = editionBoundPassages(e, p, decision);
+          if (bound) for (const passage of bound) addPassage(passage);
+          else lines.push("Historical wording is unavailable.");
+          lines.push(...editionBlankCandidates(decision.wording.blanks));
+        }
+      }
+    }
+    for (const passage of p.passages ?? []) addPassage(passage);
+    lines.push(...editionBlankCandidates(p.blanks ?? {}));
+  }
+  primary.forEach(addItem);
+  if (view !== "notice" && minority.length) {
+    lines.push(heading("Minority reports", 2));
+    minority.forEach(addItem);
+  }
+  if (view === "supplement" && e.v === 2) {
+    const removed = e.supplement?.changed.filter(id => !e.proposals.some(p => p.id === id)) ?? [];
+    if (removed.length) lines.push(`Removed from the package: ${removed.map(id => "#" + id).join(", ")}`);
+  }
+  if (view !== "notice" && e.v === 2 && e.interactions?.length) lines.push(heading("Interactions", 2), ...e.interactions);
+  return lines.join("\n\n") + "\n";
+}

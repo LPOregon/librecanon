@@ -865,3 +865,99 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await peer.close();
   }
 });
+
+test("publishes and compares a Draft, Final and Supplement on the real Worker", async ({ page, browser, request }, testInfo) => {
+  test.setTimeout(90_000);
+  const set = "publication";
+  const readerEmail = "edition-reader@e2e.example";
+  const config = `v: 2
+id: publication
+name: Publication Committee
+short: Publications
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+  const original = "# Bylaws\n\n## Article I. Meetings\n\nThe deadline is ten days.\n";
+  const response = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
+  expect(response.status(), await response.text()).toBe(201);
+  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(readerEmail)}', 'Edition Reader', '2026-11-28')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(readerEmail)}', '${set}', 'member')`);
+  const long = Array.from({ length: 48 }, (_, i) => `Paragraph ${i + 1}. The committee considered the available dates and gave members time to respond.`).join("\n\n");
+  const recommend = async (title: string, word: string, explain: string) => {
+    const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+      set, title, sections: [{ heading: "Justification", text: explain }],
+      changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("ten", word) }],
+    });
+    expect(filed.status(), await filed.text()).toBe(201);
+    const { number, id } = await filed.json();
+    const considering = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "consider", expectedRev: 1 });
+    expect(considering.status(), await considering.text()).toBe(201);
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", {
+      set, number, event: "status", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 }, expectedRev: 1,
+    });
+    expect(vote.status(), await vote.text()).toBe(201);
+    return id as string;
+  };
+  const a = await recommend("Extend the deadline", "twenty", long);
+  await as(page, ADMIN_EMAIL);
+  const live = `/#/${set}/reports`;
+  const publish = async (slug: string, name: string, designation?: string) => {
+    await page.goto(live);
+    await page.reload();
+    await page.getByRole("button", { name: "Publish edition…" }).click();
+    const dialog = page.getByRole("dialog", { name: "Publish edition" });
+    if (designation) await dialog.getByLabel("Designation").selectOption(designation);
+    await dialog.getByLabel("Title").fill(name);
+    await dialog.getByLabel("Date").fill("2026-11-24");
+    const written = page.waitForResponse(res => res.url().endsWith("/api/editions") && res.request().method() === "POST");
+    await dialog.getByRole("button", { name: "Confirm publication" }).click();
+    const published = await written;
+    expect(published.status(), await published.text()).toBe(201);
+    await expect(page).toHaveURL(new RegExp(`reports/${slug}$`));
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  };
+  await publish("draft-1", "Town hall packet");
+  await expect(page.getByRole("button", { name: "Composite", exact: true })).toBeVisible();
+  await expect(page.locator(".published-edition")).toContainText("twenty days");
+  await page.pdf({ path: testInfo.outputPath("draft.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
+
+  const b = await recommend("Choose a different deadline", "thirty", "Alternative deadline rationale.");
+  await publish("final", "Convention packet", "final");
+  await expect(page.getByRole("button", { name: "Composite", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Composite omitted.*incompatible changes/)).toBeVisible();
+  const c = await recommend("Offer a late substitute", "forty", "Late recommendation rationale.");
+  await publish("supplement-1", "Late supplement");
+  await expect(page.getByRole("link", { name: "Final edition" })).toHaveAttribute("href", new RegExp(`#/${set}/reports/final$`));
+  await expect(page.getByRole("heading", { name: `#${c} — Offer a late substitute` })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `#${a} — Extend the deadline` })).toHaveCount(0);
+  await expect(page.getByText("Late recommendation rationale.")).toBeVisible();
+  await expect(page.locator("del").first()).toContainText("ten days");
+  await expect(page.locator("ins").first()).toContainText("forty days");
+  await page.pdf({ path: testInfo.outputPath("supplement.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
+  await page.getByRole("button", { name: "Complete report" }).click();
+  await expect(page.getByRole("heading", { name: `#${b} — Choose a different deadline` })).toBeVisible();
+
+  const reader = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 390, height: 844 } });
+  try {
+    await as(reader, readerEmail);
+    await reader.goto(`${live}/draft-1`);
+    await expect(reader.getByRole("heading", { level: 1, name: "Town hall packet" })).toBeVisible();
+    await expect(reader.locator(".published-edition")).toContainText("twenty days");
+    await expect(reader.locator(".published-edition")).not.toContainText("thirty days");
+    await reader.goto(`${live}/compare/final/supplement-1`);
+    await expect(reader.getByRole("heading", { name: "Compare editions" })).toBeVisible();
+    await expect(reader.getByText(`#${c} added`, { exact: true })).toBeVisible();
+    expect(await reader.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await reader.goto(`${live}/latest`);
+    await expect(reader.getByRole("heading", { level: 1, name: "Late supplement" })).toBeVisible();
+  } finally {
+    await reader.close();
+  }
+});

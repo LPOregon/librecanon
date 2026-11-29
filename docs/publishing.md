@@ -1,6 +1,6 @@
 # Publishing a committee report
 
-This page describes the approved publishing design. Edition publishing and in-app delivery of this help are not implemented yet.
+From **Reports**, a chair can choose **Publish edition**, review the package and confirm. The permanent link opens the frozen committee report. Readers can switch to Notice or the included Composite, print, download or compare two editions.
 
 ## What an edition contains
 

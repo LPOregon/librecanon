@@ -111,6 +111,14 @@ function frozen(p: FrozenProposal): FrozenProposal {
     blanks: blanks(p.blanks ?? {}),
     body: body(p.body),
     edits: edits(p.edits),
+    ...(p.alternatives !== undefined && { alternatives: [...p.alternatives] }),
+    ...(p.statusLabel !== undefined && { statusLabel: p.statusLabel }),
+    ...(p.decisionId !== undefined && { decisionId: p.decisionId }),
+    ...(p.locations !== undefined && { locations: [...p.locations] }),
+    ...(p.procedure !== undefined && { procedure: { label: p.procedure.label, ...(p.procedure.detail !== undefined && { detail: p.procedure.detail }) } }),
+    ...(p.passages !== undefined && { passages: p.passages.map(({ doc, current, proposed, statement, consequential }) => ({
+      doc, current: [...current], proposed: [...proposed], statement, ...(consequential !== undefined && { consequential }),
+    })) }),
   };
 }
 
@@ -143,8 +151,7 @@ export function redactSnapshot(s: Snapshot): Snapshot {
 }
 
 export function redactEdition(e: EditionDoc): EditionDoc {
-  return {
-    v: e.v,
+  const common: Omit<Extract<EditionDoc, { v: 1 }>, "v" | "documents"> = {
     set: e.set,
     slug: e.slug,
     name: e.name,
@@ -153,8 +160,30 @@ export function redactEdition(e: EditionDoc): EditionDoc {
     publishedBy: ANONYMOUS,
     ...(e.notes !== undefined && { notes: e.notes }),
     package: [...e.package],
-    composite: e.composite.included ? { included: true, ...(e.composite.choices !== undefined && { choices: { ...e.composite.choices } }) } : { included: false, reason: e.composite.reason },
-    documents: e.documents.map((d) => ({ id: d.id, sha: d.sha })),
+    composite: e.composite.included ? {
+      included: true,
+      ...(e.composite.choices !== undefined && { choices: { ...e.composite.choices } }),
+      ...(e.composite.ids !== undefined && { ids: [...e.composite.ids] }),
+      ...(e.composite.blanks !== undefined && { blanks: Object.fromEntries(Object.entries(e.composite.blanks).map(([id, picks]) => [id, { ...picks }])) }),
+    } : { included: false, reason: e.composite.reason },
     proposals: e.proposals.map(frozen),
+  };
+  if (e.v === 1) return { ...common, v: 1, documents: e.documents.map((d) => ({ id: d.id, sha: d.sha })) };
+  return {
+    ...common, v: 2, publishedAt: e.publishedAt, organization: e.organization, committee: e.committee, cycle: e.cycle,
+    documents: e.documents.map((d) => ({
+      id: d.id, sha: d.sha, title: d.title,
+      ...(d.structure !== undefined && { structure: typeof d.structure === "string" ? d.structure : {
+        level1: d.structure.level1, level2: d.structure.level2, numbering: d.structure.numbering,
+        level2_marker: d.structure.level2_marker, item_markers: [...d.structure.item_markers],
+      } }),
+    })),
+    baseTexts: { ...e.baseTexts },
+    ...(e.compositeTexts !== undefined && { compositeTexts: { ...e.compositeTexts } }),
+    ...(e.compositeBadges !== undefined && { compositeBadges: Object.fromEntries(Object.entries(e.compositeBadges).map(([doc, badges]) =>
+      [doc, badges.map(({ line, ids }) => ({ line, ids: [...ids] }))],
+    )) }),
+    ...(e.interactions !== undefined && { interactions: [...e.interactions] }),
+    ...(e.supplement !== undefined && { supplement: { final: e.supplement.final, previous: e.supplement.previous, changed: [...e.supplement.changed] } }),
   };
 }

@@ -306,7 +306,7 @@
         {:else if r.kind === "idea"}
           {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
         {:else if r.kind === "reports"}
-          <Reports {set} snapshot={snap} illustration={r.illustration} />
+          <Reports {set} snapshot={snap} illustration={r.illustration} edition={r.edition} complete={r.complete} compare={r.compare} canPublish={$session?.roles[set.id] === "chair"} />
         {:else if r.kind === "admin"}
           <Admin {set} />
         {/if}
