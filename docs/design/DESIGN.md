@@ -607,8 +607,8 @@ to one section is wanted and is a later small slice (it needs a route form).
 
 **Editor** (sheet/dialog) — job: change words safely. Title “Propose a change to Art. V §2”.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
-(people are writing rule text); a live redline preview beside it at ≥ 56rem and under it
-below; then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),
+(people are writing rule text); the selected changes and the change review, then a live redline
+preview of the motion (in a pane that scrolls on its own); then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),
 with the permanent-record line in `--ink-2` above them. Validation errors appear at the field
 and are summarized at the top with links. They appear on Save, not on first open; required fields
 are marked quietly from the start. A new section is entered as a heading field and a wording field,
@@ -618,6 +618,16 @@ entries: no file syntax is typed (SPEC §9, decided 2026-11-19; #9).
 same set. Keep one title and explanation; review all changed passages grouped under document
 headings before saving. Each document has one shared draft, including when a passage is revisited.
 Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
+
+**In place (Text)** (SPEC §9, decided 2026-11-29; #25). From a selection in Text, Propose a change
+opens the same editor in the document column where the selected paragraphs sat, not in a sheet: a
+`--surface` panel with a `--line-strong` hairline and `--r-2` radius, its title as a `.label` with a
+Close icon button, then the wording field, the preview directly under it, the selected changes, and
+the rest in the sheet's order, with the footer at the end of the panel rather than pinned. The
+quoted current wording is not repeated: the preview's struck text shows it. Escape and Cancel
+restore the paragraphs and focus the first one. While it is open the selection menu, the document
+switch, New proposal and the floating Contents button are hidden. Pasting into a rule-text field
+takes plain text only and says so under the field when it changed something.
 Keep current/editable wording, preview, title and every required template field visible initially.
 Optional explanation sections and blank controls use labelled native `<details>` / `<summary>`,
 not a separate wizard. Open existing optional content and controls for blanks used by the draft;

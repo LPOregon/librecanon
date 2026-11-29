@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { pastedWording } from "./paste";
+
+describe("pastedWording", () => {
+  it("makes every line break a paragraph break and collapses blank runs", () => {
+    expect(pastedWording("A.\r\nB.\rC.")).toBe("A.\n\nB.\n\nC.");
+    expect(pastedWording("Members shall vote.\n\n\nThe chair shall count.")).toBe("Members shall vote.\n\nThe chair shall count.");
+  });
+  it("keeps a short list item on its own line", () => {
+    expect(pastedWording("The board may:\n(a) meet;\n(b) adjourn.")).toBe("The board may:\n(a) meet;\n(b) adjourn.");
+  });
+  it("leaves every visible character as pasted, brackets and markup-looking text included", () => {
+    const literal = "[insert date] [the Secretary] <b>x</b> **y** # z [[fee]] “quoted”";
+    expect(pastedWording(literal)).toBe(literal);
+  });
+  it("removes invisible format characters and plain-spaces the odd spaces", () => {
+    expect(pastedWording("a\u200Bb\uFEFF\u202Ec\u2066d")).toBe("abcd");
+    expect(pastedWording("30\u00A0days\tby\u202Fmail")).toBe("30 days by mail");
+  });
+  it("trims each line and drops leading and trailing blank lines", () => {
+    expect(pastedWording("\n\n  10:32 From Pat:  \n\tShall meet monthly.  \n\n")).toBe("10:32 From Pat:\n\nShall meet monthly.");
+  });
+  it("keeps the spaces of a paste within a line", () => {
+    expect(pastedWording("board ")).toBe("board ");
+    expect(pastedWording(" shall vote")).toBe(" shall vote");
+  });
+  it("removes bidi marks and soft hyphens", () => {
+    expect(pastedWording("a\u200Eb\u200Fc\u061Cd\u00ADe")).toBe("abcde");
+  });
+});

@@ -93,7 +93,7 @@ intended wording. Never silently interpret brackets or strike markers as instruc
 and compare it live with two proposals. Have a second member share a newer revision while the first
 has unsaved work. Resolve a genuine conflict, record the committee’s agreed wording and reproduce
 that exact revision and manner in its report. Complete this without re-entering the proposal or
-consulting a separate document. #25 tests the editing surface; #46 covers separate motions before
+consulting a separate document. #25 settled the editing surface (§9 In place on Text); #46 covers separate motions before
 filing. To take part of an offered amendment separately, record agreed wording and file the rest as
 its own proposal, or offer an amendment striking the disputed part (§5).
 
@@ -1480,10 +1480,32 @@ is entered as a **Section heading** and **Section wording**; the editor writes t
 **Make a blank** works at the cursor or on a selection, names the blank itself (the stored
 `[[name]]` form is unchanged and never typed), and asks what is being chosen and for the options
 as separate entries, so an option may contain a comma. Required fields are marked from the start
-but their errors appear on Save, not on first open. Whether wording is edited in place in the
-rendered document, replacing the separate wording field, is open (§16; #25). Whatever the
+but their errors appear on Save, not on first open. Any `[[name]]` in the wording that names no
+blank of the draft, of a selected proposal or of the target is a Save problem ("reads as a
+blank"), so typed or pasted double brackets are never filed as an undefined blank; single
+brackets are ordinary wording.
+
+**In place on Text** (decided 2026-11-29; #25). **Propose a change** from a selection in Text
+opens the same editor where the selected paragraphs sat in the document: the paragraphs it covers
+are hidden, the wording field comes first with the motion's preview directly under it, and Cancel
+or Escape restores them and returns focus to the first. The selection's line range, the draft
+key, the merge and the save are unchanged. While it is open the selection menu, the document
+switch, **New proposal** and the floating **Contents** button are hidden, and following a link
+out of the page with typed wording asks first, as Cancel does; the back button is not guarded (the
+wording survives as the draft, the title and explanation do not). Every other entry (Combined,
+Edit, Amend, New proposal, Develop wording, Preview wording) keeps the sheet. Reason: a plain
+text field keeps native plain-text input, undo, mobile keyboards and screen-reader behaviour, and
+#9's line-range addressing, while editing where the text sits; a fully editable document
+(`contenteditable`) was not built, since it gives those up for the same result. Whatever the
 surface, wording that is under consideration or decided is never edited directly: selecting it
 offers **Amend**, as below (§5 locks).
+
+**Paste** (decided 2026-11-29; #25). Rule-text fields read only the clipboard's plain text, never
+its HTML. Each pasted line break becomes a paragraph break, except before a short list item,
+which keeps its own line; zero-width and text-direction control characters are removed, and
+non-breaking spaces and tabs become ordinary spaces. Every visible character, brackets included,
+is kept as pasted, and the field says when a paste was changed. Hard-wrapped text and lost
+tracked-change formatting are left for the member to correct.
 
 ### Coordinated changes
 
@@ -1587,8 +1609,8 @@ member to choose wording or reconcile in the wording field.
   enclosing paragraph or intersected paragraphs, including multi-paragraph selections) rather
   than matching quoted text by first-occurrence substring or visible line breaks. Consecutive
   source sentences therefore render as flowing paragraphs (§4) across Text, Combined and Proposal.
-  The selected passage opens in the editor's wording field with a live redline as they type; whether
-  that field opens over the passage in the document is decided by #25 (§16). "Add a new
+  The selected passage opens in the editor's wording field with a live redline as they type; from
+  Text the field opens in place of the passage in the document ("In place on Text" above; #25). "Add a new
   section after this one" is available at section ends.
 - **Progressive disclosure** (decided 2026-11-14): initially show current wording, editable wording,
   live redline, title and every explanation field required by the set's template. Optional
@@ -2751,11 +2773,6 @@ A threat-model pass (§20) and a UI redesign (§8) come before M3.
 ## 16. Open questions
 
 - Who holds the instance admin flag at handover; document it in the handover page (§11).
-- Whether wording is edited in place in the rendered document instead of in a separate wording
-  field: to decide from a prototype against line-range addressing, plain-text-only input,
-  accessibility and mobile. The first candidate is a plain text field opened over the selected
-  passage with the redline beside it; a fully editable document is built only if that still
-  reads as a separate editor (§9; #25).
 - Whether a D1-backed snapshot + write request fits Cloudflare's free plan (10 ms of compute,
   50 subrequests, 5M row reads / 100K row writes per day): to measure on the dev instance
   once the first write endpoints exist (§7).
@@ -3179,6 +3196,7 @@ from the current `schema.sql`.
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that set's saved suggestion drafts and private activity markers. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
+| Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.

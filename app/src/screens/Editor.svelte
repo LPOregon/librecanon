@@ -30,6 +30,7 @@
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
+  import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
   import { proposalLocations } from "../core/structuralNumbering";
   import CitationWarnings from "./CitationWarnings.svelte";
@@ -45,6 +46,7 @@
   import { applySuggestion } from "../core/edit/suggestionTarget";
   import type { SuggestionRange } from "../core/passageIdeas";
   import { spliceRange, wordingOf } from "../core/edit/split";
+  import { pastedWording } from "../core/edit/paste";
 
   type Section = { heading: string; text: string };
   /** `name` is the stored `[[name]]`; it is assigned here and never shown or typed. */
@@ -65,6 +67,7 @@
     proposal,
     open,
     onClose,
+    inPlace = false,
   }: {
     set: SetSnapshot;
     /** The proposal being amended. */
@@ -73,6 +76,8 @@
     proposal?: SnapProposal;
     open: EditOpen;
     onClose: () => void;
+    /** Render where the passage sat in the document instead of in a sheet (Text's Propose a change, #25). */
+    inPlace?: boolean;
   } = $props();
 
   // The proposals borrowed from stay at the revision they were ticked at; a newer one is reviewed before it is used (#49). `set` is the
@@ -199,7 +204,7 @@
   let passages = $state<Passage[]>(untrack(() => open.passages.map(makePassage)));
   const suggestionSeedText = untrack(() => new Map(passages.map((p) => [p.seed.docId, p.text])));
   const change = (key: number, patch: Partial<Pick<Passage, "text" | "heading">>) => {
-    if (patch.text !== undefined) noteSeen(key);
+    if (patch.text !== undefined) { noteSeen(key); pasteNote = null; pasteAnnounce = ""; }
     passages = passages.map((p) => {
       if (p.key !== key) return p;
       const next = { ...p, ...patch };
@@ -589,11 +594,19 @@
     if (!agreeing) for (const x of openConflicts) out.push({ id: firstRadio(x.p, x.c), text: `Choose a version at the conflict in ${x.c.heading || "this passage"}, or reword it.` });
     // A marker counts only when the motion holds more of it than the text it is written on (the target's own blank of that name is not borrowed).
     const count = (text: string, marker: string) => text.split(marker).length - 1;
+    // The stored format reads `[[name]]` as a blank, so pasted or typed double brackets that name none would be filed as an undefined blank.
+    const stray = (text: string, was: string, borrowed: readonly { name: string }[], id: string) => {
+      const known = new Set([...blanks.map((b) => b.name), ...borrowed.map((b) => b.name), ...Object.keys((proposal ?? parent)?.blanks ?? {})]);
+      const names = new Set([...text.matchAll(/\[\[([^\[\]]+)\]\]/g)].map((m) => m[1]!).filter((name) => !known.has(name) && count(text, `[[${name}]]`) > count(was, `[[${name}]]`)));
+      for (const name of names) out.push({ id, text: `“[[${name}]]” reads as a blank. Use Make a blank, or write it with single brackets.` });
+    };
+    for (const p of ordered.filter((x) => x.kind === "section")) stray(p.text ?? "", "", [], `${uid}-p${p.key}-text`);
     for (const p of wordingPassages) {
       const text = motionOf(p);
       for (const b of views.get(p.key)?.borrowed ?? []) {
         if (count(text, `[[${b.name}]]`) > count(currentOf(p), `[[${b.name}]]`)) out.push({ id: `${uid}-p${p.key}`, text: `The wording uses #${b.owner}’s blank “${b.label}” without a value. Choose its value under Selected changes, or reword it.` });
       }
+      stray(text, currentOf(p), views.get(p.key)?.borrowed ?? [], `${uid}-p${p.key}`);
     }
     blanks.forEach((b, i) => {
       const options = b.options.map(tidy).filter(Boolean);
@@ -611,6 +624,27 @@
     const closed = el?.closest("details");
     if (closed && !closed.open) closed.open = true;
     el?.focus();
+  };
+
+  // Rule text is pasted as plain text only (SPEC §20): pasted HTML is never read, and invisible characters never reach the wording.
+  let pasteNote = $state<string | null>(null);
+  let pasteAnnounce = $state("");
+  const PASTE_NOTE = "Pasted as plain text. Check the paragraph breaks.";
+  const pastePlain = (e: ClipboardEvent & { currentTarget: HTMLTextAreaElement }) => {
+    const el = e.currentTarget;
+    const raw = e.clipboardData?.getData("text/plain");
+    if (el.readOnly || !raw) return; // an image- or HTML-only clipboard pastes nothing, as a plain textarea would
+    e.preventDefault();
+    const text = pastedWording(raw);
+    // execCommand is deprecated but is the only insertion that keeps the field's undo history
+    if (!document.execCommand("insertText", false, text)) {
+      el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    pasteNote = text !== raw ? el.id : null;
+    // A live region announces a change of its text: clear it first, so a second paste with the same result is announced too.
+    pasteAnnounce = "";
+    if (pasteNote) void tick().then(() => { pasteAnnounce = PASTE_NOTE; });
   };
 
   // Make a blank: at the cursor or on a selection of whichever wording field was last used; the name is assigned, never typed.
@@ -869,6 +903,23 @@
   };
 
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
+  const heading = $derived(agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change");
+  // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
+  let inPlaceEl: HTMLElement | undefined = $state();
+  onMount(() => {
+    if (!inPlace) return;
+    const first = ordered[0];
+    if (first) void tick().then(() => focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`));
+    // shortcut: the back button is not guarded; the typed wording survives as the draft. Add a route guard if members lose titles this way.
+    // Bubble phase: a link whose own handler already stopped navigation (Skip to content) is not a way out; a modified click opens another tab.
+    const guard = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = (e.target as Element | null)?.closest?.("a[href]");
+      if (link && !link.getAttribute("href")!.startsWith(`#${uid}`) && !beforeClose()) e.preventDefault();
+    };
+    document.addEventListener("click", guard);
+    return () => document.removeEventListener("click", guard);
+  });
   const saveLabel = $derived(agreeing ? "Record agreed wording" : open.idea ? "Save wording" : proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
 </script>
 
@@ -891,8 +942,8 @@
   </label>
 {/snippet}
 
-<Sheet bind:open={sheetOpen} wide {beforeClose} title={agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
-<section aria-label="Proposal editor" class="editor">
+{#snippet notices()}
+  <p role="status" class="visually-hidden">{pasteAnnounce}</p>
   <p class="editor-context">{docIds.map(titleOf).join(", ")}{#if proposal?.parentId} · amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0} · alternative to {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}</p>
   {#if warnThird}<p role="alert">The app supports two levels of amendment. Amend the proposal or the amendment this one amends instead, or ask the chair to record agreed wording.</p>{/if}
   {#if stale}<p role="alert">{agreeing ? "This item or its wording changed since you opened the preview. Close it and open it again." : "The text changed after you selected this passage. Cancel and select it again."}</p>{/if}
@@ -911,8 +962,11 @@
   {#if uncertain}<p><button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Check the record</button> to see whether it was saved. Your wording is kept.</p>{/if}
   {#if refreshFailed}<p><button type="button" class="btn is-plain" bind:this={recoverBtn} disabled={busy} onclick={checkRecord}>Retry refresh</button> to show what was saved.</p>{/if}
   {#if problems.length}
-    <p role="alert">Before saving: {#each problems as item, i (item.id)}<a href={`#${item.id}`} onclick={(e) => { e.preventDefault(); focusId(item.id); }}>{item.text}</a>{i < problems.length - 1 ? " " : ""}{/each}</p>
+    <p role="alert">Before saving: {#each problems as item, i (`${item.id}|${item.text}`)}<a href={`#${item.id}`} onclick={(e) => { e.preventDefault(); focusId(item.id); }}>{item.text}</a>{i < problems.length - 1 ? " " : ""}{/each}</p>
   {/if}
+{/snippet}
+
+{#snippet sourcesBlock()}
   {#if wordingPassages.length > 0}
     <CitationWarnings {set} warnings={combined.citations} />
     <EditorSources {set} {offers} {sources} {alternatives} {updates} {gone} fresh={freshOffers(offers, knownOffers)} wordingFor={reviewWording} onAccept={acceptUpdate} many={wordingPassages.length > 1} onChange={chooseSources} />
@@ -934,6 +988,9 @@
     {@const same = (key: number) => ordered.findIndex((x) => x.key === key) + 1}
     <p role="alert"><a href={`#${uid}-p${b}-remove`} onclick={(e) => { e.preventDefault(); focusId(`${uid}-p${b}-remove`); }}>Changes {same(a)} and {same(b)} now cover the same wording. Remove one of them.</a></p>
   {/each}
+{/snippet}
+
+{#snippet passagesBlock()}
   {#each docIds as id (id)}
     {#if docIds.length > 1}<h3 class="label editor-doc">{titleOf(id)}</h3>{/if}
     {#each ordered.filter((p) => p.seed.docId === id) as p (p.key)}
@@ -949,7 +1006,7 @@
             <p class="notice">{issue.message}{issue.owners.length ? ` (${issue.owners.map(owner => "#" + owner).join(", ")})` : ""}</p>
           {/each}
         {/if}
-        {#if v && v.current}<blockquote class="editor-quote">{v.current}</blockquote>{/if}
+        {#if v && v.current && !inPlace}<blockquote class="editor-quote">{v.current}</blockquote>{/if}
         {#if v && against}
           <!-- What the target's wording started from: the adopted text over the lines this passage covers. -->
           <details class="editor-selected editor-adopted">
@@ -995,13 +1052,15 @@
             {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
           </label>
           <label class="field" for={`${uid}-p${p.key}-text`}>{noun} wording <span class="help" aria-hidden="true">required</span>
-            <textarea id={`${uid}-p${p.key}-text`} class="is-rule" use:track={p.key} value={p.text ?? ""} readonly={card?.passage === p.key} aria-required="true" aria-invalid={tp ? true : undefined} aria-describedby={tp ? `${uid}-p${p.key}-text-error` : undefined} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
+            <textarea id={`${uid}-p${p.key}-text`} class="is-rule" use:track={p.key} value={p.text ?? ""} readonly={card?.passage === p.key} onpaste={pastePlain} aria-required="true" aria-invalid={tp ? true : undefined} aria-describedby={tp ? `${uid}-p${p.key}-text-error` : undefined} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
             {#if tp}<span class="help" id={`${uid}-p${p.key}-text-error`}>{tp.text}</span>{/if}
           </label>
+          {#if pasteNote === `${uid}-p${p.key}-text`}<p class="help">{PASTE_NOTE}</p>{/if}
         {:else}
           <label class="field" for={`${uid}-p${p.key}`}>{many ? `Your wording, change ${n + 1}` : "Your wording"}
-            <textarea id={`${uid}-p${p.key}`} class="is-rule" use:track={p.key} value={shown(p)} readonly={card?.passage === p.key} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
+            <textarea id={`${uid}-p${p.key}`} class="is-rule" use:track={p.key} value={shown(p)} readonly={card?.passage === p.key} onpaste={pastePlain} oninput={(e) => change(p.key, { text: e.currentTarget.value })} rows={4}></textarea>
           </label>
+          {#if pasteNote === `${uid}-p${p.key}`}<p class="help">{PASTE_NOTE}</p>{/if}
           {#if v && p.text !== null && p.from !== v.wording && !agreeing}
             <p role="status" class="help">The selected changes now read differently here.
               <button type="button" class="btn is-plain" onclick={() => (confirmUse = p.key)}>Use the selected changes’ wording</button>
@@ -1028,6 +1087,9 @@
       </div>
     {/each}
   {/each}
+{/snippet}
+
+{#snippet restA()}
   {#if addedNote}<p class="help" role="status">{addedNote}</p>{/if}
   <div class="editor-actions">
     <button class="btn" type="button" bind:this={addBtn} aria-expanded={adding} aria-controls={`${uid}-add`} onclick={() => (adding = !adding)}>Add another change</button>
@@ -1062,6 +1124,9 @@
   {/if}
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} onToggle={toggleChange} />
+{/snippet}
+
+{#snippet preview()}
   <div class="editor-preview">
     <span class="label">Preview of this motion</span>
     <div class="editor-scope">
@@ -1079,6 +1144,9 @@
       {/each}
     </div>
   </div>
+{/snippet}
+
+{#snippet restB()}
   {#if open.suggestionOffer ?? open.agree?.suggestion}<p class="meta">Suggested by {(open.suggestionOffer ?? open.agree?.suggestion)?.suggestedBy}.</p>{/if}
   {#if canRecord}
     <fieldset class="field">
@@ -1122,5 +1190,36 @@
       </fieldset>
     {/each}
   </details>
+{/snippet}
+
+{#if inPlace}
+  {#if sheetOpen}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions: Escape closes the in-place editor as it closes the sheet -->
+  <section class="editor-in-place no-print" aria-labelledby={`${uid}-title`} bind:this={inPlaceEl} onkeydown={(e) => { if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || (e.target as Element).closest("dialog")) return; e.preventDefault(); if (beforeClose()) sheetOpen = false; }}>
+    <header class="editor-in-place-head">
+      <h3 class="label" id={`${uid}-title`}>{heading}</h3>
+      <button type="button" class="btn is-plain is-icon" aria-label="Close" onclick={() => { if (beforeClose()) sheetOpen = false; }}><Icon name="close" /></button>
+    </header>
+    <section aria-label="Proposal editor" class="editor">
+      {@render notices()}
+      {@render passagesBlock()}
+      {@render preview()}
+      {@render sourcesBlock()}
+      {@render restA()}
+      {@render restB()}
+    </section>
+    {@render footer()}
+  </section>
+  {/if}
+{:else}
+<Sheet bind:open={sheetOpen} wide {beforeClose} title={heading} {footer}>
+<section aria-label="Proposal editor" class="editor">
+  {@render notices()}
+  {@render sourcesBlock()}
+  {@render passagesBlock()}
+  {@render restA()}
+  {@render preview()}
+  {@render restB()}
 </section>
 </Sheet>
+{/if}

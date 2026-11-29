@@ -23,7 +23,7 @@ test("a changed adopted passage blocks saving and keeps the draft", async ({ pag
   await page.goto("/#/lpo/text");
   await selectSentence(page, original);
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   await wording.fill(draft);
   const save = dialog.getByRole("button", { name: "Propose", exact: true });
@@ -69,7 +69,7 @@ test("shows required fields for publication and lets the author save without the
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await expect(dialog.getByLabel("Justification")).toBeVisible();
   await expect(dialog.getByText("Before publication, add Justification.")).toBeVisible();
   await expect(dialog.getByRole("alert")).toHaveCount(0);
@@ -169,7 +169,7 @@ test("unchanged proposal is rejected without closing", async ({ page }) => {
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await dialog.getByLabel("Justification").fill("Why.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
@@ -341,7 +341,7 @@ test("a new proposal sends the selected document's changed text on the adopted t
   const snap = await page.evaluate(async () => (await (await fetch("/data/snapshot.json")).json()).sets.find((s: any) => s.id === "lpo"));
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   for (const section of snap.config.template.filter((t: any) => t.required)) await expect(dialog.getByLabel(section.heading)).toBeVisible();
   await expect(dialog.getByLabel("Title", { exact: true })).toBeVisible();
   // The Worker gives a proposal its id: there is nothing to type.
@@ -390,10 +390,12 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
-  await expect(dialog.locator("blockquote")).toContainText("Regular meetings of the Executive Committee");
+  const dialog = page.getByRole("region", { name: "Propose a change" });
+  // In place the struck wording in the preview is the quote (#25).
+  await expect(dialog.getByRole("region", { name: "Preview of this motion" })).toContainText("Regular meetings of the Executive Committee");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Cancel" }).scrollIntoViewIfNeeded();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
   await page.screenshot({ path: "/tmp/slice8-shots/long-quote-360-reduced.png" });
 });
@@ -403,7 +405,7 @@ test("long selected quote wraps inside the 360px editor", async ({ page }) => {
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   const wording = dialog.getByLabel("Your wording").first();
   const value = await wording.inputValue();
   const preview = dialog.getByRole("region", { name: "Preview of this motion" });
@@ -423,7 +425,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
     await page.goto("/#/lpo/text");
     await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
     await page.getByRole("button", { name: "Propose a change" }).click();
-    const dialog = page.getByRole("dialog", { name: "Propose a change" });
+    const dialog = page.getByRole("region", { name: "Propose a change" });
     const wording = dialog.getByLabel("Your wording").first();
     await wording.fill("Short.");
     const initial = await wording.evaluate(el => ({ height: el.getBoundingClientRect().height, width: el.getBoundingClientRect().width }));
@@ -434,6 +436,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
     expect(long.scroll).toBeGreaterThan(long.client);
     expect(Math.abs(long.width - initial.width)).toBeLessThan(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // In place the footer follows the editor down the page: reachable, not pinned (#25).
+    await dialog.getByRole("button", { name: "Cancel" }).scrollIntoViewIfNeeded();
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeInViewport();
   });
 }
@@ -443,7 +447,7 @@ test("preview navigation preserves reading position while wording changes", asyn
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   const pane = dialog.getByRole("region", { name: "Preview of this motion" });
   const marker = pane.locator("[data-editor-preview-focus]").first();
   await expect(marker).toBeVisible();
@@ -534,7 +538,7 @@ test("a draft belongs to the passage it was written for, and Cancel clears it af
   const pick = async (text: string) => {
     await selectSentence(page, text);
     await page.getByRole("button", { name: "Propose a change" }).click();
-    return page.getByRole("dialog", { name: "Propose a change" });
+    return page.getByRole("region", { name: "Propose a change" });
   };
   const quorum = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
   const a = await pick(quorum);

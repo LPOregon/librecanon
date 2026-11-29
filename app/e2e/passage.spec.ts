@@ -17,7 +17,7 @@ async function openPropose(page: Page, sentence: string, doc = "") {
   await page.goto(`/#/lpo/text${doc ? `/${doc}` : ""}`);
   await selectSentence(page, sentence);
   await page.getByRole("button", { name: "Propose a change" }).click();
-  return page.getByRole("dialog", { name: "Propose a change" });
+  return page.getByRole("region", { name: "Propose a change" });
 }
 const tick = (dialog: ReturnType<Page["getByRole"]>, id: string) => dialog.getByRole("checkbox", { name: `Select #${id}`, exact: true });
 const withSelected = (dialog: ReturnType<Page["getByRole"]>) => dialog.getByRole("region", { name: "With selected proposals" });

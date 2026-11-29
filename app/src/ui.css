@@ -1614,6 +1614,10 @@ dialog.sheet > .body {
 .editor-footer { width: 100%; }
 .editor-footer p { color: var(--ink-2); margin: 0 0 var(--s-2); }
 .editor-footer .editor-actions { justify-content: flex-end; }
+/* Text's Propose a change, in place where the passage sat (#25). */
+.editor-in-place { margin-block: var(--s-5); padding: var(--s-4); display: grid; gap: var(--s-4); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-2); }
+.editor-in-place-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.editor-in-place-head h3 { margin: 0; }
 @media (width < 48rem) { dialog.sheet:has(.editor) { height: 100dvh; max-height: 100dvh; } }
 /* Anchored to the selection at every width (placed by EditPopover); phones no longer use the bottom-centre menu position for it. */
 [popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); translate: none; }

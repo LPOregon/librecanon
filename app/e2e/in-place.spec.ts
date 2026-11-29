@@ -1,0 +1,333 @@
+import { expect, test, type Page } from "@playwright/test";
+import { mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+
+// Text's Propose a change opens where the passage sat (#25).
+const MEMBER = { name: "Member", roles: { lpo: "member" } };
+const QUORUM = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
+const menu = (page: Page) => page.locator(".selection-menu");
+const region = (page: Page) => page.getByRole("region", { name: "Propose a change" });
+const field = (page: Page) => region(page).getByLabel("Your wording").first();
+/** A paragraph of the Text document itself, not of the editor's preview. */
+const docPara = (page: Page, para: string) => page.locator(`article.doc[data-doc-id] > p[data-para="${para}"]`);
+const drafts = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length);
+
+/** Open Propose a change on the quorum sentence; returns the hidden paragraph's `data-para`. */
+async function openOnQuorum(page: Page): Promise<string> {
+  await page.goto("/#/lpo/text");
+  await selectSentence(page, QUORUM);
+  const para = (await page.locator(".doc p[data-para]").filter({ hasText: QUORUM }).getAttribute("data-para"))!;
+  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await expect(region(page)).toBeVisible();
+  return para;
+}
+
+test("Propose a change opens over the passage, focused, with the preview under it", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const para = await openOnQuorum(page);
+  await expect(docPara(page, para)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+  const box = (await region(page).boundingBox())!;
+  const prev = (await page.locator("article.doc").first().locator(":scope > *").last().boundingBox())!;
+  const next = (await page.locator("article.doc").nth(1).locator(":scope > *").first().boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(prev.y + prev.height);
+  expect(box.y + box.height).toBeLessThanOrEqual(next.y);
+  await field(page).fill((await field(page).inputValue()).replace("One-fifth", "One-quarter"));
+  await expect(region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins")).toContainText(["quarter"]);
+});
+
+test("Escape with nothing typed closes and focuses the passage", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const para = await openOnQuorum(page);
+  await page.keyboard.press("Escape");
+  await expect(region(page)).toHaveCount(0);
+  await expect(docPara(page, para)).toBeFocused();
+});
+
+test("Escape on typed wording asks; Discard focuses the passage and clears the draft", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const para = await openOnQuorum(page);
+  await field(page).fill("Typed wording.");
+  await page.keyboard.press("Escape");
+  await expect(region(page).getByText("Discard what you typed?")).toBeVisible();
+  await expect(region(page).getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await region(page).getByRole("button", { name: "Discard wording" }).click();
+  await expect(region(page)).toHaveCount(0);
+  await expect(docPara(page, para)).toBeFocused();
+  expect(await drafts(page)).toBe(0);
+});
+
+test("multi-paragraph cut", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/lpo/text");
+  let paras: string[] = [];
+  await expect(async () => {
+    paras = await page.evaluate(() => {
+      const a = [...document.querySelectorAll(".doc p[data-para]")].find((p) => p.nextElementSibling?.matches("p[data-para]"))!;
+      const b = a.nextElementSibling!;
+      const r = document.createRange();
+      r.setStart(a.querySelector(".line")!.firstChild!, 0);
+      r.setEnd(b.querySelector(".line")!.firstChild!, 5);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+      b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+      return [a.getAttribute("data-para")!, b.getAttribute("data-para")!];
+    });
+    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  for (const p of paras) await expect(docPara(page, p)).toHaveCount(0);
+  await expect(field(page)).toHaveValue(/\n\n/);
+  await region(page).getByRole("button", { name: "Cancel" }).click();
+  for (const p of paras) await expect(docPara(page, p)).toHaveCount(1);
+  await expect(docPara(page, paras[0]!)).toBeFocused();
+});
+
+test("no second editor while one is open", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await expect(page.getByRole("button", { name: "New proposal" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(0);
+  await selectSentence(page, "Quorum shall be a majority of the registered members registered in attendance.");
+  await page.waitForTimeout(300);
+  await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+  await region(page).getByRole("region", { name: "Preview of this motion" }).evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+  });
+  await page.waitForTimeout(300);
+  await expect(menu(page)).toHaveCount(0);
+});
+
+test("refresh mid-typing keeps the field", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Typed while the record refreshes.");
+  const read = page.waitForResponse((r) => r.url().includes("snapshot"));
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await read;
+  await page.waitForTimeout(200);
+  await expect(field(page)).toHaveValue("Typed while the record refreshes.");
+  await expect(field(page)).toBeFocused();
+});
+
+test("a link out asks before dropping typed wording", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Typed wording.");
+  await region(page).getByLabel("Title").fill("My title");
+  const url = page.url();
+  const proposals = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" });
+  await proposals.click();
+  expect(page.url()).toBe(url);
+  await expect(region(page).getByText("Discard what you typed?")).toBeVisible();
+  await expect(region(page).getByLabel("Title")).toHaveValue("My title");
+  await region(page).getByRole("button", { name: "Discard wording" }).click();
+  await proposals.click();
+  await expect(page).toHaveURL(/#\/lpo(\?|$)/);
+});
+
+test("back button keeps the wording draft", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Kept as the draft.");
+  await page.goto("/#/lpo/proposals");
+  await page.goBack();
+  await selectSentence(page, QUORUM);
+  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await expect(field(page)).toHaveValue("Kept as the draft.");
+});
+
+// 4.2 changes bylaws lines 245–248; ADOPTED is line 245 as adopted.
+const ADOPTED = "All registered members who are registered in attendance shall be eligible to vote for offices representing districts in which they are registered to vote.";
+for (const [label, state] of [["considering", { locked: true }], ["decided", { locked: true, status: "recommended" }]] as const) {
+  test(`${label} wording is never edited directly; selecting it offers Amend`, async ({ page }) => {
+    await patch(page, (json) => Object.assign(proposal(json, "4.2"), state));
+    const sent = await mockWrites(page);
+    await signIn(page, MEMBER);
+    await page.goto("/#/lpo/p/4.2");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
+    const more = page.getByRole("button", { name: "More actions" });
+    if (await more.count()) {
+      await more.click();
+      await expect(page.getByRole("menuitem", { name: "Edit", exact: true })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+    }
+    await page.getByText("Redline", { exact: true }).click();
+    await expect(async () => {
+      await page.locator(".doc .hunk ins").first().evaluate((el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(r);
+        el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+      });
+      await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+    await menu(page).getByRole("button", { name: "Amend #4.2" }).click();
+    await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
+    await expect(region(page)).toHaveCount(0);
+
+    await page.goto("/#/lpo/text");
+    await selectSentence(page, ADOPTED);
+    await menu(page).getByRole("button", { name: "Propose a change" }).click();
+    await field(page).fill(ADOPTED.replace("All registered", "Every registered"));
+    await region(page).getByRole("button", { name: "Propose" }).click();
+    await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
+    expect(sent.find((s) => s.path === "/api/propose")!.body.parent).toBeUndefined();
+  });
+}
+
+test.describe("390 px", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("in place, no sideways scroll, footer reachable and uncovered", async ({ page }) => {
+    await signIn(page, MEMBER);
+    await openOnQuorum(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    const propose = region(page).getByRole("button", { name: "Propose", exact: true });
+    await propose.scrollIntoViewIfNeeded();
+    const box = (await propose.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(await propose.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+    })).toBe(true);
+  });
+});
+
+/** Paste into a field as a browser would: a cancelable paste event carrying both clipboard flavours. */
+const pasteInto = (page: Page, html: string, plain: string) =>
+  field(page).evaluate((el: HTMLTextAreaElement, [h, t]) => {
+    el.focus();
+    el.select();
+    const data = new DataTransfer();
+    data.setData("text/html", h!);
+    data.setData("text/plain", t!);
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, [html, plain]);
+
+test("paste is plain text, keeps paragraphs and literal brackets", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await pasteInto(page, "<p><b>Members</b> shall</p><p>vote [Zebra clause].</p>", "Members shall\r\nvote [Zebra clause].");
+  await expect(field(page)).toHaveValue("Members shall\n\nvote [Zebra clause].");
+  await expect(region(page).locator("b, strong")).toHaveCount(0);
+  await expect(region(page).locator("p.help").filter({ hasText: "Pasted as plain text. Check the paragraph breaks." })).toBeVisible();
+  await expect(region(page).getByRole("status").filter({ hasText: "Pasted as plain text. Check the paragraph breaks." })).toHaveCount(1);
+  // The redline interleaves struck and inserted words: the inserted ones carry the brackets intact.
+  await expect.poll(async () => (await region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins").allTextContents()).join(" ")).toMatch(/\[Zebra\s+clause\]/);
+  await field(page).press("End");
+  await field(page).pressSequentially("x");
+  await expect(region(page).getByText("Pasted as plain text. Check the paragraph breaks.")).toHaveCount(0); // the note and its announcement
+});
+
+test("pasted double brackets are named on Save, single brackets go through", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await pasteInto(page, "", "Dues are [[insert amount]] a year.");
+  await region(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect(region(page).getByRole("link", { name: "“[[insert amount]]” reads as a blank. Use Make a blank, or write it with single brackets." })).toBeVisible();
+  await expect(field(page)).toBeFocused();
+  expect(sent.filter((s) => s.path === "/api/propose")).toHaveLength(0);
+  await pasteInto(page, "", "Dues are [insert amount] a year.");
+  await region(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
+  expect(sent.find((s) => s.path === "/api/propose")!.body.changes[0].text).toContain("[insert amount]");
+});
+
+// A member cannot select across a heading (its "Ask about this section" button stops the selection menu); someone signed out can,
+// and the sign-in trip brings that selection back as the open edit.
+test("a cut across a heading hides every block it covers; Cancel restores them and focuses the first", async ({ page }) => {
+  await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
+  await page.goto("/#/lpo/text");
+  let ids = { first: "", heading: "", last: "" };
+  await expect(async () => {
+    ids = await page.evaluate(() => {
+      const head = [...document.querySelectorAll("article.doc > .sec-head")].find((h) => h.previousElementSibling?.matches("p[data-para]") && h.nextElementSibling?.matches("p[data-para]") && !h.querySelector("a, button"))!;
+      const a = head.previousElementSibling!, b = head.nextElementSibling!;
+      const r = document.createRange();
+      r.setStart(a.querySelector(".line")!.firstChild!, 0);
+      r.setEnd(b.querySelector(".line")!.firstChild!, 5);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(r);
+      b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
+      return { first: a.getAttribute("data-para")!, heading: head.querySelector("h2, h3")!.id, last: b.getAttribute("data-para")! };
+    });
+    await expect(menu(page).getByRole("button", { name: "Sign in to propose" })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await menu(page).getByRole("button", { name: "Sign in to propose" }).click();
+  await page.waitForURL("**/api/login");
+  await signIn(page, MEMBER);
+  await page.goto("/");
+  await expect(region(page)).toBeVisible();
+  await expect(docPara(page, ids.first)).toHaveCount(0);
+  await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(0);
+  await expect(docPara(page, ids.last)).toHaveCount(0);
+  await region(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(docPara(page, ids.first)).toBeFocused();
+  await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(1);
+  await expect(docPara(page, ids.last)).toHaveCount(1);
+});
+
+test("paste into a field made read-only by the open blank card changes nothing", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Dues are ten dollars.");
+  await region(page).getByRole("button", { name: "Make a blank" }).click();
+  await expect(field(page)).toHaveJSProperty("readOnly", true);
+  await pasteInto(page, "", "Pasted over.");
+  await expect(field(page)).toHaveValue("Dues are ten dollars.");
+});
+
+test("Escape in a picker opened from the in-place editor closes only the picker", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Typed wording.");
+  await region(page).getByRole("button", { name: "Add another change" }).click();
+  const section = region(page).getByRole("button", { name: /^Section/ });
+  await section.press("Enter");
+  const picker = page.getByRole("dialog", { name: "Section", exact: true });
+  await expect(picker).toBeVisible();
+  const search = picker.getByRole("searchbox", { name: "Find a section" });
+  await search.fill("Sec");
+  await search.press("ArrowDown");
+  await expect(picker.locator(".results button").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(region(page)).toBeVisible();
+  await expect(region(page).getByText("Discard what you typed?")).toHaveCount(0);
+});
+
+test("Skip to content and a new-tab click are not ways out", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await openOnQuorum(page);
+  await field(page).fill("Typed wording.");
+  await page.getByRole("link", { name: "Skip to content" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(region(page).getByText("Discard what you typed?")).toHaveCount(0);
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Proposals" }).click({ modifiers: ["ControlOrMeta"] });
+  await expect(region(page).getByText("Discard what you typed?")).toHaveCount(0);
+});
+
+test("a document switch while editing in place closes it without flashing a sheet, and keeps the draft", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "lp-national": "member" } });
+  await page.goto("/#/lp-national/text/bylaws");
+  await selectSentence(page, "The convention special rules of order may authorize specified forms of preferential voting.");
+  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await field(page).fill("Typed before switching.");
+  await page.evaluate(() => {
+    (window as any).sawSheet = false;
+    new MutationObserver(() => { if (document.querySelector("dialog section.editor")) (window as any).sawSheet = true; }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await page.goto("/#/lp-national/text/special-rules");
+  await expect(region(page)).toHaveCount(0);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => (window as any).sawSheet)).toBe(false);
+  expect(await drafts(page)).toBe(1);
+});

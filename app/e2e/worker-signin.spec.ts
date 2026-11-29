@@ -105,7 +105,7 @@ test("Text sign-in in place opens the selected passage once", async ({ page }) =
   await selectSentence(page, text);
   signedIn = true;
   await page.locator(".selection-menu").getByRole("button", { name: "Sign in to propose" }).click();
-  const editor = page.getByRole("dialog", { name: "Propose a change" });
+  const editor = page.getByRole("region", { name: "Propose a change" });
   await expect(editor.getByLabel("Your wording").first()).toHaveValue(new RegExp(text.replaceAll(".", "\\.")));
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);

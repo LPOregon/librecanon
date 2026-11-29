@@ -95,13 +95,13 @@ test("highlight to edit: Propose a change opens the editor on the selected line"
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(page.getByRole("dialog", { name: "Propose a change" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Propose a change" })).toBeVisible();
   const para = editor(page).getByLabel("Your wording");
   // The selected sentence opens with the whole paragraph it belongs to, flowing as one block.
   await expect(para).toHaveValue(/^Regular meetings of the Executive Committee[\s\S]*One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
   await para.fill(`${await para.inputValue()} Two members may call a meeting.`);
   await expect(editor(page).locator("ins").first()).toContainText("Two members may call a meeting.");
-  await page.getByRole("dialog", { name: "Propose a change" }).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("region", { name: "Propose a change" }).getByRole("button", { name: "Cancel" }).click();
   // Typed wording is not thrown away by a stray Cancel: it asks first.
   await page.getByRole("button", { name: "Discard wording" }).click();
   await expect(editor(page)).toHaveCount(0);
@@ -319,7 +319,7 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
   }
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
+  await expect(page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
 });
 
 test("selection in document margin notes does not offer editing", async ({ page }) => {
@@ -385,5 +385,5 @@ test("remounting Text leaves one selection menu and one action", async ({ page }
   await page.goto("/#/lpo/text");
   await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(page.getByRole("dialog", { name: "Propose a change" })).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Propose a change" })).toHaveCount(1);
 });

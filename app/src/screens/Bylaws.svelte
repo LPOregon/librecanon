@@ -58,6 +58,30 @@
     if (status === "clean-ordered") return `${lead} They combine in automatic order.${hint}`;
     return `${lead} They combine cleanly.${hint}`;
   });
+  // Text's Propose a change opens where the passage sat (#25): the document is cut around the blocks the selection touches.
+  // shortcut: only the seed's lines are hidden; if ticked sources grow the span past them, neighbouring paragraphs show twice. Pass the span up if that matters.
+  const cut = $derived.by(() => {
+    const seed = edit?.passages[0];
+    return seed && seed.docId === cur.id && seed.start < seed.end ? seed : null;
+  });
+  const spanOf = (b: (typeof blocks)[number]): [number, number] => b.kind === "heading" ? [b.line, b.line + 1] : [b.start, b.start + b.lines.length];
+  const before = $derived(cut ? blocks.filter((b) => spanOf(b)[1] <= cut.start) : blocks);
+  const after = $derived(cut ? blocks.filter((b) => spanOf(b)[0] >= cut.end) : []);
+  /** Close the editor; from in place, focus goes back to the first block it covered. */
+  const closeEditor = async () => {
+    const first = cut ? blocks.find((b) => spanOf(b)[1] > cut.start) : undefined;
+    edit = null;
+    if (!first) return;
+    await tick();
+    const target = first.kind === "heading" ? document.getElementById(`h-${first.line}`) : document.querySelector<HTMLElement>(`p[data-para^="${first.start}-"]`);
+    if (!target) return;
+    target.tabIndex = -1;
+    target.focus();
+  };
+  // A document switch from outside (the back button) closes the editor; the typed wording stays as the draft.
+  $effect(() => {
+    if (edit && edit.passages[0] && edit.passages[0].docId !== cur.id) edit = null;
+  });
   const showDoc = (id: string) => {
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id });
   };
@@ -175,7 +199,8 @@
       await tick();
     }
     const heading = document.getElementById(`h-${line}`);
-    if (!heading) return;
+    // A heading inside the passage being edited in place is hidden: go to the editor that stands in for it.
+    if (!heading) return document.querySelector<HTMLElement>(".editor-in-place")?.scrollIntoView({ block: "start" });
     heading.scrollIntoView({ block: "start" });
     heading.focus({ preventScroll: true });
     current = line;
@@ -229,6 +254,27 @@
   </div>
 {/snippet}
 
+{#snippet block(b: (typeof blocks)[number])}
+  {#if b.kind === "heading"}
+    <div class="sec-head">
+      {#if b.level === 2}<h2 id={`h-${b.line}`} tabindex="-1">{b.text}</h2>
+      {:else}<h3 id={`h-${b.line}`} tabindex="-1">{b.text}</h3>{/if}
+      {#if mayPropose($session, set.id)}
+        <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
+      {/if}
+      {@render ideaLinks(atPassage(b.line, b.line + 1))}
+      {#if touched.get(b.line)?.length}
+        <p class="note"><span class="label">Proposals</span>
+          {#each touched.get(b.line)! as id (id)}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id })} title={titles.get(id)}>#{id}</a>{/each}
+        </p>
+      {/if}
+    </div>
+  {:else}
+    <p data-para={`${b.start}-${b.start + b.lines.length}`}>{#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}</p>
+    {@render ideaLinks(atPassage(b.start, b.start + b.lines.length))}
+  {/if}
+{/snippet}
+
 {#snippet ideaLinks(items: IdeaSummary[])}
   {#if items.length > 0}
     <ul class="no-print">
@@ -243,18 +289,19 @@
 
 <main>
   <RecoveryBar />
-  <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
-  {#if edit}
-    <Editor {set} open={edit} onClose={() => { edit = null; }} />
+  {#if !edit}
+    <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
+  {:else if !cut && edit.passages[0]?.docId === cur.id}
+    <Editor {set} open={edit} onClose={closeEditor} />
   {/if}
   <div class="workspace">
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
     <div>
-      {#if set.documents.length >= 2 && set.documents.length <= 4}
+      {#if !edit && set.documents.length >= 2 && set.documents.length <= 4}
         <div class="scroll-x doc-switch">
           <Seg label="Document" name="doc" options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} bind:value={() => cur.id, showDoc} />
         </div>
-      {:else if set.documents.length > 4}
+      {:else if !edit && set.documents.length > 4}
         <div class="doc-switch">
           <ChoicePicker label="Document" searchLabel="Find a document" value={cur.id}
             options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} nativeForShortList onChoose={showDoc} />
@@ -264,38 +311,27 @@
         <p class="label">Adopted text</p>
         <h1>{titleOf(cur.id)}</h1>
         <p class="meta">{statusLine}</p>
-        <div class="new-proposal"><NewProposal {set} docId={cur.id} /></div>
+        {#if !edit}<div class="new-proposal"><NewProposal {set} docId={cur.id} /></div>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>{showResolved ? "Hide resolved" : "Show resolved"}</button>
         {/if}
         {@render ideaLinks(visibleIdeas.filter((idea) => idea.anchor.sha !== currentSha))}
       </div>
-      <article class="doc" data-doc-id={cur.id}>
-        {#each blocks as b, i (i)}
-          {#if b.kind === "heading"}
-            <div class="sec-head">
-              {#if b.level === 2}<h2 id={`h-${b.line}`} tabindex="-1">{b.text}</h2>
-              {:else}<h3 id={`h-${b.line}`} tabindex="-1">{b.text}</h3>{/if}
-              {#if mayPropose($session, set.id)}
-                <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
-              {/if}
-              {@render ideaLinks(atPassage(b.line, b.line + 1))}
-              {#if touched.get(b.line)?.length}
-                <p class="note"><span class="label">Proposals</span>
-                  {#each touched.get(b.line)! as id (id)}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id })} title={titles.get(id)}>#{id}</a>{/each}
-                </p>
-              {/if}
-            </div>
-          {:else}
-            <p data-para={`${b.start}-${b.start + b.lines.length}`}>{#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}</p>
-            {@render ideaLinks(atPassage(b.start, b.start + b.lines.length))}
-          {/if}
-        {/each}
-      </article>
+      {#if before.length > 0 || !cut}
+        <article class="doc" data-doc-id={cur.id}>
+          {#each before as b, i (i)}{@render block(b)}{/each}
+        </article>
+      {/if}
+      {#if cut && edit}
+        <Editor {set} inPlace open={edit} onClose={closeEditor} />
+        <article class="doc" data-doc-id={cur.id}>
+          {#each after as b, i (i)}{@render block(b)}{/each}
+        </article>
+      {/if}
       {#if porcupineVisit && $snapshot?.easterEggs !== false}<Porcupine />{/if}
     </div>
   </div>
-  <button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>
+  {#if !edit}<button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
   <Sheet bind:open={captureOpen} title="Ask a question">
     <p class="help">Visible to members of {set.config.name}.</p>

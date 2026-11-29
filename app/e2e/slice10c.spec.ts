@@ -42,7 +42,7 @@ test("a selection across two paragraphs opens both, blank line kept", async ({ p
     await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
   }).toPass();
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
-  const wording = page.getByRole("dialog", { name: "Propose a change" }).getByLabel("Your wording").first();
+  const wording = page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording").first();
   await expect(wording).toHaveValue(/\n\n/);
 });
 
@@ -124,7 +124,7 @@ test("pressing Escape twice on typed wording never deletes the draft", async ({ 
   await page.goto("/#/lpo/text");
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await dialog.getByLabel("Your wording").first().fill("Typed and precious.");
   await page.keyboard.press("Escape");
   await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
@@ -147,7 +147,7 @@ test("a selection made while signed out comes back as the open editor after the 
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "e2e@example.org" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { lpo: "member" } } }));
   await page.goto("/");
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/One-fifth of the members/);
 });
@@ -246,7 +246,7 @@ test("the editor asks for wording, not syntax: no error before Save, a blank car
   await page.goto("/#/lpo/text");
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
-  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Propose a change" });
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect(dialog.locator("details").first()).not.toHaveAttribute("open", "");
   await expect(dialog.getByText("### Sec.")).toHaveCount(0);

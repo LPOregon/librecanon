@@ -397,7 +397,7 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   const a = await as_(ALICE);
   const b = await as_(BOB);
   await a.page.clock.install();
-  const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Propose a change" });
+  const dialogOf = (page: Page) => page.getByRole("region", { name: "Propose a change" });
   const sourcesOf = (page: Page) => dialogOf(page).getByRole("group", { name: "Proposed changes to this passage" });
   const resultOf = (page: Page) => dialogOf(page).getByRole("region", { name: "With selected proposals" });
   const fieldOf = (page: Page) => dialogOf(page).getByRole("textbox", { name: /^Your wording/ }).first();
@@ -545,6 +545,19 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await capture.getByRole("button", { name: "Save question" }).click();
     await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
     const ideaUrl = author.url();
+    // #25: Propose a change on the same passage opens in place, hiding the paragraph and its question link with it.
+    await author.goto("/#/lp-national/text/bylaws");
+    await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
+    const asked = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
+    await selectSentence(author, asked);
+    await author.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
+    const inPlace = author.getByRole("region", { name: "Propose a change" });
+    await expect(inPlace).toBeVisible();
+    await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(0);
+    await inPlace.getByRole("button", { name: "Cancel" }).click();
+    await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
+    await expect(author.locator("article.doc[data-doc-id] > p[data-para]").filter({ hasText: asked })).toBeFocused();
+    await author.goto(ideaUrl);
     await peer.goto(ideaUrl);
     await expect(peer.getByText("Should this rule change?")).toBeVisible();
     await peer.getByLabel("Reply").fill("Peer reply stays internal.");
