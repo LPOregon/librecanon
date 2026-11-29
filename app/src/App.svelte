@@ -152,9 +152,9 @@
     <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
     {#if set}
       {#if snap!.sets.length > 1}
-        <a class="set-name" href="#/">{set.config.name}</a>
+        <a class="set-name" href="#/" title={set.config.name}>{set.config.name}</a>
       {:else}
-        <span class="set-name">{set.config.name}</span>
+        <span class="set-name" title={set.config.name}>{set.config.name}</span>
       {/if}
       <nav class="nav" aria-label="Main">
         <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>

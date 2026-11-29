@@ -539,8 +539,8 @@ statuses:
   ordinary author edits and base updates cannot silently replace the wording under consideration.
 - **Record agreed wording** (`POST /api/proposal/<number>/agree`, `event_kind = 'agree'`; #45): what committees actually do. The
   chair previews wording against an item (typed, pasted, or a saved suggestion, §9) and, when the committee agrees, records it in one
-  action: `{set, expectedRev, changes, blanks?, note?, date?, suggestionId?}`. Only the set's chair may (`403`, before any read); the
-  author cannot record the committee's agreement. It appends a `proposal_revisions` row (`reason 'agree'`, the chair as editor) holding the
+  action: `{set, expectedRev, changes, blanks?, note?, date?, suggestionId?}`. Only the set's chair can record the agreement, including on an item they authored.
+  The handler checks the chair role before reading the proposal. It appends a `proposal_revisions` row (`reason 'agree'`, the chair as editor) holding the
   agreed wording and blanks, with the title, explanation, alternatives and condition carried over, and an `agree` event naming `from_rev`
   (the replaced revision) and `bound_rev` (the agreed one), the recorder, the date and the optional note. Nothing is decided, voted or
   moved: the item keeps its number, parent, status and lock (`deriveState` ignores `agree`), the prior wording stays in
@@ -2121,7 +2121,7 @@ with `texts/lpo` at 1.0 (#16).
   (unknown ids are ignored, unlisted follow in document order); two recommended alternatives are
   accepted; `condition` is displayed as text and never parsed; a set's `minority_report` overrides the
   organization's, and `allowed: false` hides filing and signing.
-- Agreed wording and consensus (§5, #45): the chair records agreed wording on a draft, on an item under consideration and on a pending secondary amendment, each as a new `agree` revision with the replaced revision kept, the item's number, parent, status and lock unchanged; an author, member, alternate, another set's chair and an admin with no role are refused `403`; a stale revision, a decision, an author edit, a second agreement, an adopted-and-folded or newly considered amendment, a release or a moved base landing between the check and the commit write nothing; a duplicate submission writes once; a failed batch writes nothing; wording shown for comparison never enters the recorded `changes`; a suggestion used is marked recorded and never named in a snapshot; a decision by consensus is its own manner, and history, reports and restore carry both.
+- Agreed wording and consensus (§5, #45): the chair records agreed wording on a draft, on an item under consideration and on a pending secondary amendment, each as a new `agree` revision with the replaced revision kept, the item's number, parent, status and lock unchanged; a chair can record agreement on their own item. An author without the set's chair role, an ordinary member, an alternate, another set's chair and an admin with no set role receive `403`; a stale revision, a decision, an author edit, a second agreement, an adopted-and-folded or newly considered amendment, a release or a moved base landing between the check and the commit write nothing; a duplicate submission writes once; a failed batch writes nothing; wording shown for comparison never enters the recorded `changes`; a suggestion used is marked recorded and never named in a snapshot; a decision by consensus is its own manner, and history, reports and restore carry both.
 - Exact-wording decisions (§5): a multi-document decision resolves to its recorded `bound_rev`;
   an amendment uses its recorded parent `bound_rev`; subsequent edits, folds and rebases do not
   change the earlier decision's text. Blank definitions in the bound revision round-trip without
@@ -3154,10 +3154,15 @@ contract or a release approval. The broker-era report is
 That report is partial; its selected STRIDE per element and LINDDUN PRO methods did not run.
 This source review covers the checked-in controls. Live Access coverage, account ownership,
 credential scopes and expiry, MFA, deployed bindings, and independently retained backups
-require operator verification. Publication, decision-history and new-term requirements also
-cover planned functionality (§5, §18, §19).
+require operator verification.
 
-**Pre-release status (for reviewers).** No instance holds real data, and none is relied on. Edit `schema.sql`, backup and
+The 2026-11-29 source check confirmed that the set’s chair can publish a frozen edition (§18)
+and record agreed wording on any eligible item in the set (§5). Proposal history displays
+the wording bound to a decision when the revision and its source text are available.
+New-term rollover remains planned (§19, #15).
+
+**Pre-release status (for reviewers).** The following guidance assumes no instance holds real data or supports committee business.
+Operators must confirm both conditions for it to apply. Edit `schema.sql`, backup and
 config formats in place; do not report missing migrations, compatibility with archives exported before a change, reads that tolerate a
 table or column an older database lacks, or grandfathering of already-stored configs. Applying a schema change to the sandbox
 database is an operator step tracked outside this change. Report anything that would still be wrong on a fresh database created
@@ -3350,14 +3355,15 @@ the documented bounds; it cannot retract downloaded records or previously public
   gives 429; limiter failure gives 503. The checked-in Wrangler config declares no such
   binding. Without it, request-size and authorization checks still apply, but there is no
   application per-person rate limit. Reads consume a separate workload.
-- The planned decision-history view (§5) must show “Exact wording not recorded” when a
-  historical binding cannot be resolved. A snapshot assembly failure returns an unavailable
+- The decision-history view (§5) shows “Exact wording not recorded” when the decision has no
+  bound revision and “Exact wording unavailable” when the bound wording cannot be reconstructed.
+  A snapshot assembly failure returns an unavailable
   response. Validate configuration and imports before committing their changes.
 
 ### Elevation of privilege
 
 - Placement votes and count corrections (`/api/proposal/<n>/placement`, `/correction`) are the set's chair's alone, checked before any read and re-asserted inside the write; they append rows and never change status, lock, the original event or a published edition. `redacted` strips their recorders and roll calls everywhere (snapshot, editions, interim record); counts, questions, reasons and sources stay.
-- `/api/proposal/<n>/agree` is the only path that lets a chair write wording of their own choosing into another member's item (a rebase or a fold appends only what the engine computes). The write is bound to the revision confirmed (`expectedRev`), keeps the replaced wording, never decides the item and never creates an amendment; the author and an instance admin with no role in the set are refused.
+- `/api/proposal/<n>/agree` is the only path that lets a chair write wording of their own choosing into another member's item (a rebase or a fold appends only what the engine computes). Only the set's chair can record agreed wording, including on their own item. Authorship or instance-admin status alone grants no authority. The write is bound to the confirmed revision (`expectedRev`), preserves the replaced wording, and neither decides the item nor creates an amendment.
 - For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;
   an instance admin has no committee rights without a role in that set (§10).

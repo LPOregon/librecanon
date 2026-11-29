@@ -262,7 +262,7 @@
     </label>
     <IdChip id={p.id} href={`#/${set.id}/p/${p.id}`} />
     <div class="proposal-row-content">
-      <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
+      <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
     <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
