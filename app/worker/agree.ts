@@ -4,7 +4,8 @@
 import { IDEA_ID } from "../src/core/passageIdeas";
 import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Bases, type Draft } from "./propose";
 import { refuse } from "./read";
-import { CHILD_CONSIDERING, decisionDate } from "./status";
+import { CONSIDERING_BELOW } from "./lifecycle";
+import { decisionDate } from "./status";
 import { bump, commit, created, guard, isObj, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
@@ -45,7 +46,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     if (row.lock_state === "decided") return refuse(409, "decided");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
     // An amendment under consideration is written on the old wording and could not be brought along.
-    if (await db.prepare(CHILD_CONSIDERING).bind(set, row.id).first()) return refuse(409, "amendment-pending");
+    if (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first()) return refuse(409, "amendment-pending");
     // The statuses whose adoption enables a fold (SPEC §5), from the set's own configuration, read afresh with each check.
     const config = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
     if (!config) return refuse(404, "not-found");
@@ -91,7 +92,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     // Nothing landed since the check: no decision, release, edit or second agreement, no amendment under consideration, no base that moved.
     guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = ? AND current_rev = ?)", set, row.id, row.lock_state, row.current_rev),
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, lastEvent),
-    guard(db, `NOT EXISTS (${CHILD_CONSIDERING})`, set, row.id),
+    guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id),
     ...(folding.length > 0 ? [guard(db, `NOT EXISTS (${adoptedChild(folding)})`, set, row.id, ...folding)] : []),
     ...baseGuards(db, set, draft.changes, bases),
     ...(suggestionId === undefined ? [] : [guard(db, "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND proposal_id = ? AND reviewed_at IS NULL AND offered_id IS NULL)", set, suggestionId, row.id)]),

@@ -535,7 +535,7 @@ describe("restore", () => {
       });
     });
     describe("a reconsideration", () => {
-      /** Event 3 reconsiders the decision (event 2) on A.a1, which reopens it under consideration (RONR 37:7). */
+      /** Event 3 reconsiders the decision (event 2) on A.a1, which reopens it under consideration. */
       const reconsidered = (c: Archive) => {
         const decided = find(c, "statusEvents", { proposal_id: "A.a1" });
         rowsOf(c, "statusEvents").push({ ...decided, id: 3, reconsiders_event_id: 2, tally_json: null, bound_rev: 1 });

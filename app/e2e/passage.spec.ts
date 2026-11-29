@@ -292,7 +292,7 @@ test("borrow from two primary amendments and amend their proposal", async ({ pag
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   for (const id of ["A1", "A2", "A1.1"]) await tick(dialog, id).check();
-  await expect(dialog.getByText(/third-degree/)).toHaveCount(0);
+  await expect(dialog.getByText(/two levels of amendment/)).toHaveCount(0);
   await dialog.getByLabel("Justification").fill("Both.");
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect.poll(() => sent.length).toBe(1);

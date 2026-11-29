@@ -389,6 +389,35 @@ test("the busy guard refuses a second write while one is in flight", async ({ pa
   expect(sent).toHaveLength(1);
 });
 
+test("Mark under consideration with nothing decided above sends at once, with no sheet and no note", async ({ page }) => {
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/lpo/p/4.2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number) });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Mark under consideration refused for another reason shows that reason and opens no sheet", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/status", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "stale-revision" } }) : route.fallback()));
+  await page.goto("/#/lpo/p/4.2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Mark under consideration refused because a decision above landed meanwhile asks for the note", async ({ page }) => {
+  await signIn(page);
+  await page.route("**/api/status", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "parent-decided" } }) : route.fallback()));
+  await page.goto("/#/lpo/p/4.2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Mark #4.2 under consideration?" });
+  await expect(dlg).toContainText("This also reopens a decision above it");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("a write whose result cannot be known says so and is not repeated", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
@@ -519,15 +548,15 @@ test("the header shows when it was revised, its condition and its origin", async
 const decisionButton = (page: Page) => stageZone(page).getByRole("button", { name: "Record the committee's decision", exact: true });
 const decisionDialog = (page: Page) => page.getByRole("dialog", { name: "Record the committee's decision" });
 
-test("the decision sheet shows the committee's guidance, or RONR's default labelled as such, and never judges", async ({ page }) => {
+test("the decision sheet shows the committee's guidance, or the Robert's Rules default labelled as such, and never judges", async ({ page }) => {
   await signIn(page);
   await page.goto("/#/lpo/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await expect(dlg).toContainText("Committee recommendation: A majority of the votes cast");
-  await expect(dlg).toContainText("(RONR default: 44:1)");
+  await expect(dlg).toContainText("(Robert's Rules default, if your bylaws adopt it)");
   await expect(dlg).toContainText("Committee quorum: A majority of the committee's members");
-  await expect(dlg).toContainText("RONR default: 40:5");
+  await expect(dlg).toContainText(/quorum: A majority of the committee.s members\. .*\(Robert.s Rules default, if your bylaws adopt it\)/);
   await expect(dlg).not.toContainText(/passes|carried|quorum is met/i);
 });
 
@@ -629,6 +658,56 @@ test("the chair reconsiders the standing decision with a note, and only then", a
   expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "status", reconsidersEventId: 41, note: "Motion to reconsider carried." });
 });
 
+test("reconsidering an amendment says it reopens the decided proposal above it too", async ({ page }) => {
+  await patch(page, (json) => {
+    const parent = proposal(json, "1");
+    parent.locked = true;
+    parent.status = "recommended";
+    parent.statusHistory = [{ id: "41", status: "recommended", tally: { yes: 3, no: 1, abstain: 0 } }];
+    parent.placementHistory = [{ id: "50", decision: "41", question: "Move it to the if-time-permits list", placement: "reserve", carried: true, boundRev: 1, by: "Chair" }];
+    const amendment = proposal(json, "2");
+    amendment.parentId = "1";
+    amendment.depth = 1;
+    amendment.locked = true;
+    amendment.status = "adopted";
+    amendment.statusHistory = [{ id: "40", status: "adopted", tally: { yes: 4, no: 0, abstain: 0 } }];
+  });
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Reconsider #2?" })).toContainText("This also reopens the decision on #1");
+  await expect(page.getByRole("dialog", { name: "Reconsider #2?" })).toContainText("Reopening #1 drops its placement vote (to the if-time-permits list). Record what still applies again after the new decision.");
+  await page.goto("/#/lpo/p/1");
+  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Reconsider #1?" })).not.toContainText("also reopens");
+});
+
+test("marking a new amendment under consideration below a decided proposal asks how the committee agreed, and sends it", async ({ page }) => {
+  await patch(page, (json) => {
+    const parent = proposal(json, "1");
+    parent.locked = true;
+    parent.status = "recommended";
+    parent.statusHistory = [{ id: "41", status: "recommended", tally: { yes: 3, no: 1, abstain: 0 } }];
+    const amendment = proposal(json, "2");
+    amendment.parentId = "1";
+    amendment.depth = 1;
+    amendment.locked = false;
+    amendment.status = "pending";
+    amendment.statusHistory = [];
+  });
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
+  await expect(dlg).toContainText("This also reopens the decision on #1");
+  await expect(dlg.getByRole("button", { name: "Mark under consideration", exact: true })).toBeDisabled();
+  await dlg.getByLabel("Note").fill("Agreed to take it up.");
+  await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), note: "Agreed to take it up." });
+});
+
 test("a second roll call starts from the roll the screen shows, not from nothing", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page);
@@ -644,7 +723,7 @@ test("a second roll call starts from the roll the screen shows, not from nothing
   await dlg.getByText("Roll call", { exact: true }).click();
   await expect(dlg.getByLabel("Ada Reyes")).toHaveValue("absent");
   await expect(dlg).toContainText("Counted from the roll: 0 yes, 0 no, 0 abstaining.");
-  await expect(dlg.getByRole("alert")).toContainText("No votes are counted."); // everyone absent is not a vote (RONR 44:1)
+  await expect(dlg.getByRole("alert")).toContainText("No votes are counted."); // everyone absent is not a vote
   await expect(dlg.getByRole("button", { name: "Record decision" })).toBeDisabled();
   await dlg.getByLabel("Ada Reyes").selectOption("abstain");
   await dlg.getByRole("button", { name: "Record decision" }).click();
@@ -732,7 +811,7 @@ test("a decision says how it was decided: a count needs yes and no, abstain is 0
   expect(sent[0]!.body["tally"]).toEqual({ yes: 4, no: 0, abstain: 0 });
 });
 
-test("a count in which nobody voted is not a decision; only abstentions are (#37, RONR 44:1)", async ({ page }) => {
+test("a count in which nobody voted is not a decision; only abstentions are (#37)", async ({ page }) => {
   await signIn(page);
   await page.goto("/#/lpo/p/4.2");
   await decisionButton(page).click();

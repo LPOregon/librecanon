@@ -190,6 +190,14 @@ describe("a proposal", () => {
     ]);
   });
 
+  it("shows the note on a consideration that reopened a decision above it", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited } });
+    await addStatusEvent(t.db, { proposal: "A", status: "discussing", kind: "consider", boundRev: 1, note: "Agreed to take it up", by: "Chair", date: "2026-11-11" });
+    const [p] = (await snap()).sets[0]?.proposals ?? [];
+    expect(p?.considerationHistory).toEqual([expect.objectContaining({ action: "begin", authorization: "Agreed to take it up" })]);
+  });
+
   it("lists agreed wording with the revision it replaced, keeps both wordings after a later change, and leaves it out of the state history", async () => {
     await withSet();
     const TWO = BASE.replace("one year", "two years");

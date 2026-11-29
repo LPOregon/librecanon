@@ -218,29 +218,35 @@ test("the view control switches Redline, Clean and Changes only", async ({ page 
 });
 
 test("summary line shows the word change, the state and the porcupine only on a net cut", async ({ page }) => {
+  const receipt = page.getByRole("button", { name: "Read the lunch receipt" });
   await page.goto("/#/lpo/combine?sel=2");
   await expect(page.getByText("+33 words", { exact: true })).toBeVisible();
   await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: /porcupine approves/ })).toHaveCount(0);
+  await expect(receipt).toHaveCount(0);
   await page.goto("/#/lpo/combine?sel=1");
   await expect(page.getByText("−16 words", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: /porcupine approves/ })).toBeVisible();
+  await receipt.click();
+  await expect(page.getByRole("status")).toContainText("free lunch");
+  await page.goto("/#/lpo/combine?sel=1&present=1");
+  await expect(page.getByRole("button", { name: "Exit present" })).toBeVisible();
+  await expect(receipt).toHaveCount(0);
+  await page.keyboard.type("tanstaafl");
+  await expect(page.getByText(/There ain't no such thing as a free lunch/)).toHaveCount(0);
 });
 
-test("five or more proposals combining cleanly earn the voluntary-exchange wording", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=1,2,3,4.1");
-  await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
+test("five proposals combining cleanly use the standard status", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=1,2,3,4.1,6");
-  await expect(page.getByText("Combined cleanly: no coercion required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Select #6", exact: true })).toBeChecked();
+  await expect(page.getByText("Combined cleanly", { exact: true })).toBeVisible();
 });
 
-test("easter_eggs false turns off the porcupine, the exchange wording and tanstaafl", async ({ page }) => {
+test("easter_eggs false turns off the porcupine and tanstaafl", async ({ page }) => {
   await patch(page, (json) => {
     json.easterEggs = false;
   });
   await page.goto("/#/lpo/combine?sel=1");
   await expect(page.getByText("−16 words", { exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: /porcupine approves/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Read the lunch receipt" })).toHaveCount(0);
   await page.keyboard.type("tanstaafl");
   await expect(page.getByRole("status")).not.toContainText("free lunch");
   await page.goto("/#/lpo/combine?sel=1,2,3,4.1,6");

@@ -12,7 +12,8 @@ type Row = { id: string; parent_id: string | null; proposer_fingerprint: string 
 const BELOW = "WITH RECURSIVE d(id) AS (SELECT id FROM proposals WHERE set_id = ?1 AND parent_id = ?2 UNION SELECT p.id FROM proposals p JOIN d ON p.parent_id = d.id WHERE p.set_id = ?1)";
 /** The ids above a proposal, to the root (?1 = set, ?2 = proposal id). */
 const ABOVE = "WITH RECURSIVE a(id) AS (SELECT parent_id FROM proposals WHERE set_id = ?1 AND id = ?2 AND parent_id IS NOT NULL UNION SELECT p.parent_id FROM proposals p JOIN a ON p.id = a.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL)";
-const CONSIDERING_BELOW = `${BELOW} SELECT 1 FROM proposals p JOIN d ON d.id = p.id WHERE p.set_id = ?1 AND p.state = 'open' AND p.lock_state = 'considering'`;
+/** An amendment at any depth below under consideration (?1 = set, ?2 = proposal id). */
+export const CONSIDERING_BELOW = `${BELOW} SELECT 1 FROM proposals p JOIN d ON d.id = p.id WHERE p.set_id = ?1 AND p.state = 'open' AND p.lock_state = 'considering'`;
 const CLOSED_ABOVE = `${ABOVE} SELECT 1 FROM proposals p JOIN a ON a.id = p.id WHERE p.set_id = ?1 AND p.state <> 'open'`;
 
 export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Response> {
@@ -29,7 +30,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
     const row = await db.prepare("SELECT id, parent_id, proposer_fingerprint, state, lock_state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, Number(numberText)).first<Row>();
     if (!row) return refuse(404, "not-found");
     if (row.proposer_fingerprint !== member.fingerprint && member.roles[set] !== "chair") return refuse(403, "forbidden");
-    // Before the question is stated a motion is its maker's (RONR 33:12): someone else acting on it says why.
+    // An audit-trail rule: someone else acting on the author's draft says why, so the history shows it.
     if (row.proposer_fingerprint !== member.fingerprint && note === undefined) return refuse(400, "note-required");
     if (action === "restore") {
       if (row.state !== "withdrawn") return refuse(409, "not-withdrawn");

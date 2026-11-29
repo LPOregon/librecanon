@@ -29,7 +29,7 @@ function walk(events: readonly StateEvent[], statuses: readonly StatusConfig[], 
     if (e.kind === "status") {
       if (e.reconsiders !== null) {
         // Only a reconsideration of the decision that stands counts. It cancels that decision and puts the question before the body
-        // again as it stood before the vote (RONR 37:7, 37:19): the default status, still under consideration, not a draft.
+        // again as it stood before the vote (background: RONR 37:7): the default status, still under consideration, not a draft.
         if (lock === "decided" && e.reconsiders === standing) {
           status = initial.id;
           lock = "considering";

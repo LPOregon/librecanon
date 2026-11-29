@@ -473,7 +473,7 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     await made();
     expect((await withdraw(1, {}, LEE)).status).toBe(403);
     expect((await withdraw(1, {}, ALT)).status).toBe(403);
-    expect(await json(await withdraw(1, {}, CHAIR))).toEqual({ error: "note-required" }); // RONR 33:12: not the chair's motion
+    expect(await json(await withdraw(1, {}, CHAIR))).toEqual({ error: "note-required" }); // not the chair's draft: say why
     expect((await withdraw(1, { note: "At the author's request" }, CHAIR)).status).toBe(201);
   });
 

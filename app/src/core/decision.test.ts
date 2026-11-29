@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundWording, countOf, guidanceOf, mannerText, placedInPackage, placementOf, rollTally, stageOf, standingDecision } from "./decision";
+import { boundWording, countOf, droppedByReopening, guidanceOf, mannerText, placedInPackage, placementOf, rollTally, stageOf, standingDecision } from "./decision";
 import type { Correction, PlacementEntry, SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
 
 const statuses = [
@@ -86,15 +86,15 @@ describe("rollTally", () => {
 });
 
 describe("guidanceOf", () => {
-  it("shows RONR's default, labelled, for an unconfigured rule and a configured one whole", () => {
+  it("shows the Robert's Rules default, labelled, for an unconfigured rule and a configured one whole", () => {
     const quorum = { label: "Majority of members", basis: "Bylaws Art. IV" };
     expect(guidanceOf(set({ committee_rules: { quorum } }))).toEqual([
-      { title: "Committee recommendation", rule: expect.objectContaining({ basis: expect.stringContaining("RONR default: 44:1") }) },
+      { title: "Committee recommendation", rule: expect.objectContaining({ basis: "Robert's Rules default, if your bylaws adopt it" }) },
       { title: "Committee quorum", rule: quorum },
     ]);
   });
-  it("is two RONR defaults, never the organization's, with no committee_rules", () => {
-    expect(guidanceOf(set()).map((g) => g.rule?.basis)).toEqual([expect.stringContaining("RONR default"), expect.stringContaining("RONR default: 40:5")]);
+  it("is two Robert's Rules defaults, never the organization's, with no committee_rules", () => {
+    expect(guidanceOf(set()).map((g) => g.rule?.basis)).toEqual(["Robert's Rules default, if your bylaws adopt it", "Robert's Rules default, if your bylaws adopt it"]);
   });
 });
 
@@ -177,5 +177,24 @@ describe("placementOf", () => {
     const s = { ...set(), proposals: [parent, child] } as SetSnapshot;
     expect(placedInPackage(s, parent)).toBe(false);
     expect(placedInPackage(s, child)).toBe(false);
+  });
+});
+
+describe("droppedByReopening", () => {
+  const vote = (placement: PlacementEntry["placement"], carried = true, decision = "1"): PlacementEntry => ({ id: "9", decision, question: "Q", placement, carried, boundRev: 1, by: "Chair" });
+  const rationale = (decision = "1") => ({ id: "r", heading: "Why", text: "T", decision, revision: 1, acceptedBy: "Chair", acceptedAt: "2026-11-20" });
+  const decided = (over: Partial<SnapProposal> = {}) => prop({ status: "recommended", locked: true, statusHistory: [entry()], ...over });
+
+  it("is nothing for an undecided item, or a decision with nothing attached", () => {
+    expect(droppedByReopening(set(), prop())).toEqual([]);
+    expect(droppedByReopening(set(), decided())).toEqual([]);
+  });
+  it("names a carried placement vote, accepted explanations and open minority reports on the standing decision", () => {
+    const p = decided({ placementHistory: [vote("cut")], rationales: [rationale(), rationale()] });
+    const s = { ...set(), proposals: [p, prop({ id: "B", state: "open", minorityReport: { for: "A", declaredAt: "x", signers: [] } }), prop({ id: "C", state: "withdrawn", minorityReport: { for: "A", declaredAt: "x", signers: [] } })] } as SetSnapshot;
+    expect(droppedByReopening(s, p)).toEqual(["its placement vote (removed from the report)", "2 accepted report explanations", "the minority report #B, which will answer a reconsidered decision"]);
+  });
+  it("ignores a vote that did not carry and anything attached to an earlier decision", () => {
+    expect(droppedByReopening(set(), decided({ placementHistory: [vote("cut", false), vote("reserve", true, "0")], rationales: [rationale("0")] }))).toEqual([]);
   });
 });

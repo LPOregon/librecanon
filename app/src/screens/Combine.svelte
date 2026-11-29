@@ -18,6 +18,7 @@
   import Contents from "../Contents.svelte";
   import Icon from "../Icon.svelte";
   import Popover from "../Popover.svelte";
+  import Porcupine from "../Porcupine.svelte";
   import ProcBadge from "../ProcBadge.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
@@ -162,9 +163,7 @@
       ? "Nothing combined"
       : combined.status === "clean-ordered"
           ? "Combined in automatic order"
-          : eggs && mergeIds.length >= 5
-            ? "Combined cleanly: no coercion required"
-            : "Combined cleanly",
+          : "Combined cleanly",
   );
   const recommendedIds = $derived(packageIds(set));
   const conflictName = $derived.by(() => {
@@ -302,6 +301,8 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const freeLunch = () => toaster?.show("There ain't no such thing as a free lunch. (This software is, though: public domain.)");
+
   // TANSTAAFL easter egg: disabled in Present and when the instance turns eggs off.
   $effect(() => {
     if (present || !eggs) return;
@@ -313,7 +314,7 @@
       buf = (buf + e.key.toLowerCase()).slice(-9);
       if (buf.endsWith("tanstaafl")) {
         buf = "";
-        toaster?.show("There ain't no such thing as a free lunch. (This software is, though: public domain.)");
+        freeLunch();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -364,24 +365,6 @@
   };
   const togglePresent = () => write({ ...cur, present: present ? undefined : true });
 </script>
-
-{#snippet porcupine()}
-  <svg
-    class="easter-egg"
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    role="img"
-    aria-label="Net reduction in rules. The porcupine approves."
-  >
-    <title>Net reduction in rules. The porcupine approves.</title>
-    <ellipse cx="10" cy="12" rx="7" ry="5" fill="none" stroke="currentColor" stroke-width="1.4" />
-    {#each [[4, 9, 6, 4], [7, 8, 8, 3], [10, 8, 11, 3], [13, 8, 14, 4], [16, 9, 17, 5]] as line, i (i)}
-      <line x1={line[0]} y1={line[1]} x2={line[2]} y2={line[3]} stroke="currentColor" stroke-width="1.2" />
-    {/each}
-    <circle cx="15.5" cy="11" r="0.9" fill="currentColor" />
-  </svg>
-{/snippet}
 
 {#snippet railRow(p: SnapProposal)}
   {@const w = dropWithdrawn(byId, [p.id]).dropped.length > 0}
@@ -473,7 +456,7 @@
   <div class="summary-line">
     {#if delta !== null}
       <span class="chip" title="Change in word count against the current text">{deltaText}</span>
-      {#if eggs && !present && delta < 0}{@render porcupine()}{/if}
+      {#if eggs && !present && delta < 0}<Porcupine onReceipt={freeLunch} />{/if}
     {/if}
     {#if nConflicts > 0}
       <button type="button" class="btn is-plain" onclick={toFirstConflict}>{nConflicts === 1 ? `Jump to conflict in ${conflictName}` : `${nConflicts} conflicts · Jump to first in ${conflictName}`}</button>
@@ -623,9 +606,8 @@
         </button>
       </div>
     {/if}
+    <Toast bind:this={toaster} />
   {/if}
-
-  <Toast bind:this={toaster} />
 </main>
 
 <style>

@@ -13,7 +13,7 @@
   import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
-  import { boundWording, countOf, guidanceOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
+  import { boundWording, countOf, droppedByReopening, guidanceOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
   import Seg from "../Seg.svelte";
   import { effectiveText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
@@ -115,6 +115,8 @@
   let rollError = $state<string | null>(null);
   let rollSet = "";
   let recNote = $state("");
+  let conNote = $state("");
+  let considerOpen = $state(false);
   // A placement vote and a count correction (SPEC §5): the chair records them; they share the decision sheet's record, count and roll fields.
   let placeOpen = $state(false);
   let placeQuestion = $state("");
@@ -179,7 +181,7 @@
   $effect(() => {
     if (manner === "roll") untrack(() => void loadRollPeople());
   });
-  // A decision records how it was decided (RONR 4:58): a count needs yes and no; abstain left blank is 0.
+  // A decision records how it was decided: a count needs yes and no; abstain left blank is 0.
   const whole = (v: string) => /^\d+$/.test(v.trim());
   const countReason = (v: string, needed: boolean): string | null => (v.trim() === "" ? (needed && countTouched ? "Enter a whole number." : null) : whole(v) ? null : "Use a whole number, such as 7.");
   const countErr = $derived({ yes: countReason(stYes, decisionOpen || placeOpen || correctOpen), no: countReason(stNo, decisionOpen || placeOpen || correctOpen), abs: countReason(stAbs, false) });
@@ -187,7 +189,7 @@
   // Names a recorded roll holds that the roster no longer has: a correction can name only current members (the Worker checks it).
   const rollGone = $derived(correctOpen && rollPeople.length > 0 ? [...rollSeed.keys()].filter((name) => !rollPeople.some((x) => x.name === name)) : []);
   const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
-  // A vote with no votes cast is not a vote (RONR 44:1): a count of zeros, or a roll of only "absent", states no manner. The Worker refuses it too.
+  // A vote with no votes cast is not a vote: a count of zeros, or a roll of only "absent", states no manner. The Worker refuses it too.
   const noVotes = $derived(manner === "tally" ? countOk && Number(stYes) + Number(stNo) + (stAbs.trim() === "" ? 0 : Number(stAbs)) === 0 : manner === "roll" && rollNow.every((r) => r.vote === "absent"));
   const decisionOk = $derived((manner !== "tally" || countOk) && !noVotes);
   const openVote = (kind: string, start: typeof manner): boolean => {
@@ -244,7 +246,7 @@
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
   let wdAction = $state<"withdraw" | "restore">("withdraw");
-  let wdNote = $state(""); // why someone other than the author acts on their draft (RONR 33:12)
+  let wdNote = $state(""); // why someone other than the author acts on their draft
   let releaseOpen = $state(false);
   let reconsiderOpen = $state(false);
   // The wording a decision or consideration bound, open in a sheet (SPEC §5): read from the snapshot, never today's wording.
@@ -285,6 +287,16 @@
   const eligible = $derived(eligibleAll.filter((s) => s.decided !== true));
   const eligibleDecided = $derived(eligibleAll.filter((s) => s.decided === true));
   const standing = $derived(p ? standingDecision(set, p) : null);
+  // Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5).
+  const reopensAbove = $derived.by(() => {
+    const out: string[] = [];
+    for (let q = p ? ownParent(set, p) : undefined; q; q = ownParent(set, q)) if (standingDecision(set, q)) out.push(q.id);
+    return out;
+  });
+  // What each reopened decision stops counting for, so the chair sees it before confirming: this item's own, then those above.
+  const dropsOf = (ids: string[]) => ids.map((id) => ({ id, drops: ((q) => (q ? droppedByReopening(set, q) : []))(set.proposals.find((x) => x.id === id)) })).filter((x) => x.drops.length);
+  const aboveDrops = $derived(dropsOf(reopensAbove));
+  const ownDrops = $derived(p ? dropsOf([p.id]) : []);
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
@@ -368,7 +380,8 @@
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
     if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
     if (isChair && open && placementOf(set, proposal) !== null) list.push({ label: "Record a placement vote", zone: 1, run: openPlacement });
-    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
+    // Below a decided level it reopens that decision too, so the chair says how the committee agreed (SPEC §5).
+    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => (reopensAbove.length ? (considerOpen = true) : void submitConsider(proposal)) });
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
     if (update) list.push(update);
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
@@ -381,7 +394,7 @@
     return list;
   });
   // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
-  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || declareOpen || signOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
+  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || considerOpen || declareOpen || signOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);
   const stage = $derived(p ? stageOf(set, p) : null);
@@ -421,8 +434,10 @@
    * Every write goes through `saveWrite` (stale-tab guard, one POST, one snapshot read). A refusal keeps whatever the person typed and
    * says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
    */
+  let lastRefusal: string | null = null; // the code of the last refused write, for an action that answers one refusal itself
   const act = async (label: string, request: () => Promise<Outcome>): Promise<boolean> => {
     error = null;
+    lastRefusal = null;
     busy = true;
     try {
       const out = await saveWrite(request);
@@ -431,6 +446,7 @@
           error = out.message;
           return false;
         case "refused":
+          lastRefusal = out.refusal.error;
           error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
           if (out.refusal.error === "signed-out") session.set(null);
           return false;
@@ -560,6 +576,16 @@
     ).then((saved) => { keptVote = saved ? null : `correction ${target.id}`; });
   };
 
+  const submitConsider = async (proposal: { number: number; revision: number }, note?: string) => {
+    considerOpen = false;
+    const ok = await act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision, ...(note !== undefined && { note }) }));
+    if (ok) conNote = "";
+    // A decision above landed after this page was read: ask for the note instead of only refusing. Any other refusal keeps its own message.
+    else if (note === undefined && lastRefusal === "parent-decided") {
+      error = null;
+      considerOpen = true;
+    }
+  };
   const submitReconsider = (proposal: { number: number }) => {
     reconsiderOpen = false;
     void act("Reconsidered.", () => send("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: Number(standing!.id), note: recNote.trim() }));
@@ -1288,7 +1314,7 @@
             {#if g.rule}{g.rule.label}{#if g.rule.detail}. {g.rule.detail}{/if}{#if g.rule.basis}{" "}({g.rule.basis}){/if}{:else}Rule not configured{/if}
           </p>
         {/each}
-        <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the motion as put: yes is for the motion (RONR 51:41). A vote by email counts only if the bylaws authorize it or every member agreed (RONR 9:30, 51:2).</p>
+        <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the question as put: yes is for the question as put, whichever way it is worded.</p>
         <ChoicePicker label="Status" searchLabel="Find a status" value={statusId}
           options={eligibleDecided.map((s) => ({ value: s.id, label: s.label }))} nativeForShortList onChoose={(id) => (stId = id)} />
         {@render recordFields("Date decided")}
@@ -1351,14 +1377,16 @@
       <button type="button" class="btn is-primary" disabled={busy || blocked || !corrReason.trim() || !corrSource.trim() || (manner !== "tally" && manner !== "roll") || !decisionOk} onclick={() => submitCorrection(proposal)}>Correct the count</button>
     {/snippet}
     <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
-      <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote (RONR 37:7). It is not a draft: amend it, decide it again, or Return to drafting with the committee's permission.</p>
-      <p class="help">In a committee, any member who did not vote with the losing side may move this, at any time. It takes two-thirds unless every member who voted with the prevailing side was present or had notice, then a majority (RONR 37:35). Note who moved it and the vote.</p>
+      <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote. It is not a draft: amend it, decide it again, or Return to drafting when the committee agrees to reopen the wording.</p>
+      {#if reopensAbove.length}<p>This also reopens the decision on {reopensAbove.map((id) => `#${id}`).join(" and ")}, since the wording it amends changes too.</p>{/if}
+      {@render drops([...ownDrops, ...aboveDrops])}
+      <p class="help">Reopen this decision when the committee agrees to. Note how it agreed.</p>
       <label class="field">
         Note <input class="input" value={recNote} oninput={(e) => (recNote = e.currentTarget.value)} />
       </label>
     </Sheet>
     <Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
-      <p>The views of committee members who do not concur with the committee's decision on another proposal, in their own names (RONR 51:64, 51:66). You sign it first; others may add their names.</p>
+      <p>The views of committee members who do not concur with the committee's decision on another proposal, in their own names. You sign it first; others may add their names.</p>
       <div class="fields">
         <ChoicePicker label="The committee's decision on" searchLabel="Find a proposal" value={mrFor}
           options={decisionChoices} placeholder="Choose a decision" onChoose={(id) => (mrFor = id)} />
@@ -1372,7 +1400,7 @@
       <button type="button" class="btn is-primary" disabled={busy || blocked || !forChoices.some((choice) => choice.id === mrFor)} onclick={() => submitDeclare(proposal)}>Declare</button>
     {/snippet}
     <Sheet bind:open={signOpen} title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${proposal.minorityReport?.for ?? ""}`} footer={signFooter}>
-      <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with (RONR 51:71).</p>
+      <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with.</p>
       {#if redacted}<p class="help">Names are hidden on this instance, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note with what you write below, or removes it if you leave this empty.</p>{/if}
       <label class="field">
         What you do not agree with (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
@@ -1381,6 +1409,21 @@
     {#snippet signFooter()}
       <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>
       <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitSign(proposal)}>{mySignature !== undefined ? "Save" : "Sign"}</button>
+    {/snippet}
+    <Sheet bind:open={considerOpen} title="Mark #{proposal.id} under consideration?" footer={considerFooter}>
+      {#if reopensAbove.length}<p>This also reopens the decision on {reopensAbove.map((id) => `#${id}`).join(" and ")}, since the wording it amends changes too.</p>{:else}<p>This also reopens a decision above it, since the wording it amends changes too.</p>{/if}
+      {@render drops(aboveDrops)}
+      <p class="help">Note how the committee agreed to reopen it.</p>
+      <label class="field">
+        Note <input class="input" value={conNote} oninput={(e) => (conNote = e.currentTarget.value)} />
+      </label>
+    </Sheet>
+    {#snippet drops(list: Array<{ id: string; drops: string[] }>)}
+      {#each list as d (d.id)}<p role="note">Reopening #{d.id} drops {d.drops.join(", ")}. Record what still applies again after the new decision.</p>{/each}
+    {/snippet}
+    {#snippet considerFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (considerOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !conNote.trim()} onclick={() => void submitConsider(proposal, conNote.trim())}>Mark under consideration</button>
     {/snippet}
     {#snippet reconsiderFooter()}
       <button type="button" class="btn is-plain" onclick={() => (reconsiderOpen = false)}>Cancel</button>
@@ -1417,9 +1460,9 @@
     <Sheet bind:open={withdrawOpen} title="{wdAction === 'restore' ? 'Restore' : 'Withdraw'} #{proposal.id}?" footer={withdrawFooter}>
       {#if wdAction === "withdraw"}<p>It stays in the record, marked withdrawn, and its amendments go with it.</p>{/if}
       {#if !isAuthor}
-        <p class="help">Before the question is stated a motion is its author's (RONR 33:12). Say why you are acting on their draft.</p>
+        <p class="help">Say why you are acting on someone else's draft.</p>
         <label class="field">
-          The author's request, or the committee's leave <input class="input" value={wdNote} oninput={(e) => (wdNote = e.currentTarget.value)} />
+          Why <input class="input" value={wdNote} oninput={(e) => (wdNote = e.currentTarget.value)} />
         </label>
       {/if}
     </Sheet>
@@ -1438,9 +1481,9 @@
       </button>
     {/snippet}
     <Sheet bind:open={releaseOpen} title="Return #{proposal.id} to drafting?" footer={releaseFooter}>
-      <p>Its wording can change again. Record the committee's permission.</p>
+      <p>Its wording can change again. Record that the committee agreed to reopen the wording.</p>
       <label class="field">
-        Committee's permission <input class="input" value={relNote} oninput={(e) => (relNote = e.currentTarget.value)} placeholder="Consent of the committee" />
+        How the committee agreed <input class="input" value={relNote} oninput={(e) => (relNote = e.currentTarget.value)} placeholder="Agreed at the meeting" />
       </label>
     </Sheet>
     {#snippet releaseFooter()}

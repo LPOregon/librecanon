@@ -101,7 +101,7 @@ const when = (r: Row): string => s(r["recorded_date"] ?? r["created_at"]);
 function considerationEntry(r: Row, wording: Wording | undefined, fromWording: Wording | undefined): ConsiderationEntry {
   const kind = r["event_kind"];
   const action = kind === "return_to_drafting" ? "release" : kind === "agree" ? "agree" : "begin";
-  const authorization = action === "release" || (action === "agree" && r["note"] != null) ? { authorization: s(r["note"]) } : {};
+  const authorization = action === "release" || r["note"] != null ? { authorization: s(r["note"]) } : {};
   const from = action === "agree" ? { fromRev: Number(r["from_rev"]), ...(fromWording && { fromWording }) } : {};
   return { action, boundRev: Number(r["bound_rev"]), ...(wording && { wording }), ...from, by: s(r["recorder_name"]), date: when(r), ...authorization };
 }

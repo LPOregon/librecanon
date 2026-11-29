@@ -34,7 +34,7 @@ describe("deriveState", () => {
     expect(run([ev("status", "recommended"), ev("status", "not-recommended")])).toEqual({ status: "recommended", lock: "decided" });
   });
 
-  it("returns to the default, under consideration, only through a reconsideration of that decision (RONR 37:7, 37:19)", () => {
+  it("returns to the default, under consideration, only through a reconsideration of that decision", () => {
     const decision = ev("status", "recommended");
     expect(run([decision, ev("status", "discussing", decision.id)])).toEqual({ status: "discussing", lock: "considering" });
     expect(run([decision, ev("status", "discussing", 999)])).toEqual({ status: "recommended", lock: "decided" });

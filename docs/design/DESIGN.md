@@ -547,17 +547,23 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   body's configured requirement, denominator and basis; convention adoption guidance is distinct.
   Quorum varies by organization and body: no fixed fraction or inferred quorum indicator.
   The recorder confirms the applicable rule and enters the externally determined outcome;
-  tally fields never select the outcome. Unconfigured guidance shows RONR’s default, labelled as such; “Rule not configured” only where RONR has none (SPEC §5).
+  tally fields never select the outcome. Unconfigured guidance shows RONR’s default, labelled “Robert’s Rules default, if your bylaws adopt it”; “Rule not configured” only where RONR has none (SPEC §5).
 - **Draft versus under consideration** (SPEC §5, decided 2026-11-14). On an unlocked draft the
   author sees Edit and Withdraw. The chair has “Mark under consideration”, confirming the exact
   revision. While pending, ordinary Edit and Withdraw are absent and the aside says “The committee
   is considering this wording. Propose an amendment, or ask the chair to return it to drafting.”
-  Amend remains available. The chair's “Return to drafting” asks for the committee's authorization;
-  it records permission, not a unilateral override. History links the preserved pending wording
-  and shows who released it, when and the authorization. A new consideration freezes a new revision.
+  Amend remains available. The chair's “Return to drafting” records how the committee agreed to reopen the wording;
+  it is not a unilateral override. History links the preserved pending wording
+  and shows who released it, when and how the committee agreed. A new consideration freezes a new revision.
 - **After a decision** (SPEC §5), ordinary Edit and Withdraw stay absent; there is no generic
   Return to drafting. The aside says “The committee has decided this. It can change by amendment,
   or if the committee reconsiders it.” The chair then has “Reconsider” as a plain button.
+  On an amendment, the Reconsider sheet adds “This also reopens the decision on #1, since the
+  wording it amends changes too.” when a decision stands above it. “Mark under consideration” on an
+  amendment below a decided level opens a sheet “Mark #2 under consideration?” with the same line
+  and a required Note (how the committee agreed to reopen it); elsewhere it stays one click. Both
+  sheets add, per reopened decision, “Reopening #1 drops its placement vote (…), …. Record what
+  still applies again after the new decision.”
   A withdrawn proposal shows “Restore” to its author and the chair; restoration does not bypass a
   remaining lock. A revised proposal shows “Revised 9 Nov” in its meta line, linking to the history.
 - **Aside in two zones** (SPEC §8, decided 2026-11-19; #10). First “Stage and decision”: the current

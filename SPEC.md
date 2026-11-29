@@ -94,7 +94,8 @@ and compare it live with two proposals. Have a second member share a newer revis
 has unsaved work. Resolve a genuine conflict, record the committee’s agreed wording and reproduce
 that exact revision and manner in its report. Complete this without re-entering the proposal or
 consulting a separate document. #25 tests the editing surface; #46 covers separate motions before
-filing and #34 division after offering. Neither is a prerequisite for trying wording.
+filing. To take part of an offered amendment separately, record agreed wording and file the rest as
+its own proposal, or offer an amendment striking the disputed part (§5).
 
 ## 2. Decisions already made
 
@@ -103,14 +104,14 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 | Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: sixteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
-| Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. The Worker refuses a third-degree amendment (§5). |
+| Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
 | Hosting | Cloudflare (one Worker serving static assets and `/api/*` against D1) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | On `public` or `redacted` instances, no sign-in needed; `GET /api/snapshot` is served from Cloudflare's edge cache (`caches.default`) with one D1 row read between writes (§7). A `private` instance requires Cloudflare Access sign-in and current D1 membership (`Cache-Control: private, no-store`, §7, §10, §15). |
 | Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). Zero GitHub tokens in the browser or Worker. |
 | Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup-v1`) through `Admin` (§10, §11, §15). |
 | Discussion | In the app: comments are stored in D1 `comments` with the member's attested roster name and optional verbatim quote (§9, §10). |
 | Committee lifetime | One committee per convention cycle. The organization sets its dates. A term can span 18 months and ends through New term (§11). |
-| Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules guidance and formal actions when used (§5). |
+| Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules defaults shown as optional background where the organization configured none (§5). |
 | Text format | Markdown, one sentence per line (§4). |
 | Merge | Three-way merge with same-sentence composition in the browser and Worker (§6). |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
@@ -222,25 +223,31 @@ hand-edit without re-running the comparison.
 
 ## 5. Proposals and amendments
 
-### Mapping to Robert's Rules
+### Amendment levels
 
-This table describes formal motions. Passage suggestions and committee-reported consensus use §1.
-For external ballots, report-placement votes and clerical corrections, the prompts describe the
-question the committee actually decided. #57 owns the corresponding changes to procedural help.
-The workflows tracked in #62–#66 are implementation targets.
-An informal suggestion can become a formal amendment if a member chooses that action.
+A proposal is based on adopted text. "Amend this proposal" (`parent_id` = the proposal) makes an
+amendment (first level, also called primary); an amendment to an amendment is the second level
+(secondary). The app supports two levels of amendment
+(a product limit, not a procedural rule): the Worker refuses a third (`400 third-degree`), Amend is
+not offered on a second-level amendment, and the editor says why. Deeper changes go through **Record
+agreed wording** (§1, #45). Any number of amendments to the same wording may be under consideration
+at once. An informal suggestion becomes a formal amendment only if a member chooses that action. An
+amendment is any set of edits to the proposal's wording; the forms of amendment (insert, strike out,
+substitute) are not enforced, and what goes to the convention is the full proposed change. To take part of one separately,
+record agreed wording and file the rest as its own proposal, or offer an amendment striking the
+disputed part. Alternatives (#4.0 / #4.1, #5 / #5-alt) and blanks with candidate values (#4.1's X)
+are separate mechanisms and do not count as levels. The app has no seconding and no limit on
+debate or on how often a member speaks.
 
-| In the app | RONR |
-|---|---|
-| Proposal (based on adopted text) | Proposed bylaw amendment; a main motion at convention. |
-| "Amend this proposal" (`parent_id` = the proposal) | Primary amendment. |
-| Amendment to an amendment | Secondary amendment. A third degree is not permitted (RONR 12:12): the Worker refuses one (`400 third-degree`), Amend is not offered on a secondary amendment, and the editor says why. The book's own way round it applies: if the secondary amendment is voted down, offer another in its place (any number can be considered in succession, 12:13), or amend the proposal. One primary and one secondary amendment are under consideration at a time (12:13), and an amendment under consideration is voted before the motion it amends (12:7): see **Drafting and formal consideration**, below. |
-| Alternatives (#4.0 / #4.1, #5 / #5-alt) | Substitutes. For bylaw amendments every noticed proposal is entitled to be considered even when it conflicts with another (57:1(4), 57:7); the chair arranges conflicting ones in a logical order, generally the least inclusive first and the most inclusive last so the last one adopted is given effect, and the assembly may rearrange them (57:6). |
-| Blank with candidate values (#4.1's X) | Filling blanks (12:92–113): any number of values can be considered without hitting the two-level limit. |
-| "Friendly amendment" | Not a RONR concept. Whether or not the maker "accepts" it, an amendment is debated and voted unless adopted by unanimous consent (12:91, 33:19). Here it takes effect only by **committee decision** (below); the proposer cannot fold one in alone. |
-| An amendment is any set of edits to the proposal's wording | RONR lets a series of amendments be offered in one motion (12:14, 27:11) and a bylaw change that needs several scattered edits be offered as one proposed substitute (57:4). Under RONR, any member may demand a separate vote on one or more of a series unless they are conforming amendments that must all be made together (12:15, 27:11; for independent items in one motion, 10:25, 27:10). The app has no Divide action: the committee gets there with **Return to drafting**, then Withdraw and new amendments (tracked in its own issue). The forms of amendment (insert or add, strike out, strike out and insert, substitute; 12:8) are not enforced; what goes to the convention is the full proposed change. |
-| An amendment to a decided proposal | Once the committee has decided a proposal, an amendment is no longer the subsidiary motion to Amend; it is a motion to Amend Something Previously Adopted (35). In a committee it needs a two-thirds vote unless every member who voted for the decision is present or has had reasonable notice, then a majority (35:2(7)). The app's route to changed wording is **Reconsider** (below), then amend and decide again: stricter than 35, the same result. |
-| No seconding anywhere | Committees use the small-board informalities (49:21, applied by 50:25): motions need no second, members may speak any number of times, informal discussion is allowed while no motion is pending, and the chair may speak and vote. A parent body may instruct a large committee otherwise (50:26); the app has no second. Motions to close or limit debate are not allowed in committees (50:25). |
+Passage suggestions and committee-reported consensus use §1. For external ballots, report-placement
+votes and clerical corrections, the prompts describe the question the committee actually decided.
+
+**Robert's Rules.** Most committees adopt RONR and use it loosely; the app follows that practice,
+and RONR is background, not a requirement (decided 2026-11-22). A proposal is a main motion at convention, the two levels are primary and secondary
+amendments (12:12), alternatives are substitutes considered in the order the chair arranges (57:6),
+and blanks with candidates are filling blanks (12:92–113). Its committee informalities (no second,
+49:21 applied by 50:25) match the app. Where the book asks more (one amendment pending at a time,
+12:13; a separate vote on demand, 12:15), a committee that follows the book closely applies it itself.
 
 ### Proposal and revision records
 
@@ -384,7 +391,7 @@ statuses:
   `status_events.id`, serialized in `Snapshot` as `Recorded.reconsiders`: the stringified target
   event id or `recorded_date` label), `bound_rev`, and `from_rev` (on `agree` only: the revision the agreed wording replaced).
   The `status_events` rows in order produce `statusHistory` (`status`), `considerationHistory`
-  (`consider` begins, `agree` records agreed wording and `return_to_drafting` releases; a release's `authorization`, and an agreement's note, is the row's
+  (`consider` begins, `agree` records agreed wording and `return_to_drafting` releases; a release's `authorization`, an agreement's note, and a consideration's note (required when it reopens a decided level above) is the row's
   `note`), `stateHistory` (`withdraw`, `restore`, `fold`, `cycle-closed`), `placementHistory` (`placement`,
   with `target_event_id` the decision it concerns, `placement`, `carried` and `question`) and each entry's
   `corrections` (`correction`, attached to the event `target_event_id` names; `note` is the reason and
@@ -414,7 +421,8 @@ statuses:
   explicitly labelled rules. Each states its denominator and governing-rule basis, in plain language.
   The organization's own rule, configured for it and for the particular body/set with its `basis`,
   wins. **Where none is configured, the parliamentary authority's default is shown, labelled as that
-  default and never as the organization's rule** (the engine's authority is RONR, §15): the committee
+  default and never as the organization's rule** (the defaults shown come from RONR, §15, labelled
+  "Robert's Rules default, if your bylaws adopt it"): the committee
   quorum is a majority of its members unless the bylaws, the parent body or the motion that
   established the committee say otherwise (RONR 40:5, 50:21), the president, when ex officio, not being counted
   (50:16), and business done without a quorum is null and void (40:6); a committee recommendation
@@ -431,8 +439,8 @@ statuses:
   select it: show the applicable alternatives and have the recorder confirm the rule, without
   building a parliamentary decision engine. A requirement RONR has no default for (a platform
   plank's adoption rule) reads "Rule not configured". Organization-specific values belong in
-  configuration, not in engine code; RONR's defaults are the authority's, not the organization's,
-  and live in `core/decision.ts` with their paragraph numbers.
+  configuration, not in engine code; RONR's defaults are background, not the organization's,
+  and live in `core/decision.ts` with their paragraph numbers in a comment.
 - **The tally is the vote on the question as put.** Record the motion and counts in their original
   direction. A yes to remove an item from the report supports removal. The recorder states whether
   that motion carried; the Worker never works it out from the count. A placement vote
@@ -468,13 +476,10 @@ statuses:
   the committee's actual decision requires its own decision record.
 - **Who records them.** The set's chair alone records placement votes and corrections, as for
   consideration, reconsideration and agreed wording. #64 extends both to a designated secretary.
-- **Where the vote happened.** A committee's action stands only if taken at a properly called
-  meeting with a quorum (RONR 51:2, 9:30). Deliberating by e-mail is not a meeting (9:34); a
-  committee can meet electronically, or vote outside a meeting, only if the bylaws (or, for a committee
-  they do not establish, the parent body's rule or the establishing motion) authorize it (9:30, 9:35).
-  Where a meeting is impractical, a committee's report may contain what every one of its members
-  agreed to (51:2). The decision sheet says so; the `ballot` reference is a pointer to the record,
-  not proof that the vote was authorized or valid, and the recorder confirms it was.
+- **Where the vote happened.** Whether a vote outside a meeting (an email ballot, say) is valid is
+  the organization's rule, not the app's; the app makes no claim about it. The `ballot` reference is
+  a pointer to the record, not proof that the vote was authorized or valid. (Background: under RONR a
+  committee acts at a meeting with a quorum unless its bylaws authorize otherwise, 9:30, 51:2.)
 - **External question in progress (#62).** At consideration, identify the exact question and
   revision. The recorder may supply its external ballot reference, sponsors and closing time with
   zone. List each outstanding question by working ID, title and reference. Copy a plain-text notice
@@ -517,18 +522,17 @@ statuses:
 - **Drafting and formal consideration** (decided 2026-11-14; replaces the earlier
   "editing and withdrawing follow the vote" rule). The author may freely revise or withdraw a
   circulating draft (`lock_state = 'draft'`); informal discussion alone does not freeze it. When a
-  revision is formally put before the committee, in a meeting or an authorized email ballot, the
+  revision is formally put before the committee, in a meeting or by an external ballot, the
   chair records **Mark under consideration** (`event_kind = 'consider'`), setting
   `lock_state = 'considering'` and binding `bound_rev = current_rev` as above. Author Edit, Rebase
   and Withdraw are then absent in the UI, and the Worker refuses them (`409`). This applies to
-  proposals and amendments independently. Before the question is stated the motion is its maker's
-  to revise or withdraw; once it is stated it belongs to the committee (RONR 33:12–13), which is
-  why these actions lock.
-  **Stack rules** (RONR 12:7, 12:13; decided 2026-11-21): at most one amendment to a given
-  proposal or amendment is under consideration at a time (`409 sibling-considering`), though any
-  number can be considered in succession; and a proposal or amendment is not decided while an
-  amendment to it is under consideration (`409 amendment-pending`), because the amendment is
-  voted first. Both are checked inside the write's transaction.
+  proposals and amendments independently: the lock keeps the wording the committee is weighing from
+  moving under it.
+  Any number of amendments, at either level, may be under consideration at once, whether or not the
+  wording they amend is; below a decided level this reopens that decision (below). A proposal or amendment is not decided while an amendment to it, at any level below, is under
+  consideration (`409 amendment-pending`, a data-integrity rule): the amendment is written on that
+  wording, and deciding or replacing it would strand the amendment. It is checked inside the write's
+  transaction.
   Members may still propose amendments to the fixed wording; doing so does not unlock the parent.
   An adopted amendment may be folded through the committee-authorized `/api/proposal/<n>/fold` path,
   preserving the earlier wording at its `bound_rev` and appending the resulting parent revision;
@@ -543,21 +547,19 @@ statuses:
   `considerationHistory`, and on an item under consideration the agreed revision is the wording under consideration from then on (a later
   decision or Return to drafting binds it). It is allowed on any open, undecided item, a draft or one under consideration; refused with
   `404 not-found`, `409` `closed`, `decided`, `stale-revision` (the revision confirmed is not the current one: another edit, agreement or a duplicate
-  submission), `amendment-pending` (an amendment to it is under consideration and is written on the old wording), `amendment-adopted` (an adopted
+  submission), `amendment-pending` (an amendment to it, at any level below, is under consideration and is written on the old wording), `amendment-adopted` (an adopted
   amendment waits to be folded in; fold it first), `text-unchanged`, `conflict` (a release or another change landed between the check and the commit and left the item eligible), and, for
   wording written on a base that has moved, `stale-base`, `parent-closed` or `400 unknown-document`. One batch re-checks the chair role, the
-  proposal's state, lock and revision, that no status event has landed since, that no child amendment is under consideration or adopted-but-unfolded, that a suggestion used is still open, and the base
+  proposal's state, lock and revision, that no status event has landed since, that no amendment at any level below is under consideration and no child amendment is adopted-but-unfolded, that a suggestion used is still open, and the base
   hashes, so a lost race writes nothing and is explained by a fresh check. Blanks are taken as sent (none sent means none) and only the wording and blanks are validated. With `suggestionId` (`404`; `409 suggestion-reviewed`; `409 suggestion-wording-changed` when the wording does not touch its document), the committee-only suggestion is marked
   reviewed and applied in the same batch (it reads “Used in the wording <chair> recorded as revision N”); its id and author never reach an event,
   the snapshot, an edition or the interim report. Package proposals shown beside the wording for comparison are never part of the recorded
   `changes`. The formal paths (Return to drafting, a counted or roll-call decision, without objection, Amend) are unchanged and secondary;
-  RONR conformance is not a requirement (decided 2026-11-22, the project follows how small committees work).
+  RONR conformance is not a requirement (decided 2026-11-22, the project follows how small committees work; #57).
 - **Return to drafting** (`event_kind = 'return_to_drafting'`) is a chair action before a substantive
-  decision, not a unilateral procedural override. The chair records the committee's permission to
-  release the pending wording (`lock_state` returns from `'considering'` to `'draft'`) for revision
-  or withdrawal, including unanimous consent where appropriate: once a motion is stated, its maker
-  needs the committee's permission to withdraw or modify it, asked first as a request for unanimous
-  consent and, if anyone objects, put to a vote (RONR 33:13–19). The record identifies the pending
+  decision, not a unilateral procedural override. The chair records that the committee agreed to
+  reopen the wording (`lock_state` returns from `'considering'` to `'draft'`) for revision or
+  withdrawal, and how it agreed. The record identifies the pending
   `bound_rev`, who released it, when, and the non-empty authorization. Author editing is available
   again; placing revised wording before the committee freezes a new `bound_rev`. The earlier pending
   wording and release stay in `considerationHistory`, and the action never discards child amendments
@@ -566,35 +568,39 @@ statuses:
 - **After a decision** (`lock_state = 'decided'`), the text remains locked against ordinary author
   Edit, Rebase and Withdraw (`409`). There is no generic Return to drafting: a change requires the
   appropriate committee-authorized amendment or reconsideration process, retaining the earlier
-  decision. **Reconsider** (RONR 37; decided 2026-11-21, replacing "returns the item to draft"):
-  an authorized `reconsiders` record (the chair's, with a note recording the committee's
-  authorization) cancels the standing decision and puts the question before the committee again
-  "in the exact position it occupied the moment before it was voted on" (37:7, 37:19): the item
+  decision. **Reconsider** (decided 2026-11-21, replacing "returns the item to draft"; restated by #57):
+  a `reconsiders` record (the chair's, with a note of how the committee agreed to reopen it) cancels
+  the standing decision and puts the question before the committee again as it stood before the vote: the item
   returns to its kind's default status and to `lock_state = 'considering'`, on the same bound
   wording (the reconsidered decision's `bound_rev`), open to debate, amendment and a new decision.
   It is not a draft: the author still cannot edit or withdraw it, and **Return to drafting** (above,
-  with the committee's permission) is how it is released. A new decision binds `current_rev` as any
-  decision does. In a committee, Reconsider differs from the assembly's (37:35): there is no time
-  limit and no limit on how often; any member who did not vote with the losing side, absentees
-  included, may move it; and it takes a two-thirds vote unless every member who voted with the
-  prevailing side is present or has had reasonable notice, when a majority is enough. The chair
-  records the authorization in the note; the app does not run the vote. An
-  amendment's decision is reconsidered together with the main question once that is decided
-  (37:30–31): the Worker refuses it while the proposal is decided (`409 parent-decided`), a folded
-  amendment is closed, and a secondary amendment goes under consideration only while its primary is
-  (`409 parent-not-pending`, 12:13). The book allows only a negative vote on Amend Something Previously
-  Adopted to be reconsidered (35:2(8)); the app does not model that distinction (Provisional). Who may move or authorize these procedural acts is the committee's
-  business; the chair records what happened. Restoration never bypasses a remaining consideration or
+  when the committee agrees to reopen the wording) is how it is released. A new decision binds `current_rev` as any
+  decision does. Reconsider is for changing the decision itself: removing an item from the report is
+  a placement vote and fixing a transcribed count is a correction (above), neither of which reopens
+  the wording. The chair records how the committee agreed in the note; the app does not run the
+  vote. A decision can be reconsidered at any time until the cycle closes (New term); publishing a
+  Final edition does not stop it, and a later change goes out in a Supplement (decided 2026-11-29).
+  Reconsidering an amendment also reopens every decision that stands above it (its proposal, and a
+  decided first-level amendment above a second-level one) in the same write, each as its own
+  `reconsiders` record with the same note, recorder and date, because the wording those decisions
+  bound changes with it (decided 2026-11-29). The Reconsider sheet names them, and for each decision
+  it reopens (its own included) lists what stops counting: a carried placement vote, accepted report
+  explanations and open minority reports answering it (`droppedByReopening`, `core/decision.ts`). Putting a new
+  amendment under consideration while the wording it amends, at any level, is decided does the
+  same in one step (decided 2026-11-29): Mark under consideration opens a sheet naming the decisions
+  it reopens and asks how the committee agreed; the note is required (`409 parent-decided` without
+  one) and goes on the consideration and on each reopening. Every level above is checked again in
+  the write's transaction. A folded amendment is closed: its wording is part of the proposal's, so
+  the committee reconsiders the proposal and changes the wording there. Who may move or authorize these procedural acts, and by what vote, is
+  the committee's business (background: RONR 37:35); the chair records what happened. Restoration never bypasses a remaining consideration or
   decision lock.
 - **A withdrawn proposal can be restored** by its author or the chair while its cycle is open: the
   Worker sets `proposals.state = 'open'`, appends a `'restore'` event, and returns it with the
-  status and lock state it had. Its history shows both events. A withdrawn motion is as though it
-  had never been made, and may be made again (RONR 33:18). **Before the question is stated a motion is
-  its maker's property** (33:12), so a person other than the author who withdraws or restores a
-  draft (in practice the chair) must record in a note that the author asked; the Worker refuses it
-  without one (`400 note-required`). **Provisional:** the book gives no one but the maker power over an unstated motion, so this
-  note is the app's compromise for abandoned drafts, not a RONR rule.
-- **A decision says how it was decided.** A reported consensus is its own manner (`consensus: true`, shown “by consensus”), and is where the decision sheet starts. The form for a `decided` status needs `consensus: true`, a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; `consensus` never travels with another manner (`400`), nor on a consideration, release or reconsideration. With none of the four the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote (RONR 44:1, a majority is of the votes cast, excluding abstentions). A count of only abstentions is accepted, and the recorder states the outcome. **Provisional:** the book does not speak to recording a decision whose count shows nobody voting; this rule is derived from 4:58 and 44:1. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
+  status and lock state it had. Its history shows both events. A person other than the author who
+  withdraws or restores a draft (in practice the chair) must say why in a note, so the history shows
+  why someone else acted on the author's draft; the Worker refuses it without one (`400 note-required`,
+  an audit-trail rule).
+- **A decision says how it was decided.** A reported consensus is its own manner (`consensus: true`, shown “by consensus”), and is where the decision sheet starts. The form for a `decided` status needs `consensus: true`, a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; `consensus` never travels with another manner (`400`), nor on a consideration, release or reconsideration. With none of the four the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote. A count of only abstentions is accepted, and the recorder states the outcome. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in D1 `members` / `member_roles` (§10), its `member` and `chair` rows; the Worker
   refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
@@ -604,8 +610,8 @@ statuses:
   under the set’s rules (§10). Until then a committee may record the sourced aggregate.
 - **Minority reports.** The minimum number of dissenting members needed to file a minority
   report is the organization's rule, set in D1 `instance_settings.minority_report_json` (`minSigners`,
-  plus `allowed` and `basis`, §15). Where the bylaws are silent, the parliamentary authority governs:
-  RONR sets no number, so the default is 1, with `basis: RONR` (decided 2026-11-21: 51:64 speaks of "a
+  plus `allowed` and `basis`, §15). Where the bylaws are silent, the app's default is 1, with
+  `basis: RONR` (background: RONR sets no number; decided 2026-11-21: 51:64 speaks of "a
   group of committee members" and 51:66 is written in the plural, but the book names no number, so
   the default is 1 unless the organization's bylaws set one). Under RONR a minority report is
   views "in the name of a group of committee members not concurring with the committee report"
@@ -645,8 +651,8 @@ statuses:
   - **Undeclare:** only the declarer, once no one else's name is on it; their own signature goes with it. It works under a rule that
     bars minority reports, as unsign does, so the page offers both there. Refused `409 not-minority-report`, `403 forbidden` (not
     the declarer, or an import's declaration, which has none) or `409 has-signers`.
-  - **No one else's say** (decided 2026-11-21, replacing the 2026-11-20 rule that let the chair remove a signer): RONR 51:64–71 gives
-    the chair no power over the minority's report, so no one, the chair included, removes another's signature or withdraws a report
+  - **No one else's say** (decided 2026-11-21, replacing the 2026-11-20 rule that let the chair remove a signer): the app's rule (background:
+    RONR 51:64–71 gives the chair no power over the minority's report) is that no one, the chair included, removes another's signature or withdraws a report
     they did not declare. A signature outlives its signer's roster entry (a roster removal must not decide whether a filed report
     meets its minimum); one that must go regardless changes only by an admin restore.
   - **When things change** (decided 2026-11-21): if the decision answered is reconsidered, the declaration and signatures stay, the
@@ -1063,7 +1069,7 @@ type ConsiderationEntry = {
   fromRev?: number;                  // on agree: the revision the agreed wording replaced (§5)
   fromWording?: NonNullable<Recorded["wording"]>;   // on agree: that revision's wording
   by: string; date: string;          // attested recorder name and recording time
-  authorization?: string;            // required on release: committee permission, including consent; optional on agree: the chair's note
+  authorization?: string;            // required on release: how the committee agreed to reopen the wording; optional on agree: the chair's note; on begin: its note, required when it reopened a decided level above
 };
 ```
 
@@ -1128,7 +1134,7 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds sixteen
    consensus, `as_amended` or reconsideration.
    `consensus = 1` only on a `status` or `placement` event with no count, roll, `without_objection` or reconsideration. An `agree` event carries `from_rev`, a later `bound_rev`, and no vote, reconsideration or `as_amended`. A `consider` event must carry `bound_rev`, which must name an existing revision; a
    `return_to_drafting` event (the release of a consideration) must also carry `bound_rev` and a
-   non-empty `note`, the committee permission that allowed it.
+   non-empty `note`, how the committee agreed to reopen the wording.
 11. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
     (`'draft' | 'final' | 'supplement'`), `published_by_name`, `published_at`, `snapshot_json`
     (frozen set state + Report/Notice/optional Composite metadata and omission reason, §18).
@@ -1430,18 +1436,14 @@ Set picker at `#/` once there is more than one set. With no sets, an admin sees 
 Small, original, and never in the way. Off in Present mode, exports, prints and the Notice;
 an instance can disable them with `easter_eggs: 0` in `instance_settings` (Admin).
 
-- **The porcupine.** The Combined view always shows a word-count change chip ("+48 words" /
-  "−312 words" vs current text; useful on its own). When the selection makes the document
-  *shorter*, a small original porcupine drawing (inline SVG, ≤ 24 px) appears beside it with
-  the tooltip "Net reduction in rules. The porcupine approves." Accessible name on the icon;
-  no animation under `prefers-reduced-motion`.
-- **TANSTAAFL.** Typing `tanstaafl` (case-insensitive) anywhere outside an input or the
-  editor shows a dismissible toast for 6 s: "There ain't no such thing as a free lunch.
-  (This software is, though: public domain.)" Implemented as a key-sequence listener that ignores
-  events from editable elements; no sound; announced via `aria-live="polite"`.
-- **Voluntary exchange.** When a selection of five or more proposals combines with no hard
-  or soft conflicts, the status chip reads "Combined cleanly: no coercion required" instead
-  of "Combined cleanly".
+- **The porcupine.** On one in four visits to the bylaws reader, a sleeping porcupine appears
+  on a stack of papers after the adopted text. The draw stays fixed while the reader is open.
+  Activating the porcupine rolls it over and announces “Motion to adjourn.” Under
+  `prefers-reduced-motion` it changes pose immediately. When a Combined selection shortens the
+  text, the same porcupine appears beside the word-count change on a thinner stack with a lunch receipt.
+- **TANSTAAFL.** Activating the lunch receipt or typing `tanstaafl` (case-insensitive) in
+  Combined view outside an editable field shows a toast for 6 s. “There ain't no such thing
+  as a free lunch. (This software is, though: public domain.)” The toast uses a polite live region.
 - **Off the chart.** The not-found page reads "You're off the chart." over a small original drawing of
   the Nolan Chart with a point outside it, credited "after David Nolan (1943–2010), who founded the
   Libertarian Party in 1971" (decided 2026-11-12; replaces the photograph). With `easter_eggs: false` it
@@ -1513,7 +1515,7 @@ member to choose wording or reconcile in the wording field.
 
 - **Target.** Fixed by how the editor was opened: the adopted text (Text, or Combined without Amend), the proposal under **Amend #x**, or
   the proposal under **Edit**. The target is always part of the merge and selecting sources never changes it, so wording borrowed from a
-  secondary amendment never makes that secondary a parent (§5, RONR 12:12). Changing target means cancelling and choosing Amend elsewhere.
+  secondary amendment never makes that secondary a parent (§5). Changing target means cancelling and choosing Amend elsewhere.
 - **Sources.** A fieldset lists every open proposal, not withdrawn and with no withdrawn ancestor, that changes the passage (a
   replacement overlapping it, or an insertion inside it or at its edge that does not begin a new section). The target and its
   ancestors read "Included with #x" and cannot be ticked; a proposal behind the current text and in conflict with it is listed and
@@ -1714,7 +1716,7 @@ lets a designated recorder mark the exact revision put to an external ballot. Re
 Both append a consideration event validated against the current D1 state; neither changes the
 set's outcome vocabulary.
 Begin preserves the exact revision and base confirmed by the chair, as `bound_rev` (§5). Release names that pending
-wording and requires a non-empty authorization describing the committee's permission.
+wording and requires a non-empty note of how the committee agreed to reopen it.
 Both events stay in `considerationHistory`. The Worker checks current state, not a stale browser's
 controls, and refuses a release after a substantive decision. Pending wording remains available from the history (§5).
 Agreed wording (§5, Record agreed wording) is the one change to the pending wording: it appends an `agree` entry that names the revision it
@@ -2089,7 +2091,7 @@ purged with `texts/lpo` at 1.0 (#16).
 - Decisions, locking and order (§5, decided 2026-11-12): a status event with `without_objection` and a tally
   reads as a tally; the outcome line for each form (tally, without objection, as amended); an author's edit
   and withdraw are accepted on an unlocked draft and refused under formal consideration or after a
-  decision, in both app and Worker; a `reconsiders` record returns the item to its default status and to Under consideration on the reconsidered wording (RONR 37:7, 37:19); a withdrawn
+  decision, in both app and Worker; a `reconsiders` record returns the item to its default status and to Under consideration on the reconsidered wording as it stood before the vote; a withdrawn
   proposal restores with its earlier status; `report_order` with listed, unlisted and unknown ids
   (unknown ids are ignored, unlisted follow in document order); two recommended alternatives are
   accepted; `condition` is displayed as text and never parsed; a set's `minority_report` overrides the
@@ -2113,18 +2115,20 @@ purged with `texts/lpo` at 1.0 (#16).
   a new revision; returning a parent to drafting does not discard its children or their decisions.
 - Voting guidance (§5): bodies with different recommendation denominators and quorum rules show
   their own configured guidance, not a national or engine default. Where none is configured, the
-  RONR default shows with its paragraph numbers and the label "default" (committee quorum: a
-  majority of the members, 40:5, 50:21; recommendation: a majority of the votes cast, 44:1);
+  RONR default shows labelled "Robert's Rules default, if your bylaws adopt it" (committee quorum: a
+  majority of the members; recommendation: a majority of the votes cast), its paragraph numbers in a code comment only;
   a requirement RONR has no default for reads "Rule not configured". Convention requirements are
   labelled separately; a whole-plank deletion and an amendment show the applicable alternatives
   when their requirements differ. Entering a tally neither selects
   an outcome nor certifies quorum; the recorder's externally determined outcome is preserved.
-- RONR stack and ownership (§5, decided 2026-11-21): a reconsideration puts the item under
+- Amendment levels and ownership (§5, restated by #57): a reconsideration puts the item under
   consideration on the reconsidered decision's wording, not back to draft, and Return to drafting
-  releases it; a third-degree amendment is refused (`400 third-degree`) and Amend is not offered on
-  a secondary amendment; two sibling amendments cannot be under consideration at once
-  (`409 sibling-considering`); a proposal or amendment is not decided while an amendment to it is
-  under consideration (`409 amendment-pending`); a chair who withdraws or restores another member's
+  releases it; a third-level amendment is refused (`400 third-degree`) and Amend is not offered on
+  a second-level amendment; sibling amendments, and an amendment whose parent is a draft, may be
+  under consideration at once; a proposal or amendment is not decided while an amendment to it is
+  at any level below, under consideration (`409 amendment-pending`); reconsidering an amendment reopens each decided
+  level above it in one write, and so does putting an amendment under consideration below a decided
+  level, which needs a note (`409 parent-decided` without one), each checked again at commit; a chair who withdraws or restores another member's
   draft must give a note (`400 note-required`), the author needs none.
 - Decision semantics (§5): a chair-only ordinary status neither creates a decision binding nor
   locks an otherwise editable draft. A `decided` status binds wording, shows the outcome and locks
@@ -2477,10 +2481,10 @@ one-time jobs of setup: the account, the Access application and the secrets.
   shape for the particular body's guidance. A quorum requirement may differ between organizations
   and between bodies in one organization; neither membership count nor a recorded tally supplies
   a default. Setup and each new term confirm these rules with their basis.
-  The engine's parliamentary authority is RONR (LPO Art. XIX adopts the current RONR, §2): where an
-  organization configures no rule, RONR's default is shown, labelled as that default (§5, Voting and
-  quorum guidance). Add `parliamentary_authority: RONR` (default) and `max_amendment_depth: 2` (RONR 12:12
-  allows no third degree, and the Worker refuses it; the setting is not built, the limit is the constant `MAX_AMENDMENT_DEPTH`).
+  The defaults shown come from RONR (an organization's bylaws usually adopt it): where an
+  organization configures no rule, RONR's default is shown, labelled "Robert's Rules default, if your
+  bylaws adopt it" (§5, Voting and quorum guidance). The app supports two levels of amendment (a product
+  limit, the constant `MAX_AMENDMENT_DEPTH`; no setting is built).
 - **Cycle:** config `cycle` is free text ("2027", "2026-27"); some bodies amend every year.
 - **Import without local tools (not built: removed in #4, to rebuild in #15):** Admin › Import accepts pasted text or a `.md`/`.txt` file for one document of the set,
   runs the same heading and sentence rules in the browser, and shows a word-count check
@@ -2680,8 +2684,7 @@ on #39 before inviting volunteers.
 Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch filing (#46), full contextual
 help (#14), rollover (#15), optional passkeys (#30), roster re-addressing (#31), remaining #29
 follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
-release preparation, self-service installation and videos. Keep #34 deferred unless the agenda
-needs a split vote the current workflow cannot handle in rehearsal. Bring #13 and #33 forward
+release preparation, self-service installation and videos. Bring #13 and #33 forward
 together if an official edition is due. Structural numbering and citation review (#54, #51) gate first use.
 The committee-flexibility assessment’s remaining proposals have these dispositions for first use:
 

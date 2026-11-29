@@ -6,6 +6,45 @@ const editor = (page: Page) => page.locator("section[aria-label='Proposal editor
 const secHead = (page: Page, name: string) =>
   page.locator(".sec-head", { has: page.getByRole("heading", { name, exact: true }) });
 
+for (const { draw, enabled } of [
+  { draw: 0.24, enabled: true },
+  { draw: 0.25, enabled: true },
+  { draw: 0.24, enabled: false },
+]) {
+  test(`reader porcupine with draw ${draw} and eggs enabled=${enabled}`, async ({ page }) => {
+    await page.addInitScript((first) => {
+      let next = first;
+      Math.random = () => {
+        const value = next;
+        next = 0.99;
+        return value;
+      };
+    }, draw);
+    if (!enabled) await patch(page, (json) => { json.easterEggs = false; });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/#/lp-national/text");
+    await expect(page.locator("article.doc")).toBeVisible();
+    const porcupine = page.getByRole("button", { name: "Nudge the sleeping porcupine" });
+    if (draw >= 0.25 || !enabled) {
+      await expect(porcupine).toHaveCount(0);
+      return;
+    }
+    await expect(porcupine).toBeVisible();
+    await page.getByRole("group", { name: "Document" })
+      .getByText("Convention Special Rules of Order", { exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
+    await expect(porcupine).toBeVisible();
+    await expect(porcupine).not.toBeInViewport();
+    await porcupine.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Motion to adjourn.", { exact: true })).toBeVisible();
+    await expect(porcupine.locator("svg g")).toHaveCSS("transition-duration", "0s");
+    await page.emulateMedia({ media: "print" });
+    await expect(porcupine).toBeHidden();
+    await expect(page.getByText("Motion to adjourn.", { exact: true })).toBeHidden();
+  });
+}
+
 test("view the bylaws text", async ({ page }) => {
   await page.goto("/#/lpo/text");
   await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party of Oregon Bylaws" })).toBeVisible();

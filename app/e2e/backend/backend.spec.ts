@@ -177,7 +177,7 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
 });
 
-test("the chair reconsiders a decision, and the Worker puts it back under consideration, not to draft (RONR 37:7)", async ({ page }) => {
+test("the chair reconsiders a decision, and the Worker puts it back under consideration, not to draft", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/lpo/p/1.a1");
   await page.getByRole("button", { name: "Reconsider", exact: true }).click();
@@ -214,10 +214,10 @@ test("an earlier decision still opens the wording it bound after a reconsiderati
   await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
   await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByRole("button", { name: "Reconsider", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Reconsidered.");
-  // Reconsidered is not a draft: the committee's permission releases it (RONR 33:13).
+  // Reconsidered is not a draft: the committee agreeing to reopen the wording releases it.
   await page.getByRole("button", { name: "Return to drafting", exact: true }).click();
   const release = page.getByRole("dialog", { name: "Return #1.a1 to drafting?" });
-  await release.getByLabel("Committee's permission").fill("Consent of the committee");
+  await release.getByLabel("How the committee agreed").fill("Agreed at the meeting");
   await release.getByRole("button", { name: "Return to drafting", exact: true }).click();
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Draft: the author may still revise");
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.

@@ -894,7 +894,7 @@
 <Sheet bind:open={sheetOpen} wide {beforeClose} title={agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change"} {footer}>
 <section aria-label="Proposal editor" class="editor">
   <p class="editor-context">{docIds.map(titleOf).join(", ")}{#if proposal?.parentId} · amends #{proposal.parentId}{/if}{#if proposal && proposal.alternatives.length > 0} · alternative to {proposal.alternatives.map((a) => `#${a}`).join(", ")}{/if}</p>
-  {#if warnThird}<p role="alert">A third-degree amendment is not permitted (RONR 12:12). Amend the proposal or the primary amendment instead; if the secondary amendment is voted down, offer another in its place.</p>{/if}
+  {#if warnThird}<p role="alert">The app supports two levels of amendment. Amend the proposal or the amendment this one amends instead, or ask the chair to record agreed wording.</p>{/if}
   {#if stale}<p role="alert">{agreeing ? "This item or its wording changed since you opened the preview. Close it and open it again." : "The text changed after you selected this passage. Cancel and select it again."}</p>{/if}
   {#if agreeing && proposal}<p class="meta">Revision {openedRevision} · {isDecided(liveSet, proposal) ? "decided" : proposal.locked ? "under consideration" : "draft"}</p>{/if}
   {#if !$session}<p><button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button> to {agreeing ? "record or preview" : "save"}. Your wording is kept.</p>

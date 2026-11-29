@@ -129,7 +129,7 @@ export type ConsiderationEntry = {
   fromWording?: Wording;
   by: string;
   date: string;
-  /** The committee permission that allowed a release, or the note on an agreed wording (`status_events.note`). */
+  /** How the committee agreed to reopen the wording on a release, or the note on an agreed wording or a consideration (`status_events.note`). */
   authorization?: string;
 };
 

@@ -8,7 +8,7 @@ import type { SetSnapshot, SnapProposal } from "../snapshot";
 
 export type DraftChange = { doc: string; baseSha: string; text: string };
 
-/** No amendment of the third degree (RONR 12:12): the Worker refuses it (`third-degree`) and the editor says why. `MAX_CHAIN` is only a data-size limit. */
+/** The app supports two levels of amendment: the Worker refuses a third (`third-degree`) and the editor says why. `MAX_CHAIN` is only a data-size limit. */
 export const MAX_AMENDMENT_DEPTH = 2;
 
 /** True when amending a proposal at `parentDepth` would exceed the allowed depth. */

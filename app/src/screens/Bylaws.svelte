@@ -11,7 +11,8 @@
   import type { IdeaSummary } from "../core/passageIdeas";
   import { loadPassages, savePassage } from "../core/passageClient";
   import { watchPassage } from "../core/passageUpdates";
-  import { checkWriteRecord, navigate, writeRecovery } from "../core/state";
+  import { checkWriteRecord, navigate, snapshot, writeRecovery } from "../core/state";
+  import Porcupine from "../Porcupine.svelte";
   import NewProposal from "./NewProposal.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
@@ -21,6 +22,7 @@
   import Sheet from "../Sheet.svelte";
 
   let { set, doc, line }: { set: SetSnapshot; doc?: string; line?: number } = $props();
+  const porcupineVisit = Math.random() < 0.25;
 
   let edit = $state<EditOpen | null>(null);
   // Back from the sign-in trip with a selection: reopen the editor on it.
@@ -290,6 +292,7 @@
           {/if}
         {/each}
       </article>
+      {#if porcupineVisit && $snapshot?.easterEggs !== false}<Porcupine />{/if}
     </div>
   </div>
   <button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>

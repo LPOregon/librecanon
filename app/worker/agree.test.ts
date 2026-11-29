@@ -283,6 +283,13 @@ describe("POST /api/proposal/<n>/agree", () => {
       expect(await json(await agree(1, await wording()))).toEqual({ error: "closed" });
       expect((await agree(9, await wording())).status).toBe(404);
     });
+    it("refuses an item while an amendment two levels below is under consideration, the one between a draft (409 amendment-pending)", async () => {
+      await pending();
+      expect((await propose(TWO.replace("Two.", "Zwei."), TWO, { parent: 1 }, LEE)).status).toBe(201);
+      expect((await propose(TWO.replace("Two.", "Drei."), TWO.replace("Two.", "Zwei."), { parent: 2 }, LEE)).status).toBe(201);
+      expect((await consider(3, 1)).status).toBe(201);
+      expect(await json(await agree(1, await wording()))).toEqual({ error: "amendment-pending" });
+    });
     it("refuses an item while an amendment to it is under consideration (409 amendment-pending)", async () => {
       await pending();
       expect((await propose(TWO.replace("Two.", "Zwei."), TWO, { parent: 1 }, LEE)).status).toBe(201);
