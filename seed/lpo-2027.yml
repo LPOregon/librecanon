@@ -1,15 +1,16 @@
-# Seed data: the LPO 2027 bylaws proposals as of the 2026-09-27 committee doc
-# ("2027 Bylaws Proposals 09272026"), encoded as exact edits to texts/lpo/bylaws.md.
+# Seed data: the LPO 2027 bylaws proposals as of the 2026-11-22 committee doc
+# ("2027 Bylaws Proposals 11222026"), encoded as exact edits to texts/lpo/bylaws.md.
 #
-# tools/seed.py turns each entry into a branch + pull request. Each edit is a literal
-# find/replace; `find` must occur exactly once in the proposal's base text (main, or the
-# parent proposal's text when `parent` is set). tools/check_seed.py verifies that.
+# Each edit is a literal find/replace; `find` must occur exactly once in the proposal's base
+# text (main, or the parent proposal's text when `parent` is set). tools/check_seed.py
+# verifies that.
 #
 # Where the source doc restated a whole section, only the sentences it actually changed
 # are edited here. Where the source was ambiguous or inconsistent, see `notes`.
+# #1c, #4.0 and #6 were dropped from the 2026-11-22 doc; they stay as test fixtures.
 
 set: lpo
-source_doc: "2027 Bylaws Proposals 09272026 (Google Doc export)"
+source_doc: "2027 Bylaws Proposals 11222026 (Google Doc export)"
 
 proposals:
   - id: "1"
@@ -29,8 +30,9 @@ proposals:
       - find: "shall select a regular member to fill the vacancy"
         replace: "shall select an eligible member whose address on file with the Secretary of State corresponds to that county to fill the vacancy"
     justification: >-
-      Makes eligibility date same as convention notice requirement, establishes a standardized
-      method of verification, creates conformity with eligibility as defined in Section 4 for posterity.
+      A cleanup amendment that makes eligibility date same as convention notice requirement,
+      establishes a recognized verification authority, and conforms with eligibility as defined
+      in Section 4, regardless of how that definition is changed over time.
 
   - id: "1b"
     title: Residential seasoning requirement change for business conventions
@@ -52,7 +54,9 @@ proposals:
     justification: >-
       Previous wording does not rule out NAV status for representing our state affiliate at
       national conventions.
-    notes: Amendments to Article XV take effect 4 years after adoption, per Article XVIII.
+    notes: >-
+      Amendments to Article XV take effect 4 years after adoption, per Article XVIII. Dropped from
+      the 2026-11-22 committee doc; kept as a test fixture (the only Article XV edit).
 
   - id: "2"
     title: Allow electronic meetings
@@ -86,6 +90,9 @@ proposals:
     problems: >-
       Heavily dependent on a seasoning requirement, as without one, any major party member
       willing to change their party status the day before our convention could vote on any candidate.
+    notes: >-
+      Dropped from the 2026-11-22 committee doc; kept as a test fixture (rebase-scenario parent,
+      declared alternative of 4.1).
 
   - id: "4.1"
     title: Heightened non-Libertarian candidate quorum
@@ -117,6 +124,7 @@ proposals:
       in our nominating convention from eligibility to vote in their own party's primary, reduces
       the need to raise quorums. Is compatible with both #4 options above.
     notes: >-
+      The 2026-11-22 doc still says "both #4 options" although #4.0 was dropped.
       Combines with 4.0 into "All who have been registered members at least forty-five days prior
       to the convention shall be eligible to vote for all offices." The sentence is flagged for review.
 
@@ -151,7 +159,7 @@ proposals:
     notes: Article XII is amendable only by the exceptional procedure (four-fifths, two conventions).
 
   - id: "5-alt"
-    title: Allow non-Libertarian candidates only when a Libertarian is not available
+    title: Allow non-Libertarian (fusion) candidates only when no Libertarian is running
     alternatives: ["5"]
     edits:
       - find: "If no registered member receives a majority but one or more regular members"
@@ -161,10 +169,10 @@ proposals:
           then the regular member receiving the most votes shall be the nominee.
           A nomination for public office won at a nominating convention shall not be considered an endorsement of the candidate.
     justification: >-
-      Prevents complete irrelevance and keeps the door open for an Oregonian Massie, who may be
-      helpful in terms of advancing liberty-focused legislation. Encourages Libertarian candidates
-      to show up. Protects the LPO from disaffiliation if the LNC or their JC decides to change
-      their interpretation of their bylaws.
+      Keeps the door open for an Oregonian Massie, who may be helpful in terms of advancing
+      liberty-focused legislation. Encourages Libertarian candidates to show up. Brings LPO into
+      arguable compliance with LP National Bylaws Article 5, Sections 4-5.
+    notes: The source title adds "clarifies definition of 'endorsement'".
 
   - id: "6"
     title: Require nominees to be present
@@ -179,13 +187,15 @@ proposals:
       softball media coverage should not be selected to represent our party in the polls.
     notes: >-
       Source says "add to current/amended text". Encoded against main as a sentence appended to
-      Article XI; it combines cleanly with every #4 variant and with #3.
+      Article XI; it combines cleanly with every #4 variant and with #3. Dropped from the
+      2026-11-22 committee doc; kept as a test fixture (replace a sentence + insert after it, with 4.1).
 
   - id: "7"
     title: Require notice of all board meetings to be posted
     edits:
       - find: "sent to each member of the Executive Committee no fewer than fourteen days"
         replace: "sent to each member of the Executive Committee and posted on the LPO website no fewer than fourteen days"
+    notes: 'The 2026-11-22 source reads "and ( should be )posted", an unresolved aside; encoded as "and posted".'
 
   - id: "8"
     title: Exceptional amendment to adopt new purpose statement
@@ -205,8 +215,31 @@ proposals:
     justification: >-
       The current Article II limits the LPO to two "exclusive purposes": electing libertarians to
       public office and enacting statutory and constitutional change. That is narrower than the
-      intent of the party's founders. (Full justification, including the Nolan 1971 and 1972
-      national constitution history and the Article IV Sec. 7 discipline point, is in the source doc.)
+      intent of the party's founders. It also makes winning public office, the activity where the
+      LPO has so far been least successful, one of only two things the party exists to do.
+
+
+      In "The Case for a Libertarian Political Party" (The Individualist, July–August 1971), David
+      Nolan argued that winning office is not the only reason to have a party. He said a party can
+      run candidates to build support and organization for future elections. Of his seven reasons
+      for forming the party, news coverage and spreading libertarian ideas came first, and electing
+      libertarians came last, framed as a possibility. The 1972 national constitution followed the
+      same rationale. It organized the party to implement and give voice to the Statement of
+      Principles by three means: nominating and supporting candidates; promoting, chartering, and
+      coordinating affiliates; and entering into political information activities. The current
+      national bylaws keep that structure and add separation from other parties.
+
+
+      The narrow wording also affects discipline. Article IV, Section 7 allows charges for conduct
+      injurious to the LPO "or its purposes." A narrow purposes clause can be read to treat outreach
+      and education as outside the party's mission.
+
+
+      This amendment ties Article II to the Statement of Principles, which Article III already
+      adopts. It keeps the LPO's commitment to legislative and constitutional change, stated in the
+      non-aggression terms of the Statement of Principles itself, and it restores the founding scope
+      of candidates, affiliates, and information. Item (a) also gives a textual basis for treating
+      action on behalf of another party as contrary to the LPO's purposes.
     notes: >-
       Source item (c) reads "c)"; normalized to "(c)". Article II falls under Article XVIII Sec. 2:
       four-fifths vote at two successive odd-year conventions (2027 and 2029).
@@ -218,9 +251,7 @@ proposals:
         replace: |-
           ### Sec. 6. Attendance and Vacancies
 
-          Members of the Executive Committee shall attend no fewer than seventy-five percent (75%) of regularly scheduled Executive Committee meetings during their term of office.
-
-          Any member who fails to attend two (2) regular meetings during their term of office shall automatically vacate their position on the Executive Committee upon their second absence.
+          Any member who fails to attend two (2) consecutive regular meetings during their term of office shall automatically vacate their position on the Executive Committee upon their second consecutive absence.
 
           Attendance may be in person or by electronic means where permitted.
           Special meetings shall not count toward attendance requirements.
@@ -233,9 +264,22 @@ proposals:
       occasional absences while preventing individuals who consistently fail to participate from
       retaining leadership positions.
     notes: >-
-      Section number 6 assumed (next after Sec. 5). The two tests diverge once a term has eight or
-      more regular meetings (e.g. a two-year officer term at quarterly meetings): 75% would allow two
-      absences, but the second absence vacates the seat.
+      Section number 6 assumed (next after Sec. 5). The 2026-11-22 doc dropped the earlier 75%
+      attendance rule and made the two absences consecutive.
+
+  - id: "3a"
+    title: Set nominating conventions
+    edits:
+      - find: "nominating LPO members to public office."
+        replace: "nominating LPO members to public office to take place no later than the 31st of May in an election year."
+    justification: >-
+      A fusion candidate would have to choose to seek the LP nomination as their primary nomination
+      over their own party this way.
+    notes: >-
+      The source restates all of Article XI without strike or underline marks; the only change from
+      the adopted text is the May 31 deadline. Combined with #3 the sentence reads "shall either
+      ballot the entire registered membership or convene a Special Convention ... to take place no
+      later than the 31st of May", which leaves unclear whether the deadline binds a ballot too.
 
 # Rebase scenarios (SPEC.md §6, Inputs): a proposal re-expressed after the base it was built on
 # changed. `main` edits turn that base into the new base; the base is `main`, or the parent's

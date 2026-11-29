@@ -87,9 +87,9 @@ test("switching sets in place on the combine and text screens shows the other se
 
 test("chips filter, count and clear", async ({ page }) => {
   await page.goto("/#/lpo");
-  const all = page.getByRole("button", { name: "All 17", exact: true });
+  const all = page.getByRole("button", { name: "All 18", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".head .meta")).toHaveText(/^17 proposals/);
+  await expect(page.locator(".head .meta")).toHaveText(/^18 proposals/);
   const recommended = page.getByRole("button", { name: "Recommended 0", exact: true });
   await expect(recommended).toHaveAttribute("aria-pressed", "false");
   await recommended.click();
@@ -99,7 +99,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
   // Clicking the active status chip again returns to All.
-  const discussing = page.getByRole("button", { name: "Discussing 17", exact: true });
+  const discussing = page.getByRole("button", { name: "Discussing 18", exact: true });
   await discussing.click();
   await discussing.click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
@@ -111,7 +111,7 @@ test("withdrawn rows are listed only under Withdrawn and cannot be selected", as
   });
   await page.goto("/#/lpo");
   await expect(page.locator('a.title[href="#/lpo/p/9"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "All 16", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All 17", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
   await expect(page.locator('a.title[href="#/lpo/p/9"]')).toBeVisible();
   await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
@@ -156,7 +156,7 @@ test("article filter shows one group; group heads are headings with counts", asy
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2, name: /^Article XII · Elections\s*2$/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Candidate membership, with seasoning requirement" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Allow non-Libertarian candidates only when a Libertarian is not available" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Allow non-Libertarian (fusion) candidates only when no Libertarian is running" })).toBeVisible();
   await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
   const proposals = page.getByRole("searchbox", { name: "Find a proposal" });
   await proposals.fill("seasoning");

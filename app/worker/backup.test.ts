@@ -217,7 +217,7 @@ describe("restore", () => {
     await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
     expect((await restore(archive)).status).toBe(201);
     const after = await snapshot();
-    expect(after.sets.reduce((n, s) => n + s.proposals.length, 0)).toBe(23);
+    expect(after.sets.reduce((n, s) => n + s.proposals.length, 0)).toBe(24);
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
   });
 

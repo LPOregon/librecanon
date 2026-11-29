@@ -19,7 +19,7 @@ function fixture(): Snapshot {
   const first = set.proposals.find((p) => p.id === "1")!;
   const second = set.proposals.find((p) => p.id === "2")!;
   const minority = set.proposals.find((p) => p.id === "3")!;
-  const child = { ...minority, id: "3a", number: 999, parentId: "3", status: "draft" };
+  const child = { ...minority, id: "3.a1", number: 999, parentId: "3", status: "draft" };
   set.proposals = [first, second, minority, child];
   Object.assign(first, {
     title: "First by number",
@@ -71,7 +71,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
   ]) expect(report).toContain(text);
   const other = report.split("## Other proposals and amendments\n")[1]!;
   expect(other).toMatch(/#3 .*Draft/i);
-  expect(other).toMatch(/#3a .*Draft/i);
+  expect(other).toMatch(/#3\.a1 .*Draft/i);
 });
 
 it("prints the rationale the chair accepted after the vote in place of the voted one (#65)", async () => {
@@ -101,7 +101,7 @@ it("archives the exact snapshot and binds all proposal revisions and file hashes
   });
   expect(manifest.sets.map((s: { id: string }) => s.id)).toEqual(snapshot.sets.map((s) => s.id));
   const proposals = manifest.sets.find((s: { id: string }) => s.id === "lpo").proposals;
-  expect(proposals.map((p: { id: string }) => p.id)).toEqual(["1", "2", "3", "3a"]);
+  expect(proposals.map((p: { id: string }) => p.id)).toEqual(["1", "2", "3", "3.a1"]);
   expect(proposals[0]).toEqual({ id: "1", number: snapshot.sets.find((s) => s.id === "lpo")!.proposals[0]!.number, revision: 7, boundRevs: [5, 6] });
   expect(manifest.sha256).toEqual(Object.fromEntries(
     ["report.md", "snapshot.json"].map((name) => [name, createHash("sha256").update(files[name]!).digest("hex")]),
@@ -178,7 +178,7 @@ it("the Word report is a well-formed document with real headings and no raw Mark
   expect(doc).toContain("interim and unofficial");
   expect(doc).toContain("&amp; &lt;tag&gt; *not bold*");
   expect(doc).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/);
-  expect(doc).toContain("•\t#3a — Remove");
+  expect(doc).toContain("•\t#3.a1 — Remove");
   expect(doc).not.toMatch(/<w:t[^>]*>- /);
 });
 

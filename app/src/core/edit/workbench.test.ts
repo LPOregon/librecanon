@@ -82,7 +82,7 @@ describe("offersFor on the lpo fixture", () => {
   const ids = (o: ReturnType<typeof offersFor>) => o.map((x) => x.id);
   it("offers every proposal that changes Article XI's paragraph, all selectable", () => {
     const offers = offersFor(set, undefined, [{ docId: "bylaws", range: [244, 249] }], NO_SOURCES);
-    expect(ids(offers)).toEqual(["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6"]);
+    expect(ids(offers)).toEqual(["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6", "3a"]);
     expect(offers.every((o) => o.state === "selectable")).toBe(true);
   });
   it("an insertion of a new section next to the paragraph is not one of its changes", () => {

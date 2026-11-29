@@ -39,6 +39,7 @@ COMBOS = [
     ["9", "7", "2"],       # swapped order, same result: 9 opens with a heading, which sorts after plain text
     ["3", "4.0"],          # adjacent sentences -> clean (git would conflict)
     ["3", "4.2"],
+    ["3", "3a"],           # different words of one sentence -> composed (real committee work)
     ["4.0", "4.1"],        # textually clean, but declared alternatives
     ["4.0", "4.2"],        # different words of one sentence -> composed
     ["4.2", "4.3"],        # same words -> conflict
@@ -48,7 +49,7 @@ COMBOS = [
     ["5", "5-alt"],        # alternatives and textual conflict
     ["1", "1a"],
     ["1a", "1b", "1c"],
-    ["2", "3", "4.2", "6", "7", "8", "9"],
+    ["2", "3", "3a", "4.2", "6", "7", "8", "9"],
 ]
 
 

@@ -163,7 +163,7 @@ test("rail groups the selection first and keeps focus when a row moves", async (
   await expect(lists).toHaveCount(2);
   await expect(lists.nth(0).getByRole("checkbox")).toHaveCount(1);
   await expect(lists.nth(0).getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
-  await expect(lists.nth(1).getByRole("checkbox")).toHaveCount(16);
+  await expect(lists.nth(1).getByRole("checkbox")).toHaveCount(17);
   await expect(rail(page).getByText("Not selected", { exact: true })).toBeVisible();
   const box = rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true });
   await box.check();
@@ -307,7 +307,7 @@ test("nothing selected shows the empty state and keeps the rail usable", async (
   // No fixture proposal is in a package status: the one action is disabled and says why.
   await expect(page.getByRole("button", { name: "Load recommended package" })).toBeDisabled();
   await expect(page.getByText("No eligible open proposals are in a package status.")).toBeVisible();
-  await expect(rail(page).getByRole("checkbox")).toHaveCount(17);
+  await expect(rail(page).getByRole("checkbox")).toHaveCount(18);
   await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
   await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
   await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
@@ -408,7 +408,7 @@ test("an inserted section keeps its heading and its paragraphs", async ({ page }
   await expect(hunk.getByRole("heading", { level: 3, name: "Sec. 6. Attendance and Vacancies" })).toBeVisible();
   await expect(hunk.getByText("Attendance may be in person or by electronic means where permitted.")).toBeVisible();
   await expect(hunk.getByText(/^#{2,3} /)).toHaveCount(0);
-  await expect(hunk.locator("p")).toHaveCount(4);
+  await expect(hunk.locator("p")).toHaveCount(3);
 });
 
 test("Combined selection passes exact captured rule text to editor", async ({ page }) => {

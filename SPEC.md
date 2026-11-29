@@ -2099,13 +2099,14 @@ else before reading the body.
 `tools/check_seed.py` remains the reference merge and fixture validator (§6); there is no
 separate repo-seeding script.
 
-`seed/lpo-2027.yml` encodes the 2026-09-27 committee doc. Where the doc restated a whole
+`seed/lpo-2027.yml` encodes the 2026-11-22 committee doc. Where the doc restated a whole
 section, only the sentences it changed are encoded. Discrepancies found while encoding are in
 each proposal's `notes` (e.g. #1b leaves "LPO" in Art. X §3 while §4 says "Secretary of
-State"; #4.2 combines with #4.0 in the eligibility sentence; #9's 75% rule and
-two-absence rule diverge for terms of eight or more meetings). #4.1's "X" is encoded as the
-blank `[[X]]` with candidate "10". #4.3 and #4.4 are synthetic fixtures for overlap and composition,
-purged with `texts/lpo` at 1.0 (#16).
+State"; #4.2 combines with #4.0 in the eligibility sentence; #3a's May 31 deadline, combined
+with #3, leaves unclear whether it binds a membership ballot). #4.1's "X" is encoded as the
+blank `[[X]]` with candidate "10". #1c, #4.0 and #6 were dropped from the committee doc and stay
+as fixtures; #4.3 and #4.4 are synthetic fixtures for overlap and composition. All are purged
+with `texts/lpo` at 1.0 (#16).
 
 ## 13. Testing and acceptance
 

@@ -27,7 +27,7 @@ test("offers the proposals that change a passage; an untouched passage drafts as
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, L245);
   const group = dialog.getByRole("group", { name: "Proposed changes to this passage" });
-  for (const id of ["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6"]) await expect(tick(group, id)).not.toBeChecked();
+  for (const id of ["3", "4.0", "4.1", "4.2", "4.3", "4.4", "6", "3a"]) await expect(tick(group, id)).not.toBeChecked();
   await expect(tick(group, "2")).toHaveCount(0);
   await expect(field(dialog)).toHaveValue(LINES.slice(244, 249).join(" "));
   await dialog.getByRole("button", { name: "Cancel" }).click();
