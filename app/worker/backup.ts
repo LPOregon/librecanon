@@ -230,7 +230,12 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     hasSet(`editions[${i}]`, e["set_id"]);
     named(`editions[${i}]: published_by_name`, e["published_by_name"]);
     try {
-      editionDoc(e, str(e, "set_id"), str(e, "slug"));
+      const edition = editionDoc(e, str(e, "set_id"), str(e, "slug"));
+      if (edition.v === 2) {
+        for (const [sha, text] of Object.entries(edition.baseTexts)) {
+          if (await sha256Hex(text) !== sha) throw new Error("edition base does not match its hash");
+        }
+      }
     } catch {
       bad(`editions[${i}]: snapshot_json is not a frozen edition the reader can open`);
     }

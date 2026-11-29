@@ -14,6 +14,7 @@ import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
 import { propose, edit } from "./propose";
 import { withdraw } from "./lifecycle";
+import { publishEdition } from "./editions";
 import { fold } from "./fold";
 import { rebase } from "./rebase";
 import { captureIdea, editIdea, fileIdea, replyToIdea, resolveIdea } from "./passageIdeas";
@@ -81,6 +82,7 @@ async function comment({ db, member, body, now }: Ctx): Promise<Response> {
 
 const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
 const ROUTES: Route[] = [
+  { path: /^\/api\/editions$/, keys: ["set", "expectedRevision", "slug", "title", "designation", "date", "notes", "composite"], maxBytes: 60_000, run: publishEdition },
   { path: /^\/api\/passage-ideas$/, keys: ["set", "ideaId", "anchor", "title", "question"], maxBytes: 130_000, run: captureIdea },
   { path: /^\/api\/passage-ideas\/([^/]+)\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: editIdea },
   { path: /^\/api\/passage-ideas\/([^/]+)\/file$/, keys: ["set", "expectedRev", "expectedVisibility"], maxBytes: 10_000, run: fileIdea },

@@ -13,7 +13,7 @@ export const ENGINE_VERSION = typeof __ENGINE_VERSION__ === "undefined" ? "0.0.0
 export const SNAPSHOT_FORMAT_V = 2;
 export const CONFIG_FORMAT_V = 2;
 export const BACKUP_FORMAT_V = 2;
-export const EDITION_FORMAT_V = 1;
+export const EDITION_FORMAT_V = 2;
 export type VersionInfo = { engine: string; formats: { snapshot: number; config: number; backup: number; edition: number } };
 
 export type StatusDef = {
@@ -141,11 +141,19 @@ export type SnapProposal = {
 export type SnapEdition = { slug: string; name: string; designation: "draft" | "final" | "supplement"; date: string; publishedBy: string };
 
 /** What a frozen edition keeps of a proposal (SPEC §18): the package's text and its status record at publish time. */
-export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits">;
+export type FrozenPassage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
+
+export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
+  alternatives?: string[];
+  statusLabel?: string;
+  decisionId?: string;
+  passages?: FrozenPassage[];
+  procedure?: { label: string; detail?: string };
+  locations?: string[];
+};
 
 /** A published edition as `GET /api/editions/<set>/<slug>` serves it: the `editions` columns plus the frozen `snapshot_json` (SPEC §18). */
-export type EditionDoc = {
-  v: number;
+type EditionFields = {
   set: string;
   slug: string;
   name: string;
@@ -156,11 +164,28 @@ export type EditionDoc = {
   /** Proposal ids in report order. */
   package: string[];
   /** Fixed at publication: included (with any illustrative alternative choices) or omitted with the reason. */
-  composite: { included: true; choices?: Record<string, string> } | { included: false; reason: string };
-  /** Each document's SHA; the text is `base_texts` by that hash. */
-  documents: Array<{ id: string; sha: string }>;
+  composite: { included: true; choices?: Record<string, string>; ids?: string[]; blanks?: Record<string, Record<string, string>> } | { included: false; reason: string };
   proposals: FrozenProposal[];
 };
+
+export type EditionDocument = { id: string; sha: string; title: string; structure?: DocStructure | string };
+
+export type EditionDoc = EditionFields & (
+  | { v: 1; documents: Array<{ id: string; sha: string }> }
+  | {
+      v: 2;
+      publishedAt: string;
+      organization: string;
+      committee: string;
+      cycle: string;
+      documents: EditionDocument[];
+      baseTexts: Record<string, string>;
+      compositeTexts?: Record<string, string>;
+      compositeBadges?: Record<string, Array<{ line: number; ids: string[] }>>;
+      interactions?: string[];
+      supplement?: { final: string; previous: string; changed: string[] };
+    }
+);
 
 export type SetSnapshot = {
   id: string;

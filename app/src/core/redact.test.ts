@@ -172,7 +172,7 @@ describe("redactEdition", () => {
     expect(e.proposals[0]?.minorityReport).toEqual({ for: "B", declaredBy: ANONYMOUS, declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: ANONYMOUS, note: "Frozen note (prose stays)" }] });
   });
   it("hides a field it does not know about", () => {
-    const e = { ...edition(), approvedBy: "S-edition-by" } as EditionDoc;
+    const e = { ...edition(), approvedBy: "S-edition-by" };
     expect(JSON.stringify(redactEdition(e))).not.toContain("approvedBy");
   });
 });

@@ -56,3 +56,9 @@ it("round-trips the stable committee idea link", () => {
   expect(parseHash(hash)).toEqual({ kind: "idea", set: "lpo", ideaId });
   expect(hashFor(parseHash(hash))).toBe(hash);
 });
+
+it("round-trips permanent editions, latest, and two-edition comparisons", () => {
+  for (const hash of ["#/lpo/reports/draft-1", "#/lpo/reports/latest", "#/lpo/reports/supplement-1?view=complete", "#/lpo/reports/compare/draft-1/final", "#/lpo/reports?sel=2&blank.2.X=10"]) {
+    expect(hashFor(parseHash(hash))).toBe(hash);
+  }
+});

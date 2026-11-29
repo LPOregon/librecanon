@@ -2900,14 +2900,14 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   lacks a required report heading. Run `publicationFieldProblems` against the same proposal revisions
   and configuration that the Worker freezes, resolving accepted rationales from the same snapshot.
   Include the affected proposal IDs and headings in the refusal. Composite omission leaves the Report and Notice checks in force.
-- **Frozen record.** The existing read contract for `editions.snapshot_json` is `{ v, notes?, package, composite, documents, proposals }`
-  (`EditionDoc` in `core/snapshot.ts`): `package` the proposal ids in report order; `composite`
-  `{ included: true, choices? }` or `{ included: false, reason }`; `documents` each `{ id, sha }` (the
-  text is `base_texts` by that hash); `proposals` each package proposal's number, title, author, status
-  record, blanks, body sections, `revision`, `minorityReport`, `condition`, `origin` and `edits` at publish time.
-  The response adds the row's `set`, `slug`, `name`, `designation`, `date` and `publishedBy`. The Worker
-  picks known fields only. #13 extends the frozen record and its visibility projection together for
-  tier/appendix entries, accepted rationales and corrected decision records.
+- **Frozen record.** Edition format 2 preserves the package order, Composite selection or omission,
+  proposal revisions and formal histories. It adds the organization, body, cycle, document titles
+  and numbering, the packet's display date, and a SHA-keyed `baseTexts` map containing only the
+  adopted and historical text referenced by the packet. Restore verifies each SHA against the
+  saved text. The row's server publication timestamp controls chronology. Format 1 keeps its
+  original field meanings. When historical text is unavailable, the reader says so.
+  Placement decisions and accepted rationales extend the same frozen record and visibility
+  projection under #63 and #65.
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
   from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
   `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and

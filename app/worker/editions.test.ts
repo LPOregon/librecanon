@@ -1,0 +1,172 @@
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { editionOutput } from "../src/core/editionOutput";
+import type { EditionDoc } from "../src/core/snapshot";
+import { fingerprint } from "../src/core/members";
+import { handleWrite } from "./write";
+import { handleRead } from "./read";
+import { addComment, addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
+import { openTestDb, type TestDb } from "./testdb";
+import { afterBatch, json, KEY, NOW, ORIGIN, writeKit } from "./testkit";
+
+let t: TestDb;
+beforeAll(async () => { t = await openTestDb(); });
+afterAll(() => t?.dispose());
+const { call, deps } = writeKit(() => t.db);
+const chair = "pat@example.org";
+const actor = async (email: string, roles: Record<string, string>, admin = false) => addMember(t.db, { fingerprint: await fingerprint(email, KEY), roles, admin });
+const draft = { set: "lpo", expectedRevision: 1, slug: "draft-1", title: "Town hall draft", date: "2026-11-14", designation: "draft", composite: { included: true } };
+const publish = (over = {}, email = chair) => call("/api/editions", { ...draft, ...over }, email);
+const version = () => t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>().then(row => row?.v);
+const count = () => t.db.prepare("SELECT COUNT(*) AS n FROM editions").first<{ n: number }>().then(row => row?.n);
+
+beforeEach(async () => {
+  await t.reset();
+  await addSet(t.db, "lpo", {
+    documents: [{ id: "bylaws", file: "bylaws.md", title: "Bylaws" }],
+    statuses: [
+      { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
+      { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
+      { id: "recommended", label: "Recommended", applies_to: ["proposal"], in_package: true, decided: true },
+    ],
+  });
+  await setDocument(t.db, "lpo", "bylaws", "Twenty days.\n");
+  await addProposal(t.db, { id: "2", number: 2, changes: { bylaws: "Thirty days.\n" }, status: "recommended", lock: "decided" });
+  await addStatusEvent(t.db, { proposal: "2", status: "recommended", boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } });
+  await addComment(t.db, { proposal: "2", body: "Private drafting sentinel" });
+  await actor(chair, { lpo: "chair" });
+});
+
+it("publishes one immutable readable edition for simultaneous confirmations", async () => {
+  const responses = await Promise.all([publish(), publish({ title: "Other tab" })]);
+  expect(responses.map((r) => r?.status).sort()).toEqual([201, 409]);
+  expect(await count()).toBe(1);
+  expect(await version()).toBe(2);
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/lpo/draft-1`), deps()))!;
+  expect(res.status).toBe(200);
+  const doc = await json(res);
+  expect(doc).toMatchObject({ package: ["2"], date: draft.date, publishedAt: NOW, composite: { included: true } });
+  expect(Object.values(doc["baseTexts"] as Record<string, string>)).toEqual(["Twenty days.\n"]);
+  expect(JSON.stringify(doc)).not.toContain("Private drafting sentinel");
+  expect((await publish({ expectedRevision: 2 })).status).toBe(409);
+});
+
+it("refuses members, other-set chairs, admins without the chair role, and demoted chairs", async () => {
+  await addSet(t.db, "other");
+  await actor("member@example.org", { lpo: "member" });
+  await actor("other@example.org", { other: "chair" });
+  await actor("admin@example.org", {}, true);
+  for (const email of ["member@example.org", "other@example.org", "admin@example.org"]) expect((await publish({}, email))?.status).toBe(403);
+  const db = afterBatch(t.db, 2, () => t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'lpo'").run());
+  expect((await call("/api/editions", draft, chair, deps({ db })))?.status).toBe(403);
+  expect(await count()).toBe(0);
+  expect(await version()).toBe(1);
+});
+
+it("rejects invalid dates, stale previews and out-of-sequence designations", async () => {
+  expect((await publish({ date: "2026-02-29" }))?.status).toBe(400);
+  expect((await publish({ expectedRevision: 2 }))?.status).toBe(409);
+  expect((await publish({ designation: "supplement", slug: "supplement-1" }))?.status).toBe(409);
+  expect((await publish({ designation: "final", slug: "final" }))?.status).toBe(201);
+  expect((await publish({ expectedRevision: 2, designation: "final", slug: "final" }))?.status).toBe(409);
+  expect((await publish({ expectedRevision: 2 }))?.status).toBe(409);
+  expect((await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" }))?.status).toBe(201);
+  expect(await version()).toBe(3);
+});
+
+it("archives the exact historical bases and refuses a corrupt base without replacing the destination", async () => {
+  await t.db.prepare("UPDATE members SET admin = 1").run();
+  const oldSha = await setDocument(t.db, "lpo", "bylaws", "Earlier adopted text.\n");
+  await t.db.prepare("UPDATE proposal_revisions SET changes_json = ?").bind(JSON.stringify([{ docId: "bylaws", baseSha: oldSha, text: "Earlier recommendation.\n" }])).run();
+  await setDocument(t.db, "lpo", "bylaws", "Twenty days.\n");
+  await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Thirty days.\n" } });
+
+  const response = await publish();
+  expect(response.status, await response.clone().text()).toBe(201);
+  const url = `${ORIGIN}/api/editions/lpo/draft-1`;
+  const load = async (d = deps()) => (await handleRead(new Request(url), d))!.json() as Promise<EditionDoc>;
+  const original = await load();
+  expect(original.v === 2 && original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
+  expect(editionOutput(original, "report", true)).toContain("Earlier recommendation.");
+  const archive = await (await handleWrite(new Request(`${ORIGIN}/api/admin/export`), deps()))!.json() as Record<string, unknown>;
+  const destination = await openTestDb();
+  try {
+    await destination.reset();
+    await addMember(destination.db, { fingerprint: await fingerprint(chair, KEY), admin: true });
+    const other = deps({ db: destination.db });
+    const restored = await call("/api/admin/restore", archive, chair, other);
+    expect(restored.status, await restored.clone().text()).toBe(201);
+    const copy = await load(other);
+    expect(copy).toEqual(original);
+    for (const view of ["report", "notice", "composite"] as const) {
+      expect(editionOutput(copy, view, true)).toBe(editionOutput(original, view, true));
+    }
+    const row = (archive["editions"] as Array<{ snapshot_json: string }>)[0]!;
+    const payload = JSON.parse(row.snapshot_json);
+    payload.baseTexts[oldSha] = "Different historical text.\n";
+    row.snapshot_json = JSON.stringify(payload);
+    const corrupt = await call("/api/admin/restore", archive, chair, other);
+    expect(corrupt.status).toBe(400);
+    expect(await load(other)).toEqual(original);
+
+    payload.baseTexts[oldSha] = "Earlier adopted text.\n";
+    delete payload.compositeTexts;
+    row.snapshot_json = JSON.stringify(payload);
+    const incomplete = await call("/api/admin/restore", archive, chair, other);
+    expect(incomplete.status).toBe(400);
+    expect(await load(other)).toEqual(original);
+  } finally {
+    await destination.dispose();
+  }
+});
+
+it("tracks changes relative to the preceding supplement independently of packet dates", async () => {
+  const final = await publish({ designation: "final", slug: "final" });
+  expect(final.status).toBe(201);
+  await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Forty days.\n" } });
+  const first = await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" });
+  expect(first.status, await first.clone().text()).toBe(201);
+  const second = await publish({ expectedRevision: 3, date: "2026-01-03", designation: "supplement", slug: "supplement-2" });
+  expect(second.status, await second.clone().text()).toBe(201);
+  for (const [slug, previous, changed] of [["supplement-1", "final", ["2"]], ["supplement-2", "supplement-1", []]] as const) {
+    const res = (await handleRead(new Request(`${ORIGIN}/api/editions/lpo/${slug}`), deps()))!;
+    expect(await json(res)).toMatchObject({ supplement: { final: "final", previous, changed } });
+  }
+});
+
+it("re-evaluates visibility even when a public response is cached for this slug", async () => {
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'public'").run();
+  expect((await publish({ notes: "Approved distribution prose" })).status).toBe(201);
+  const store = new Map<string, Response>();
+  const cache = {
+    match: async (key: string) => store.get(key)?.clone(),
+    put: async (key: string, response: Response) => { store.set(key, response.clone()); },
+  };
+  const request = new Request(`${ORIGIN}/api/editions/lpo/draft-1`);
+  const d = deps({ cache, engine: "edition-test", verify: async () => new Response(null, { status: 401 }) });
+  const publicRead = (await handleRead(request, d))!;
+  expect(editionOutput(await publicRead.json(), "report", false)).toContain("Chair Person");
+  expect(store.size).toBe(1);
+
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
+  const redacted = await (await handleRead(request, d))!.json() as EditionDoc;
+  for (const view of ["report", "notice", "composite"] as const) {
+    const output = editionOutput(redacted, view, false);
+    expect(output).toContain("Approved distribution prose");
+    expect(output).not.toContain("Chair Person");
+    expect(output).not.toContain("Private drafting sentinel");
+  }
+  await t.db.prepare("UPDATE instance_settings SET visibility = 'private'").run();
+  expect((await handleRead(request, d))?.status).toBe(401);
+});
+
+it("refuses a multibyte payload that exceeds the D1 row limit before inserting or bumping", async () => {
+  const tail = "界".repeat(340_000) + "\n";
+  await setDocument(t.db, "lpo", "bylaws", "Twenty days.\n" + tail);
+  // Commit the update on the new base so size is the only refusal.
+  await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Thirty days.\n" + tail } });
+  const refused = await publish();
+  expect(refused.status).toBe(413);
+  expect(await json(refused)).toEqual({ error: "edition-too-large" });
+  expect(await count()).toBe(0);
+  expect(await version()).toBe(1);
+});

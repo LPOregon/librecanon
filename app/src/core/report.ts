@@ -9,7 +9,7 @@ import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
 import { headingContext } from "./redline";
 import type { CitationWarning } from "./structuralCitations";
-import type { SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { EditionDoc, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
 export function reportList(set: SetSnapshot): SnapProposal[] {
@@ -195,4 +195,40 @@ export function illustratedReport(set: SetSnapshot, selection: Selection) {
         : merged.warnings.some(w => w.startsWith("Declared alternatives")) ? "Choose among the selected alternatives before printing a composite."
           : !ids.length ? "Choose proposals to illustrate in the composite." : "";
   return { ids, documents, problem, citations: merged.citations };
+}
+
+const stableJson = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>
+  item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+    : item);
+
+/** Compare the report's stable working IDs. Report labels and position are independent of identity. */
+export function diffEditions(older: EditionDoc, newer: EditionDoc) {
+  const old = new Map(older.proposals.map(p => [p.id, p]));
+  const next = new Map(newer.proposals.map(p => [p.id, p]));
+  const added = newer.proposals.filter(p => !old.has(p.id)).map(p => p.id);
+  const removed = older.proposals.filter(p => !next.has(p.id)).map(p => p.id);
+  const common = newer.proposals.filter(p => old.has(p.id)).map(p => p.id);
+  const changed = common.flatMap(id => {
+    const before = old.get(id);
+    const after = next.get(id);
+    if (!before || !after) return [];
+    const reasons: string[] = [];
+    if (before.reportNumber !== after.reportNumber) reasons.push("renumbered");
+    if (before.status !== after.status || before.statusLabel !== after.statusLabel || before.condition !== after.condition) reasons.push("status or condition changed");
+    const wording = (p: typeof before, edition: EditionDoc) => p.passages
+      ? p.passages.map(passage => [passage, edition.v === 2 ? edition.documents.find(d => d.id === passage.doc)?.title : passage.doc])
+      : { edits: p.edits, bases: edition.documents.filter(d => Object.hasOwn(p.edits, d.id)).map(d => d.sha) };
+    if (stableJson(wording(before, older)) !== stableJson(wording(after, newer)) || stableJson(before.blanks) !== stableJson(after.blanks)) reasons.push("wording revised");
+    if (stableJson(before.statusHistory) !== stableJson(after.statusHistory) || before.decisionId !== after.decisionId) reasons.push("decision record changed");
+    if (stableJson(before.body) !== stableJson(after.body)) reasons.push("report sections changed");
+    const details = (p: typeof before) => [p.title, p.origin, p.minorityReport, p.alternatives, p.procedure, p.locations];
+    if (stableJson(details(before)) !== stableJson(details(after))) reasons.push("report details changed");
+    return reasons.length ? [{ id, reasons }] : [];
+  });
+  const previousOrder = older.package.filter(id => newer.package.includes(id));
+  const reordered = newer.package.filter(id => older.package.includes(id)).some((id, index) => id !== previousOrder[index]);
+  const front = (e: EditionDoc) => [e.name, e.date, e.notes, ...(e.v === 2 ? [e.organization, e.committee, e.cycle] : [])];
+  const frontMatterChanged = stableJson(front(older)) !== stableJson(front(newer));
+  return { added, removed, changed, reordered, frontMatterChanged };
 }

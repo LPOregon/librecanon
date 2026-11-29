@@ -1,0 +1,292 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import { diffLines, diffWordsWithSpace } from "diff";
+  import Markdown from "../Markdown.svelte";
+  import { editionHistory } from "../core/edition";
+  import { editionBlankCandidates, editionBoundPassages, editionDecisions, editionDecisionText, editionDesignation, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
+  import { diffEditions } from "../core/report";
+  import { hashFor } from "../core/route";
+  import type { EditionDoc, FrozenPassage, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
+
+  let { set, edition, complete, compare, visibility, revision }: {
+    set: SetSnapshot; edition?: string | undefined; complete?: boolean | undefined; compare?: [string, string] | undefined; visibility: Visibility; revision: number;
+  } = $props();
+  const history = $derived(editionHistory(set.editions));
+  const selected = $derived(edition === "latest" ? history[0]?.slug : edition);
+  const predecessor = $derived.by(() => {
+    const index = history.findIndex(e => e.slug === selected);
+    return index >= 0 ? history[index + 1]?.slug : undefined;
+  });
+  let current = $state<EditionDoc>();
+  let older = $state<EditionDoc>();
+  let view = $state<EditionView>("report");
+  let error = $state("");
+  let refresh = $state(0);
+  let packetDiffOpen = $state(false);
+  let loadedSelection = "";
+  let main: HTMLElement | undefined = $state();
+  const live = $derived(hashFor({ kind: "reports", set: set.id }));
+  const comparison = $derived(current && older ? diffEditions(older, current) : undefined);
+  const canShowComposite = $derived(current?.v === 2 && current.composite.included && !!current.compositeTexts);
+  const supplement = $derived(current?.v === 2 ? current.supplement : undefined);
+  const items = $derived(current ? editionItems(current, view) : []);
+  const packetDiff = $derived(packetDiffOpen && older && current
+    ? diffLines(editionOutput(older, "report", false), editionOutput(current, "report", false), { timeout: 250 }) : undefined);
+
+  const link = (slug: string) => hashFor({ kind: "reports", set: set.id, edition: slug });
+  const compareLink = (a: string, b: string) => hashFor({ kind: "reports", set: set.id, compare: [a, b] });
+
+  async function readEdition(setId: string, slug: string, signal: AbortSignal): Promise<EditionDoc> {
+    const response = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, {
+      cache: "no-cache", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    if (response.status === 404) throw new Error("Edition not found.");
+    if (response.status === 401 || response.status === 403 || response.redirected) throw new Error("Sign in with access to this edition.");
+    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t load the edition. Try again.");
+    const doc: EditionDoc = await response.json();
+    if ((doc.v !== 1 && doc.v !== 2) || doc.set !== setId || doc.slug !== slug) throw new Error("This edition could not be read.");
+    return doc;
+  }
+
+  $effect(() => {
+    // Revalidate the audience projection whenever the shared record changes.
+    void visibility;
+    void revision;
+    void refresh;
+    const setId = set.id;
+    const slug = compare?.[1] ?? selected;
+    const prior = compare?.[0] ?? (selected && predecessor);
+    const comparing = !!compare;
+    const showComplete = complete;
+    const selection = JSON.stringify([setId, slug, compare?.[0], showComplete]);
+    const changedRoute = selection !== loadedSelection;
+    const controller = new AbortController();
+    current = undefined;
+    older = undefined;
+    error = "";
+    if (changedRoute) packetDiffOpen = false;
+    if (!slug) {
+      error = "No edition has been published.";
+      return;
+    }
+    void (async () => {
+      try {
+        const doc = await readEdition(setId, slug, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!comparing) {
+          current = doc;
+          if (changedRoute) {
+            loadedSelection = selection;
+            view = !showComplete && doc.v === 2 && doc.supplement ? "supplement" : "report";
+            await tick();
+            if (!controller.signal.aborted) main?.focus();
+          }
+        }
+        const previous = prior && prior !== slug
+          ? await readEdition(setId, prior, controller.signal).catch((cause: unknown) => { if (comparing) throw cause; return undefined; })
+          : comparing ? doc : undefined;
+        if (controller.signal.aborted) return;
+        older = previous;
+        current = doc;
+        loadedSelection = selection;
+        await tick();
+        if (comparing && changedRoute && !controller.signal.aborted) main?.focus();
+      } catch (cause) {
+        if (!controller.signal.aborted) error = cause instanceof Error ? cause.message : "Couldn’t load the edition.";
+      }
+    })();
+    return () => controller.abort();
+  });
+
+  // Escape every CSS string delimiter and line break before putting a published title in a page margin.
+  const cssString = (text: string) => '"' + text.replace(/["\\\u0000-\u001f\u007f]/g, c => "\\" + c.codePointAt(0)!.toString(16) + " ") + '"';
+  $effect(() => {
+    if (!current || compare) return;
+    const header = [current.name, editionWarning(current, view)].filter(Boolean).join(" · ");
+    const style = document.createElement("style");
+    style.textContent = `@page published-edition {
+      @top-left { content: ${cssString(header)}; font-size: 9pt; }
+      @bottom-left { content: ${cssString(editionMasthead(current))}; font-size: 9pt; }
+    }`;
+    document.head.append(style);
+    return () => style.remove();
+  });
+
+  const proposalText = (p?: FrozenProposal) => p
+    ? [p.title, ...p.body.map(part => `${part.heading}\n${part.text}`),
+      ...(p.passages ?? []).map(passage => [passage.statement, ...passage.proposed].join("\n"))].join("\n\n")
+    : "";
+
+  function download(markdown: boolean) {
+    if (!current) return;
+    const ext = markdown ? "md" : "txt";
+    const data = new Blob([editionOutput(current, view, markdown, window.location.href)], { type: markdown ? "text/markdown" : "text/plain" });
+    const url = URL.createObjectURL(data);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${current.set}-${current.slug}-${view}.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+</script>
+
+{#snippet passage(doc: EditionDoc, item: FrozenPassage, notice: boolean)}
+  <div class="edition-passage">
+    <h4>{editionDocumentTitle(doc, item.doc)}</h4>
+    {#if notice}<p>{item.statement}</p>{/if}
+    <div class="edition-columns">
+      <div><h5>Current wording</h5><pre>{item.current.join("\n") || "(insertion point)"}</pre></div>
+      <div><h5>Will read</h5><pre>{item.proposed.join("\n") || "(deletion)"}</pre></div>
+    </div>
+    <h5>Proposed amendment</h5>
+    <pre>{#if item.current.length}<del>{item.current.join("\n")}</del>{/if}{#if item.current.length && item.proposed.length}{"\n"}{/if}{#if item.proposed.length}<ins>{item.proposed.join("\n")}</ins>{/if}</pre>
+    {#if !notice && item.consequential}<p>{item.consequential}</p>{/if}
+  </div>
+{/snippet}
+
+{#snippet proposal(doc: EditionDoc, p: FrozenProposal, notice: boolean)}
+  {@const answers = doc.proposals.filter(report => report.minorityReport?.for === p.id)}
+  <article>
+    <h3>#{p.id} — {p.title}{p.reportNumber ? ` (Report ${p.reportNumber})` : ""}</h3>
+    {#if p.origin}<p>Origin: {p.origin}</p>{/if}
+    {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
+    {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
+    {#if p.condition}<p>Condition: {p.condition}</p>{/if}
+    {#if p.alternatives?.length}<p>Alternatives: {p.alternatives.map(id => "#" + id).join(", ")}</p>{/if}
+    {#if p.minorityReport}
+      <p>The undersigned, a minority of the committee, present their views on #{p.minorityReport.for} by leave of the convention.</p>
+      <p>{p.minorityReport.signers.map(s => s.note ? `${s.name} · ${s.note}` : s.name).join(", ")}</p>
+    {/if}
+    {#if !notice}
+      {#if answers.length}<p>Minority report: {answers.map(report => "#" + report.id).join(", ")}</p>{/if}
+      {#each p.body as part}<h4>{part.heading}</h4><div class="edition-prose"><Markdown text={part.text} /></div>{/each}
+      {#each editionDecisions(p) as decision}
+        <p>{editionDecisionText(p, decision)}</p>
+        {#if decision.roll?.length}<p>{decision.roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ")}</p>{/if}
+        {#if decision.wording && decision.wording.edits !== "current"}
+          {@const bound = editionBoundPassages(doc, p, decision)}
+          <h4>Wording bound to revision {decision.wording.boundRev}</h4>
+          {#if bound}{#each bound as item}{@render passage(doc, item, false)}{/each}
+          {:else}<p>Historical wording is unavailable.</p>{/if}
+          {#each editionBlankCandidates(decision.wording.blanks) as line}<p>{line}</p>{/each}
+        {/if}
+      {/each}
+    {/if}
+    {#each p.passages ?? [] as item}{@render passage(doc, item, notice)}{/each}
+    {#each editionBlankCandidates(p.blanks ?? {}) as line}<p>{line}</p>{/each}
+  </article>
+{/snippet}
+
+{#snippet changelog(diff: ReturnType<typeof diffEditions>)}
+  <ul>
+    {#each diff.added as id (id)}<li>#{id} added</li>{/each}
+    {#each diff.removed as id (id)}<li>#{id} removed</li>{/each}
+    {#each diff.changed as { id, reasons } (id)}<li>#{id} {reasons.join(", ")}</li>{/each}
+    {#if diff.reordered}<li>Report order changed</li>{/if}
+    {#if diff.frontMatterChanged}<li>Front matter changed</li>{/if}
+    {#if !diff.added.length && !diff.removed.length && !diff.changed.length && !diff.reordered && !diff.frontMatterChanged}<li>No report changes</li>{/if}
+  </ul>
+{/snippet}
+
+<main class="published-edition" class:edition-supplement={view === "supplement"} tabindex="-1" bind:this={main}>
+  <p class="no-print"><a href={live}>Reports and edition history</a></p>
+  {#if error}
+    <h1>Published edition</h1>
+    <p class="notice" role="alert">{error}</p>
+    <button type="button" class="btn" onclick={() => { refresh += 1; }}>Try again</button>
+  {:else if !current}
+    <p role="status">Loading edition…</p>
+  {:else if compare && older && comparison}
+    <h1>Compare editions</h1>
+    <p><a href={link(older.slug)}>{editionDesignation(older)} · {older.date}</a> → <a href={link(current.slug)}>{editionDesignation(current)} · {current.date}</a></p>
+    {@render changelog(comparison)}
+    <button type="button" class="btn is-plain" aria-expanded={packetDiffOpen} onclick={() => { packetDiffOpen = !packetDiffOpen; }}>Whole report redline</button>
+    {#if packetDiffOpen}
+      {#if packetDiff}
+        <pre>{#each packetDiff as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins>{:else}{part.value}{/if}{/each}</pre>
+      {:else}<p>Use the item comparisons for this report.</p>{/if}
+    {/if}
+    <div class="edition-columns">
+      <section><h2>{older.name}</h2><p>{editionMasthead(older)}</p>{#if older.notes}<Markdown text={older.notes} />{/if}</section>
+      <section><h2>{current.name}</h2><p>{editionMasthead(current)}</p>{#if current.notes}<Markdown text={current.notes} />{/if}</section>
+    </div>
+    {#each [...new Set([...current.proposals, ...older.proposals].map(p => p.id))] as id (id)}
+      {@const before = older.proposals.find(p => p.id === id)}
+      {@const after = current.proposals.find(p => p.id === id)}
+      {@const changes = diffWordsWithSpace(proposalText(before), proposalText(after), { timeout: 100 })}
+      <section class="edition-compare-item">
+        <h2>#{id} — {after?.title ?? before?.title}</h2>
+        {#if changes?.some(part => part.added || part.removed)}
+          <h3>Changes to wording and report sections</h3>
+          <pre>{#each changes as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins>{:else}{part.value}{/if}{/each}</pre>
+        {/if}
+        <div class="edition-columns">
+          <div>{#if before}{@render proposal(older, before, false)}{:else}<p>Absent from {editionDesignation(older)}.</p>{/if}</div>
+          <div>{#if after}{@render proposal(current, after, false)}{:else}<p>Absent from {editionDesignation(current)}.</p>{/if}</div>
+        </div>
+      </section>
+    {/each}
+  {:else}
+    <header><h1>{current.name}</h1><p>{editionMasthead(current)}</p></header>
+    {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}
+    <p class="no-print">Published by {current.publishedBy} · <a href={link(current.slug)}>Permanent link</a></p>
+    {#if current.notes}<div class="edition-prose"><Markdown text={current.notes} /></div>{/if}
+    {#if current.v === 1}<p class="notice">Historical base text is unavailable for this edition.</p>{/if}
+    {#if supplement}
+      {@const links = editionLinks(current, window.location.href)}
+      <p><a href={links.final}>Final edition</a> · <a href={links.complete}>Complete package</a></p>
+    {/if}
+    <div class="toolbar no-print" role="group" aria-label="Published document">
+      {#if supplement}<button type="button" class="btn" aria-pressed={view === "supplement"} onclick={() => { view = "supplement"; }}>Supplement</button>{/if}
+      <button type="button" class="btn" aria-pressed={view === "report"} onclick={() => { view = "report"; }}>{supplement ? "Complete report" : "Report"}</button>
+      <button type="button" class="btn" aria-pressed={view === "notice"} onclick={() => { view = "notice"; }}>Notice</button>
+      {#if canShowComposite}<button type="button" class="btn" aria-pressed={view === "composite"} onclick={() => { view = "composite"; }}>Composite</button>{/if}
+      <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
+      <button type="button" class="btn is-plain" onclick={() => download(true)}>Markdown</button>
+      <button type="button" class="btn is-plain" onclick={() => download(false)}>Plain text</button>
+    </div>
+    {#if !current.composite.included}<p class="meta">Composite omitted. {current.composite.reason}</p>{/if}
+    {#if comparison && older}
+      <details class="no-print">
+        <summary>Changes since {editionDesignation(older)}</summary>
+        {@render changelog(comparison)}
+        <p><a href={compareLink(older.slug, current.slug)}>Compare editions</a></p>
+      </details>
+    {/if}
+    {#if view === "composite" && current.v === 2 && current.composite.included && current.compositeTexts}
+      <h2>Unofficial composite — not adopted text</h2>
+      <p>{editionIllustrationText(current.composite)}</p>
+      {#each current.documents as d (d.id)}
+        {@const badges = new Map(current.compositeBadges?.[d.id]?.map(badge => [badge.line, badge.ids]))}
+        <h3>{d.title}</h3>
+        <div class="edition-composite">
+          {#each (current.compositeTexts[d.id] ?? "").split("\n") as line, i}
+            <div><span>{line}</span><span class="meta">{badges.get(i)?.map(id => "#" + id).join(" ")}</span></div>
+          {/each}
+        </div>
+      {/each}
+    {:else}
+      <h2>{view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report"}</h2>
+      {#if view === "notice"}<p>Scope of notice: the committee’s proposed amendments and alternatives listed below.</p>
+      {:else}<p>Each proposal is shown against the current text at publication. Vote counts are yes–no–abstain.</p>{/if}
+      <p>Strikethrough marks deletions. Underlining marks insertions.</p>
+      {#each items.filter(p => !p.minorityReport) as p (p.id)}{@render proposal(current, p, view === "notice")}{/each}
+      {#if view !== "notice"}
+        {#if items.some(p => p.minorityReport)}
+          <h2>Minority reports</h2>
+          <p>Strikethrough marks deletions. Underlining marks insertions.</p>
+      {#each items.filter(p => p.minorityReport) as p (p.id)}{@render proposal(current, p, false)}{/each}
+        {/if}
+        {#if view === "supplement" && supplement}
+          {@const removed = supplement.changed.filter(id => !current?.proposals.some(p => p.id === id))}
+          {#if removed.length}<p>Removed from the package: {removed.map(id => "#" + id).join(", ")}</p>{/if}
+          {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
+        {/if}
+        {#if current.v === 2 && current.interactions?.length}
+          <h2>Interactions</h2>
+          <ul>{#each current.interactions as text}<li>{text}</li>{/each}</ul>
+        {/if}
+      {/if}
+    {/if}
+  {/if}
+</main>

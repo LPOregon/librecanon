@@ -1,5 +1,6 @@
 // GET /api/snapshot and GET /api/version on a private instance (SPEC §7, §10): every refusal fails closed.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sha256Hex } from "../src/core/hash";
 import { fingerprint } from "../src/core/members";
 import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
 import type { D1, D1Statement } from "./d1";
@@ -138,7 +139,7 @@ describe("a private instance", () => {
     const res = (await handleRead(get("/api/version", ME), deps()))!;
     expect(res.status).toBe(200);
     expectPrivate(res);
-    expect(await body(res)).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 2, edition: 1 } });
+    expect(await body(res)).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: 2, edition: 2 } });
   });
 
   it("refuses the version to someone who may not read the snapshot", async () => {
@@ -549,6 +550,40 @@ describe("GET /api/editions/<set>/<slug>", () => {
     expect(text).toContain("Committee member");
     expect(text).toContain("Prose stays");
     for (const { body } of c.store.values()) for (const name of SENT) expect(body, name).not.toContain(name);
+  });
+
+  it("reads frozen historical bases and masthead after the live document and organization change", async () => {
+    await addSet(t.db);
+    const old = "Thirty days.";
+    const current = "Twenty days.";
+    const [oldSha, currentSha] = await Promise.all([sha256Hex(old), sha256Hex(current)]);
+    await addEdition(t.db, { by: "S-publisher", frozen: {
+      v: 2, date: "2026-11-14", organization: "Original organization", committee: "Bylaws Committee", cycle: "2027",
+      baseTexts: { [oldSha]: old, [currentSha]: current },
+      package: ["2"], composite: { included: false, reason: "Published prose" },
+      documents: [{ id: "bylaws", sha: currentSha, title: "Bylaws" }],
+      proposals: [{
+        id: "2", title: "Test", number: 2, author: "S-author", cycle: "2027", status: "recommended", revision: 2,
+        body: [], edits: {}, blanks: {}, passages: [], considerationHistory: [],
+        statusHistory: [{ id: "1", status: "recommended", by: "S-voter", boundRev: 1, wording: {
+          boundRev: 1, baseShas: { bylaws: oldSha }, blanks: {},
+          edits: { bylaws: { baseSha: oldSha, edits: [[0, 1, ["Forty days."]]] } },
+        } }],
+      }],
+    } });
+    await setDocument(t.db, "lpo", "bylaws", "Unrelated live text");
+    await t.db.prepare("UPDATE instance_settings SET organization_json = ?").bind(JSON.stringify({ name: "Renamed organization" })).run();
+    await setVisibility("redacted");
+    const res = (await handleRead(edition(), deps()))!;
+    expect(res.status).toBe(200);
+    const raw = await res.text();
+    expect(JSON.parse(raw)).toMatchObject({
+      v: 2, organization: "Original organization", committee: "Bylaws Committee", date: "2026-11-14",
+      package: ["2"], documents: [{ title: "Bylaws" }], baseTexts: { [oldSha]: old, [currentSha]: current },
+    });
+    expect(Object.keys(JSON.parse(raw).baseTexts)).toHaveLength(2);
+    expect(raw).toContain("Published prose");
+    for (const name of ["S-publisher", "S-author", "S-voter", "Unrelated live text", "Renamed organization"]) expect(raw).not.toContain(name);
   });
 
   it("answers 404 for an edition or set that does not exist, and for a malformed name, privately", async () => {
