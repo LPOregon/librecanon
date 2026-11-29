@@ -63,6 +63,11 @@ export const TABLES: Record<string, Table> = {
     pk: ["id"],
     cols: { id: "i", set_id: "t", proposal_id: "t", status_id: "t", event_kind: "t", bound_rev: "i?", from_rev: "i?", recorder_fingerprint: "t?", recorder_name: "t", recorded_date: "t?", note: "t?", ballot: "t?", tally_json: "t?", roll_json: "t?", without_objection: "i", consensus: "i", as_amended: "i", reconsiders_event_id: "i?", target_event_id: "i?", placement: "t?", carried: "i?", question: "t?", created_at: "t" },
   },
+  reportRationales: {
+    sql: "report_rationales",
+    pk: ["id"],
+    cols: { id: "i", set_id: "t", proposal_id: "t", decision_id: "i", bound_rev: "i", heading: "t", text: "t", submitter_fingerprint: "t?", submitter_name: "t", submitted_at: "t", previous_accepted_id: "i?", acceptor_fingerprint: "t?", acceptor_name: "t?", accepted_at: "t?" },
+  },
   editions: { sql: "editions", pk: ["set_id", "slug"], cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" } },
 };
 const NAMES = Object.keys(TABLES);
@@ -444,6 +449,37 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     if (kind === "correction" && (blank("note") || blank("ballot") || e["tally_json"] === null || e["without_objection"] !== 0 || e["consensus"] !== 0 || e["as_amended"] !== 0 || e["reconsiders_event_id"] !== null || e["bound_rev"] !== null)) bad(`statusEvents[${i}]: a correction carries a reason, a source and a count, and nothing else of a vote`);
     eventsBy.set(key, [...(eventsBy.get(key) ?? []), e]);
   }
+  // Report rationales (SPEC §5, #65): each is bound to a decision of its own top-level proposal and the revision that decision voted, and a
+  // correction names an earlier acceptance for the same decision and heading. A stale submission is history, not a problem.
+  const rationales = new Map<number, Row>(R("reportRationales").map((r) => [r["id"] as number, r]));
+  const replaced = new Set<string>(); // decision/heading/previous of each acceptance: two acceptances never replace the same one
+  for (const [i, r] of R("reportRationales").entries()) {
+    const key = idOf(r, ["set_id", "proposal_id"]);
+    const owner = byKey.get(key);
+    if (owner?.["number"] == null || owner["parent_id"] !== null) bad(`reportRationales[${i}]: belongs to no top-level filed proposal`);
+    const decision = eventById.get(r["decision_id"] as number);
+    const decides = decision && eventProposal.get(r["decision_id"] as number) === key && decision["event_kind"] === "status" && decision["reconsiders_event_id"] === null
+      && statuses.get(str(r, "set_id"))?.find((st) => st.id === decision["status_id"] && st.applies_to.includes("proposal"))?.decided === true;
+    if (!decides) bad(`reportRationales[${i}]: decision_id ${str(r, "decision_id")} is no decision of the proposal`);
+    else if (decision["bound_rev"] !== r["bound_rev"]) bad(`reportRationales[${i}]: bound_rev ${str(r, "bound_rev")} is not the revision its decision voted`);
+    if (!text(r["heading"], 80) || str(r, "heading").includes("\n")) bad(`reportRationales[${i}]: heading is not one line`);
+    if (!text(r["text"], 10_000)) bad(`reportRationales[${i}]: text is blank or too long`);
+    named(`reportRationales[${i}]: submitter_name`, r["submitter_name"]);
+    for (const k of ["submitter_fingerprint", "acceptor_fingerprint"]) if (r[k] !== null && !HEX64.test(str(r, k))) bad(`reportRationales[${i}]: ${k} is not 64 hex digits`);
+    if ((r["acceptor_name"] === null) !== (r["accepted_at"] === null) || (r["acceptor_fingerprint"] !== null && r["acceptor_name"] === null)) bad(`reportRationales[${i}]: acceptor and acceptance time go together`);
+    if (r["acceptor_name"] !== null) named(`reportRationales[${i}]: acceptor_name`, r["acceptor_name"]);
+    if (r["accepted_at"] !== null) {
+      const lineage = JSON.stringify([key, r["decision_id"], r["heading"], r["previous_accepted_id"]]);
+      if (replaced.has(lineage)) bad(`reportRationales[${i}]: another acceptance already replaces the same one`);
+      replaced.add(lineage);
+    }
+    const prev = r["previous_accepted_id"];
+    if (prev !== null) {
+      const before = rationales.get(prev as number);
+      if (!before || (prev as number) >= (r["id"] as number) || before["accepted_at"] === null || idOf(before, ["set_id", "proposal_id"]) !== key
+          || before["decision_id"] !== r["decision_id"] || before["heading"] !== r["heading"]) bad(`reportRationales[${i}]: previous_accepted_id ${str(r, "previous_accepted_id")} is no earlier acceptance for the same decision and heading`);
+    }
+  }
   // The status and lock a proposal holds are what its events give (SPEC §5): the one function every writer uses.
   for (const p of proposals) {
     if (p["number"] === null) continue;
@@ -522,6 +558,8 @@ export async function restore(ctx: Ctx): Promise<Response> {
     ...rows("minoritySigners").map((r) => insert(t("minoritySigners"), r)),
     ...rows("comments").map((r) => insert(t("comments"), r)),
     ...[...rows("statusEvents")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("statusEvents"), r)),
+    // A correction names an earlier acceptance: written in id order.
+    ...[...rows("reportRationales")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("reportRationales"), r)),
     ...rows("editions").map((r) => insert(t("editions"), r)),
     readVersion(db),
   ]).catch((e: unknown) => {

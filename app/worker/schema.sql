@@ -232,6 +232,33 @@ CREATE TABLE status_events (
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);
 
+-- A report rationale supplied after the vote (SPEC §5, #65): a member's text for one rationale heading of a standing recommendation,
+-- bound to that decision and the revision it voted. The text never changes. The set's chair accepts one for the Report; a correction
+-- names the acceptance it replaces (`previous_accepted_id`), so only one correction to an acceptance can win. Pending, superseded and
+-- stale are worked out from these columns, never stored. Unaccepted rows are committee-only (§20).
+CREATE TABLE report_rationales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  decision_id INTEGER NOT NULL REFERENCES status_events (id),
+  bound_rev INTEGER NOT NULL,
+  heading TEXT NOT NULL CHECK (length(trim(heading)) > 0),
+  text TEXT NOT NULL CHECK (length(trim(text)) > 0),
+  submitter_fingerprint TEXT CHECK (submitter_fingerprint IS NULL OR (length(submitter_fingerprint) = 64 AND submitter_fingerprint NOT GLOB '*[^0-9a-f]*')),
+  submitter_name TEXT NOT NULL,
+  submitted_at TEXT NOT NULL,
+  previous_accepted_id INTEGER REFERENCES report_rationales (id),
+  acceptor_fingerprint TEXT CHECK (acceptor_fingerprint IS NULL OR (length(acceptor_fingerprint) = 64 AND acceptor_fingerprint NOT GLOB '*[^0-9a-f]*')),
+  acceptor_name TEXT,
+  accepted_at TEXT,
+  FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
+  FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
+  CHECK (previous_accepted_id IS NULL OR previous_accepted_id < id),
+  CHECK ((acceptor_name IS NULL) = (accepted_at IS NULL) AND (acceptor_fingerprint IS NULL OR acceptor_name IS NOT NULL))
+) STRICT;
+
+CREATE INDEX report_rationales_by_proposal ON report_rationales (set_id, proposal_id);
+
 -- A proposal declared as the minority report for the proposal `for_id` (SPEC §5). A declaration is not a wording change, so it is not a revision.
 -- The declarer is the verified caller; an import's declaration has none.
 CREATE TABLE minority_reports (

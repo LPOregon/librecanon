@@ -212,7 +212,10 @@ export async function status(ctx: Ctx): Promise<Response> {
     const { plan: p } = checked;
     const { row } = p;
     const rolls = req.roll !== undefined;
-    const done = await commit(db, [
+    const record = db
+      .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, req.consensus ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now);
+    const statements = [
       roleGuard(db, member.fingerprint, set, p.roles),
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, row.id, row.current_rev),
       // No event of any kind has landed since the state was derived.
@@ -220,19 +223,18 @@ export async function status(ctx: Ctx): Promise<Response> {
       // The stack rules (RONR 12:13, 12:7) across proposals: no sibling became pending, and no amendment to this item did, since they were read.
       ...(p.opens && row.parent_id !== null ? [guard(db, `NOT EXISTS (${SIBLING_CONSIDERING})`, set, row.parent_id, row.id)] : []),
       ...(p.decides ? [guard(db, `NOT EXISTS (${CHILD_CONSIDERING})`, set, row.id)] : []),
-      db
-        .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, req.consensus ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now),
+      record,
       db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(p.next.status, p.next.lock, now, set, row.id),
       bump(db, now),
       readVersion(db),
-    ]);
+    ];
+    const done = await commit(db, statements);
     if (done.conflict) {
       if (!(await roleStill(db, member.fingerprint, set, p.roles))) return refuse(403, "forbidden");
       continue; // the check now sees what landed and refuses with its reason, or the write goes through on the new state
     }
     const n = done.results.length;
-    return created({ id: row.id, number, event: done.results[3]?.meta?.last_row_id ?? null, status: p.next.status, lock: p.next.lock, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
+    return created({ id: row.id, number, event: done.results[statements.indexOf(record)]?.meta?.last_row_id ?? null, status: p.next.status, lock: p.next.lock, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
   }
   return refuse(409, "conflict");
 }

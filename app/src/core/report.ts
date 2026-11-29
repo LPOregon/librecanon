@@ -9,7 +9,7 @@ import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
 import { headingContext } from "./redline";
 import type { CitationWarning } from "./structuralCitations";
-import type { EditionDoc, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { AcceptedRationale, EditionDoc, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
 export function reportList(set: SetSnapshot): SnapProposal[] {
@@ -83,11 +83,43 @@ export function missingRequiredHeadings(template: SetConfig["template"], body: S
     .map(({ heading }) => heading);
 }
 
+/**
+ * The rationales accepted after the vote that the Report uses (SPEC §5, #65): for each heading the template designates as rationale, the
+ * latest acceptance bound to the standing decision and the revision it voted. Empty for an amendment or an undecided proposal.
+ */
+export function appliedRationales(set: SetSnapshot, p: SnapProposal): AcceptedRationale[] {
+  // A declared minority report is not the committee's report: it keeps the words its signers voted on.
+  const decision = p.parentId === undefined && p.minorityReport === undefined && p.rationales ? standingDecision(set, p) : null;
+  if (!decision) return [];
+  return set.config.template.filter((t) => t.role === "rationale").flatMap(({ heading }) => {
+    const latest = p.rationales!.filter((r) => r.heading === heading && r.decision === decision.id && r.revision === decision.boundRev).sort((a, b) => Number(a.id) - Number(b.id)).at(-1);
+    return latest ? [latest] : [];
+  });
+}
+
+/**
+ * The body the Report, its publication check and a frozen edition use: the voted sections, with each accepted rationale replacing that
+ * heading's text, or inserted in template order when the revision has none. The voted revision itself is never changed.
+ */
+export function reportBody(set: SetSnapshot, p: SnapProposal): SnapProposal["body"] {
+  const body = p.body.map((section) => ({ ...section }));
+  const order = (heading: string) => set.config.template.findIndex((t) => t.heading === heading);
+  for (const r of appliedRationales(set, p)) {
+    const at = body.find((section) => section.heading === r.heading);
+    if (at) at.text = r.text;
+    else {
+      const before = body.findIndex((section) => order(section.heading) > order(r.heading));
+      body.splice(before === -1 ? body.length : before, 0, { heading: r.heading, text: r.text });
+    }
+  }
+  return body;
+}
+
 /** Run on the same package revisions the edition will freeze. Amendments use the parent's template. */
 export function publicationFieldProblems(set: SetSnapshot): Array<{ id: string; headings: string[] }> {
   return packageList(set).flatMap((p) => {
     if (p.parentId) return [];
-    const headings = missingRequiredHeadings(set.config.template, p.body);
+    const headings = missingRequiredHeadings(set.config.template, reportBody(set, p));
     return headings.length ? [{ id: p.id, headings }] : [];
   });
 }
@@ -170,7 +202,7 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal): PackageEntry {
     }
   }
   const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
-  return { p, decision: standingDecision(set, p), placement: placementOf(set, p), procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
+  return { p: { ...p, body: reportBody(set, p) }, decision: standingDecision(set, p), placement: placementOf(set, p), procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
 }
 
 export function packageEntries(set: SetSnapshot): PackageEntry[] {

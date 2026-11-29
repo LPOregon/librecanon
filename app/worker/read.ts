@@ -7,6 +7,7 @@ import { redactEdition, redactSnapshot } from "../src/core/redact";
 import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
+import { readRationales } from "./rationale";
 import { assembleSnapshot } from "./snapshot";
 import { PROPOSAL_ID } from "./propose";
 import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
@@ -100,7 +101,7 @@ type Built = { body: string; revision: number; visibility: Visibility } | Respon
 const FROZEN_PROPOSAL_FIELDS = new Set<string>([
   "id", "title", "number", "author", "cycle", "status", "statusHistory", "considerationHistory",
   "reportNumber", "origin", "minorityReport", "condition", "revision", "blanks", "body", "edits",
-  "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations", "placementHistory", "placement",
+  "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations", "placementHistory", "placement", "rationales",
 ] satisfies (keyof FrozenProposal)[]);
 
 const counted = (v: unknown): boolean => isObj(v) && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
@@ -108,13 +109,17 @@ const counted = (v: unknown): boolean => isObj(v) && ["yes", "no", "abstain"].ev
 const recorded = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((e) => isObj(e)
   && (e["corrections"] === undefined || (Array.isArray(e["corrections"]) && e["corrections"].every((c) => isObj(c) && counted(c["tally"]))))));
 
+/** Frozen accepted rationales (#65): the heading and text the body used, and who accepted them when (absent when there are none). */
+const accepted = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((r) => isObj(r)
+  && ["id", "heading", "text", "decision", "acceptedBy", "acceptedAt"].every((k) => typeof r[k] === "string") && Number.isSafeInteger(r["revision"])));
+
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (typeof f !== "object" || f === null || (f["v"] !== 1 && f["v"] !== EDITION_FORMAT_V) || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
       || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field))
-      || !recorded(p["statusHistory"]) || !recorded(p["placementHistory"]) || (p["placement"] !== undefined && p["placement"] !== "reserve"))) throw new Error("edition has unsupported proposal fields");
+      || !recorded(p["statusHistory"]) || !recorded(p["placementHistory"]) || !accepted(p["rationales"]) || (p["placement"] !== undefined && p["placement"] !== "reserve"))) throw new Error("edition has unsupported proposal fields");
   const common = {
     set,
     slug,
@@ -331,6 +336,7 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
   if (path === "/api/proposal-wording" && (request.method === "GET" || request.method === "HEAD")) return readWordingComparison(request, deps);
   // Only the read of /api/members is here; its POST is the write route's.
   if (path === "/api/passage-ideas" && (request.method === "GET" || request.method === "HEAD")) return readPassageIdeas(request, deps);
+  if (path === "/api/report-rationales" && (request.method === "GET" || request.method === "HEAD")) return readRationales(request, deps);
   if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;
   if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {
     if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });

@@ -4,7 +4,7 @@
   import Markdown from "../Markdown.svelte";
   import { editionHistory } from "../core/edition";
   import { countOf } from "../core/decision";
-  import { editionBlankCandidates, editionBoundPassages, editionDecisions, editionDecisionText, editionCorrectionText, editionDesignation, editionPlacementLabel, editionPlacementText, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
+  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionDecisions, editionDecisionText, editionCorrectionText, editionDesignation, editionPlacementLabel, editionPlacementText, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
   import { diffEditions } from "../core/report";
   import { hashFor } from "../core/route";
   import type { EditionDoc, FrozenPassage, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
@@ -161,7 +161,11 @@
     {/if}
     {#if !notice}
       {#if answers.length}<p>Minority report: {answers.map(report => "#" + report.id).join(", ")}</p>{/if}
-      {#each p.body as part}<h4>{part.heading}</h4><div class="edition-prose"><Markdown text={part.text} /></div>{/each}
+      {#each p.body as part}
+        {@const note = rationaleFor(p.rationales, part.heading)}
+        <h4>{part.heading}</h4><div class="edition-prose"><Markdown text={part.text} /></div>
+        {#if note}<p class="meta">{note}</p>{/if}
+      {/each}
       {#each editionDecisions(p) as decision}
         <p>{editionDecisionText(p, decision)}</p>
         {@const roll = countOf(decision).roll}

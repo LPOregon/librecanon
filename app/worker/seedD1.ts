@@ -104,3 +104,10 @@ export async function addMember(db: D1, m: { fingerprint: string; name?: string;
     ...Object.entries(m.roles ?? {}).map(([set, role]) => db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(m.fingerprint, set, role)),
   ]);
 }
+
+/** A report rationale supplied after the vote (#65), accepted when `acceptedBy` is given. Fingerprints are made up: never served. */
+export const addRationale = (db: D1, r: { set?: string; proposal: string; decision: number; rev?: number; heading: string; text: string; by?: string; at?: string; previous?: number; acceptedBy?: string; acceptedAt?: string }) =>
+  db
+    .prepare("INSERT INTO report_rationales (set_id, proposal_id, decision_id, bound_rev, heading, text, submitter_fingerprint, submitter_name, submitted_at, previous_accepted_id, acceptor_fingerprint, acceptor_name, accepted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(r.set ?? "lpo", r.proposal, r.decision, r.rev ?? 1, r.heading, r.text, "a".repeat(64), r.by ?? "Sam Supplier", r.at ?? NOW, r.previous ?? null, r.acceptedBy ? "c".repeat(64) : null, r.acceptedBy ?? null, r.acceptedBy ? (r.acceptedAt ?? NOW) : null)
+    .run();

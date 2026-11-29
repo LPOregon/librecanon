@@ -2,10 +2,10 @@ import { articlesTouched, combineSet, orderIds, shortCite } from "./compute";
 import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
 import { fillMergedBlanks } from "./redline";
-import { conflictMap, docTitle, missingRequiredHeadings, packageList, proposalEntry, publicationFieldProblems } from "./report";
+import { appliedRationales, conflictMap, docTitle, missingRequiredHeadings, packageList, proposalEntry, publicationFieldProblems } from "./report";
 import { selectionForMerge } from "./select";
 import { numberedSegments } from "./structuralNumbering";
-import type { EditionDoc, FrozenProposal, SetSnapshot, Snapshot } from "./snapshot";
+import type { EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 /** Current adopted bases and exactly the historical bases needed to render bound wording. */
 export function editionBaseShas(documents: EditionDoc["documents"], proposals: FrozenProposal[]): Set<string> {
@@ -92,6 +92,7 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
     articlesTouched(byDocument.get(d.id)!, p.edits[d.id] ?? []).map(shortCite).filter(Boolean)
       .map(location => documents.length > 1 ? `${d.title} · ${location}` : location),
   ))]]));
+  const applied = (p: SnapProposal) => appliedRationales(set, p);
   const proposals = entries.map(({ p, decision, placement, passages, procedure }): FrozenProposal => {
     const { id, title, number, author, cycle, status, statusHistory, considerationHistory, placementHistory, reportNumber, origin, minorityReport, condition, revision, blanks, body, edits } = p;
     return {
@@ -101,6 +102,8 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
       alternatives: p.alternatives.filter(a => idSet.has(a)), statusLabel: set.config.statuses.find(s => s.id === status)?.label ?? status,
       ...(decision && { decisionId: decision.id }), ...(procedure && { procedure }), passages, locations: locations.get(id) ?? [],
       ...(placementHistory !== undefined && { placementHistory }), ...(placement?.placement === "reserve" && { placement: "reserve" as const }),
+      // The accepted rationales its body uses, with who accepted each and when (SPEC §5, #65): later corrections reach only a later edition.
+      ...(applied(p).length > 0 && { rationales: applied(p) }),
     };
   });
   const current = new Map(set.documents.map(d => [d.base.sha, d.base.text]));

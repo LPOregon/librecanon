@@ -121,6 +121,14 @@ describe("POST /api/status: ordinary statuses", () => {
 
 describe("POST /api/status: a decision records how it was decided (#37, RONR 4:58)", () => {
   const raw = (over: Record<string, unknown> = {}) => call("/api/status", { set: "lpo", number: 1, event: "status", status: "recommended", expectedRev: 1, ...over }, CHAIR);
+  it("answers with the id of the event it recorded, a decision and its reconsideration included", async () => {
+    await seed();
+    await status(1, { status: "on-hold", withoutObjection: true }, CHAIR);
+    const decided = await json(await raw({ tally: { yes: 5, no: 1, abstain: 0 } }));
+    expect(decided["event"]).toBe((await lastEvent())["id"]);
+    const reconsidered = await json(await call("/api/status", { set: "lpo", number: 1, event: "status", reconsidersEventId: decided["event"], note: "Moved and carried" }, CHAIR));
+    expect(reconsidered["event"]).toBe((await lastEvent())["id"]);
+  });
   it("refuses a decided status with no count, no roll and no 'without objection' (400 manner-required), and writes nothing", async () => {
     await seed();
     for (const over of [{}, { note: "i like eggs", ballot: "yes" }, { asAmended: true }]) {

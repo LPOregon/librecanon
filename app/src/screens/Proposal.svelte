@@ -5,6 +5,7 @@
   import { watchPassage } from "../core/passageUpdates";
   import type { SuggestionRange, PassageRecord, WordingSuggestion } from "../core/passageIdeas";
   import PassageSuggestions from "./PassageSuggestions.svelte";
+  import ReportRationale from "./ReportRationale.svelte";
   import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
@@ -933,6 +934,7 @@
             <Markdown text={s.text} />
           </section>
         {/each}
+        <ReportRationale {set} {proposal} toast={(text) => toaster?.show(text)} />
         {#if unpicked.length > 0}
           <section>
             <h2>Blanks</h2>

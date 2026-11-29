@@ -100,7 +100,7 @@ filing and #34 division after offering. Neither is a prerequisite for trying wor
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: fifteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: sixteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (primary amendment), then secondary amendments. The Worker refuses a third-degree amendment (§5). |
@@ -149,7 +149,7 @@ app/                            the Vite + Svelte 5 app; `src/core/` is framewor
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (fifteen STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (sixteen STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -293,12 +293,38 @@ requires an exact heading match with nonblank text. Amendments are exempt. A hea
 template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
 the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 
-**Rationales after passage (#65, publication target).** A member may draft the report explanation
-for a decided proposal. The chair records the committee’s acceptance of a rationale for that
-specific wording. Show the draft and its author to the committee. Use the accepted rationale in
-the Report and its required-heading check, falling back to the revision’s rationale when present.
-A newer motion revision requires review before reusing an editorial rationale. Keep the voted
-revision intact. Provisos, blanks, conditions and operative text use the wording decision path.
+**Rationales after passage (#65).** Anyone with a role in the set may supply the report explanation
+for one heading the template designates `role: rationale`, an alternate or non-voting member included
+(decided 2026-11-28): a draft is a volunteer's text the chair reviews, not a vote, so it needs no seat's
+authority (#64 seats alternates for votes only). It is offered on a top-level proposal whose standing decision
+puts it in the package (`POST /api/proposal/<n>/rationale {set, decision, revision, heading, expected,
+text}`). Amendments and declared minority reports are not eligible (`400`; `409 minority-report`): a
+minority report keeps the words its signers signed. The submission is bound to the standing decision
+(`status_events.id`), the revision that decision voted, the exact heading, and the acceptance it would
+replace (`expected`, 0 for none); its text (at most 10,000 characters, a body section's limit) never
+changes. The set's chair accepts one as written (`POST /api/proposal/<n>/rationale/accept {set, id,
+decision, revision}`); acceptance takes no text and no authorship from the client. Both writes recheck
+the role, an open proposal, the same decision standing (no event since other than a placement vote or
+a count correction), the same set configuration and the same latest acceptance inside the guarded
+batch, so exactly one of two competing acceptances wins and a stale request writes nothing
+(`409 stale-decision`, `stale-voted-revision`, `stale-rationale`, `already-accepted`, `not-recommended`; `not-rationale` for a
+heading the template does not designate). A reconsideration and a new decision need a new submission
+and acceptance even for the same words. A submission is pending, accepted, superseded or stale, worked
+out from its binding against what stands now, never stored. The Report, its required-heading check, the
+interim report and a frozen edition all use one projection (`reportBody`): the voted sections, with the
+latest acceptance bound to the standing decision and its revision replacing that heading's text, or
+inserted in template order when the revision has none. An acceptance whose heading the template no
+longer designates does not apply, and the check then reports the heading. The voted revision, its
+blanks, condition, proviso and operative text never change here; they use the wording decision path.
+Pending and superseded submissions and every submitter's identity are committee-only: they are read
+through `GET /api/report-rationales?set=&number=` (any current role in the set, every visibility,
+`private, no-store`, no fingerprint), never the snapshot, an edition or a download (§20). The snapshot
+carries only the acceptances the Report uses, with the acceptor's name and time; a replaced acceptance,
+one for a reconsidered decision and one on a proposal later declared a minority report leave the public
+record (decided 2026-11-28). Once a proposal is declared a minority report, the committee read offers
+neither submit nor accept and lists its acceptances as no longer in the Report; while editions already published keep
+their own copy. `redacted` hides the name. The Report, its editions and the interim report print
+"Explanation accepted after the vote by <name>, <date>." under the heading it fills.
 
 ### Status and committee decisions
 
@@ -936,6 +962,7 @@ type Snapshot = {
       considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
       stateHistory: Array<{ event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string }>;  // oldest first; kept out of statusHistory (§5)
       placementHistory?: PlacementEntry[];  // oldest first, only when there is one: placement votes on its recommendations (§5)
+      rationales?: AcceptedRationale[];  // oldest first, only when there is one: report rationales accepted after the vote (§5, #65); never a pending one or a submitter
       reportNumber?: string;           // sorted naturally (§17)
       origin?: string;                 // §17
       minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };  // declared the minority report for proposal `for` (§5); declaredBy absent for an import
@@ -1024,6 +1051,7 @@ type Recorded = {
 type StatusEntry = { id: string; status: string } & Recorded;   // id: stringified status_events.id, what a reconsideration names (§5)
 // Recorded also carries `corrections?: Correction[]`, oldest first, present only when there is one; the latest is the record's count (§5).
 type Correction = { id: string; tally: { yes: number; no: number; abstain: number }; roll?: Recorded["roll"]; reason: string; source: string; by: string; date: string; recordedAt: string };
+type AcceptedRationale = { id: string; heading: string; text: string; decision: string; revision: number; acceptedBy: string; acceptedAt: string };  // decision: the status_events.id it was accepted for
 type PlacementEntry = { id: string; decision: string;   // the status_events.id of the decision it concerns
   question: string; placement: "primary" | "reserve" | "cut"; carried: boolean; boundRev: number;
   date?: string; by: string; note?: string; ballot?: string; tally?: Recorded["tally"]; roll?: Recorded["roll"];
@@ -1041,7 +1069,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds fifteen `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds sixteen `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -1115,6 +1143,15 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds fifteen
     characters), `created_at`. The snapshot lists `{ name, note? }` per signature in the order made (names are not unique), never the
     fingerprint. A backup carries the table (`minoritySigners`) and a restore checks each row's report, fingerprint, name and note.
 
+13a. **`report_rationales`** (§5, #65): `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `decision_id` (the
+    `status_events` decision it is bound to), `bound_rev` (that decision's voted revision, a foreign key to `proposal_revisions`),
+    `heading`, `text` (never updated), `submitter_fingerprint` and `submitter_name`, `submitted_at`, `previous_accepted_id` (the
+    acceptance it would replace, an earlier row; null for the first), and `acceptor_fingerprint`, `acceptor_name`, `accepted_at`
+    (null until the chair accepts it). Pending, superseded and stale are derived, not stored. The snapshot serves only the
+    acceptances the Report uses, never a fingerprint or a submitter. A backup carries the table (`reportRationales`); a restore checks each row's proposal (filed,
+    top-level), that its decision is a decision of that proposal and its revision is the one voted, the text and names, the acceptor
+    fields together, that `previous_accepted_id` names an earlier acceptance for the same decision and heading, and that no two
+    acceptances replace the same one. A stale row is history.
 14. **`passage_ideas`** holds the stable private UUID, its proposal key, the original adopted
     `(doc_id, base_sha, start_line, end_line)`, question and attested resolution. Earlier adopted
     hashes remain in `base_texts`, so the original passage stays readable after import.
@@ -1124,11 +1161,11 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds fifteen
     offsets. A review binds the acting name,
     date and applied revision, if any. A pending amendment offer links to the new amendment.
 
-Comments, status events and suggestions are indexed by `(set_id, proposal_id)`.
+Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
 ### Immediate read-after-write consistency & portable backups
 
-Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,agree,placement,correction,rebase,fold,withdraw,minority-report}`,
+Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,agree,placement,correction,rationale,rationale/accept,rebase,fold,withdraw,minority-report}`,
 `/api/comment`, `/api/passage-ideas`, `/api/wording-suggestions` and their action routes,
 `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
 atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_version`, and returns
@@ -1162,7 +1199,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   `same-origin` or `none`, is refused; the per-person limit applies) returns a complete,
   self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", v, exportedAt,
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
-  minorityReports, minoritySigners, comments, statusEvents, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
+  minorityReports, minoritySigners, comments, statusEvents, reportRationales, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
   `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
   one `db.batch`, so the file is one moment of the instance. Before offering the download, export checks the restore size limit and runs
   the same in-memory archive validation. Admin shows any integrity problems. For missing decision history,
@@ -1625,6 +1662,11 @@ others. A batched, access-checked read provides suggestion markers only to curre
 the specified set. Private suggestion identity and text stay out of public snapshots, editions
 and links.
 
+Report explanations supplied after the vote (§5, #65) have their own committee-only read,
+`GET /api/report-rationales?set=&number=`, under the same rules: a current role in the set in every
+visibility mode, `private, no-store`, no fingerprint. The Proposal page reads it, and checks for others'
+submissions with the passage watcher.
+
 The committee-only read uses `GET /api/passage-ideas` with a set and a document, idea ID or formal
 number. The Worker requires a current role in the specified set in every visibility mode, serves
 `private, no-store`, and excludes fingerprints and preparatory aliases. Active private views
@@ -1704,7 +1746,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: fifteen tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: sixteen tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -1773,7 +1815,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
 
   | Role | May |
   |---|---|
-  | `alternate`, `nonvoting` | view and comment. Two names, one set of permissions: an alternate, or a non-voting member. Neither counts toward a quorum or a vote (a vote cannot be transferred, RONR 45:70; the president, ex officio, is not counted for a quorum, 50:16) unless the organization's rules say otherwise |
+  | `alternate`, `nonvoting` | view and comment, and supply a report explanation after the vote for the chair to accept (§5, #65). Two names, one set of permissions: an alternate, or a non-voting member. Neither counts toward a quorum or a vote (a vote cannot be transferred, RONR 45:70; the president, ex officio, is not counted for a quorum, 50:16) unless the organization's rules say otherwise |
   | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, declare and sign a minority report (and withdraw their own declaration or signature), and be listed in a roll call |
   | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
   | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
@@ -2905,8 +2947,9 @@ v2:
 | **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26). Each statement is generated from the edit: insert, add, strike out, and strike out and insert are used for a single run of words (12:8, 12:26, 12:46, 12:56), with the place named when the words are ambiguous; anything else is struck out and inserted as whole sentences (12:47). Paragraph forms and "substitute" are not generated (Provisional). An amendment in the package with its parent also carries the parent's change (§5), so the two statements overlap; each is accurate against the current text. |
 | **Composite (optional)** | delegates | Each document as it would read under the illustrated selection: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. No Composite is produced while that selection has a hard conflict. Where recommendations are alternatives, the publisher may choose an illustration and print those choices in its header, or omit the Composite. This never removes recommendations from the Report or Notice. |
 
-Front matter is edited in the app and frozen into the edition. When the committee accepts a
-report rationale under #65, freeze it alongside the voted wording. Label subsequent votes about
+Front matter is edited in the app and frozen into the edition. A report rationale accepted after the
+vote (#65) is frozen in the proposal's body, and the proposal carries `rationales` naming who accepted
+each and when; a later correction reaches only a later edition, and a pending one reaches none. Label subsequent votes about
 placement separately from the recommendation vote: each frozen proposal carries its `placementHistory`,
 and `placement: "reserve"` when it is on the if-time-permits list (absent means the main report; a cut
 item is never in a package). Use the effective, corrected count as of publication: a correction is
@@ -2954,7 +2997,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   saved text. The row's server publication timestamp controls chronology. Format 1 keeps its
   original field meanings. When historical text is unavailable, the reader says so.
   Placement votes and corrections extend the same frozen record and visibility projection
-  (`redacted` strips their recorders and rolls); accepted rationales follow under #65.
+  (`redacted` strips their recorders and rolls); accepted rationales are frozen the same way (`redacted` strips the acceptor).
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
   from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
   `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
@@ -3231,6 +3274,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 ### Information disclosure
 
 - A wording suggestion's id and author stay committee-only when the chair records it as agreed: the `agree` event, snapshot, editions and interim report name the recorder, never the suggestion or its author.
+- A report rationale supplied after the vote (#65) stays committee-only until the chair accepts it, and its submitter stays committee-only after: the snapshot, interim report and ordinary downloads carry only the accepted text the Report uses, editions the text accepted when they were published, each with the acceptor's name and time only (`redacted` hides the name). Pending and superseded text and every submitter are read through `GET /api/report-rationales` (a current role in the set, every visibility, `private, no-store`, no fingerprint) and travel only in the admin backup.
 - On private instances, operators must cover the static site with Access. The Worker
   independently gates snapshot, version and edition reads on a verified identity and current
   D1 membership. The filed-wording comparison read uses the same visibility gate and serves only

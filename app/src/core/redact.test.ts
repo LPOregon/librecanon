@@ -206,6 +206,28 @@ describe("redactSnapshot, placement votes and corrections", () => {
   });
 });
 
+describe("redactSnapshot, accepted report rationales (#65)", () => {
+  const accepted = () => [{ id: "3", heading: "Justification", text: "Accepted (prose stays).", decision: "5", revision: 1, acceptedBy: "S-acceptor", acceptedAt: "2026-11-18T10:00:00Z" }];
+  it("keeps the text, heading, decision, revision and time, and drops the acceptor's name", () => {
+    const s = snapshot();
+    s.sets[0]!.proposals[0]!.rationales = accepted();
+    const out = redactSnapshot(s);
+    expect(JSON.stringify(out)).not.toContain("S-acceptor");
+    expect(out.sets[0]!.proposals[0]!.rationales).toEqual([{ ...accepted()[0], acceptedBy: ANONYMOUS }]);
+  });
+  it("drops a field it does not list, and redacts a frozen edition's rationales too", () => {
+    const s = snapshot();
+    s.sets[0]!.proposals[0]!.rationales = [Object.assign(accepted()[0]!, { submittedBy: "S-submitter" })];
+    expect(JSON.stringify(redactSnapshot(s))).not.toContain("S-submitter");
+    const e = edition();
+    e.proposals[0]!.rationales = [Object.assign(accepted()[0]!, { submittedBy: "S-submitter" })];
+    const text = JSON.stringify(redactEdition(e));
+    expect(text).not.toContain("S-submitter");
+    expect(text).not.toContain("S-acceptor");
+    expect(redactEdition(e).proposals[0]!.rationales![0]).toMatchObject({ text: "Accepted (prose stays).", acceptedBy: ANONYMOUS });
+  });
+});
+
 describe("redactEdition", () => {
   it("leaves no name anywhere in a frozen edition", () => {
     const text = JSON.stringify(redactEdition(edition()));

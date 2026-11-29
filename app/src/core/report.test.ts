@@ -5,7 +5,7 @@ import { freezeEdition, type PublishEditionInput } from "./edition";
 import { editionOutput } from "./editionOutput";
 import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
-import { diffEditions, behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportList, publicationFieldProblems } from "./report";
+import { diffEditions, behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportBody, reportList, publicationFieldProblems } from "./report";
 
 const lpo = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
@@ -163,6 +163,67 @@ it("requires exact nonempty report headings only on top-level package entries", 
   expect(publicationFieldProblems(withProposals(set, [pending, blank, complete, amendment, outside], ["B", "A"]))).toEqual([
     { id: "B", headings: ["Justification"] }, { id: "A", headings: ["Justification"] },
   ]);
+});
+
+describe("report rationales accepted after the vote (#65)", () => {
+  const base = () => {
+    const set = lpo();
+    set.config.template = [
+      { heading: "Problem", role: "rationale", required: true },
+      { heading: "Effective date", role: "proviso", required: true },
+      { heading: "Benefit", role: "rationale" },
+      { heading: "Notes", role: "notes" },
+    ];
+    set.config.statuses = [{ ...set.config.statuses[0]!, id: "draft", default: true, applies_to: ["proposal", "amendment"] }, { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true }];
+    return set;
+  };
+  const decided = (set: SetSnapshot, over: Partial<SnapProposal> = {}) =>
+    mk(set, "A", 1, "Allow 45 days.", { status: "recommended", locked: true, statusHistory: [{ id: "7", status: "recommended", boundRev: 2, tally: { yes: 5, no: 1, abstain: 0 } }], body: [{ heading: "Effective date", text: "On adoption." }, { heading: "Notes", text: "Kept." }], ...over });
+  const accepted = (id: string, heading: string, text: string, decision = "7", revision = 2) => ({ id, heading, text, decision, revision, acceptedBy: "Chris Chair", acceptedAt: "2026-11-20T00:00:00Z" });
+
+  it("blank → accepted → corrected: the required heading is missing, then filled, then the correction replaces it, in template order", () => {
+    const set = base();
+    const blank = decided(set);
+    expect(publicationFieldProblems(withProposals(set, [blank]))).toEqual([{ id: "A", headings: ["Problem"] }]);
+    const once = decided(set, { rationales: [accepted("1", "Problem", "Supplied after the vote.")] });
+    expect(reportBody(set, once)).toEqual([{ heading: "Problem", text: "Supplied after the vote." }, { heading: "Effective date", text: "On adoption." }, { heading: "Notes", text: "Kept." }]);
+    expect(publicationFieldProblems(withProposals(set, [once]))).toEqual([]);
+    const corrected = decided(set, { rationales: [accepted("1", "Problem", "Supplied after the vote."), accepted("2", "Problem", "Corrected.")] });
+    expect(reportBody(set, corrected)[0]).toEqual({ heading: "Problem", text: "Corrected." });
+  });
+
+  it("keeps a voted rationale with no acceptance, and replaces only the matching heading's text when one is accepted", () => {
+    const set = base();
+    const voted = decided(set, { body: [{ heading: "Problem", text: "Voted reason." }, { heading: "Effective date", text: "On adoption." }] });
+    expect(reportBody(set, voted)).toEqual(voted.body);
+    const replaced = decided(set, { body: voted.body, rationales: [accepted("3", "Problem", "Accepted reason.")] });
+    expect(reportBody(set, replaced)).toEqual([{ heading: "Problem", text: "Accepted reason." }, { heading: "Effective date", text: "On adoption." }]);
+  });
+
+  it("resolves two rationale headings independently and never touches the proviso or notes", () => {
+    const set = base();
+    const p = decided(set, { rationales: [accepted("1", "Benefit", "It helps."), accepted("2", "Problem", "It is broken.")] });
+    expect(reportBody(set, p)).toEqual([{ heading: "Problem", text: "It is broken." }, { heading: "Effective date", text: "On adoption." }, { heading: "Benefit", text: "It helps." }, { heading: "Notes", text: "Kept." }]);
+  });
+
+  it("ignores an acceptance for another decision or revision, a heading no longer designated, and an amendment", () => {
+    const set = base();
+    const p = decided(set, { rationales: [accepted("1", "Problem", "Old decision.", "6"), accepted("2", "Problem", "Old revision.", "7", 1), accepted("3", "Notes", "Not a rationale.")] });
+    expect(reportBody(set, p)).toEqual(p.body);
+    set.config.template[0]!.heading = "Reasons";
+    expect(reportBody(set, decided(set, { rationales: [accepted("4", "Problem", "Renamed away.")] }))).toEqual(p.body);
+    const amendment = decided(set, { parentId: "Z", rationales: [accepted("5", "Problem", "Amendment.")] });
+    expect(reportBody(set, amendment)).toEqual(amendment.body);
+  });
+
+  it("still blocks publication on a blank required proviso, and leaves the proposal it projects untouched", () => {
+    const set = base();
+    const p = decided(set, { body: [{ heading: "Effective date", text: " " }], rationales: [accepted("1", "Problem", "Filled.")] });
+    const before = structuredClone(p);
+    expect(publicationFieldProblems(withProposals(set, [p]))).toEqual([{ id: "A", headings: ["Effective date"] }]);
+    expect(packageEntries(withProposals(set, [p]))[0]!.p.body[0]).toEqual({ heading: "Problem", text: "Filled." });
+    expect(p).toEqual(before);
+  });
 });
 
 it("states the standalone consequential change without changing B's adopted target", async () => {

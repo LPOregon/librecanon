@@ -223,3 +223,37 @@ it("marks a reserve item in the edition and keeps it in the Notice under If time
   expect(notice).toMatch(/#2[^\n]*\n\nIf time permits/);
   expect(editionOutput(d1, "report", true)).toContain("Placement vote · Move #2? · to the if-time-permits list · carried · 3–2–0");
 });
+
+it("freezes the accepted rationale with its acceptor; a later correction reaches only the next edition, and pending text neither (#65)", async () => {
+  await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json('[{\"heading\":\"Justification\",\"role\":\"rationale\",\"required\":true}]')) WHERE id = 'lpo'").run();
+  await actor("sam@example.org", { lpo: "member" });
+  const decision = await decisionId();
+  const submit = async (text: string, expected = 0) => {
+    const res = await call("/api/proposal/2/rationale", { set: "lpo", decision, revision: 1, heading: "Justification", expected, text }, "sam@example.org");
+    expect(res.status).toBe(201);
+    return (await json(res))["id"] as number;
+  };
+  const accept = async (id: number) => expect((await call("/api/proposal/2/rationale/accept", { set: "lpo", id, decision, revision: 1 }, chair)).status).toBe(201);
+  const refused = await publish();
+  expect(refused.status).toBe(422);
+  expect(JSON.stringify(await json(refused))).toContain("Justification");
+  const first = await submit("Thirty days gives members time.");
+  expect((await publish({ expectedRevision: 2 })).status).toBe(422); // pending text does not make it ready
+  await accept(first);
+  expect((await publish({ expectedRevision: 3 })).status).toBe(201);
+  const correction = await submit("Thirty days matches the notice rule.", first);
+  await accept(correction);
+  await submit("SENTINEL pending wording.", correction);
+  expect((await publish({ slug: "draft-2", expectedRevision: 7 })).status).toBe(201);
+  const [d1, d2] = [await read("draft-1"), await read("draft-2")];
+  expect(d1.proposals[0]!.body).toEqual([{ heading: "Justification", text: "Thirty days gives members time." }]);
+  expect(d1.proposals[0]!.rationales).toEqual([expect.objectContaining({ heading: "Justification", acceptedBy: "Pat Member", acceptedAt: NOW })]);
+  expect(d2.proposals[0]!.body).toEqual([{ heading: "Justification", text: "Thirty days matches the notice rule." }]);
+  expect(editionOutput(d1, "report", true)).toContain("Thirty days gives members time.");
+  expect(editionOutput(d1, "report", true)).not.toContain("notice rule");
+  expect(editionOutput(d1, "report", true)).toContain("Explanation accepted after the vote by Pat Member");
+  expect(diffEditions(d1, d2).changed).toEqual([{ id: "2", reasons: ["report sections changed"] }]);
+  for (const d of [d1, d2]) expect(JSON.stringify(d)).not.toContain("SENTINEL");
+  // The voted revision stays as it was: blank.
+  expect(JSON.parse((await t.db.prepare("SELECT sections_json AS s FROM proposal_revisions WHERE proposal_id = '2'").first<{ s: string }>())!.s)).toEqual([]);
+});

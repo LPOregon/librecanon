@@ -5,7 +5,7 @@ vi.mock("./snapshot", () => ({ loadVersion: mocks.loadVersion, checkVersion: moc
 vi.mock("./state", async (original) => ({ ...(await original<typeof import("./state")>()), refreshSnapshot: mocks.refreshSnapshot }));
 
 import { writeRecovery } from "./state";
-import { loadRoster, refusalText, saveWrite, send, WriteUncertain, type Outcome } from "./client";
+import { acceptRationale, loadRationales, loadRoster, refusalText, saveWrite, send, submitRationale, WriteUncertain, type Outcome } from "./client";
 
 const answer = (status: number, body: unknown, over: Partial<{ redirected: boolean; type: string }> = {}) =>
   (async () => {
@@ -66,6 +66,32 @@ describe("loadRoster", () => {
     expect(await loadRoster("s", answer(200, "<html>", { type: "text/html" }))).toEqual({ ok: false, refusal: null });
     expect(await loadRoster("s", answer(200, { nope: 1 }))).toEqual({ ok: false, refusal: null });
     expect(await loadRoster("s", (async () => { throw new Error("offline"); }) as typeof fetch)).toEqual({ ok: false, refusal: null });
+  });
+});
+
+describe("report rationales (#65)", () => {
+  const view = { dataVersion: 3, decision: "7", revision: 2, headings: ["Justification"], current: { Justification: "4" }, canSubmit: true, canAccept: false, rationales: [] };
+  it("reads the committee view, and treats signed out, no role and gone as nothing to show", async () => {
+    let seen = "";
+    expect(await loadRationales("lpo", 12, (async (u) => ((seen = String(u)), new Response(JSON.stringify(view), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(view);
+    expect(seen).toBe("/api/report-rationales?set=lpo&number=12");
+    for (const status of [401, 403, 404]) expect(await loadRationales("lpo", 12, answer(status, { error: "x" }))).toBeNull();
+    expect(await loadRationales("lpo", 12, answer(200, "<html>", { redirected: true, type: "text/html" }))).toBeNull();
+    await expect(loadRationales("lpo", 12, answer(503, { error: "unavailable" }))).rejects.toThrow();
+    await expect(loadRationales("lpo", 12, answer(200, { nope: 1 }))).rejects.toThrow();
+  });
+  it("binds a submission to the decision, revision and acceptance it was written against, and an acceptance to what was reviewed", async () => {
+    const bodies: unknown[] = [];
+    const capture = (async (_u: unknown, init?: RequestInit) => (bodies.push(JSON.parse(String(init?.body))), new Response("{}", { status: 201, headers: { "content-type": "application/json" } }))) as typeof fetch;
+    const real = globalThis.fetch;
+    globalThis.fetch = capture;
+    try {
+      await submitRationale("lpo", 12, view, "Justification", "Because.");
+      await acceptRationale("lpo", 12, { id: "9", heading: "Justification", text: "Because.", decision: "7", revision: 2, submittedBy: "Sam", submittedAt: "t", state: "pending" });
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(bodies).toEqual([{ set: "lpo", decision: 7, revision: 2, heading: "Justification", expected: 4, text: "Because." }, { set: "lpo", id: 9, decision: 7, revision: 2 }]);
   });
 });
 

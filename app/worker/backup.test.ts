@@ -144,7 +144,7 @@ describe("export", () => {
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
     const a = JSON.parse(await res.text()) as Archive;
-    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "sets", "statusEvents", "v"]);
+    expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "reportRationales", "sets", "statusEvents", "v"]);
     expect(a["format"]).toBe("librecanon-backup-v1");
     expect(a["exportedAt"]).toBe(NOW);
     expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
@@ -593,6 +593,48 @@ describe("restore", () => {
         }, /placement is bound to the decided wording/],
         ["a target on an event that is neither", (c: Archive) => void (find(c, "statusEvents", { id: 2 })["target_event_id"] = 1), /target_event_id belongs to a placement or a correction/],
       ])("is refused with %s", async (_, change, why) => {
+        await refused(tampered(a, change), why);
+      });
+    });
+
+    describe("a report rationale (#65)", () => {
+      /** Event 3 is A's recommendation on revision 1; rationale 1 was accepted for it, 2 corrects it and is pending, 3 was left stale by a later acceptance. */
+      const decided = (c: Archive) => {
+        rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, proposal_id: "A", status_id: "recommended", tally_json: '{"yes":9,"no":2,"abstain":1}' });
+        Object.assign(find(c, "proposals", { id: "A" }), { status_id: "recommended", lock_state: "decided" });
+      };
+      const PRINT = "a".repeat(64);
+      const row = (over: Row = {}): Row => ({ id: 1, set_id: "mini", proposal_id: "A", decision_id: 3, bound_rev: 1, heading: "Justification", text: "Accepted words.", submitter_fingerprint: PRINT, submitter_name: "Pat Member", submitted_at: "2026-11-18T00:00:00Z", previous_accepted_id: null, acceptor_fingerprint: "c".repeat(64), acceptor_name: "Chris Chair", accepted_at: "2026-11-19T00:00:00Z", ...over });
+      const history = (c: Archive) => {
+        decided(c);
+        rowsOf(c, "reportRationales").push(row(), row({ id: 2, text: "PRIVATE pending correction.", previous_accepted_id: 1, acceptor_fingerprint: null, acceptor_name: null, accepted_at: null }), row({ id: 3, text: "Stale draft.", acceptor_fingerprint: null, acceptor_name: null, accepted_at: null }));
+      };
+      it("round-trips pending, accepted and stale history through the admin archive, and only the accepted text reaches the snapshot", async () => {
+        const archive = tampered(a, history);
+        expect((await restore(archive)).status).toBe(201);
+        expect(rowsOf(await exported(), "reportRationales")).toEqual(rowsOf(archive, "reportRationales"));
+        const text = JSON.stringify(await snapshot());
+        expect(text).toContain("Accepted words.");
+        expect(text).not.toContain("PRIVATE");
+        expect(text).not.toContain(PRINT);
+      });
+      it.each([
+        ["a rationale on an amendment", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { proposal_id: "A.a1" })), /reportRationales\[0\]: belongs to no top-level filed proposal/],
+        ["a rationale for another proposal's decision", (c: Archive) => {
+          history(c);
+          rowsOf(c, "proposals").push({ ...find(c, "proposals", { id: "A" }), id: "B", number: 9 });
+          rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A" }), proposal_id: "B" });
+          rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 4, proposal_id: "B" });
+          Object.assign(find(c, "reportRationales", { id: 1 }), { decision_id: 4 });
+        }, /reportRationales\[0\]: decision_id 4 is no decision of the proposal/],
+        ["two acceptances that replace the same one", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 3 }), { acceptor_fingerprint: "c".repeat(64), acceptor_name: "Chris Chair", accepted_at: "2026-11-20T00:00:00Z" })), /reportRationales\[2\]: another acceptance already replaces the same one/],
+        ["a rationale bound to other wording than its decision", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { bound_rev: 2 })), /bound_rev 2 is not the revision its decision voted/],
+        ["a rationale on a status that is not a decision", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { decision_id: 1 })), /decision_id 1 is no decision of the proposal/],
+        ["a correction of something not accepted", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 2 }), { previous_accepted_id: 3 })), /previous_accepted_id 3 is no earlier acceptance/],
+        ["an acceptance with no time", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { accepted_at: null })), /acceptor and acceptance time go together/],
+        ["blank text", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { text: " " })), /text is blank or too long/],
+        ["an unsafe submitter name", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { submitter_name: "<b>x</b>" })), /submitter_name is not a name/],
+      ])("is refused with %s, atomically", async (_, change, why) => {
         await refused(tampered(a, change), why);
       });
     });

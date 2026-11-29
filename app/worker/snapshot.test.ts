@@ -4,7 +4,7 @@ import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
-import { addComment, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
+import { addComment, addProposal, addRationale, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
 
@@ -361,6 +361,39 @@ describe("a proposal", () => {
     }]);
     expect(p.stateHistory).toEqual([]);
     expect(p.considerationHistory).toEqual([]);
+  });
+
+  it("serves the current accepted report rationale with its acceptor, never a replaced or pending one or who supplied any (#65)", async () => {
+    await addSet(t.db, "lpo", { template: [{ heading: "Justification", role: "rationale", required: true }], statuses: [{ id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true }, { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true }] });
+    await setDocument(t.db, "lpo", "bylaws", BASE);
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: BASE }, status: "recommended", lock: "decided" });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 1, tally: { yes: 5, no: 1, abstain: 0 } });
+    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "SENTINEL-REPLACED", by: "SENTINEL-SUBMITTER", acceptedBy: "Chris Chair" });
+    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "Accepted words.", by: "SENTINEL-SUBMITTER", previous: 1, acceptedBy: "Chris Chair", acceptedAt: "2026-11-18T10:00:00Z" });
+    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "SENTINEL-PENDING", by: "SENTINEL-SUBMITTER", previous: 2 });
+    const s = await snap();
+    // Only the current acceptance: a replaced one leaves the public record (published editions keep their own copy).
+    expect(s.sets[0]!.proposals[0]!.rationales).toEqual([{ id: "2", heading: "Justification", text: "Accepted words.", decision: "1", revision: 1, acceptedBy: "Chris Chair", acceptedAt: "2026-11-18T10:00:00Z" }]);
+    expect(JSON.stringify(s)).not.toContain("SENTINEL");
+    expect(JSON.stringify(s)).not.toContain("a".repeat(64));
+  });
+
+  it("drops an acceptance the Report no longer uses: one for a reconsidered decision, or on a declared minority report (#65)", async () => {
+    await addSet(t.db, "lpo", { template: [{ heading: "Justification", role: "rationale", required: true }], statuses: [{ id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true }, { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true }] });
+    await setDocument(t.db, "lpo", "bylaws", BASE);
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: BASE }, status: "recommended", lock: "decided" });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 1, tally: { yes: 5, no: 1, abstain: 0 } });
+    await addRationale(t.db, { proposal: "A", decision: 1, heading: "Justification", text: "Current words.", acceptedBy: "Chris Chair" });
+    expect((await snap()).sets[0]!.proposals[0]!.rationales).toHaveLength(1);
+    await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, reconsiders_event_id, note, recorder_name, created_at) VALUES ('lpo', 'A', 'discussing', 'status', 1, 'Moved', 'x', ?)").bind(NOW).run();
+    await t.db.prepare("UPDATE proposals SET status_id = 'discussing', lock_state = 'considering' WHERE id = 'A'").run();
+    expect((await snap()).sets[0]!.proposals[0]).not.toHaveProperty("rationales");
+  });
+
+  it("leaves rationales out of a proposal with none accepted", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: BASE } });
+    expect((await snap()).sets[0]!.proposals[0]).not.toHaveProperty("rationales");
   });
 
   it("records status events oldest first, with the tally and roll as recorded", async () => {

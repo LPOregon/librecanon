@@ -3,6 +3,8 @@
 // count. Neither is a decision: status and lock stay where they are, and the original row is never touched. A placement names the decision
 // it moves, a correction the event whose count it fixes. Both are judged against what the chair saw and fail whole when something landed since.
 import { deriveState, standingDecision, type EventKind, type StateEvent, type StatusConfig } from "../src/core/deriveState";
+import type { TemplateEntry } from "../src/core/snapshot";
+import type { D1 } from "./d1";
 import { refuse } from "./read";
 import { castIn, countedOf, decisionDate, rollOf, rosterNames, tallyOf, type Roll, type Tally } from "./status";
 import { bump, commit, created, guard, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
@@ -10,7 +12,7 @@ import { bump, commit, created, guard, oneLine, readVersion, roleGuard, roleStil
 const bad = () => refuse(400, "bad-request");
 const PLACEMENTS = ["primary", "reserve", "cut"];
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
-type Event = { id: number; event_kind: string; status_id: string; reconsiders_event_id: number | null; target_event_id: number | null; tally_json: string | null; roll_json: string | null };
+export type Event = { id: number; event_kind: string; status_id: string; bound_rev: number | null; reconsiders_event_id: number | null; target_event_id: number | null; tally_json: string | null; roll_json: string | null };
 type Manner = { tally?: Tally; roll?: Roll; withoutObjection: boolean; consensus: boolean };
 
 /** A vote's manner as `status.ts` takes it: a count or a roll (the roll's own count wins), general consent, or a reported consensus, never two. Undefined when malformed. */
@@ -25,20 +27,21 @@ function mannerOf(b: Record<string, unknown>): Manner | undefined {
   return { ...(tally && { tally }), ...(roll && { roll }), withoutObjection, consensus };
 }
 
-/** The set's statuses and the proposal by number, or a refusal. */
-async function proposalOf(ctx: Ctx, set: string, number: number) {
+/** The set's statuses and report template, and the proposal by number, or a refusal. */
+export async function proposalOf(ctx: { db: D1 }, set: string, number: number) {
   const setRow = await ctx.db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
   const row = setRow ? await ctx.db.prepare("SELECT id, parent_id, state, status_id, current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, number).first<{ id: string; parent_id: string | null; state: string; status_id: string; current_rev: number }>() : null;
   if (!setRow || !row) return refuse(404, "not-found");
   try {
-    return { row, statuses: (JSON.parse(setRow.config_json) as { statuses: StatusConfig[] }).statuses };
+    const config = JSON.parse(setRow.config_json) as { statuses: StatusConfig[]; template?: TemplateEntry[] };
+    return { row, statuses: config.statuses, template: config.template ?? [], configJson: setRow.config_json };
   } catch {
     return refuse(500, "bad-config");
   }
 }
 
-const eventsOf = async (ctx: Ctx, set: string, id: string): Promise<Event[]> =>
-  (await ctx.db.prepare("SELECT id, event_kind, status_id, reconsiders_event_id, target_event_id, tally_json, roll_json FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id").bind(set, id).all<Event>()).results;
+export const eventsOf = async (ctx: { db: D1 }, set: string, id: string): Promise<Event[]> =>
+  (await ctx.db.prepare("SELECT id, event_kind, status_id, bound_rev, reconsiders_event_id, target_event_id, tally_json, roll_json FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id").bind(set, id).all<Event>()).results;
 
 /** POST /api/proposal/<n>/placement {set, expectedRev, expected, question, placement, carried, date?, ballot?, note?, tally? | roll? | withoutObjection | consensus}. */
 export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Response> {

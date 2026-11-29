@@ -22,6 +22,7 @@ import { reviewSuggestion, suggestWording } from "./wordingSuggestions";
 import { status } from "./status";
 import { agree } from "./agree";
 import { correction, placement } from "./placement";
+import { acceptRationale, submitRationale } from "./rationale";
 
 export type { WriteDeps };
 
@@ -97,6 +98,8 @@ const ROUTES: Route[] = [
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/, keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "suggestionId"], maxBytes: 1_300_000, run: agree },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/placement$/, keys: ["set", "expectedRev", "expected", "question", "placement", "carried", "date", "ballot", "note", "tally", "roll", "withoutObjection", "consensus"], maxBytes: 50_000, run: placement },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/correction$/, keys: ["set", "corrects", "expected", "tally", "roll", "reason", "source", "date"], maxBytes: 50_000, run: correction },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale$/, keys: ["set", "decision", "revision", "heading", "expected", "text"], maxBytes: 50_000, run: submitRationale },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale\/accept$/, keys: ["set", "id", "decision", "revision"], maxBytes: 10_000, run: acceptRationale },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev", "scope", "expectedId"], maxBytes: 10_000, run: rebase },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
@@ -113,7 +116,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
   // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
-  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "editions"], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
+  { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "reportRationales", "editions"], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */

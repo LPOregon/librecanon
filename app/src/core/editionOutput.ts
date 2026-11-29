@@ -2,7 +2,16 @@ import { countOf, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { formalStatement } from "./notice";
-import type { Correction, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
+import { fmtDate } from "./format";
+import type { AcceptedRationale, Correction, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
+
+/** Who accepted a report explanation after the vote, and when (SPEC §5, #65): printed under the heading it fills. */
+export const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
+/** The note for the body section `heading`, if an acceptance filled it. */
+export const rationaleFor = (rationales: AcceptedRationale[] | undefined, heading: string): string | undefined => {
+  const r = rationales?.find(x => x.heading === heading);
+  return r ? rationaleNote(r) : undefined;
+};
 
 export type EditionView = "report" | "notice" | "composite" | "supplement";
 
@@ -114,7 +123,11 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     if (p.minorityReport) lines.push(`The undersigned, a minority of the committee, present their views on #${p.minorityReport.for} by leave of the convention.`,
       p.minorityReport.signers.map(s => s.note ? `${s.name} · ${s.note}` : s.name).join(", "));
     if (view !== "notice") {
-      for (const part of p.body) lines.push(heading(part.heading, 4), part.text);
+      for (const part of p.body) {
+        lines.push(heading(part.heading, 4), part.text);
+        const note = rationaleFor(p.rationales, part.heading);
+        if (note) lines.push(note);
+      }
       for (const decision of editionDecisions(p)) {
         lines.push(editionDecisionText(p, decision));
         const roll = countOf(decision).roll;

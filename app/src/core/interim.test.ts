@@ -74,6 +74,16 @@ it("records the package in report order, rebases, proceedings, and every remaini
   expect(other).toMatch(/#3a .*Draft/i);
 });
 
+it("prints the rationale the chair accepted after the vote in place of the voted one (#65)", async () => {
+  const snapshot = fixture();
+  const first = snapshot.sets.find((s) => s.id === "lpo")!.proposals.find((p) => p.id === "1")!;
+  first.rationales = [{ id: "1", heading: "Justification", text: "Accepted after the vote.", decision: "7", revision: 6, acceptedBy: "Acceptor Shown", acceptedAt: "2026-11-21T00:00:00Z" }];
+  const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
+  expect(report).toContain("Accepted after the vote.");
+  expect(report).not.toContain("Lee Public proposed clearer wording.");
+  expect(report).toContain("Explanation accepted after the vote by Acceptor Shown");
+});
+
 it("archives the exact snapshot and binds all proposal revisions and file hashes deterministically", async () => {
   const snapshot = fixture();
   const zip = await buildInterimRecord(snapshot, "lpo", origin, generatedAt);

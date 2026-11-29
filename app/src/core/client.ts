@@ -2,7 +2,7 @@
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
-import { checkVersion, loadVersion } from "./snapshot";
+import { checkVersion, loadVersion, type RationaleRecord, type RationaleView } from "./snapshot";
 import { checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
 
 export class WriteUncertain extends Error {
@@ -84,6 +84,27 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
   return { ok: true, people };
 }
 
+/**
+ * GET /api/report-rationales (SPEC §5, #65): the committee's view of a proposal's report explanations, pending ones included. Null when this
+ * person may not read it (signed out, no role in the set) or the proposal is gone; throws when the answer could not be had.
+ */
+export async function loadRationales(set: string, number: number, fetchImpl: typeof fetch = fetch): Promise<RationaleView | null> {
+  const response = await fetchImpl(`/api/report-rationales?${new URLSearchParams({ set, number: String(number) })}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+  if (response.redirected || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the committee’s report explanations.");
+  const data: unknown = await response.json();
+  if (!isObj(data) || !Array.isArray(data["rationales"]) || !Array.isArray(data["headings"]) || !isObj(data["current"])) throw new Error("Couldn’t read the committee’s report explanations.");
+  return data as RationaleView;
+}
+
+/** POST /api/proposal/<n>/rationale: a member's explanation for one heading, bound to the decision and revision they saw and the acceptance it replaces. */
+export const submitRationale = (set: string, number: number, view: RationaleView, heading: string, text: string): Promise<Outcome> =>
+  send(`/api/proposal/${number}/rationale`, { set, decision: Number(view.decision), revision: view.revision, heading, expected: Number(view.current[heading] ?? 0), text });
+
+/** POST /api/proposal/<n>/rationale/accept: the chair accepts a submission as written, for the decision and revision it was reviewed against. */
+export const acceptRationale = (set: string, number: number, r: RationaleRecord): Promise<Outcome> =>
+  send(`/api/proposal/${number}/rationale/accept`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
+
 /** What a refusal says to a person, by its code. Unknown codes get the generic line; the code itself is never shown as text from the server. */
 const WORDS: Record<string, string> = {
   "already-declared": "This proposal is already a minority report.",
@@ -96,6 +117,13 @@ const WORDS: Record<string, string> = {
   "stale-revision": "Someone changed this since you opened it. Your text is kept: reload, then apply it again.",
   "stale-placement": "Someone recorded a change first. Review the history, then try again.",
   "stale-correction": "Someone recorded a change first. Review the history, then try again.",
+  "stale-decision": "The committee's decision changed since this was written. Review it against the decision that stands now.",
+  "stale-rationale": "Another explanation was accepted first. Review it, then send yours again if it is still needed.",
+  "already-accepted": "That explanation has already been accepted.",
+  "not-recommended": "Report explanations are for a recommendation the committee put in the report.",
+  "stale-voted-revision": "The voted wording changed since this was written. Review it against the decision that stands now.",
+  "not-rationale": "That heading is not one the report template designates for the explanation.",
+  "minority-report": "A minority report keeps the words its signers signed.",
   "not-in-package": "Only a recommendation in the report can be placed. To change whether the committee recommends it, reconsider it.",
   "nothing-to-correct": "That record has no count to correct.",
   "count-unchanged": "That is the count already recorded.",

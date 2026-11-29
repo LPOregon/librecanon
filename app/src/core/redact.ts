@@ -2,7 +2,7 @@
 // Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
 // snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
-import type { ConsiderationEntry, Correction, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, PlacementEntry, Wording } from "./snapshot";
+import type { AcceptedRationale, ConsiderationEntry, Correction, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, PlacementEntry, Wording } from "./snapshot";
 
 export const ANONYMOUS = "Committee member";
 
@@ -37,6 +37,8 @@ const placementEntry = (e: PlacementEntry): PlacementEntry => ({
   ...(e.consensus !== undefined && { consensus: e.consensus }),
   ...corrections(e.corrections),
 });
+/** An accepted report rationale (#65): the text is prose and stays; the acceptor's name goes. */
+const rationales = (list: AcceptedRationale[] | undefined) => (list !== undefined ? { rationales: list.map((r): AcceptedRationale => ({ id: r.id, heading: r.heading, text: r.text, decision: r.decision, revision: r.revision, acceptedBy: ANONYMOUS, acceptedAt: r.acceptedAt })) } : {});
 const placements = (list: PlacementEntry[] | undefined) => (list !== undefined ? { placementHistory: list.map(placementEntry) } : {});
 
 /** A recorded status. The roll call is only names, so it goes; the tally computed from it stays. */
@@ -100,6 +102,7 @@ function proposal(p: SnapProposal): SnapProposal {
     considerationHistory: p.considerationHistory.map(consideration),
     stateHistory: p.stateHistory.map(state),
     ...placements(p.placementHistory),
+    ...rationales(p.rationales),
     ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
     ...(p.origin !== undefined && { origin: p.origin }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
@@ -131,6 +134,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     statusHistory: p.statusHistory.map(status),
     considerationHistory: p.considerationHistory.map(consideration),
     ...placements(p.placementHistory),
+    ...rationales(p.rationales),
     ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
     ...(p.origin !== undefined && { origin: p.origin }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),

@@ -5,7 +5,8 @@ import { branding as parseBranding, organization as parseOrganization } from "..
 import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import { SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
-import type { ConsiderationEntry, Correction, PlacementEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility, Wording } from "../src/core/snapshot";
+import { appliedRationales } from "../src/core/report";
+import type { AcceptedRationale, ConsiderationEntry, Correction, PlacementEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility, Wording } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 
@@ -31,6 +32,8 @@ const QUERIES = [
   "SELECT set_id, proposal_id, for_id, declarer_name, created_at FROM minority_reports",
   // The revisions a decision or consideration bound (SPEC §5): their wording is served beside the entry.
   "SELECT r.set_id, r.proposal_id, r.rev, r.blanks_json, r.changes_json FROM proposal_revisions r JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id AND r.rev >= p.filed_rev WHERE EXISTS (SELECT 1 FROM status_events e WHERE e.set_id = r.set_id AND e.proposal_id = r.proposal_id AND (e.bound_rev = r.rev OR e.from_rev = r.rev))",
+  // The current acceptance per decision and heading only (SPEC §5, #65): a replaced or pending one and whoever supplied any are committee-only (§20).
+  "SELECT r.id, r.set_id, r.proposal_id, r.decision_id, r.bound_rev, r.heading, r.text, r.acceptor_name, r.accepted_at FROM report_rationales r WHERE r.id = (SELECT MAX(x.id) FROM report_rationales x WHERE x.set_id = r.set_id AND x.proposal_id = r.proposal_id AND x.decision_id = r.decision_id AND x.heading = r.heading AND x.accepted_at IS NOT NULL) ORDER BY r.id",
 ] as const;
 
 const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {
@@ -123,7 +126,7 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
 
 export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<Snapshot> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
-  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers, reports, boundRows] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
+  const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers, reports, boundRows, rationales] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
   const cfg = settings[0];
   if (!cfg) throw new Error("instance_settings row is missing"); // the schema inserts it; without it nothing can be trusted
 
@@ -133,6 +136,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const proposalsBySet = group(proposals, (r) => s(r["set_id"]));
   const commentsBy = group(comments, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const eventsBy = group(events, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+  const rationalesBy = group(rationales, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const signersBy = group(signers, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const reportBy = new Map(reports.map((r) => [`${s(r["set_id"])}/${s(r["proposal_id"])}`, r]));
   const editionsBySet = group(editions, (r) => s(r["set_id"]));
@@ -267,6 +271,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         considerationHistory: entries.filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map((e) => considerationEntry(e, wordings.get(e), fromWordings.get(e))),
         stateHistory: entries.filter((e) => ["withdraw", "restore", "fold", "cycle-closed"].includes(s(e["event_kind"]))).map(stateEvent),
         ...(placements.length > 0 && { placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))) }),
+        ...(rationalesBy.has(key) && { rationales: rationalesBy.get(key)!.map((r): AcceptedRationale => ({ id: s(r["id"]), heading: s(r["heading"]), text: s(r["text"]), decision: s(r["decision_id"]), revision: Number(r["bound_rev"]), acceptedBy: s(r["acceptor_name"]), acceptedAt: s(r["accepted_at"]) })) }),
         ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
         ...opt(p["origin_text"], (origin) => ({ origin })),
         ...(reportBy.has(key) && { minorityReport: minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) }),
@@ -286,9 +291,18 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         updatedAt: s(p["updated_at"]),
       };
     }));
+    const config = json(setRow["config_json"]) as SetSnapshot["config"];
+    // Only the acceptances the Report uses reach the public record (SPEC §5, §20): none for a reconsidered decision, a heading no
+    // longer designated, or a declared minority report. The committee read keeps the whole history.
+    for (const p of proposalSnapshots) {
+      if (!p.rationales) continue;
+      const applied = appliedRationales({ config } as SetSnapshot, p);
+      if (applied.length) p.rationales = applied;
+      else delete p.rationales;
+    }
     return {
       id: setId,
-      config: json(setRow["config_json"]) as SetSnapshot["config"],
+      config,
       documents: docs.map((d) => ({ id: s(d["id"]), base: { sha: s(d["sha"]), text: s(d["text"]) } })),
       ...(baseTexts.size > 0 && { baseTexts: Object.fromEntries(baseTexts) }),
       proposals: proposalSnapshots,

@@ -94,6 +94,30 @@ export type PlacementEntry = {
   date?: string; by: string; note?: string; ballot?: string; tally?: Recorded["tally"]; roll?: Recorded["roll"]; withoutObjection?: boolean; consensus?: boolean; corrections?: Correction[];
 };
 
+/**
+ * A report rationale the set's chair accepted after the vote (SPEC §5, #65), as the snapshot carries it: the text for one rationale heading,
+ * the decision and voted revision it was accepted for, who accepted it and when. The person who supplied it stays committee-only.
+ */
+export type AcceptedRationale = { id: string; heading: string; text: string; decision: string; revision: number; acceptedBy: string; acceptedAt: string };
+/** Worked out from a submission's binding against what stands now (SPEC §5), never stored. */
+export type RationaleState = "pending" | "accepted" | "superseded" | "stale";
+/** A submission as the committee-only read serves it (`GET /api/report-rationales`): never in the snapshot or an edition. */
+export type RationaleRecord = {
+  id: string; heading: string; text: string; decision: string; revision: number; submittedBy: string; submittedAt: string;
+  /** The acceptance it would replace; absent for the first. */
+  replaces?: string;
+  acceptedBy?: string; acceptedAt?: string; state: RationaleState;
+};
+export type RationaleView = {
+  dataVersion: number;
+  /** The standing package recommendation a new submission binds to, and its voted revision; null when nothing may be supplied. */
+  decision: string | null; revision: number | null;
+  /** The rationale headings of the set's template, and the latest acceptance for each ("0" for none): what a submission names as `expected`. */
+  headings: string[]; current: Record<string, string>;
+  canSubmit: boolean; canAccept: boolean;
+  rationales: RationaleRecord[];
+};
+
 export type StatusEntry = { /** Stringified `status_events.id`: what a reconsideration names. */ id: string; status: string } & Recorded;
 
 export type ConsiderationEntry = {
@@ -129,6 +153,8 @@ export type SnapProposal = {
   stateHistory: StateEvent[];
   /** Placement votes on its recommendations, oldest first; present only when there is one. */
   placementHistory?: PlacementEntry[];
+  /** Report rationales accepted after the vote, oldest first; present only when there is one (SPEC §5, #65). */
+  rationales?: AcceptedRationale[];
   reportNumber?: string;
   origin?: string;
   /** Declared the minority report for proposal `for` (SPEC §5); `declaredBy` absent for an import's declaration. */
@@ -157,7 +183,7 @@ export type SnapEdition = { slug: string; name: string; designation: "draft" | "
 /** What a frozen edition keeps of a proposal (SPEC §18): the package's text and its status record at publish time. */
 export type FrozenPassage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
 
-export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "placementHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
+export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "placementHistory" | "rationales" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
   alternatives?: string[];
   statusLabel?: string;
   decisionId?: string;

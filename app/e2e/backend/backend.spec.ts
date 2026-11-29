@@ -45,7 +45,7 @@ test("an admin on an empty instance imports the first set from the app", async (
   await page.getByRole("link", { name: "Import a body of rules" }).click();
   await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/lpo/config.yml"), resolve(root, "texts/lpo/bylaws.md")]);
   await page.getByRole("button", { name: "Check and import" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toContainText("Set imported.");
   await page.goto("/#/");
   await expect(page.getByRole("link", { name: /Libertarian Party of Oregon/ })).toBeVisible();
 });
@@ -1005,4 +1005,122 @@ test("the chair records a carried cut and corrects a count; a member sees neithe
   await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
   await expect(page.getByRole("button", { name: "Record a placement vote" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
+});
+
+test("a member supplies a blank report explanation after the vote, the chair accepts it, and the Report and frozen edition print it (#65)", async ({ page, browser, request }) => {
+  test.setTimeout(90_000);
+  const set = "rationale";
+  const writerEmail = "rationale-writer@e2e.example";
+  const config = `v: 2
+id: rationale
+name: Rationale Committee
+short: Rationale
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+  const original = "# Bylaws\n\n## Article I. Meetings\n\nThe deadline is ten days.\n";
+  // Names shown first; redaction is checked at the end.
+  sql("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1 WHERE id = 1");
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(writerEmail)}', 'Rationale Writer', '2026-11-28')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(writerEmail)}', '${set}', 'member')`);
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set, title: "Extend the deadline", sections: [],
+    changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("ten", "twenty") }],
+  });
+  expect(filed.status(), await filed.text()).toBe(201);
+  const { number, id } = await filed.json();
+  const recommend = async () => {
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 }, expectedRev: 1 });
+    expect(vote.status(), await vote.text()).toBe(201);
+    return (await vote.json()).event as number;
+  };
+  expect((await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "consider", expectedRev: 1 })).status()).toBe(201);
+  const decision = await recommend();
+  const revision = async () => (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json()).revision as number;
+  const publish = async (slug: string) => post(request, ADMIN_EMAIL, "/api/editions", { set, expectedRevision: await revision(), slug, title: slug, designation: "draft", date: "2026-11-28", composite: { included: true } });
+
+  // Blank: publication refuses, naming the heading.
+  const refused = await publish("draft-1");
+  expect(refused.status()).toBe(422);
+  expect(await refused.text()).toContain("Justification");
+
+  // A second member supplies the explanation from the proposal page.
+  await as(page, writerEmail);
+  await page.goto(`/#/${set}/p/${id}`);
+  const section = page.getByRole("region", { name: "Report explanation" });
+  await expect(section).toContainText("Blank in the voted wording");
+  await section.getByLabel("Propose text for Justification").fill("PENDING-SENTINEL: twenty days gives members time to respond.");
+  await section.getByRole("button", { name: /^Send to the committee/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
+  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText(/Rationale Writer[\s\S]*Waiting for the chair/);
+
+  // Pending text is committee-only: someone with no role in this set reads neither it nor its author.
+  const outsider = await tokenFor(request, MEMBER_EMAIL);
+  const snapshot = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": outsider } })).text();
+  expect(snapshot).not.toContain("PENDING-SENTINEL");
+  expect((await request.get(`/api/report-rationales?set=${set}&number=${number}`, { headers: { "cf-access-jwt-assertion": outsider } })).status()).toBe(403);
+  expect((await publish("draft-1")).status()).toBe(422); // pending text does not make it publishable
+
+  // The chair accepts it, by keyboard.
+  await as(page, ADMIN_EMAIL);
+  await page.reload();
+  const accept = section.getByRole("button", { name: /^Accept for the Report \(Justification, from Rationale Writer\)/ });
+  await accept.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Accepted for the Report." })).toContainText("Accepted for the Report.");
+  await expect(section).toContainText("Accepted after the vote by E2E Admin");
+  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("In the Report · for revision 1");
+  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("accepted by E2E Admin");
+
+  // The check clears, and the frozen edition prints the same words; the voted revision stays blank.
+  const published = await publish("draft-1");
+  expect(published.status(), await published.text()).toBe(201);
+  const edition = await (await request.get(`/api/editions/${set}/draft-1`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+  expect(edition.proposals[0].body).toEqual([{ heading: "Justification", text: "PENDING-SENTINEL: twenty days gives members time to respond." }]);
+  expect(edition.proposals[0].rationales[0].acceptedBy).toBe("E2E Admin");
+  await page.goto(`/#/${set}/reports/draft-1`);
+  await expect(page.locator(".published-edition")).toContainText("twenty days gives members time to respond.");
+  await expect(page.locator(".published-edition")).toContainText("Explanation accepted after the vote by E2E Admin");
+  const live = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+  expect(live.sets.find((s: { id: string }) => s.id === set).proposals[0].body).toEqual([]);
+
+  // A correction pending at a reconsideration goes out of date: the new decision needs its own explanation.
+  const writer = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
+  try {
+    await as(writer, writerEmail);
+    await writer.goto(`/#/${set}/p/${id}`);
+    const mine = writer.getByRole("region", { name: "Report explanation" });
+    await mine.getByLabel("Propose text for Justification").fill("A correction written before the reconsideration.");
+    await mine.getByRole("button", { name: /^Send to the committee/ }).click();
+    await expect(writer.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
+  } finally {
+    await writer.close();
+  }
+  expect((await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", reconsidersEventId: decision, note: "Moved and carried" })).status()).toBe(201);
+  await recommend();
+  await page.goto(`/#/${set}/p/${id}`);
+  await page.reload();
+  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("Out of date");
+  await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("No longer in the Report");
+  await expect(section.getByRole("button", { name: /^Accept for the Report/ })).toHaveCount(0);
+  await expect(section).toContainText("Blank in the voted wording");
+
+  // Redacted: the snapshot and the edition name nobody; the committee's own read still does.
+  sql("UPDATE instance_settings SET visibility = 'redacted', data_version = data_version + 1 WHERE id = 1");
+  const admin = { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) };
+  const redacted = await (await request.get(`/api/editions/${set}/draft-1`, { headers: admin })).text();
+  expect(redacted).not.toContain("E2E Admin");
+  expect(redacted).toContain("Committee member");
+  const publicRecord = await (await request.get("/api/snapshot", { headers: admin })).text();
+  expect(publicRecord).not.toContain("Rationale Writer");
+  expect(publicRecord).not.toContain("E2E Admin");
 });

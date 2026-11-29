@@ -2,7 +2,8 @@ import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally } from ".
 import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
-import { docTitle, packageEntries, proposalEntry, type PackageEntry } from "./report";
+import { appliedRationales, docTitle, packageEntries, proposalEntry, type PackageEntry } from "./report";
+import { rationaleFor } from "./editionOutput";
 import { isWithdrawn } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
@@ -87,7 +88,12 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingPro
     lines.push("Proposed text:\n\n" + passageText(passage.proposed, "(deletion)"));
   }
   if (!passages.length && p.behind?.result !== "conflict") lines.push("No change against the current text.");
-  for (const section of p.body) lines.push(`${heading} ${inline(section.heading)}`, block(section.text));
+  const accepted = appliedRationales(set, p);
+  for (const section of p.body) {
+    lines.push(`${heading} ${inline(section.heading)}`, block(section.text));
+    const note = rationaleFor(accepted, section.heading);
+    if (note) lines.push(inline(note));
+  }
   if (p.comments.length) lines.push(`${heading} Comments`);
   for (const c of p.comments) {
     lines.push(`Comment by ${inline(c.by)} — ${inline(c.createdAt)}`);

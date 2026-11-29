@@ -4,15 +4,18 @@
 .venv/
 __pycache__/
 *.pyc
-.claude/settings.local.json
 node_modules/
 dist/
 .pytest_cache/
 .ruff_cache/
 *.tsbuildinfo
 app/public/data/
+# AI assistant files: local only
+.claude/
 .superpowers/
 CLAUDE.md
+AGENTS.md
+docs/superpowers/
 app/test-results/
 threat-model/
 dist-scripts/
