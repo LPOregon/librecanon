@@ -2,7 +2,7 @@
   import PublishEdition from "./PublishEdition.svelte";
   import PublishedEdition from "./PublishedEdition.svelte";
   import { editionHistory } from "../core/edition";
-  import { editionDesignation } from "../core/editionOutput";
+  import { editionDesignation, editionPlacementText } from "../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../core/compute";
   import { fmtDate } from "../core/format";
@@ -202,14 +202,16 @@
             <CitationWarnings {set} warnings={illustrated.citations} />
           </section>
         {/if}
-        {#each entries as { p, decision, passages, numberingProblems, citations }, position (p.id)}
+        {#each entries as { p, decision, placement, passages, numberingProblems, citations }, position (p.id)}
           <article>
             <h3>#{p.id} — {p.title}</h3>
+            {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
             {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
             <CitationWarnings {set} warnings={citations ?? []} />
             <p>Report position {position + 1} ·
-              <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} />{#if decision?.date} · {fmtDate(decision.date)}{/if}
+              <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} placement={placement?.placement} />{#if decision?.date} · {fmtDate(decision.date)}{/if}
             </p>
+            {#if placement?.vote}<p class="meta">{editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}</p>{/if}
             {#each passages as x, i (i)}
               <div>
                 <h4>{docTitle(x.doc)}</h4>
@@ -229,10 +231,11 @@
         <p>
           Scope of notice: the committee’s package below ({entries.map((e) => `#${e.p.id}`).join(", ")}). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.
         </p>
-        {#each entries as { p, procedure, passages, numberingProblems, citations } (p.id)}
+        {#each entries as { p, placement, procedure, passages, numberingProblems, citations } (p.id)}
           {@const single = combineSet(set, [p.id])}
           <article>
             <h3>#{p.id} — {p.title}</h3>
+            {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
             {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
             <CitationWarnings {set} warnings={citations ?? []} />
             {#each passages as x, i (i)}

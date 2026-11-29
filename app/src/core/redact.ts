@@ -2,7 +2,7 @@
 // Every output object is REBUILT from the fields listed here, never copied and pruned: a field added to the
 // snapshot later is hidden until someone decides it is safe to show. Names become ANONYMOUS; free prose (notes,
 // comments, justifications, quotes) is left as written, which is what the setup warning to committees says.
-import type { ConsiderationEntry, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Wording } from "./snapshot";
+import type { ConsiderationEntry, Correction, EditionDoc, FrozenProposal, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, PlacementEntry, Wording } from "./snapshot";
 
 export const ANONYMOUS = "Committee member";
 
@@ -14,6 +14,31 @@ const wording = (w: Wording): Wording => ({
   edits: w.edits === null || w.edits === "current" ? w.edits : Object.fromEntries(Object.entries(w.edits).map(([doc, d]) => [doc, { baseSha: d.baseSha, edits: edits({ [doc]: d.edits })[doc]! }])),
 });
 
+const tally = (t: NonNullable<StatusEntry["tally"]>) => ({ yes: t.yes, no: t.no, abstain: t.abstain });
+
+/** A corrected count: the roll goes, as on the event it corrects; the reason and source are prose and stay. */
+const correction = (c: Correction): Correction => ({ id: c.id, tally: tally(c.tally), reason: c.reason, source: c.source, by: ANONYMOUS, date: c.date, recordedAt: c.recordedAt });
+const corrections = (list: Correction[] | undefined) => (list !== undefined ? { corrections: list.map(correction) } : {});
+
+/** A placement vote: the question, the placement, the outcome and the count stay; the recorder and the roll go. */
+const placementEntry = (e: PlacementEntry): PlacementEntry => ({
+  id: e.id,
+  decision: e.decision,
+  question: e.question,
+  placement: e.placement,
+  carried: e.carried,
+  boundRev: e.boundRev,
+  ...(e.date !== undefined && { date: e.date }),
+  by: ANONYMOUS,
+  ...(e.note !== undefined && { note: e.note }),
+  ...(e.ballot !== undefined && { ballot: e.ballot }),
+  ...(e.tally !== undefined && { tally: tally(e.tally) }),
+  ...(e.withoutObjection !== undefined && { withoutObjection: e.withoutObjection }),
+  ...(e.consensus !== undefined && { consensus: e.consensus }),
+  ...corrections(e.corrections),
+});
+const placements = (list: PlacementEntry[] | undefined) => (list !== undefined ? { placementHistory: list.map(placementEntry) } : {});
+
 /** A recorded status. The roll call is only names, so it goes; the tally computed from it stays. */
 const status = (e: StatusEntry): StatusEntry => ({
   id: e.id,
@@ -21,7 +46,7 @@ const status = (e: StatusEntry): StatusEntry => ({
   ...(e.date !== undefined && { date: e.date }),
   ...(e.by !== undefined && { by: ANONYMOUS }),
   ...(e.note !== undefined && { note: e.note }),
-  ...(e.tally !== undefined && { tally: { yes: e.tally.yes, no: e.tally.no, abstain: e.tally.abstain } }),
+  ...(e.tally !== undefined && { tally: tally(e.tally) }),
   ...(e.ballot !== undefined && { ballot: e.ballot }),
   ...(e.withoutObjection !== undefined && { withoutObjection: e.withoutObjection }),
   ...(e.consensus !== undefined && { consensus: e.consensus }),
@@ -29,6 +54,7 @@ const status = (e: StatusEntry): StatusEntry => ({
   ...(e.reconsiders !== undefined && { reconsiders: e.reconsiders }),
   ...(e.boundRev !== undefined && { boundRev: e.boundRev }),
   ...(e.wording !== undefined && { wording: wording(e.wording) }),
+  ...corrections(e.corrections),
 });
 
 const consideration = (e: ConsiderationEntry): ConsiderationEntry => ({
@@ -73,6 +99,7 @@ function proposal(p: SnapProposal): SnapProposal {
     statusHistory: p.statusHistory.map(status),
     considerationHistory: p.considerationHistory.map(consideration),
     stateHistory: p.stateHistory.map(state),
+    ...placements(p.placementHistory),
     ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
     ...(p.origin !== undefined && { origin: p.origin }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
@@ -103,6 +130,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     status: p.status,
     statusHistory: p.statusHistory.map(status),
     considerationHistory: p.considerationHistory.map(consideration),
+    ...placements(p.placementHistory),
     ...(p.reportNumber !== undefined && { reportNumber: p.reportNumber }),
     ...(p.origin !== undefined && { origin: p.origin }),
     ...(p.minorityReport !== undefined && { minorityReport: minority(p.minorityReport) }),
@@ -115,6 +143,7 @@ function frozen(p: FrozenProposal): FrozenProposal {
     ...(p.statusLabel !== undefined && { statusLabel: p.statusLabel }),
     ...(p.decisionId !== undefined && { decisionId: p.decisionId }),
     ...(p.locations !== undefined && { locations: [...p.locations] }),
+    ...(p.placement === "reserve" && { placement: p.placement }),
     ...(p.procedure !== undefined && { procedure: { label: p.procedure.label, ...(p.procedure.detail !== undefined && { detail: p.procedure.detail }) } }),
     ...(p.passages !== undefined && { passages: p.passages.map(({ doc, current, proposed, statement, consequential }) => ({
       doc, current: [...current], proposed: [...proposed], statement, ...(consequential !== undefined && { consequential }),

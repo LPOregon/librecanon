@@ -6,11 +6,19 @@
 export type Lock = "draft" | "considering" | "decided";
 export type Derived = { status: string; lock: Lock };
 export type StatusConfig = { id: string; applies_to: Array<"proposal" | "amendment">; default?: boolean; decided?: boolean; [key: string]: unknown };
-export type EventKind = "status" | "consider" | "return_to_drafting" | "agree" | "withdraw" | "restore" | "fold" | "cycle-closed";
+export type EventKind = "status" | "consider" | "return_to_drafting" | "agree" | "withdraw" | "restore" | "fold" | "cycle-closed" | "placement" | "correction";
 /** One `status_events` row, reduced to what the derivation reads. */
 export type StateEvent = { id: number; kind: EventKind; status: string; /** `reconsiders_event_id` */ reconsiders: number | null };
 
 export function deriveState(events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: "proposal" | "amendment"): Derived {
+  const { status, lock } = walk(events, statuses, kind);
+  return { status, lock };
+}
+
+/** The id of the decision that stands, or null: what a placement vote moves and a reconsideration cancels. */
+export const standingDecision = (events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: "proposal" | "amendment"): number | null => walk(events, statuses, kind).standing;
+
+function walk(events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: "proposal" | "amendment"): Derived & { standing: number | null } {
   const initial = statuses.find((s) => s.default && s.applies_to.includes(kind));
   if (!initial) throw new Error(`no default status for ${kind}`);
   let status = initial.id;
@@ -41,7 +49,8 @@ export function deriveState(events: readonly StateEvent[], statuses: readonly St
     } else if (e.kind === "return_to_drafting") {
       if (lock === "considering") lock = "draft";
     }
-    // agree changes the wording under consideration, not the status or lock; withdraw, restore, fold and cycle-closed change the proposal's state, not its status or lock.
+    // agree changes the wording under consideration, not the status or lock; withdraw, restore, fold and cycle-closed change the proposal's state,
+    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either.
   }
-  return { status, lock };
+  return { status, lock, standing };
 }

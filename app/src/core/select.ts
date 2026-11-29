@@ -1,3 +1,4 @@
+import { placedInPackage } from "./decision";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Selection = { ids: string[]; order?: [string, string]; blanks: Record<string, Record<string, string>>; present?: boolean };
@@ -97,7 +98,7 @@ export const NO_PACKAGE = "No eligible open proposals are in a package status.";
 
 /** Selectable open proposals in a package status, in proposal order. */
 export function packageIds(set: SetSnapshot): string[] {
-  const inPackage = new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id));
-  const candidates = set.proposals.filter((p) => p.state === "open" && inPackage.has(p.status));
-  return dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), candidates.map((p) => p.id)).ids;
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const candidates = set.proposals.filter((p) => p.state === "open" && placedInPackage(set, p, byId));
+  return dropWithdrawn(byId, candidates.map((p) => p.id)).ids;
 }

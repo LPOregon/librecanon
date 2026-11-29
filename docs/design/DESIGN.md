@@ -129,6 +129,11 @@ Colour comes from what the status *does*:
 | Decided, not in the report | `decided: true` and the proposal is outside the package or the amendment lacks `enables_fold` | `.chip.is-decided` (outline, `--ink` text and `--ink` outline) |
 | Withdrawn | closed without merge | `.chip.is-off` (struck through, `--ink-3`) |
 
+A recommendation's placement (SPEC §5) is words inside the same chip, after the vote: “Recommended 9–3–1 · if time
+permits” stays `.chip.is-gold` (it is in the report); “Recommended 9–3–1 · removed from report” is `.chip.is-decided`.
+A corrected count adds “ · corrected” inside the `.vote` span, so both hide together below 40rem; the chip's `title`
+always holds the full text.
+
 Gold on a chip means exactly one thing: this is in the committee's report. A proposal the
 committee does not recommend is settled, not condemned, so its chip is quiet; there is no
 loud "rejected" look and no red status.
@@ -524,6 +529,14 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
+  **Placement votes and corrected counts (#63).** For the chair, on a recommendation in the package, “Record a placement vote”
+  (stage zone) opens a sheet: Question as put, a `.seg` for where the item goes if it carried (Main report / If time permits /
+  Removed from the report), a `.seg` Result (Carried / Did not carry, no default), the date, note and ballot fields, and the
+  decision sheet's manner `.seg`, count and roll call. One help line says yes is for the motion as put and the result is stated,
+  never worked out from the count. A **Placement** `.timeline` before Wording lists each vote. Each history entry with a count
+  lists its corrections (“Count corrected to 8 yes, 3 no, 1 abstaining · reason · source · by · when”) under the original count,
+  and for the chair a quiet “Correct the count” opens a sheet with Count / Roll call, Reason and Source (both required) and the
+  date. Each sheet has one gold button; a stale write keeps the draft and says someone recorded a change first.
   **Wording timeline and Preview wording (#45).** Below History, a `.timeline` named by its visible “Wording” label lists each
   consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with by, date and note as `.meta`) and release;
   each consideration and agreement has “View wording” (a release has none) and an agreement also “View earlier wording”, with the revision in its accessible name. “Preview wording”

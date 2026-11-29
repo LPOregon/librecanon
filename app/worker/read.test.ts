@@ -485,6 +485,20 @@ describe("a redacted instance", () => {
     expect(await b.text()).not.toContain("S-publisher");
   });
 
+  it("strips placement and correction recorders and rolls from a redacted instance's served snapshot", async () => {
+    await seedNames();
+    const rec = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "placement", boundRev: 1, target: rec, placement: "reserve", carried: true, question: "Prose stays: move it?", by: "S-placer", roll: [{ member: "S-placer-voter", vote: "yes" }], tally: { yes: 1, no: 0, abstain: 0 } });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "correction", target: rec, by: "S-corrector", note: "Prose stays: miscopied", ballot: "Minutes", roll: [{ member: "S-corrector-voter", vote: "no" }], tally: { yes: 0, no: 1, abstain: 0 } });
+    await setVisibility("redacted");
+    const res = (await handleRead(get("/api/snapshot"), deps()))!;
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    for (const name of ["S-placer", "S-placer-voter", "S-corrector", "S-corrector-voter"]) expect(text, name).not.toContain(name);
+    expect(text).toContain("Prose stays: move it?");
+    expect(text).toContain("Prose stays: miscopied");
+  });
+
   it("answers 503, not a partly redacted body, when redaction cannot run", async () => {
     await seedNames();
     await setVisibility("redacted");
@@ -550,6 +564,41 @@ describe("GET /api/editions/<set>/<slug>", () => {
     expect(text).toContain("Committee member");
     expect(text).toContain("Prose stays");
     for (const { body } of c.store.values()) for (const name of SENT) expect(body, name).not.toContain(name);
+  });
+
+  it("serves frozen placement votes and corrections: names and rolls stripped when redacted, kept when public", async () => {
+    await addSet(t.db);
+    const fix = { id: "9", tally: { yes: 8, no: 3, abstain: 1 }, roll: [{ member: "S-voter", vote: "yes" }], reason: "Michigan miscopied", source: "Ballot 11 minutes", by: "S-recorder", date: "2026-11-14", recordedAt: "2026-11-15T00:00:00Z" };
+    await addEdition(t.db, { frozen: { v: 1, package: ["C"], composite: { included: false, reason: "None" }, documents: [{ id: "bylaws", sha: "x" }], proposals: [{
+      id: "C", title: "T", number: 3, author: "A", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, placement: "reserve",
+      statusHistory: [{ id: "5", status: "recommended", by: "S-recorder", tally: { yes: 9, no: 2, abstain: 1 }, corrections: [fix] }], considerationHistory: [],
+      placementHistory: [{ id: "8", decision: "5", question: "Move #C to the reserve list", placement: "reserve", carried: true, boundRev: 1, by: "S-recorder", tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "S-voter", vote: "yes" }] }],
+    }] } });
+    await setVisibility("redacted");
+    const redacted = (await handleRead(edition(), deps()))!;
+    expect(redacted.status).toBe(200);
+    const text = await redacted.text();
+    expect(text).not.toContain("S-recorder");
+    expect(text).not.toContain("S-voter");
+    const doc = JSON.parse(text);
+    expect(doc.proposals[0].placementHistory[0].question).toBe("Move #C to the reserve list");
+    expect(doc.proposals[0].placement).toBe("reserve");
+    expect(doc.proposals[0].statusHistory[0].corrections[0]).toMatchObject({ reason: "Michigan miscopied", tally: { yes: 8, no: 3, abstain: 1 } });
+    await setVisibility("public");
+    const open = JSON.parse(await (await handleRead(edition(), deps()))!.text());
+    expect(open.proposals[0].statusHistory[0].corrections[0].by).toBe("S-recorder");
+    expect(open.proposals[0].placementHistory[0].roll).toEqual([{ member: "S-voter", vote: "yes" }]);
+  });
+
+  it("refuses a frozen placement it cannot read", async () => {
+    await addSet(t.db);
+    const frozen = (over: Record<string, unknown>) => ({ v: 1, package: ["C"], composite: { included: false, reason: "None" }, documents: [{ id: "bylaws", sha: "x" }], proposals: [{ id: "C", title: "T", number: 3, author: "A", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, statusHistory: [], considerationHistory: [], ...over }] });
+    await setVisibility("public");
+    await addEdition(t.db, { slug: "bad-1", frozen: frozen({ placement: "cut" }) });
+    await addEdition(t.db, { slug: "bad-2", frozen: frozen({ placementHistory: {} }) });
+    await addEdition(t.db, { slug: "bad-3", frozen: frozen({ statusHistory: [{ id: "1", status: "recommended", corrections: [{ id: "2", reason: "r", source: "s", by: "b", date: "d", recordedAt: "t" }] }] }) });
+    await addEdition(t.db, { slug: "bad-4", frozen: frozen({ placementHistory: [{ id: "1", decision: "0", question: "Q", placement: "cut", carried: true, boundRev: 1, by: "b", corrections: [{ id: "2", tally: { yes: "x" } }] }] }) });
+    for (const slug of ["bad-1", "bad-2", "bad-3", "bad-4"]) expect((await handleRead(edition("lpo", slug), deps()))!.status).not.toBe(200);
   });
 
   it("reads frozen historical bases and masthead after the live document and organization change", async () => {

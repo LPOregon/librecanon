@@ -46,8 +46,12 @@ Omission is an explicit publishing choice with a recorded reason, not a way to h
 ## Before publishing
 
 - Confirm the package, report order and any “if time permits” tier reflect the committee's
-  placement decisions. A vote to remove an item belongs with that motion in its history.
-  Keep the earlier vote on the proposal with the proposal.
+  placement decisions. Record each with **Record a placement vote** on the proposal page: the
+  motion as put, where it moves the item, whether it carried and its count. A vote to remove an
+  item belongs with that motion in its history; the earlier recommendation vote stays with the proposal.
+- Fix a count or roll call that was copied wrongly with **Correct the count** on that history entry,
+  giving the reason and the source. The original stays in the history, and an edition already
+  published keeps the count it printed.
 - Check each recommendation's wording, recorded outcome and any applicable minority report.
 - Complete the headings listed under **Fields needed for publication** in Reports. A required
   heading must match the committee template and contain text. Included top-level proposals and

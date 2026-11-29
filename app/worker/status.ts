@@ -7,10 +7,11 @@ import { isSafeName } from "../src/core/members";
 import { chainBases, type Change } from "./propose";
 import { textAt } from "./rebase";
 import { refuse } from "./read";
+import type { D1 } from "./d1";
 import { bump, commit, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
-type Tally = { yes: number; no: number; abstain: number };
-type Roll = Array<{ member: string; vote: string }>;
+export type Tally = { yes: number; no: number; abstain: number };
+export type Roll = Array<{ member: string; vote: string }>;
 type Req = {
   set: string;
   number: number;
@@ -41,12 +42,12 @@ const SIBLING_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND paren
 export const CHILD_CONSIDERING = "SELECT 1 FROM proposals WHERE set_id = ?1 AND parent_id = ?2 AND state = 'open' AND lock_state = 'considering'";
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
-const tallyOf = (v: unknown): Tally | undefined => {
+export const tallyOf = (v: unknown): Tally | undefined => {
   if (!isObj(v) || Object.keys(v).length !== 3) return undefined;
   const { yes, no, abstain } = v;
   return [yes, no, abstain].every((n) => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= MAX_TALLY) ? { yes: yes as number, no: no as number, abstain: abstain as number } : undefined;
 };
-const rollOf = (v: unknown): Roll | undefined => {
+export const rollOf = (v: unknown): Roll | undefined => {
   if (!Array.isArray(v) || v.length < 1 || v.length > MAX_ROLL) return undefined;
   const roll: Roll = [];
   for (const r of v) {
@@ -55,6 +56,15 @@ const rollOf = (v: unknown): Roll | undefined => {
   }
   return roll;
 };
+
+/** The roster for a roll call: the set's member and chair rows (SPEC §10). */
+export const rosterNames = async (db: D1, set: string): Promise<string[]> =>
+  (await db.prepare("SELECT m.name FROM members m JOIN member_roles r ON r.fingerprint = m.fingerprint WHERE r.set_id = ? AND r.role IN ('member', 'chair')").bind(set).all<{ name: string }>()).results.map((r) => r.name);
+/** The count a vote records: a roll's own count wins over a tally sent with it. */
+export const countedOf = (tally: Tally | undefined, roll: Roll | undefined): Tally | undefined =>
+  roll ? { yes: roll.filter((r) => r.vote === "yes").length, no: roll.filter((r) => r.vote === "no").length, abstain: roll.filter((r) => r.vote === "abstain").length } : tally;
+/** Were any votes cast? Every count zero, or a roll of only `absent`, is no vote. */
+export const castIn = (tally: Tally | undefined, roll: Roll | undefined): boolean => (roll ? roll.some((r) => r.vote !== "absent") : tally ? tally.yes + tally.no + tally.abstain > 0 : false);
 
 /** The date a recorder gives for what the committee did: today when absent, and a day ahead of the Worker's UTC day at most (time zones west of it). Undefined when malformed. */
 export function decisionDate(value: unknown, now: string): string | undefined {
@@ -130,12 +140,11 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
     // A decision says how it was decided: a reported consensus, a count, a roll call or general consent, never a bare outcome, and a vote with no votes
     // cast (every count zero, or a roll of only `absent`; the roll's own count wins) is not a vote. Judged after the role, so someone who may not record it learns only that.
-    const cast = req.roll ? req.roll.some((r) => r.vote !== "absent") : req.tally ? req.tally.yes + req.tally.no + req.tally.abstain > 0 : false;
+    const cast = castIn(req.tally, req.roll);
     if (def?.decided === true && !cast && !req.withoutObjection && !req.consensus) return refuse(400, "manner-required");
 
     if (req.roll) {
-      // The roster for a roll call is the set's member and chair rows (SPEC §10).
-      const roster = (await db.prepare("SELECT m.name FROM members m JOIN member_roles r ON r.fingerprint = m.fingerprint WHERE r.set_id = ? AND r.role IN ('member', 'chair')").bind(set).all<{ name: string }>()).results.map((r) => r.name);
+      const roster = await rosterNames(db, set);
       if (req.roll.some((r) => !roster.includes(r.member))) return refuse(400, "unknown-member");
     }
     // A consideration or a decision binds the wording as written (SPEC §5): refused when the text a document was written on cannot be found.
@@ -194,8 +203,7 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (def?.decided === true && req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
     if (amending) return refuse(409, "amendment-pending");
     if (def?.decided === true && unverified) return refuse(409, "base-unavailable");
-    const counted = req.roll ? { yes: 0, no: 0, abstain: 0, ...Object.fromEntries(["yes", "no", "abstain"].map((v) => [v, req.roll!.filter((r) => r.vote === v).length])) } : req.tally; // a roll's own count wins over a tally sent with it
-    return plan({ statusId: req.status!, boundRev: def?.decided === true ? row.current_rev : null, asAmended: req.asAmended ?? folded !== null, tally: counted as Tally | undefined, decides: def?.decided === true });
+    return plan({ statusId: req.status!, boundRev: def?.decided === true ? row.current_rev : null, asAmended: req.asAmended ?? folded !== null, tally: countedOf(req.tally, req.roll), decides: def?.decided === true });
   };
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {

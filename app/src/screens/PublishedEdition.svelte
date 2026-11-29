@@ -3,7 +3,8 @@
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
   import { editionHistory } from "../core/edition";
-  import { editionBlankCandidates, editionBoundPassages, editionDecisions, editionDecisionText, editionDesignation, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
+  import { countOf } from "../core/decision";
+  import { editionBlankCandidates, editionBoundPassages, editionDecisions, editionDecisionText, editionCorrectionText, editionDesignation, editionPlacementLabel, editionPlacementText, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
   import { diffEditions } from "../core/report";
   import { hashFor } from "../core/route";
   import type { EditionDoc, FrozenPassage, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
@@ -148,6 +149,7 @@
   {@const answers = doc.proposals.filter(report => report.minorityReport?.for === p.id)}
   <article>
     <h3>#{p.id} — {p.title}{p.reportNumber ? ` (Report ${p.reportNumber})` : ""}</h3>
+    {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
     {#if p.origin}<p>Origin: {p.origin}</p>{/if}
     {#if p.locations?.length}<p class="meta">{p.locations.join(" · ")}</p>{/if}
     {#if p.procedure}<p>{[p.procedure.label, p.procedure.detail].filter(Boolean).join(" · ")}</p>{/if}
@@ -162,7 +164,9 @@
       {#each p.body as part}<h4>{part.heading}</h4><div class="edition-prose"><Markdown text={part.text} /></div>{/each}
       {#each editionDecisions(p) as decision}
         <p>{editionDecisionText(p, decision)}</p>
-        {#if decision.roll?.length}<p>{decision.roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ")}</p>{/if}
+        {@const roll = countOf(decision).roll}
+        {#if roll?.length}<p>{roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ")}</p>{/if}
+        {#each decision.corrections ?? [] as c (c.id)}<p>{editionCorrectionText(c)}</p>{/each}
         {#if decision.wording && decision.wording.edits !== "current"}
           {@const bound = editionBoundPassages(doc, p, decision)}
           <h4>Wording bound to revision {decision.wording.boundRev}</h4>
@@ -170,6 +174,12 @@
           {:else}<p>Historical wording is unavailable.</p>{/if}
           {#each editionBlankCandidates(decision.wording.blanks) as line}<p>{line}</p>{/each}
         {/if}
+      {/each}
+      {#each p.placementHistory ?? [] as vote (vote.id)}
+        {@const roll = countOf(vote).roll}
+        <p>{editionPlacementText(vote)}</p>
+        {#if roll?.length}<p>{roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ")}</p>{/if}
+        {#each vote.corrections ?? [] as c (c.id)}<p>{editionCorrectionText(c)}</p>{/each}
       {/each}
     {/if}
     {#each p.passages ?? [] as item}{@render passage(doc, item, notice)}{/each}

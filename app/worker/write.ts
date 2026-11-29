@@ -21,6 +21,7 @@ import { captureIdea, editIdea, fileIdea, replyToIdea, resolveIdea } from "./pas
 import { reviewSuggestion, suggestWording } from "./wordingSuggestions";
 import { status } from "./status";
 import { agree } from "./agree";
+import { correction, placement } from "./placement";
 
 export type { WriteDeps };
 
@@ -94,6 +95,8 @@ const ROUTES: Route[] = [
   { path: /^\/api\/propose$/, keys: [...DRAFT, "parent", "suggestionOffer"], maxBytes: 1_300_000, run: propose },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/, keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "suggestionId"], maxBytes: 1_300_000, run: agree },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/placement$/, keys: ["set", "expectedRev", "expected", "question", "placement", "carried", "date", "ballot", "note", "tally", "roll", "withoutObjection", "consensus"], maxBytes: 50_000, run: placement },
+  { path: /^\/api\/proposal\/([1-9]\d{0,9})\/correction$/, keys: ["set", "corrects", "expected", "tally", "roll", "reason", "source", "date"], maxBytes: 50_000, run: correction },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/withdraw$/, keys: ["set", "expectedRev", "action", "note"], maxBytes: 10_000, run: withdraw },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/rebase$/, keys: ["set", "expectedRev", "scope", "expectedId"], maxBytes: 10_000, run: rebase },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },

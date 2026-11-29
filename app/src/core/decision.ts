@@ -1,6 +1,6 @@
 // Pure helpers for the Proposal page's decision stage (SPEC §5, §8 item 3). No Svelte, no app state.
 import { splitlines } from "./merge/merge";
-import type { SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
+import type { Placement, PlacementEntry, Recorded, SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
 
 export type Stage = { kind: "draft" | "considering" | "decided" | "withdrawn" | "closed"; text: string; entry: StatusEntry | null };
 export type Guidance = { title: string; rule: { label: string; detail?: string; basis?: string } | null };
@@ -8,9 +8,19 @@ export type Guidance = { title: string; rule: { label: string; detail?: string; 
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 export const isDecided = (set: SetSnapshot, p: SnapProposal): boolean => p.locked && defOf(set, p.status)?.decided === true;
 
-/** "7–2–0", "without objection", "by consensus", or "", with " · as amended" appended when recorded. */
-export function mannerText(e: StatusEntry): string {
-  const base = e.consensus ? "by consensus" : e.withoutObjection ? "without objection" : e.tally ? `${e.tally.yes}–${e.tally.no}–${e.tally.abstain}` : "";
+type Counted = Pick<Recorded, "tally" | "roll" | "corrections">;
+/** The count a vote stands at: its latest correction's (SPEC §5), else what was first recorded. The original row is never changed. */
+export function countOf(e: Counted): { tally?: Recorded["tally"]; roll?: Recorded["roll"]; corrected: boolean } {
+  const c = e.corrections?.at(-1);
+  if (c) return { tally: c.tally, ...(c.roll && { roll: c.roll }), corrected: true };
+  return { ...(e.tally && { tally: e.tally }), ...(e.roll && { roll: e.roll }), corrected: false };
+}
+
+/** "7–2–0", "without objection", "by consensus", or "", with " · corrected" after a corrected count and " · as amended" when recorded. */
+export function mannerText(e: Counted & Pick<Recorded, "consensus" | "withoutObjection" | "asAmended">): string {
+  const { tally, corrected } = countOf(e);
+  const count = tally ? `${tally.yes}–${tally.no}–${tally.abstain}${corrected ? " · corrected" : ""}` : "";
+  const base = e.consensus ? "by consensus" : e.withoutObjection ? "without objection" : count;
   return e.asAmended ? (base ? `${base} · as amended` : "as amended") : base;
 }
 
@@ -25,6 +35,29 @@ export function standingDecision(set: SetSnapshot, p: SnapProposal): StatusEntry
   return null;
 }
 
+/**
+ * Where a top-level recommendation sits in the report (SPEC §5): null for an amendment or an item whose standing decision is not in the
+ * package; otherwise the placement of the last carried placement vote on that decision, or the main report when none carried. A placement
+ * vote on a decision that was later reconsidered no longer applies: a new recommendation starts again in the main report.
+ */
+export function placementOf(set: SetSnapshot, p: SnapProposal): { placement: Placement; vote: PlacementEntry | null } | null {
+  if (p.parentId) return null;
+  const standing = standingDecision(set, p);
+  if (!standing || defOf(set, standing.status)?.in_package !== true) return null;
+  const vote = (p.placementHistory ?? []).filter((e) => e.carried && e.decision === standing.id).at(-1) ?? null;
+  return { placement: vote?.placement ?? "primary", vote };
+}
+
+/** How each placement reads after a vote's question (“… · to the if-time-permits list · carried”). */
+export const PLACEMENT_PHRASE: Record<Placement, string> = { primary: "to the main report", reserve: "to the if-time-permits list", cut: "removed from the report" };
+
+/** In the committee's package: an `in_package` status, not removed from the report by a placement vote, and under no ancestor that was. Pass `byId` when calling once per proposal. */
+export function placedInPackage(set: SetSnapshot, p: SnapProposal, byId: ReadonlyMap<string, SnapProposal> = new Map(set.proposals.map((x) => [x.id, x]))): boolean {
+  if (defOf(set, p.status)?.in_package !== true) return false;
+  for (let a: SnapProposal | undefined = p; a; a = a.parentId ? byId.get(a.parentId) : undefined) if (placementOf(set, a)?.placement === "cut") return false;
+  return true;
+}
+
 export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   if (p.state === "withdrawn") return { kind: "withdrawn", text: "Withdrawn", entry: null };
   if (p.state === "closed") return { kind: "closed", text: "Closed with the cycle", entry: null };
@@ -32,7 +65,9 @@ export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   if (!isDecided(set, p)) return { kind: "considering", text: "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment", entry: null };
   const entry = standingDecision(set, p);
   const label = defOf(set, p.status)?.label ?? p.status;
-  return { kind: "decided", text: entry ? `${label} ${mannerText(entry)}`.trim() : label, entry };
+  const placed = placementOf(set, p)?.placement;
+  const where = placed === "reserve" ? " · if time permits" : placed === "cut" ? " · removed from report" : "";
+  return { kind: "decided", text: `${entry ? `${label} ${mannerText(entry)}`.trim() : label}${where}`, entry };
 }
 
 export const rollTally = (roll: NonNullable<StatusEntry["roll"]>): { yes: number; no: number; abstain: number } => ({

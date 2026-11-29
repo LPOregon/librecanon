@@ -58,6 +58,11 @@ describe("minorityView", () => {
       { name: "Abstainer", vote: "abstain" },
     ]);
   });
+  it("reads a corrected roll, not the one first copied", () => {
+    const corrected = decided("A", 1, [{ id: "1", status: "recommended", roll: [{ member: "Yes Voter", vote: "yes" }], corrections: [{ id: "2", tally: { yes: 0, no: 1, abstain: 0 }, roll: [{ member: "Yes Voter", vote: "no" }], reason: "Miscopied", source: "Minutes", by: "Chair", date: "2026-11-20", recordedAt: "2026-11-20T00:00:00Z" }] }]);
+    const m = prop("M", 2, { minorityReport: report([{ name: "Yes Voter" }]) });
+    expect(minorityView(snap(), set([corrected, m]), m)!.flags).toEqual([]);
+  });
   it("flags no one when the roll is missing, as in a redacted snapshot", () => {
     const bare = decided("A", 1);
     const m = prop("M", 2, { minorityReport: report([{ name: "Committee member" }]) });

@@ -343,6 +343,26 @@ describe("a proposal", () => {
     });
   });
 
+  it("serves placement votes and corrections with the events they name, and keeps them out of the status and state histories", async () => {
+    await withSet();
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, status: "recommended", lock: "decided" });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", boundRev: 1, by: "Chair", date: "2026-11-12", tally: { yes: 9, no: 2, abstain: 1 } });
+    const rec = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "placement", boundRev: 1, target: rec, placement: "cut", carried: true, question: "Remove #1 from the report?", by: "Chair", date: "2026-11-13", ballot: "Ballot 11", tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "Pat", vote: "yes" }] });
+    const vote = rec + 1;
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "correction", target: rec, by: "Chair", date: "2026-11-14", note: "Miscopied", ballot: "Minutes p. 2", tally: { yes: 8, no: 3, abstain: 1 } });
+    await addStatusEvent(t.db, { proposal: "A", status: "recommended", kind: "correction", target: vote, by: "Chair", date: "2026-11-14", note: "Roll miscopied", ballot: "Ballot 11 sheet", tally: { yes: 6, no: 3, abstain: 0 } });
+    const p = (await snap()).sets[0]!.proposals[0]!;
+    expect(p.statusHistory).toEqual([expect.objectContaining({ id: String(rec), tally: { yes: 9, no: 2, abstain: 1 }, corrections: [{ id: String(rec + 2), tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 2", by: "Chair", date: "2026-11-14", recordedAt: expect.any(String) }] })]);
+    expect(p.placementHistory).toEqual([{
+      id: String(vote), decision: String(rec), question: "Remove #1 from the report?", placement: "cut", carried: true, boundRev: 1, date: "2026-11-13", by: "Chair", ballot: "Ballot 11",
+      tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "Pat", vote: "yes" }],
+      corrections: [{ id: String(rec + 3), tally: { yes: 6, no: 3, abstain: 0 }, reason: "Roll miscopied", source: "Ballot 11 sheet", by: "Chair", date: "2026-11-14", recordedAt: expect.any(String) }],
+    }]);
+    expect(p.stateHistory).toEqual([]);
+    expect(p.considerationHistory).toEqual([]);
+  });
+
   it("records status events oldest first, with the tally and roll as recorded", async () => {
     await withSet();
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: edited }, status: "recommended" });

@@ -189,7 +189,7 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed')),
+  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction')),
   bound_rev INTEGER,
   from_rev INTEGER,
   recorder_fingerprint TEXT,
@@ -203,6 +203,11 @@ CREATE TABLE status_events (
   consensus INTEGER NOT NULL DEFAULT 0 CHECK (consensus IN (0, 1)),
   as_amended INTEGER NOT NULL DEFAULT 0 CHECK (as_amended IN (0, 1)),
   reconsiders_event_id INTEGER REFERENCES status_events (id),
+  -- A placement vote names the decision whose report placement it moves; a correction names the event whose count it corrects (SPEC §5).
+  target_event_id INTEGER REFERENCES status_events (id),
+  placement TEXT CHECK (placement IS NULL OR placement IN ('primary', 'reserve', 'cut')),
+  carried INTEGER CHECK (carried IS NULL OR carried IN (0, 1)),
+  question TEXT,
   created_at TEXT NOT NULL,
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
   FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
@@ -211,10 +216,18 @@ CREATE TABLE status_events (
   -- A release (SPEC §5, Formal consideration) names the wording it concerns, and `note` holds the committee permission that allowed it.
   CHECK (event_kind <> 'return_to_drafting' OR (bound_rev IS NOT NULL AND length(trim(coalesce(note, ''))) > 0)),
   -- A reported consensus is its own manner (SPEC §5): never with a count, a roll or without objection.
-  CHECK (consensus = 0 OR (event_kind = 'status' AND reconsiders_event_id IS NULL AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
+  CHECK (consensus = 0 OR (event_kind IN ('status', 'placement') AND reconsiders_event_id IS NULL AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
   -- Agreed wording names the revision it replaced and the one agreed; it carries no vote.
   CHECK ((from_rev IS NULL) = (event_kind <> 'agree')),
-  CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL))
+  CHECK (event_kind <> 'agree' OR (bound_rev IS NOT NULL AND bound_rev > from_rev AND reconsiders_event_id IS NULL AND as_amended = 0 AND without_objection = 0 AND tally_json IS NULL AND roll_json IS NULL)),
+  -- Only a placement or a correction names a target event.
+  CHECK ((event_kind IN ('placement', 'correction')) = (target_event_id IS NOT NULL)),
+  -- A placement states its question, the placement voted on and whether the motion carried; the recorder states it, never the counts.
+  CHECK ((event_kind = 'placement') = (placement IS NOT NULL AND carried IS NOT NULL AND length(trim(coalesce(question, ''))) > 0)),
+  -- A placement is bound to the wording decided, says how it was decided, and is never a reconsideration or an as-amended vote.
+  CHECK (event_kind <> 'placement' OR (bound_rev IS NOT NULL AND reconsiders_event_id IS NULL AND as_amended = 0 AND (tally_json IS NOT NULL OR roll_json IS NOT NULL OR without_objection = 1 OR consensus = 1))),
+  -- A correction carries its reason (`note`), its source (`ballot`) and the corrected count (a roll's own, with the roll), and nothing else of a vote.
+  CHECK (event_kind <> 'correction' OR (length(trim(coalesce(note, ''))) > 0 AND length(trim(coalesce(ballot, ''))) > 0 AND tally_json IS NOT NULL AND without_objection = 0 AND consensus = 0 AND as_amended = 0 AND reconsiders_event_id IS NULL AND bound_rev IS NULL))
 ) STRICT;
 
 CREATE INDEX status_events_by_proposal ON status_events (set_id, proposal_id);

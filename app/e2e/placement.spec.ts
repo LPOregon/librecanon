@@ -1,0 +1,107 @@
+// Report placement and corrected counts (SPEC §5, #63): what a reader sees once the committee moves a recommendation within the report.
+import { expect, test, type Page } from "@playwright/test";
+import { mockWrites, patch, proposal, signIn } from "./helpers";
+
+type Vote = { placement: "primary" | "reserve" | "cut"; carried: boolean } & Record<string, unknown>;
+/** #2 and #3 recommended 9–2–1 (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
+const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = []) =>
+  patch(page, (json) => {
+    for (const id of ["2", "3"]) {
+      Object.assign(proposal(json, id), {
+        status: "recommended",
+        locked: true,
+        statusHistory: [{ id: `d${id}`, status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 2, abstain: 1 }, ...(id === "2" && corrections.length && { corrections }) }],
+      });
+    }
+    proposal(json, "2").placementHistory = votes.map((v, i) => ({ id: `v${i}`, decision: "d2", question: "Move #2?", boundRev: 1, by: "Chair", date: "2026-03-04", tally: { yes: 7, no: 2, abstain: 0 }, ...v }));
+  });
+const row = (page: Page, id: string) => page.locator("li", { has: page.locator(`a.title[href="#/lpo/p/${id}"]`) });
+const notice = async (page: Page) => {
+  await page.goto("/#/lpo/reports");
+  await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
+  return page.locator("#notice");
+};
+
+test("a carried cut takes the item out of the package, and its chip is quiet and says so", async ({ page }) => {
+  await recommend(page, [{ placement: "cut", carried: true }]);
+  await page.goto("/#/lpo");
+  const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
+  await expect(chip).toContainText("removed from report");
+  await expect(chip).not.toHaveClass(/is-gold/);
+  await expect(page.getByText(/1 removed from report/)).toBeVisible();
+  await page.getByRole("button", { name: "Select package" }).click();
+  await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #3");
+  const n = await notice(page);
+  await expect(n.getByRole("heading", { name: /^#3 / })).toBeVisible();
+  await expect(n.getByRole("heading", { name: /^#2 / })).toHaveCount(0);
+});
+
+test("a failed cut leaves the item in the package, gold and without a suffix", async ({ page }) => {
+  await recommend(page, [{ placement: "cut", carried: false }]);
+  await page.goto("/#/lpo");
+  const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
+  await expect(chip).toHaveClass(/is-gold/);
+  await expect(chip).not.toContainText("removed");
+  await expect(chip).not.toContainText("if time permits");
+  await expect((await notice(page)).getByRole("heading", { name: /^#2 / })).toBeVisible();
+});
+
+test("a carried reserve stays gold, says if time permits, and is in the Notice under that label", async ({ page }) => {
+  await recommend(page, [{ placement: "reserve", carried: true }]);
+  await page.goto("/#/lpo");
+  const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
+  await expect(chip).toHaveClass(/is-gold/);
+  await expect(chip).toContainText("if time permits");
+  const n = await notice(page);
+  const item = n.locator("article", { has: page.getByRole("heading", { name: /^#2 / }) });
+  await expect(item.getByText("If time permits", { exact: true })).toBeVisible();
+  await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
+  await expect(page.locator("#report")).toContainText("Placement vote · Move #2? · to the if-time-permits list · carried · 7–2–0");
+});
+
+test("a corrected count shows in the chip, and the history keeps what was first recorded", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await recommend(page, [], [{ id: "c1", tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 2", by: "Chair", date: "2026-03-05", recordedAt: "2026-03-05T10:00:00Z" }]);
+  await page.goto("/#/lpo/p/2");
+  await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8–3–1 · corrected");
+  await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
+  await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied · source Minutes p\. 2/)).toBeVisible();
+});
+
+test("the placement history lists each vote, and one on a reconsidered decision says so", async ({ page }) => {
+  await recommend(page, [{ placement: "cut", carried: false }, { placement: "reserve", carried: true, decision: "gone", question: "Earlier move", tally: undefined, consensus: true }]);
+  await page.goto("/#/lpo/p/2");
+  const timeline = page.getByRole("list", { name: "Placement" });
+  await expect(timeline.getByRole("listitem")).toHaveCount(2);
+  await expect(timeline).toContainText("Move #2? · removed from the report · did not carry · 7–2–0");
+  await expect(timeline.getByRole("listitem").nth(1)).toContainText("Applied to a reconsidered decision");
+});
+
+test("a placement vote someone else recorded first keeps the chair's draft and says why", async ({ page }) => {
+  await signIn(page);
+  await recommend(page);
+  const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-placement" } }]);
+  await page.goto("/#/lpo/p/2");
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
+  await sheet.getByLabel("Question as put").fill("Move #2 to the reserve list");
+  await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("If time permits", { exact: true }).click();
+  await sheet.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Record placement vote" }).click();
+  await expect(page.getByText("Someone recorded a change first. Review the history, then try again.")).toBeVisible();
+  expect(sent.find((r) => r.path.endsWith("/placement"))?.body).toMatchObject({ placement: "reserve", carried: true, consensus: true, expected: 0 });
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await expect(sheet.getByLabel("Question as put")).toHaveValue("Move #2 to the reserve list");
+  await expect(sheet.getByRole("group", { name: "Result" }).getByLabel("Carried")).toBeChecked();
+});
+
+test("Correct the count starts from the count as recorded", async ({ page }) => {
+  await signIn(page);
+  await recommend(page);
+  await page.goto("/#/lpo/p/2");
+  await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Correct the count" });
+  await expect(sheet.getByLabel(/^Yes\b/)).toHaveValue("9");
+  await expect(sheet.getByLabel(/^No\b/)).toHaveValue("2");
+  await expect(sheet.getByRole("button", { name: "Correct the count" })).toBeDisabled(); // reason and source are required
+});

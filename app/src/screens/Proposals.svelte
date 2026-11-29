@@ -11,6 +11,7 @@
   import { conflictMap, conflictPairs, conflictsWith } from "../core/report";
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
+  import { placementOf } from "../core/decision";
   import { hashFor } from "../core/route";
   import { navigate, readPassively, snapshot } from "../core/state";
   import { ruleFor } from "../core/minority";
@@ -109,6 +110,8 @@
       const n = countOf(s.id);
       if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
     }
+    const removed = set.proposals.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
+    if (removed > 0) parts.push(`${removed} removed from report`);
     if (pairs > 0) parts.push(plural(pairs, "conflict"));
     return parts.join(" · ");
   });
@@ -240,7 +243,7 @@
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
-  {@const { def, entry } = statusChipOf(set, p)}
+  {@const { def, entry, placement } = statusChipOf(set, p)}
   {@const withdrawn = isWithdrawn(p)}
   {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
   {@const location = touchedText || (p.behind ? "" : "No changes")}
@@ -261,7 +264,7 @@
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`}>{p.title}</a>
       <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
     </div>
-    <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} /></span>
+    <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
     {#if words}
       <span class="marks">
         {#if blanks.length > 0}

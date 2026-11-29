@@ -80,6 +80,18 @@ export type Recorded = {
   reconsiders?: string;
   boundRev?: number;
   wording?: Wording;
+  /** Corrections of a miscopied count, oldest first (SPEC §5): the latest one's count is the record's. Present only when there is one. */
+  corrections?: Correction[];
+};
+
+/** A correction of a recorded count: the corrected tally (a roll's own count), why, from what source, by whom, the date given and when it was recorded. */
+export type Correction = { id: string; tally: { yes: number; no: number; abstain: number }; roll?: Recorded["roll"]; reason: string; source: string; by: string; date: string; recordedAt: string };
+/** Where a recommendation sits in the report (SPEC §5): the main report, if time permits, or removed from the report. */
+export type Placement = "primary" | "reserve" | "cut";
+/** A recorded vote on a recommendation's placement: the question put, the placement it proposed and whether it carried, and the decision it concerned. */
+export type PlacementEntry = {
+  id: string; decision: string; question: string; placement: Placement; carried: boolean; boundRev: number;
+  date?: string; by: string; note?: string; ballot?: string; tally?: Recorded["tally"]; roll?: Recorded["roll"]; withoutObjection?: boolean; consensus?: boolean; corrections?: Correction[];
 };
 
 export type StatusEntry = { /** Stringified `status_events.id`: what a reconsideration names. */ id: string; status: string } & Recorded;
@@ -115,6 +127,8 @@ export type SnapProposal = {
   statusHistory: StatusEntry[];
   considerationHistory: ConsiderationEntry[];
   stateHistory: StateEvent[];
+  /** Placement votes on its recommendations, oldest first; present only when there is one. */
+  placementHistory?: PlacementEntry[];
   reportNumber?: string;
   origin?: string;
   /** Declared the minority report for proposal `for` (SPEC §5); `declaredBy` absent for an import's declaration. */
@@ -143,13 +157,15 @@ export type SnapEdition = { slug: string; name: string; designation: "draft" | "
 /** What a frozen edition keeps of a proposal (SPEC §18): the package's text and its status record at publish time. */
 export type FrozenPassage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
 
-export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
+export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "placementHistory" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
   alternatives?: string[];
   statusLabel?: string;
   decisionId?: string;
   passages?: FrozenPassage[];
   procedure?: { label: string; detail?: string };
   locations?: string[];
+  /** "reserve" when the committee placed it on the list taken up if time permits; absent for the main report. A cut item is never in a package. */
+  placement?: "reserve";
 };
 
 /** A published edition as `GET /api/editions/<set>/<slug>` serves it: the `editions` columns plus the frozen `snapshot_json` (SPEC §18). */

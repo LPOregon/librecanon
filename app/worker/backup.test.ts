@@ -41,6 +41,7 @@ documents:
   - { id: bylaws, file: bylaws.md, title: Mini Bylaws }
 statuses:
   - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
   - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
 template:
@@ -544,6 +545,55 @@ describe("restore", () => {
       });
       it("must name an earlier event: one that comes later is refused", async () => {
         await refused(tampered(a, (c) => (reconsidered(c), Object.assign(find(c, "statusEvents", { id: 2 }), { reconsiders_event_id: 3 }), Object.assign(find(c, "statusEvents", { id: 3 }), { reconsiders_event_id: null }))), /reconsiders_event_id 3 is no earlier event/);
+      });
+    });
+
+    describe("a placement or a correction", () => {
+      /** Event 3 is A's recommendation (9–2–1, revision 1), after its consideration (event 1). Placements and corrections name it, or something else. */
+      const decided = (c: Archive) => {
+        rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, proposal_id: "A", status_id: "recommended", tally_json: '{"yes":9,"no":2,"abstain":1}' });
+        Object.assign(find(c, "proposals", { id: "A" }), { status_id: "recommended", lock_state: "decided" });
+      };
+      const placement = (over: Row = {}) => (c: Archive) => void rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 4, event_kind: "placement", target_event_id: 3, placement: "cut", carried: 1, question: "Remove from the report?", tally_json: '{"yes":7,"no":2,"abstain":0}', ...over });
+      const correction = (over: Row = {}) => (c: Archive) => void rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 5, event_kind: "correction", target_event_id: 3, bound_rev: null, note: "Miscopied from the minutes", ballot: "Minutes p. 2", tally_json: '{"yes":8,"no":3,"abstain":1}', ...over });
+      it("round-trips a placement and a correction of it and of the decision", async () => {
+        const archive = tampered(a, (c) => (decided(c), placement()(c), correction()(c), correction({ id: 6, target_event_id: 4, tally_json: '{"yes":6,"no":3,"abstain":0}' })(c)));
+        expect((await restore(archive)).status).toBe(201);
+        expect(rowsOf(await exported(), "statusEvents")).toEqual(rowsOf(archive, "statusEvents"));
+      });
+      it("restores an edition that froze a placement vote and a corrected count", async () => {
+        const frozen = { v: 1, package: ["A"], composite: { included: false, reason: "None" }, documents: [{ id: "bylaws", sha: "x" }], proposals: [{
+          id: "A", title: "T", number: 1, author: "Pat Member", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, placement: "reserve",
+          statusHistory: [{ id: "3", status: "recommended", tally: { yes: 9, no: 2, abstain: 1 }, corrections: [{ id: "5", tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes", by: "Chris Chair", date: "2026-11-17", recordedAt: "2026-11-17T00:00:00Z" }] }],
+          considerationHistory: [], placementHistory: [{ id: "4", decision: "3", question: "Q?", placement: "reserve", carried: true, boundRev: 1, by: "Chris Chair", tally: { yes: 7, no: 2, abstain: 0 } }],
+        }] };
+        await addEdition(t.db, { set: "mini", slug: "draft-2", frozen });
+        const archive = await exported();
+        expect((await restore(archive)).status).toBe(201);
+        expect(rowsOf(await exported(), "editions")).toEqual(rowsOf(archive, "editions"));
+      });
+      it.each([
+        ["a correction that names a later event", (c: Archive) => (decided(c), correction({ id: 4, target_event_id: 5 })(c), placement({ id: 5 })(c)), /target_event_id 5 is no earlier event of the proposal/],
+        ["a correction that names another proposal's event", (c: Archive) => (decided(c), correction({ proposal_id: "A.a1", status_id: "adopted" })(c)), /target_event_id 3 is no earlier event of the proposal/],
+        ["a correction that names a consent-only decision", (c: Archive) => (decided(c), Object.assign(find(c, "statusEvents", { id: 3 }), { tally_json: null, without_objection: 1 }), correction()(c)), /correction corrects a recorded count/],
+        ["a correction with no source", (c: Archive) => (decided(c), correction({ ballot: null })(c)), /correction carries a reason, a source and a count/],
+        ["a correction with a roll and no tally", (c: Archive) => (decided(c), correction({ tally_json: null, roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)), /correction carries a reason, a source and a count/],
+        ["a correction whose tally is not its roll's count", (c: Archive) => (decided(c), correction({ roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)), /tally is not its roll's count/],
+        ["a placement that names itself", (c: Archive) => (decided(c), placement({ target_event_id: 4 })(c)), /target_event_id 4 is no earlier event/],
+        ["a placement that targets a reconsideration row", (c: Archive) => (decided(c), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 4, reconsiders_event_id: 3, tally_json: null }), Object.assign(find(c, "proposals", { id: "A" }), { status_id: "discussing", lock_state: "considering" }), placement({ id: 5, target_event_id: 4 })(c)), /placement targets a decision/],
+        ["a placement on a status that is not a decision", (c: Archive) => (rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, proposal_id: "A", status_id: "discussing", bound_rev: null, tally_json: null }), placement()(c)), /placement targets a decision/],
+        ["a placement on an amendment", (c: Archive) => void rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, event_kind: "placement", target_event_id: 2, placement: "cut", carried: 1, question: "Remove it?" }), /placement belongs to a proposal, not an amendment/],
+        ["a placement with no manner", (c: Archive) => (decided(c), placement({ tally_json: null })(c)), /placement states its question, placement and outcome/],
+        ["a placement with no question", (c: Archive) => (decided(c), placement({ question: " " })(c)), /placement states its question, placement and outcome/],
+        ["a placement bound to other wording than its decision", (c: Archive) => {
+          decided(c);
+          rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A" }), rev: 2, reason: "agree" });
+          find(c, "proposals", { id: "A" })["current_rev"] = 2;
+          placement({ bound_rev: 2 })(c);
+        }, /placement is bound to the decided wording/],
+        ["a target on an event that is neither", (c: Archive) => void (find(c, "statusEvents", { id: 2 })["target_event_id"] = 1), /target_event_id belongs to a placement or a correction/],
+      ])("is refused with %s", async (_, change, why) => {
+        await refused(tampered(a, change), why);
       });
     });
 

@@ -1,7 +1,8 @@
 import { projectNumbering, type Projection } from "./structuralNumbering";
 import { structuralCitations, type CitationWarning } from "./structuralCitations";
 import { combinedStatus, mergeEdits, rebase, splitlines, type ConflictReason, type Edit, type MergeResult, type Segment, type SoftConflict } from "./merge/merge";
-import type { SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
+import { placedInPackage, placementOf } from "./decision";
+import type { Placement, SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
 export type OrderSwap = { doc: string; a: string; b: string; swappable: boolean };
@@ -134,11 +135,14 @@ export function ruleLines(proc: { label: string; detail?: string }): { primary: 
   return proc.detail ? { primary: proc.detail, secondary: proc.label } : { primary: proc.label };
 }
 
-/** Status definition and its latest history entry (the vote), for a status chip. */
-export function statusChipOf(set: SetSnapshot, p: SnapProposal): { def: StatusDef | null; entry: StatusEntry | null } {
+/** Status definition, its latest history entry (the vote) and the item's report placement, for a status chip. */
+export function statusChipOf(set: SetSnapshot, p: SnapProposal): { def: StatusDef | null; entry: StatusEntry | null; placement: Placement | null } {
+  const def = set.config.statuses.find((s) => s.id === p.status) ?? null;
   return {
-    def: set.config.statuses.find((s) => s.id === p.status) ?? null,
+    def,
     entry: p.statusHistory.filter((h) => h.status === p.status).at(-1) ?? null,
+    // An amendment has no placement of its own, but it leaves the report with an ancestor that was removed.
+    placement: placementOf(set, p)?.placement ?? (def?.in_package === true && !placedInPackage(set, p, proposalsById(set)) ? "cut" : null),
   };
 }
 

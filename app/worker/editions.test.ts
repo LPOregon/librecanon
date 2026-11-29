@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import { editionOutput } from "../src/core/editionOutput";
+import { editionDecisionText, editionOutput } from "../src/core/editionOutput";
+import { diffEditions } from "../src/core/report";
 import type { EditionDoc } from "../src/core/snapshot";
 import { fingerprint } from "../src/core/members";
 import { handleWrite } from "./write";
@@ -169,4 +170,56 @@ it("refuses a multibyte payload that exceeds the D1 row limit before inserting o
   expect(await json(refused)).toEqual({ error: "edition-too-large" });
   expect(await count()).toBe(0);
   expect(await version()).toBe(1);
+});
+
+const read = async (slug: string) => (await json((await handleRead(new Request(`${ORIGIN}/api/editions/lpo/${slug}`), deps()))!)) as unknown as EditionDoc;
+const decisionId = async () => (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE event_kind = 'status'").first<{ id: number }>())!.id;
+const place = (placement: string, carried: boolean, expected = 0) => call("/api/proposal/2/placement", { set: "lpo", expectedRev: 1, expected, question: "Move #2?", placement, carried, tally: { yes: 3, no: 2, abstain: 0 } }, chair);
+
+it("keeps an earlier edition's count after a correction, and the next edition shows the corrected one", async () => {
+  expect((await publish()).status).toBe(201);
+  const rec = await decisionId();
+  expect((await call("/api/proposal/2/correction", { set: "lpo", corrects: rec, expected: 0, tally: { yes: 3, no: 2, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
+  expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
+  const [d1, d2] = [await read("draft-1"), await read("draft-2")];
+  expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4–1–0");
+  expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).not.toContain("corrected");
+  expect(editionDecisionText(d2.proposals[0]!, d2.proposals[0]!.statusHistory[0]!)).toContain("3–2–0 · corrected");
+  expect(diffEditions(d1, d2).changed).toEqual([{ id: "2", reasons: ["decision record changed"] }]);
+  expect(editionOutput(d2, "report", true)).toContain("Count corrected to 3 yes, 2 no, 0 abstaining · Miscopied · source Minutes p. 2");
+  expect(editionOutput(d1, "report", true)).not.toContain("Count corrected");
+});
+
+it("lists a reserve placement between editions as a placement change", async () => {
+  expect((await publish()).status).toBe(201);
+  expect((await place("reserve", true)).status).toBe(201);
+  expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
+  expect(diffEditions(await read("draft-1"), await read("draft-2")).changed).toEqual([{ id: "2", reasons: ["decision record changed", "placement changed"] }]);
+});
+
+it("leaves a carried cut out of the next edition's package, which an earlier edition keeps; a failed cut stays in", async () => {
+  await addProposal(t.db, { id: "3", number: 3, changes: { bylaws: "Forty days.\n" }, status: "recommended", lock: "decided" });
+  await addStatusEvent(t.db, { proposal: "3", status: "recommended", boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } });
+  expect((await publish({ composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  expect((await place("cut", false)).status).toBe(201);
+  const failed = (await t.db.prepare("SELECT MAX(id) AS id FROM status_events").first<{ id: number }>())!.id;
+  expect((await publish({ slug: "draft-2", expectedRevision: 3, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  expect((await read("draft-2")).package).toEqual(["2", "3"]);
+  expect((await place("cut", true, failed)).status).toBe(201);
+  expect((await publish({ slug: "draft-3", expectedRevision: 5, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
+  const [d1, d3] = [await read("draft-1"), await read("draft-3")];
+  expect(d1.package).toEqual(["2", "3"]);
+  expect(d3.package).toEqual(["3"]);
+});
+
+it("marks a reserve item in the edition and keeps it in the Notice under If time permits", async () => {
+  expect((await place("reserve", true)).status).toBe(201);
+  expect((await publish({ expectedRevision: 2 })).status).toBe(201);
+  const d1 = await read("draft-1");
+  expect(d1.proposals.find((p) => p.id === "2")!.placement).toBe("reserve");
+  expect(d1.proposals[0]!.placementHistory![0]).toMatchObject({ question: "Move #2?", placement: "reserve", carried: true });
+  const notice = editionOutput(d1, "notice", true);
+  expect(notice).toContain("#2");
+  expect(notice).toMatch(/#2[^\n]*\n\nIf time permits/);
+  expect(editionOutput(d1, "report", true)).toContain("Placement vote · Move #2? · to the if-time-permits list · carried · 3–2–0");
 });

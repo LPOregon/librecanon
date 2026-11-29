@@ -158,6 +158,7 @@ describe("schema.sql", () => {
       const ev = (kind: string) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', ?, 1, 'n', 'x', ?)", kind, now);
       await rejects(ev("bogus"));
       for (const kind of ["status", "consider", "return_to_drafting", "withdraw", "restore", "fold", "cycle-closed"]) await ev(kind);
+      await rejects(ev("placement")); // the shape CHECKs: a placement names its target, question and outcome
       const ed = (d: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('lpo', ?, 't', ?, 'x', ?, '{}')", `e-${d}`, d, now);
       await rejects(ed("beta"));
       for (const d of ["draft", "final", "supplement"]) await ed(d);
@@ -205,6 +206,27 @@ describe("schema.sql", () => {
     await rejects(ev("agree", { from: 1, bound: 2, wo: 1 }));
     await rejects(ev("agree", { from: 1, bound: 9 })); // no such revision
     await rejects(ev("status", { from: 1 })); // from_rev belongs to agreed wording only
+  });
+
+  it("records a placement vote and a correction only in their own shapes (SPEC §5)", async () => {
+    await set();
+    await proposal();
+    const tally = '{"yes":7,"no":2,"abstain":0}';
+    await run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, tally_json, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'status', 1, ?, 'x', ?)", tally, now);
+    const place = (question: string | null, extra = "") => run(`INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, tally_json, recorder_name, created_at${extra ? ", reconsiders_event_id" : ""}) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 1, 'cut', 1, ?, ?, 'x', ?${extra})`, question, tally, now);
+    const correct = (ballot: string | null, bound: number | null = null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, note, ballot, tally_json, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'correction', ?, 1, 'Miscopied', ?, ?, 'x', ?)", bound, ballot, tally, now);
+    await rejects(place(null));
+    await rejects(place("  "));
+    await rejects(place("Remove it?", ", 1")); // a placement is no reconsideration
+    await place("Remove it?");
+    await rejects(correct(null));
+    await rejects(correct("Minutes", 1)); // a correction binds no wording
+    await correct("Minutes");
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, note, ballot, roll_json, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'correction', NULL, 1, 'Miscopied', 'Minutes', '[]', 'x', ?)", now)); // a correction carries its count
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 1, 'cut', 1, 'q', 'x', ?)", now)); // a placement says how it was decided
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'status', 1, 1, 'x', ?)", now)); // only these two name a target
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, placement, carried, question, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 'cut', 1, 'q', 'x', ?)", now)); // a placement names its decision
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 1, 'held', 1, 'q', 'x', ?)", now));
   });
 
   it("accepts only lower-case names for sets and editions, the ones the routes can serve", async () => {

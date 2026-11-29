@@ -61,7 +61,7 @@ export const TABLES: Record<string, Table> = {
   statusEvents: {
     sql: "status_events",
     pk: ["id"],
-    cols: { id: "i", set_id: "t", proposal_id: "t", status_id: "t", event_kind: "t", bound_rev: "i?", from_rev: "i?", recorder_fingerprint: "t?", recorder_name: "t", recorded_date: "t?", note: "t?", ballot: "t?", tally_json: "t?", roll_json: "t?", without_objection: "i", consensus: "i", as_amended: "i", reconsiders_event_id: "i?", created_at: "t" },
+    cols: { id: "i", set_id: "t", proposal_id: "t", status_id: "t", event_kind: "t", bound_rev: "i?", from_rev: "i?", recorder_fingerprint: "t?", recorder_name: "t", recorded_date: "t?", note: "t?", ballot: "t?", tally_json: "t?", roll_json: "t?", without_objection: "i", consensus: "i", as_amended: "i", reconsiders_event_id: "i?", target_event_id: "i?", placement: "t?", carried: "i?", question: "t?", created_at: "t" },
   },
   editions: { sql: "editions", pk: ["set_id", "slug"], cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" } },
 };
@@ -399,7 +399,11 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   }
   const eventsBy = new Map<string, Row[]>();
   const eventProposal = new Map<number, string>();
-  for (const e of R("statusEvents")) eventProposal.set(e["id"] as number, idOf(e, ["set_id", "proposal_id"]));
+  const eventById = new Map<number, Row>();
+  for (const e of R("statusEvents")) {
+    eventProposal.set(e["id"] as number, idOf(e, ["set_id", "proposal_id"]));
+    eventById.set(e["id"] as number, e);
+  }
   for (const [i, e] of R("statusEvents").entries()) {
     const key = idOf(e, ["set_id", "proposal_id"]);
     const targetProposal = byKey.get(key);
@@ -410,11 +414,34 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     if (e["from_rev"] !== null && (!revKeys.has(`${key}/${str(e, "from_rev")}`) || Number(e["from_rev"]) < Number(targetProposal?.["filed_rev"]))) bad(`statusEvents[${i}]: from_rev ${str(e, "from_rev")} is no revision of the proposal`);
     // The same rules schema.sql's CHECKs hold a written row to (SPEC §5): a reported consensus carries no count, roll or consent, and agreed wording names the revision it replaced.
     const noVote = e["tally_json"] === null && e["roll_json"] === null && e["without_objection"] === 0;
-    if (e["consensus"] === 1 && (e["event_kind"] !== "status" || e["reconsiders_event_id"] !== null || !noVote)) bad(`statusEvents[${i}]: consensus belongs to a decision recorded with no count, roll call or consent`);
+    if (e["consensus"] === 1 && ((e["event_kind"] !== "status" && e["event_kind"] !== "placement") || e["reconsiders_event_id"] !== null || !noVote)) bad(`statusEvents[${i}]: consensus belongs to a decision recorded with no count, roll call or consent`);
     if ((e["from_rev"] === null) !== (e["event_kind"] !== "agree")) bad(`statusEvents[${i}]: from_rev belongs to agreed wording and to nothing else`);
     if (e["event_kind"] === "agree" && (!noVote || e["reconsiders_event_id"] !== null || e["as_amended"] !== 0 || e["bound_rev"] === null || e["from_rev"] === null || Number(e["bound_rev"]) <= Number(e["from_rev"]))) bad(`statusEvents[${i}]: agreed wording names a later revision and carries no vote`);
     const target = e["reconsiders_event_id"];
     if (target !== null && !((target as number) < (e["id"] as number) && eventProposal.get(target as number) === key)) bad(`statusEvents[${i}]: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
+    // A placement moves a standing decision within the report; a correction fixes the count of a decision or a placement vote (SPEC §5).
+    const kind = e["event_kind"];
+    const aims = e["target_event_id"];
+    const blank = (k: string) => typeof e[k] !== "string" || (e[k] as string).trim() === "";
+    if ((aims !== null) !== (kind === "placement" || kind === "correction")) bad(`statusEvents[${i}]: target_event_id belongs to a placement or a correction`);
+    else if (aims !== null) {
+      const aimed = eventById.get(aims as number);
+      if (!((aims as number) < (e["id"] as number) && eventProposal.get(aims as number) === key)) bad(`statusEvents[${i}]: target_event_id ${str(e, "target_event_id")} is no earlier event of the proposal`);
+      else if (kind === "placement" && !(aimed?.["event_kind"] === "status" && aimed["reconsiders_event_id"] === null
+        && statuses.get(str(e, "set_id"))?.find((s) => s.id === aimed["status_id"] && s.applies_to.includes("proposal"))?.decided === true)) bad(`statusEvents[${i}]: a placement targets a decision`);
+      else if (kind === "placement" && e["bound_rev"] !== aimed?.["bound_rev"]) bad(`statusEvents[${i}]: a placement is bound to the decided wording`);
+      else if (kind === "correction" && !((aimed?.["event_kind"] === "status" || aimed?.["event_kind"] === "placement") && (aimed["tally_json"] !== null || aimed["roll_json"] !== null))) bad(`statusEvents[${i}]: a correction corrects a recorded count`);
+    }
+    const manner = e["tally_json"] !== null || e["roll_json"] !== null || e["without_objection"] === 1 || e["consensus"] === 1;
+    if ((kind === "placement") !== (["primary", "reserve", "cut"].includes(e["placement"] as string) && (e["carried"] === 0 || e["carried"] === 1) && !blank("question") && manner)) bad(`statusEvents[${i}]: a placement states its question, placement and outcome, and nothing else does`);
+    if (kind === "placement" && targetProposal?.["parent_id"] !== null) bad(`statusEvents[${i}]: a placement belongs to a proposal, not an amendment`);
+    if (kind === "placement" && (e["bound_rev"] === null || e["reconsiders_event_id"] !== null || e["as_amended"] !== 0)) bad(`statusEvents[${i}]: a placement is bound to the decided wording`);
+    if (kind === "correction" && e["roll_json"] !== null && e["tally_json"] !== null && rollOk(parsed(e, "roll_json")) && tallyOk(parsed(e, "tally_json"))) {
+      const roll = parsed(e, "roll_json") as Array<{ vote: string }>;
+      const tally = parsed(e, "tally_json") as Record<string, number>;
+      if (["yes", "no", "abstain"].some((v) => roll.filter((r) => r.vote === v).length !== tally[v])) bad(`statusEvents[${i}]: a correction's tally is not its roll's count`);
+    }
+    if (kind === "correction" && (blank("note") || blank("ballot") || e["tally_json"] === null || e["without_objection"] !== 0 || e["consensus"] !== 0 || e["as_amended"] !== 0 || e["reconsiders_event_id"] !== null || e["bound_rev"] !== null)) bad(`statusEvents[${i}]: a correction carries a reason, a source and a count, and nothing else of a vote`);
     eventsBy.set(key, [...(eventsBy.get(key) ?? []), e]);
   }
   // The status and lock a proposal holds are what its events give (SPEC §5): the one function every writer uses.

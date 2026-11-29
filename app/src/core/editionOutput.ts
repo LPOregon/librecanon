@@ -1,8 +1,8 @@
-import { mannerText } from "./decision";
+import { countOf, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { formalStatement } from "./notice";
-import type { EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
+import type { Correction, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
 
 export type EditionView = "report" | "notice" | "composite" | "supplement";
 
@@ -29,6 +29,15 @@ export const editionDecisionText = (p: FrozenProposal, e: FrozenProposal["status
     p.statusHistory.some(event => event.reconsiders === e.id) ? "Reconsidered decision" : p.decisionId === e.id ? "Standing decision" : "Earlier decision",
     e.status === p.status ? p.statusLabel ?? p.status : e.status, mannerText(e), e.date, e.by, e.note, e.ballot,
   ].filter(Boolean).join(" · ");
+
+/** A placement vote as published: the question, what it proposed, whether it carried, how, when, by whom and on what reference. */
+export const editionPlacementText = (e: NonNullable<FrozenProposal["placementHistory"]>[number]) =>
+  ["Placement vote", e.question, PLACEMENT_PHRASE[e.placement], e.carried ? "carried" : "did not carry", mannerText(e), e.date, e.by, e.ballot].filter(Boolean).join(" · ");
+/** A count correction as published: the corrected count, why, from what source, when and by whom. */
+export const editionCorrectionText = (c: Correction) =>
+  [`Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstaining`, c.reason, `source ${c.source}`, c.date, c.by].join(" · ");
+/** Where a frozen item sits in the report, for the line under its title. */
+export const editionPlacementLabel = (p: FrozenProposal) => (p.placement === "reserve" ? "If time permits" : "");
 
 export const editionBlankCandidates = (blanks: FrozenProposal["blanks"]) =>
   Object.entries(blanks).map(([key, blank]) => `[[${key}]] ${blank.label}: ${blank.candidates.join(", ")}`);
@@ -94,6 +103,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   }
   function addItem(p: FrozenProposal) {
     lines.push(heading(`#${p.id} — ${p.title}${p.reportNumber ? ` (Report ${p.reportNumber})` : ""}`, 3));
+    if (editionPlacementLabel(p)) lines.push(editionPlacementLabel(p));
     if (p.origin) lines.push(`Origin: ${p.origin}`);
     if (p.locations?.length) lines.push(p.locations.join(" · "));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
@@ -107,7 +117,9 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
       for (const part of p.body) lines.push(heading(part.heading, 4), part.text);
       for (const decision of editionDecisions(p)) {
         lines.push(editionDecisionText(p, decision));
-        if (decision.roll?.length) lines.push(decision.roll.map(entry => `${entry.member}: ${entry.vote}`).join(", "));
+        const roll = countOf(decision).roll;
+        if (roll?.length) lines.push(roll.map(entry => `${entry.member}: ${entry.vote}`).join(", "));
+        lines.push(...(decision.corrections ?? []).map(editionCorrectionText));
         if (decision.wording && decision.wording.edits !== "current") {
           lines.push(`Wording bound to revision ${decision.wording.boundRev}`);
           const bound = editionBoundPassages(e, p, decision);
@@ -115,6 +127,12 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
           else lines.push("Historical wording is unavailable.");
           lines.push(...editionBlankCandidates(decision.wording.blanks));
         }
+      }
+      for (const vote of p.placementHistory ?? []) {
+        lines.push(editionPlacementText(vote));
+        const roll = countOf(vote).roll;
+        if (roll?.length) lines.push(roll.map(entry => `${entry.member}: ${entry.vote}`).join(", "));
+        lines.push(...(vote.corrections ?? []).map(editionCorrectionText));
       }
     }
     for (const passage of p.passages ?? []) addPassage(passage);

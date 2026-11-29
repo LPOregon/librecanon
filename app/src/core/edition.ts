@@ -92,14 +92,15 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
     articlesTouched(byDocument.get(d.id)!, p.edits[d.id] ?? []).map(shortCite).filter(Boolean)
       .map(location => documents.length > 1 ? `${d.title} · ${location}` : location),
   ))]]));
-  const proposals = entries.map(({ p, decision, passages, procedure }): FrozenProposal => {
-    const { id, title, number, author, cycle, status, statusHistory, considerationHistory, reportNumber, origin, minorityReport, condition, revision, blanks, body, edits } = p;
+  const proposals = entries.map(({ p, decision, placement, passages, procedure }): FrozenProposal => {
+    const { id, title, number, author, cycle, status, statusHistory, considerationHistory, placementHistory, reportNumber, origin, minorityReport, condition, revision, blanks, body, edits } = p;
     return {
       id, title, number, author, cycle, status, statusHistory, considerationHistory, revision, blanks, body, edits,
       ...(reportNumber !== undefined && { reportNumber }), ...(origin !== undefined && { origin }),
       ...(rule.allowed && minorityReport !== undefined && { minorityReport }), ...(condition !== undefined && { condition }),
       alternatives: p.alternatives.filter(a => idSet.has(a)), statusLabel: set.config.statuses.find(s => s.id === status)?.label ?? status,
       ...(decision && { decisionId: decision.id }), ...(procedure && { procedure }), passages, locations: locations.get(id) ?? [],
+      ...(placementHistory !== undefined && { placementHistory }), ...(placement?.placement === "reserve" && { placement: "reserve" as const }),
     };
   });
   const current = new Map(set.documents.map(d => [d.base.sha, d.base.text]));

@@ -1,6 +1,6 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5, §6, §8, §18; #10 slice 3, #26). No Svelte, no app state.
 import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank } from "./compute";
-import { standingDecision } from "./decision";
+import { placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
 import { formalStatement, renumberingStatement } from "./notice";
@@ -57,11 +57,8 @@ export const conflictPairs = (map: Map<string, string[]>): number => [...map.val
 export const conflictsWith = (map: Map<string, string[]>, id: string, selected: string[]): boolean =>
   !selected.includes(id) && (map.get(id) ?? []).some((o) => selected.includes(o));
 
-const inPackage = (set: SetSnapshot): Set<string> => new Set(set.config.statuses.filter((s) => s.in_package).map((s) => s.id));
-
 /** The committee's package: open, non-withdrawn proposals whose status is `in_package`, top-level ones in report order, each amendment right after its top-level ancestor. */
 export function packageList(set: SetSnapshot): SnapProposal[] {
-  const ids = inPackage(set);
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   // An item under a withdrawn or closed ancestor is out too (SPEC §5).
   const live = (p: SnapProposal): boolean => {
@@ -70,7 +67,8 @@ export function packageList(set: SetSnapshot): SnapProposal[] {
     }
     return true;
   };
-  const inPkg = (p: SnapProposal) => p.state === "open" && !isWithdrawn(p) && ids.has(p.status) && live(p);
+  // A recommendation removed from the report by a placement vote leaves the package, and its amendments with it.
+  const inPkg = (p: SnapProposal) => p.state === "open" && !isWithdrawn(p) && placedInPackage(set, p, byId) && live(p);
   const top = (p: SnapProposal): SnapProposal => (p.parentId && byId.has(p.parentId) ? top(byId.get(p.parentId)!) : p);
   const tops = reportList({ ...set, proposals: set.proposals.filter((p) => !p.parentId && inPkg(p)) } as SetSnapshot);
   const kids = set.proposals.filter((p) => p.parentId && inPkg(p)).sort((a, b) => a.number - b.number);
@@ -104,6 +102,8 @@ export type Passage = { doc: string; current: string[]; proposed: string[]; stat
 export type PackageEntry = {
   p: SnapProposal;
   decision: StatusEntry | null;
+  /** Where a top-level recommendation sits in the report, and the vote that put it there; null for an amendment. */
+  placement: ReturnType<typeof placementOf>;
   procedure: { label: string; detail?: string } | null;
   passages: Passage[];
   numberingProblems?: string[];
@@ -170,7 +170,7 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal): PackageEntry {
     }
   }
   const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
-  return { p, decision: standingDecision(set, p), procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
+  return { p, decision: standingDecision(set, p), placement: placementOf(set, p), procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
 }
 
 export function packageEntries(set: SetSnapshot): PackageEntry[] {
@@ -220,7 +220,8 @@ export function diffEditions(older: EditionDoc, newer: EditionDoc) {
       ? p.passages.map(passage => [passage, edition.v === 2 ? edition.documents.find(d => d.id === passage.doc)?.title : passage.doc])
       : { edits: p.edits, bases: edition.documents.filter(d => Object.hasOwn(p.edits, d.id)).map(d => d.sha) };
     if (stableJson(wording(before, older)) !== stableJson(wording(after, newer)) || stableJson(before.blanks) !== stableJson(after.blanks)) reasons.push("wording revised");
-    if (stableJson(before.statusHistory) !== stableJson(after.statusHistory) || before.decisionId !== after.decisionId) reasons.push("decision record changed");
+    if (stableJson(before.statusHistory) !== stableJson(after.statusHistory) || before.decisionId !== after.decisionId || stableJson(before.placementHistory ?? []) !== stableJson(after.placementHistory ?? [])) reasons.push("decision record changed");
+    if (before.placement !== after.placement) reasons.push("placement changed");
     if (stableJson(before.body) !== stableJson(after.body)) reasons.push("report sections changed");
     const details = (p: typeof before) => [p.title, p.origin, p.minorityReport, p.alternatives, p.procedure, p.locations];
     if (stableJson(details(before)) !== stableJson(details(after))) reasons.push("report details changed");

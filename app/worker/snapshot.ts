@@ -5,7 +5,7 @@ import { branding as parseBranding, organization as parseOrganization } from "..
 import { editsOf } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import { SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
-import type { ConsiderationEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility, Wording } from "../src/core/snapshot";
+import type { ConsiderationEntry, Correction, PlacementEntry, SetSnapshot, SnapComment, SnapEdition, SnapProposal, Snapshot, StateEvent, StatusEntry, Visibility, Wording } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 
@@ -20,7 +20,7 @@ const QUERIES = [
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
   "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json)))) AS wording_rev, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number",
   "SELECT id, set_id, proposal_id, author_name, quote, body, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
-  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev FROM status_events ORDER BY id",
+  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
   "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
@@ -55,6 +55,41 @@ function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
     ...(r["reconsiders_event_id"] != null && { reconsiders: s(r["reconsiders_event_id"]) }),
     ...(r["bound_rev"] != null && { boundRev: Number(r["bound_rev"]) }),
     ...(wording && { wording }),
+  };
+}
+
+/** A correction row as the snapshot carries it: the count is the roll's own when there is a roll (the Worker stored it so). */
+function correctionOf(r: Row): Correction {
+  return {
+    id: s(r["id"]),
+    tally: json(r["tally_json"]) as Correction["tally"],
+    ...(r["roll_json"] != null && { roll: json(r["roll_json"]) as Correction["roll"] }),
+    reason: s(r["note"]),
+    source: s(r["ballot"]),
+    by: s(r["recorder_name"]),
+    date: s(r["recorded_date"] ?? r["created_at"]),
+    recordedAt: s(r["created_at"]),
+  };
+}
+
+/** A placement vote: what was asked, the placement, whether it carried, the decision it concerned, and how it was decided. */
+function placementEntryOf(r: Row, corrections: Correction[] | undefined): PlacementEntry {
+  return {
+    id: s(r["id"]),
+    decision: s(r["target_event_id"]),
+    question: s(r["question"]),
+    placement: s(r["placement"]) as PlacementEntry["placement"],
+    carried: r["carried"] === 1,
+    boundRev: Number(r["bound_rev"]),
+    ...(r["recorded_date"] != null && { date: s(r["recorded_date"]) }),
+    by: s(r["recorder_name"]),
+    ...(r["note"] != null && { note: s(r["note"]) }),
+    ...(r["ballot"] != null && { ballot: s(r["ballot"]) }),
+    ...(r["tally_json"] != null && { tally: json(r["tally_json"]) as PlacementEntry["tally"] }),
+    ...(r["roll_json"] != null && { roll: json(r["roll_json"]) as PlacementEntry["roll"] }),
+    ...(r["without_objection"] === 1 && { withoutObjection: true }),
+    ...(r["consensus"] === 1 && { consensus: true }),
+    ...(corrections && { corrections }),
   };
 }
 
@@ -211,7 +246,11 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       const entries = eventsBy.get(key) ?? [];
       const wordings = new Map<Row, Wording | undefined>();
       const fromWordings = new Map<Row, Wording | undefined>();
+      const correctionsOf = group(entries.filter((e) => e["event_kind"] === "correction"), (e) => s(e["target_event_id"]));
+      const corrected = (e: Row) => { const list = correctionsOf.get(s(e["id"])); return list ? { corrections: list.map(correctionOf) } : {}; };
+      const placements = entries.filter((e) => e["event_kind"] === "placement");
       for (const e of entries) {
+        if (e["event_kind"] === "placement") continue; // its wording is the decision's: never resolved twice
         if (e["bound_rev"] != null) wordings.set(e, await wordingOf(p, Number(e["bound_rev"]), behind !== undefined));
         if (e["from_rev"] != null) fromWordings.set(e, await wordingOf(p, Number(e["from_rev"]), behind !== undefined));
       }
@@ -224,9 +263,10 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
         author: s(p["proposer_name"]),
         cycle: s(p["cycle"]),
         status: s(p["status_id"]),
-        statusHistory: entries.filter((e) => e["event_kind"] === "status").map((e) => statusEntry(e, wordings.get(e))),
+        statusHistory: entries.filter((e) => e["event_kind"] === "status").map((e) => ({ ...statusEntry(e, wordings.get(e)), ...corrected(e) })),
         considerationHistory: entries.filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map((e) => considerationEntry(e, wordings.get(e), fromWordings.get(e))),
-        stateHistory: (eventsBy.get(key) ?? []).filter((e) => !["status", "consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map(stateEvent),
+        stateHistory: entries.filter((e) => ["withdraw", "restore", "fold", "cycle-closed"].includes(s(e["event_kind"]))).map(stateEvent),
+        ...(placements.length > 0 && { placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))) }),
         ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
         ...opt(p["origin_text"], (origin) => ({ origin })),
         ...(reportBy.has(key) && { minorityReport: minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) }),

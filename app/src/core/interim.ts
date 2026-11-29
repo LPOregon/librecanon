@@ -1,10 +1,10 @@
-import { rollTally } from "./decision";
+import { countOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally } from "./decision";
 import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
 import { docTitle, packageEntries, proposalEntry, type PackageEntry } from "./report";
 import { isWithdrawn } from "./select";
-import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
+import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
 
 // Snapshot prose stays literal so it cannot introduce headings, links, or HTML into the report.
@@ -16,8 +16,13 @@ const proposalTitle = (p: SnapProposal): string => `#${inline(p.id)} — ${inlin
 const status = (set: SetSnapshot, id: string): string => inline(set.config.statuses.find((s) => s.id === id)?.label ?? id);
 const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
   const state = isWithdrawn(p) ? " (withdrawn)" : p.folded ? " (folded)" : p.state === "closed" ? " (closed)" : "";
-  return status(set, p.status) + state;
+  const placed = placementOf(set, p);
+  const where = placed?.placement === "reserve" ? " (if time permits)"
+    : placed?.placement === "cut" ? ` — removed from report by vote${placed.vote?.date ? ` of ${inline(placed.vote.date)}` : ""}` : "";
+  return status(set, p.status) + state + where;
 };
+const corrected = (list: Correction[] | undefined): string[] => (list ?? []).map((c) =>
+  `Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstain by ${inline(c.by)} on ${inline(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`);
 
 function passageText(lines: string[], empty: string): string {
   if (!lines.length) return empty;
@@ -45,12 +50,14 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingPro
   if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
   if (decision) {
-    const tally = decision.tally ?? (decision.roll ? rollTally(decision.roll) : undefined);
+    const counted = countOf(decision); // the latest correction's count, when there is one
+    const tally = counted.tally ?? (counted.roll ? rollTally(counted.roll) : undefined);
     lines.push(`Decision: ${status(set, decision.status)}${decision.asAmended ? " as amended" : ""}`);
     if (decision.withoutObjection) lines.push("Vote: without objection");
     if (decision.consensus) lines.push("Manner: by consensus");
     if (tally) lines.push(`Tally: ${tally.yes} yes, ${tally.no} no, ${tally.abstain} abstain`);
-    if (decision.roll?.length) lines.push("Roll call:\n\n" + decision.roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
+    if (counted.roll?.length) lines.push("Roll call:\n\n" + counted.roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
+    lines.push(...corrected(decision.corrections));
     if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);
     if (decision.date) lines.push(`Recorded on: ${inline(decision.date)}`);
     if (decision.boundRev !== undefined) lines.push(`Decision bound revision ${decision.boundRev}.`);
@@ -58,6 +65,13 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingPro
     if (decision.note) lines.push("Decision note:\n\n" + block(decision.note));
   } else {
     lines.push("No standing decision is recorded.");
+  }
+  for (const v of p.placementHistory ?? []) {
+    const manner = mannerText(v);
+    lines.push(`Placement vote: ${inline(v.question)} — ${PLACEMENT_PHRASE[v.placement]}, ${v.carried ? "carried" : "did not carry"}${manner ? ` (${manner})` : ""}${v.date ? `, ${inline(v.date)}` : ""}, recorded by ${inline(v.by)}.`);
+    const roll = countOf(v).roll;
+    if (roll?.length) lines.push("Roll call:\n\n" + roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
+    lines.push(...corrected(v.corrections));
   }
 
   for (const agreed of p.considerationHistory.filter((e) => e.action === "agree")) {

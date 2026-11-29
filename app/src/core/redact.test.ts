@@ -159,6 +159,53 @@ describe("redactSnapshot, consensus and agreed wording", () => {
   });
 });
 
+describe("redactSnapshot, placement votes and corrections", () => {
+  const sentinel = () => {
+    const s = snapshot();
+    const p = s.sets[0]!.proposals[0]!;
+    p.statusHistory[0]!.corrections = [{ id: "9", tally: { yes: 8, no: 3, abstain: 1 }, roll: [{ member: "S-voter", vote: "yes" }], reason: "Michigan miscopied", source: "Ballot 11 minutes", by: "S-recorder", date: "2026-11-14", recordedAt: "2026-11-15T00:00:00Z" }];
+    p.placementHistory = [{ id: "8", decision: "5", question: "Remove #C from the report", placement: "cut", carried: true, boundRev: 1, date: "2026-11-13", by: "S-recorder", note: "Time (prose stays)", ballot: "Ballot 12",
+      tally: { yes: 7, no: 2, abstain: 0 }, roll: [{ member: "S-voter", vote: "yes" }],
+      corrections: [{ id: "10", tally: { yes: 6, no: 3, abstain: 0 }, roll: [{ member: "S-voter", vote: "no" }], reason: "Roll miscopied", source: "Ballot 12 minutes", by: "S-recorder", date: "2026-11-14", recordedAt: "2026-11-15T00:00:00Z" }] }];
+    return s;
+  };
+  it("keeps the question, outcome, counts, reason and source, and drops every recorder and every roll", () => {
+    const s = sentinel();
+    const text = JSON.stringify(redactSnapshot(s));
+    expect(text).not.toContain("S-recorder");
+    expect(text).not.toContain("S-voter");
+    const [out] = redactSnapshot(s).sets[0]!.proposals;
+    expect(out!.placementHistory![0]).toMatchObject({ id: "8", decision: "5", question: "Remove #C from the report", carried: true, placement: "cut", boundRev: 1, note: "Time (prose stays)", ballot: "Ballot 12", tally: { yes: 7, no: 2, abstain: 0 }, by: ANONYMOUS });
+    expect(out!.placementHistory![0]).not.toHaveProperty("roll");
+    expect(out!.placementHistory![0]!.corrections![0]).toMatchObject({ tally: { yes: 6, no: 3, abstain: 0 }, reason: "Roll miscopied", by: ANONYMOUS });
+    expect(out!.statusHistory[0]!.corrections![0]).toEqual({ id: "9", tally: { yes: 8, no: 3, abstain: 1 }, reason: "Michigan miscopied", source: "Ballot 11 minutes", by: ANONYMOUS, date: "2026-11-14", recordedAt: "2026-11-15T00:00:00Z" });
+  });
+  it("drops a field it does not list from a placement vote or a correction", () => {
+    const s = sentinel();
+    const p = s.sets[0]!.proposals[0]!;
+    Object.assign(p.placementHistory![0]!, { sneaky: "S-recorder" });
+    Object.assign(p.statusHistory[0]!.corrections![0]!, { sneaky: "S-recorder" });
+    const text = JSON.stringify(redactSnapshot(s));
+    expect(text).not.toContain("sneaky");
+    const e = edition();
+    e.proposals[0]!.placementHistory = p.placementHistory;
+    e.proposals[0]!.statusHistory[0]!.corrections = p.statusHistory[0]!.corrections;
+    expect(JSON.stringify(redactEdition(e))).not.toContain("sneaky");
+  });
+  it("redacts them in a frozen edition too", () => {
+    const e = edition();
+    const p = e.proposals[0]!;
+    p.statusHistory[0]!.corrections = sentinel().sets[0]!.proposals[0]!.statusHistory[0]!.corrections;
+    p.placementHistory = sentinel().sets[0]!.proposals[0]!.placementHistory;
+    const out = redactEdition(e);
+    const text = JSON.stringify(out);
+    expect(text).not.toContain("S-recorder");
+    expect(text).not.toContain("S-voter");
+    expect(out.proposals[0]!.placementHistory![0]).toMatchObject({ placement: "cut", carried: true, by: ANONYMOUS });
+    expect(out.proposals[0]!.statusHistory[0]!.corrections![0]).toMatchObject({ reason: "Michigan miscopied", by: ANONYMOUS });
+  });
+});
+
 describe("redactEdition", () => {
   it("leaves no name anywhere in a frozen edition", () => {
     const text = JSON.stringify(redactEdition(edition()));

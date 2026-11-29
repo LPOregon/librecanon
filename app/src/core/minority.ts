@@ -1,5 +1,5 @@
 // Pure helpers for minority reports on the Proposal page (SPEC §5; RONR 51:64-71). No Svelte, no app state.
-import { standingDecision } from "./decision";
+import { standingDecision, countOf } from "./decision";
 import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 
 export type Rule = { allowed: boolean; minSigners: number; basis: string };
@@ -29,7 +29,7 @@ export function minorityView(snap: Snapshot, set: SetSnapshot, p: SnapProposal):
   const target = set.proposals.find((x) => x.id === m.for);
   const standing = target ? standingDecision(set, target) : null;
   const decision = standing ?? [...(target?.statusHistory ?? [])].reverse().find((e) => e.roll !== undefined);
-  const votes = new Map((decision?.roll ?? []).map((r) => [r.member, r.vote]));
+  const votes = new Map(((decision ? countOf(decision).roll : undefined) ?? []).map((r) => [r.member, r.vote])); // a corrected roll, when there is one
   return {
     for: target,
     signers: m.signers,

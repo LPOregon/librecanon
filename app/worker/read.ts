@@ -100,15 +100,21 @@ type Built = { body: string; revision: number; visibility: Visibility } | Respon
 const FROZEN_PROPOSAL_FIELDS = new Set<string>([
   "id", "title", "number", "author", "cycle", "status", "statusHistory", "considerationHistory",
   "reportNumber", "origin", "minorityReport", "condition", "revision", "blanks", "body", "edits",
-  "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations",
+  "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations", "placementHistory", "placement",
 ] satisfies (keyof FrozenProposal)[]);
+
+const counted = (v: unknown): boolean => isObj(v) && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
+/** A frozen history list whose corrections each carry a count: what the edition reader prints (absent is fine; an older record has none). */
+const recorded = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((e) => isObj(e)
+  && (e["corrections"] === undefined || (Array.isArray(e["corrections"]) && e["corrections"].every((c) => isObj(c) && counted(c["tally"]))))));
 
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (typeof f !== "object" || f === null || (f["v"] !== 1 && f["v"] !== EDITION_FORMAT_V) || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
-      || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field)))) throw new Error("edition has unsupported proposal fields");
+      || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field))
+      || !recorded(p["statusHistory"]) || !recorded(p["placementHistory"]) || (p["placement"] !== undefined && p["placement"] !== "reserve"))) throw new Error("edition has unsupported proposal fields");
   const common = {
     set,
     slug,

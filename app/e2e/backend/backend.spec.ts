@@ -961,3 +961,48 @@ template:
     await reader.close();
   }
 });
+
+test("the chair records a carried cut and corrects a count; a member sees neither control, and both survive a reload", async ({ page }) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/lpo/p/6");
+  await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
+  const decision = page.getByRole("dialog", { name: "Record the committee's decision" });
+  await decision.getByLabel("Status").selectOption("recommended");
+  await decision.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
+  await decision.getByLabel(/^Yes\b/).fill("9");
+  await decision.getByLabel(/^No\b/).fill("2");
+  await decision.getByLabel(/^Abstain\b/).fill("1");
+  await decision.getByRole("button", { name: "Record decision" }).click();
+  await expect(page.getByRole("status")).toContainText("Decision recorded.");
+
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).click();
+  const place = page.getByRole("dialog", { name: "Record a placement vote" });
+  await place.getByLabel("Question as put").fill("Remove #6 from the report");
+  await place.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
+  await expect(place.getByRole("button", { name: "Record placement vote" })).toBeDisabled(); // the result is stated, never assumed
+  await place.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  await place.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
+  await place.getByLabel(/^Yes\b/).fill("7");
+  await place.getByLabel(/^No\b/).fill("2");
+  await place.getByRole("button", { name: "Record placement vote" }).click();
+  await expect(page.getByRole("status")).toContainText("Placement vote recorded.");
+  await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("removed from report");
+
+  await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
+  const correct = page.getByRole("dialog", { name: "Correct the count" });
+  await correct.getByLabel(/^Yes\b/).fill("8");
+  await correct.getByLabel(/^No\b/).fill("3");
+  await correct.getByLabel(/^Abstain\b/).fill("1");
+  await correct.getByLabel("Reason").fill("Miscopied from the minutes");
+  await correct.getByLabel(/^Source/).fill("Minutes p. 2");
+  await correct.getByRole("button", { name: "Correct the count" }).click();
+  await expect(page.getByRole("status")).toContainText("Count corrected.");
+
+  await as(page, MEMBER_EMAIL);
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Placement" })).toContainText("Remove #6 from the report · removed from the report · carried · 7–2–0");
+  await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied from the minutes/)).toBeVisible();
+  await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record a placement vote" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Correct the count/ })).toHaveCount(0);
+});

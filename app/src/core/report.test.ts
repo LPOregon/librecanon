@@ -105,6 +105,20 @@ describe("the package", () => {
     const set = withProposals(s, [inPkg("a", 1), inPkg("b", 2, { behind: { onto: "adopted", result: "rebased" } })]);
     expect(behindInPackage(set).map((p) => p.id)).toEqual(["b"]);
   });
+  it("drops a carried cut and its amendments, keeps a failed cut and a reserve item in report order, and says where each sits", () => {
+    const decided = (id: string, placements: Array<[string, boolean]> = []) => ({
+      locked: true, statusHistory: [{ id: `d-${id}`, status: pkgStatus, tally: { yes: 9, no: 2, abstain: 1 } }],
+      placementHistory: placements.map(([placement, carried], i) => ({ id: `p-${id}-${i}`, decision: `d-${id}`, question: "Q", placement, carried, boundRev: 1, by: "Chair" })),
+    }) as Partial<SnapProposal>;
+    const set = withProposals(s, [
+      inPkg("a", 1, decided("a", [["cut", true]])), inPkg("a1", 2, { parentId: "a" }),
+      inPkg("b", 3, decided("b", [["cut", false]])), inPkg("c", 4, decided("c", [["reserve", true]])), inPkg("d", 5, decided("d")),
+    ], ["c", "a", "b", "d"]);
+    expect(packageList(set).map((p) => p.id)).toEqual(["c", "b", "d"]);
+    const entries = packageEntries(set);
+    expect(entries.find((e) => e.p.id === "c")?.placement?.placement).toBe("reserve");
+    expect(entries.find((e) => e.p.id === "b")?.placement).toEqual({ placement: "primary", vote: null });
+  });
   it("takes the decision from the standing entry, not a reconsidered one", () => {
     const e = (id: string, extra = {}) => ({ id, status: pkgStatus, date: "2026-03-01", ...extra });
     const set = withProposals(s, [inPkg("a", 1, { locked: true, statusHistory: [e("1", { tally: { yes: 1, no: 0, abstain: 0 } }), e("2", { reconsiders: "1" }), e("3", { tally: { yes: 5, no: 2, abstain: 0 } })] as never })]);

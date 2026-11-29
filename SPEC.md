@@ -350,8 +350,8 @@ statuses:
   Each existing status is classified explicitly when its configuration is migrated. This release
   takes the 14-day waiting period for a data-format step before an operator deploys it (§15).
 - Recording a status or procedural event appends a row to the D1 `status_events` table (`event_kind`:
-  `'status'`, `'consider'`, `'return_to_drafting'`, `'agree'`, `'withdraw'`, `'restore'`, `'fold'`, or
-  `'cycle-closed'`), holding the `recorder_fingerprint` (server-side), attested `recorder_name`,
+  `'status'`, `'consider'`, `'return_to_drafting'`, `'agree'`, `'withdraw'`, `'restore'`, `'fold'`,
+  `'cycle-closed'`, `'placement'` or `'correction'`), holding the `recorder_fingerprint` (server-side), attested `recorder_name`,
   `recorded_date`, `status_id`, optional `note`, `ballot`, `tally_json` (`{ yes, no, abstain }`),
   `roll_json` (array of `{ member, vote }` where `vote` is `yes | no | abstain | absent`),
   `without_objection`, `consensus`, `as_amended`, `reconsiders_event_id` (foreign key to the reconsidered
@@ -359,7 +359,10 @@ statuses:
   event id or `recorded_date` label), `bound_rev`, and `from_rev` (on `agree` only: the revision the agreed wording replaced).
   The `status_events` rows in order produce `statusHistory` (`status`), `considerationHistory`
   (`consider` begins, `agree` records agreed wording and `return_to_drafting` releases; a release's `authorization`, and an agreement's note, is the row's
-  `note`) and `stateHistory` (`withdraw`, `restore`, `fold`, `cycle-closed`). The latest
+  `note`), `stateHistory` (`withdraw`, `restore`, `fold`, `cycle-closed`), `placementHistory` (`placement`,
+  with `target_event_id` the decision it concerns, `placement`, `carried` and `question`) and each entry's
+  `corrections` (`correction`, attached to the event `target_event_id` names; `note` is the reason and
+  `ballot` the source). Placement votes and corrections change no status or lock. The latest
   valid transition sets `proposals.status_id` and `proposals.lock_state` (`'draft'`, `'considering'`,
   or `'decided'`), subject to the decision and reconsideration rules above and below. A later
   ordinary entry cannot supersede an unreconsidered substantive outcome or its lock; retain that
@@ -373,7 +376,9 @@ statuses:
   (the proposal page, the reports, a list row at wide widths), it carries its outcome the way committee
   reports print it: "Recommended 9–3–1 · 3 Mar 2026" (yes–no–abstain; the national reports print three numbers without naming them, so this order is the
   app's own and the formatting key of every report states it), "Recommended without objection",
-  "Recommended as amended 11–2–0". `without_objection` records unanimous consent and excludes `tally`
+  "Recommended as amended 11–2–0". A corrected count reads "Recommended 8–3–1 · corrected", and a
+  placement is words in the same chip: "· if time permits" (still gold) or "· removed from report" (quiet,
+  not gold), so colour is never the only signal (§5, DESIGN §3). `without_objection` records unanimous consent and excludes `tally`
   and `roll` (a status event with both is treated as `without_objection` unset). `consensus` records a
   consensus the chair reports, prints "by consensus", and excludes `tally`, `roll` and `without_objection`
   (a CHECK, and the restore check): it is the committee's own account of how it decided, not a count and not formal consent. `as_amended` is set by the
@@ -404,16 +409,39 @@ statuses:
   and live in `core/decision.ts` with their paragraph numbers.
 - **The tally is the vote on the question as put.** Record the motion and counts in their original
   direction. A yes to remove an item from the report supports removal. The recorder states whether
-  that motion carried. A subsequent placement vote (#63) keeps the original recommendation, bound
-  wording and its vote in history. Use the effective placement for Select package and every report
-  consumer. Start from the recommendation’s `in_package` flag and apply subsequent placement
-  decisions for that recommendation. A successful cut removes the item from the package and Notice.
-  A failed cut leaves its placement intact. A reserve recommendation can remain in the package and
-  Notice for consideration if time permits. Use the committee’s designation for each item.
-- **Clerical corrections (#63).** Reference the original event and append the sourced correction,
-  reason, recorder and date. Current displays identify the corrected count and link to its history.
-  The decision, bound wording and already published editions retain their identity. A change in
-  the committee’s actual decision requires its own decision record.
+  that motion carried; the Worker never works it out from the count. A placement vote
+  (`POST /api/proposal/<n>/placement`) records the question as put, the placement it proposed
+  (`primary`, the main report; `reserve`, if time permits; `cut`, removed from the report), whether
+  it carried, its manner (count, roll call, without objection or by consensus, as for a decision),
+  date, reference and note. It names the standing decision it concerns and is bound to its revision.
+  It keeps the original recommendation, bound wording and vote in history, and changes no status or
+  lock. Only a top-level, open proposal whose standing decision has an `in_package` status can be
+  placed (`409 closed`, `409 not-decided`, `409 not-in-package`, `400` for an amendment): whether the committee
+  recommends an item at all is a decision, changed by Reconsider and a new decision. The effective
+  placement is that of the last carried placement vote on the standing decision, else the main
+  report; a placement vote on a decision later reconsidered no longer applies, and a new
+  recommendation starts in the main report. Select package, Combine's recommended package, the
+  Report, the Notice, the interim record and published editions all use it. A carried cut removes
+  the item and its amendments from the package and Notice and leaves it under "Other proposals" for
+  handover. A failed cut leaves its placement intact. A reserve recommendation stays in the package
+  and Notice, labelled "If time permits", in its place in the report order. The request names the
+  latest placement vote the chair saw (`expected`); a stale one is refused whole (`409 stale-placement`).
+- **Clerical corrections.** `POST /api/proposal/<n>/correction` appends a correction of a miscopied
+  count or roll on a decision or a placement vote: the event it corrects, the corrected tally or
+  roll (a roll's own count wins and is stored as its tally), a required reason and source, the
+  date given, the recorder and the time. A correction is always a count (`400 votes-required` when no
+  vote is cast). It
+  changes nothing else: never the outcome, manner, date or reference, and a consent or consensus
+  record has no count to correct (`409 nothing-to-correct`). It is accepted in any state, since it
+  changes no state. The latest correction's count is the record's count; displays mark it
+  "corrected" and the history keeps the original. The request names the latest correction the
+  chair saw (`expected`): a duplicate from two tabs, a double click or a lost response is refused
+  whole (`409 stale-correction`), and an unchanged record is `409 count-unchanged` (the same counts,
+  and the same votes by member when a roll is sent; a tally equal to a roll's count is no change). The original
+  row is never updated, and already published editions keep the count they published. A change in
+  the committee's actual decision requires its own decision record.
+- **Who records them.** The set's chair alone records placement votes and corrections, as for
+  consideration, reconsideration and agreed wording. #64 extends both to a designated secretary.
 - **Where the vote happened.** A committee's action stands only if taken at a properly called
   meeting with a quorum (RONR 51:2, 9:30). Deliberating by e-mail is not a meeting (9:34); a
   committee can meet electronically, or vote outside a meeting, only if the bylaws (or, for a committee
@@ -456,7 +484,7 @@ statuses:
   This binding does not change when an author may edit or withdraw (§5 below).
 - **Three kinds of status, by what they do,** which is also how they are drawn (§8, DESIGN.md §3):
   undecided, decided and in the report, or decided and outside the report. For a decided proposal,
-  use effective package placement (initially `in_package`, subject to #63 above). For a decided amendment, use `enables_fold`. A proposal the committee
+  use effective package placement (`in_package`, then any carried placement vote, above). For a decided amendment, use `enables_fold`. A proposal the committee
   does not recommend is settled, not condemned: it is drawn quietly, and it leaves the report's main
   body for the appendix (§18). Labels stay the organization's own ("Adopted", "Approved" and "Passed"
   are all in use for the same thing).
@@ -907,6 +935,7 @@ type Snapshot = {
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
       considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
       stateHistory: Array<{ event: "withdraw" | "restore" | "fold" | "cycle-closed"; by: string; date: string; note?: string }>;  // oldest first; kept out of statusHistory (§5)
+      placementHistory?: PlacementEntry[];  // oldest first, only when there is one: placement votes on its recommendations (§5)
       reportNumber?: string;           // sorted naturally (§17)
       origin?: string;                 // §17
       minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };  // declared the minority report for proposal `for` (§5); declaredBy absent for an import
@@ -993,6 +1022,12 @@ type Recorded = {
   };
 };
 type StatusEntry = { id: string; status: string } & Recorded;   // id: stringified status_events.id, what a reconsideration names (§5)
+// Recorded also carries `corrections?: Correction[]`, oldest first, present only when there is one; the latest is the record's count (§5).
+type Correction = { id: string; tally: { yes: number; no: number; abstain: number }; roll?: Recorded["roll"]; reason: string; source: string; by: string; date: string; recordedAt: string };
+type PlacementEntry = { id: string; decision: string;   // the status_events.id of the decision it concerns
+  question: string; placement: "primary" | "reserve" | "cut"; carried: boolean; boundRev: number;
+  date?: string; by: string; note?: string; ballot?: string; tally?: Recorded["tally"]; roll?: Recorded["roll"];
+  withoutObjection?: boolean; consensus?: boolean; corrections?: Correction[] };
 type ConsiderationEntry = {
   action: "begin" | "release" | "agree";
   boundRev: number;
@@ -1052,12 +1087,18 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds fifteen
    (verbatim), `created_at`, `committee_only` (default 0), and a private reply UUID for internal replies.
    The snapshot selects ordinary comments.
 10. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
-   `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'agree' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed'`),
+   `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'agree' | 'withdraw' | 'restore' | 'fold' | 'cycle-closed' | 'placement' | 'correction'`),
    `bound_rev` (populated whenever `decided = true` or `event_kind` is `'consider'`, `'return_to_drafting'` or `'agree'`),
    `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
    `roll_json`, `without_objection`, `consensus`, `as_amended`, `from_rev` (a revision of the same proposal; set on `agree` events and only on them), `reconsiders_event_id` (foreign key to the
    reconsidered `status_events.id`, serialized as string `Recorded.reconsiders` in `Snapshot`),
-   `created_at`. `consensus = 1` only on a `status` event with no count, roll, `without_objection` or reconsideration. An `agree` event carries `from_rev`, a later `bound_rev`, and no vote, reconsideration or `as_amended`. A `consider` event must carry `bound_rev`, which must name an existing revision; a
+   `target_event_id` (foreign key to `status_events.id`; set on `placement` and `correction` events and only on them),
+   `placement` (`'primary' | 'reserve' | 'cut'`), `carried` (0 or 1) and `question`, all three set on a `placement` event and only on it,
+   `created_at`. A `placement` event also has `bound_rev` (its decision's) and a manner (a count, a roll, `without_objection` or `consensus`),
+   belongs to a top-level proposal, and has no reconsideration or `as_amended`; a `correction` event has a non-blank
+   `note` (reason) and `ballot` (source), a `tally_json` (a roll's own count, with `roll_json` when it is a roll call), and no `bound_rev`, consent,
+   consensus, `as_amended` or reconsideration.
+   `consensus = 1` only on a `status` or `placement` event with no count, roll, `without_objection` or reconsideration. An `agree` event carries `from_rev`, a later `bound_rev`, and no vote, reconsideration or `as_amended`. A `consider` event must carry `bound_rev`, which must name an existing revision; a
    `return_to_drafting` event (the release of a consideration) must also carry `bound_rev` and a
    non-empty `note`, the committee permission that allowed it.
 11. **`editions`**: `PRIMARY KEY (set_id, slug)`, `title`, `designation`
@@ -1087,7 +1128,7 @@ Comments, status events and suggestions are indexed by `(set_id, proposal_id)`.
 
 ### Immediate read-after-write consistency & portable backups
 
-Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,agree,rebase,fold,withdraw,minority-report}`,
+Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,agree,placement,correction,rebase,fold,withdraw,minority-report}`,
 `/api/comment`, `/api/passage-ideas`, `/api/wording-suggestions` and their action routes,
 `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
 atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_version`, and returns
@@ -1141,7 +1182,10 @@ retries the read only. Each screen owns its draft, focus and feedback.
   and that a set holds exactly the documents its config lists; the keys between tables (a minority-report declaration answers another top-level proposal of its set that is not itself one, and names its declarer by fingerprint and name together or not at all, a signature is on a declared report with a note the signing endpoint would take, §10; a proposal's parent is
   an earlier proposal, at most 10 deep; a proposal's revisions are exactly `1..n` with `current_rev = n`, which the
   writers' `current_rev + 1` needs; a revision, comment or event belongs to a proposal; an event's `bound_rev`
-  and `reconsiders_event_id` name real ones, the latter an earlier event of the same proposal); ids and
+  and `reconsiders_event_id` name real ones, the latter an earlier event of the same proposal; a `target_event_id` names an
+  earlier event of the same proposal, a decision (a decided status, not a reconsideration) of a top-level proposal at the same
+  `bound_rev` for a placement vote, and a status or placement vote with a count for a correction, whose tally is its roll's count;
+  each kind has its own columns); ids and
   numbers the routes can reach; every attested name as `isSafeName`; and that each revision's `baseSha`
   resolves to a `baseTexts` or `documents` entry or an ancestor revision (a rebase could not be computed for it, §5).
   It re-derives each proposal's status and lock under §5, and its `state` from its withdraw, restore, fold and
@@ -1264,13 +1308,13 @@ may remember a selection in memory for the same ruleset only.
    recorded decision with its tally and **View decided wording**) and holds the next
    lifecycle step the person may record, and nothing else: Mark under consideration and Return to
    drafting (chair), Record the committee's decision or Set status (anyone whose role may record
-   it, §10), Reconsider, Fold in, and for the chair on an undecided item **Preview wording** (§9). Built in #10 slice 1 and #45: the decision sheet offers By consensus (the starting choice), Count, Roll call
+   it, §10), Reconsider, Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Preview wording** (§9). Built in #10 slice 1 and #45: the decision sheet offers By consensus (the starting choice), Count, Roll call
    (the chair only, because the roster read is the chair's or an admin's, §10) and Without objection,
    pre-ticks **As amended** when an amendment was folded in, and shows committee recommendation and
    quorum guidance (RONR's default, labelled, when the organization configured none; "Rule not configured" where RONR has none, §5); consider, release and Reconsider are the
    set's `chair` only, as the Worker enforces. The chair's gold button is Record the committee's decision while the proposal is under consideration, and Comment otherwise, as for a member (decided 2026-11-21; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
    with this proposal selected, or **Add to combination** when a selection is active), Amend,
-   Comment, Preview wording (everyone who may propose; the chair's is a stage action while the item is undecided), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Wording** timeline of considerations, agreed wording and releases (§9).
+   Comment, Preview wording (everyone who may propose; the chair's is a stage action while the item is undecided), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a reconsidered decision" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count and gives the chair **Correct the count** (§5).
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
@@ -2128,7 +2172,7 @@ a chair cannot change another set, assign
   with one D1 row read; atomic writes with `409` on stale `expectedRev`; `bound_rev` locks
   surviving edits, folds and rebases.
 - Interim record (§18): the zip's manifest hashes match its files and its revision matches the snapshot revision;
-  the approved package follows `in_package` and any later recorded placement decision (#63);
+  the approved package follows `in_package` and any carried placement vote (§5); a cut item is listed under other proposals;
   and the same snapshot always yields the same zip bytes except the timestamp.
 - Snapshot parity (§7): the served snapshot's `edits` equal the seed builder's for every proposal
   of the seeded set: behind proposals (rebased, conflict, empty), changed and untouched documents,
@@ -2863,8 +2907,11 @@ v2:
 
 Front matter is edited in the app and frozen into the edition. When the committee accepts a
 report rationale under #65, freeze it alongside the voted wording. Label subsequent votes about
-placement separately from the recommendation vote. Use the effective, corrected count as of
-publication (#63). Freeze working IDs, report labels, priority tiers, placement and appendix
+placement separately from the recommendation vote: each frozen proposal carries its `placementHistory`,
+and `placement: "reserve"` when it is on the if-time-permits list (absent means the main report; a cut
+item is never in a package). Use the effective, corrected count as of publication: a correction is
+nested in the `statusHistory` it corrects, so an edition published before it keeps the count it
+published and the next lists the item as "decision record changed". Freeze working IDs, report labels, priority tiers, placement and appendix
 inputs along with the package. Prior editions must render from their own records.
 
 ### Editions
@@ -2906,8 +2953,8 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   adopted and historical text referenced by the packet. Restore verifies each SHA against the
   saved text. The row's server publication timestamp controls chronology. Format 1 keeps its
   original field meanings. When historical text is unavailable, the reader says so.
-  Placement decisions and accepted rationales extend the same frozen record and visibility
-  projection under #63 and #65.
+  Placement votes and corrections extend the same frozen record and visibility projection
+  (`redacted` strips their recorders and rolls); accepted rationales follow under #65.
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
   from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
   `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
@@ -3241,6 +3288,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 ### Elevation of privilege
 
+- Placement votes and count corrections (`/api/proposal/<n>/placement`, `/correction`) are the set's chair's alone, checked before any read and re-asserted inside the write; they append rows and never change status, lock, the original event or a published edition. `redacted` strips their recorders and roll calls everywhere (snapshot, editions, interim record); counts, questions, reasons and sources stay.
 - `/api/proposal/<n>/agree` is the only path that lets a chair write wording of their own choosing into another member's item (a rebase or a fold appends only what the engine computes). The write is bound to the revision confirmed (`expectedRev`), keeps the replaced wording, never decides the item and never creates an amendment; the author and an instance admin with no role in the set are refused.
 - For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;

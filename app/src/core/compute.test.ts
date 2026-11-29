@@ -59,6 +59,16 @@ describe("combine computation", () => {
     expect(statusChipOf(set, { ...p, status: "nope" }).def).toBeNull();
   });
 
+  it("statusChipOf reads an amendment under a recommendation removed from the report as removed too", () => {
+    const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+    const parent = { ...set.proposals[0]!, id: "P", parentId: undefined, status: "recommended", locked: true, statusHistory: [{ id: "d", status: "recommended" }],
+      placementHistory: [{ id: "v", decision: "d", question: "Q", placement: "cut", carried: true, boundRev: 1, by: "Chair" }] } as unknown as SnapProposal;
+    const child = { ...set.proposals[0]!, id: "P.a1", parentId: "P", status: "recommended", locked: true, statusHistory: [{ id: "e", status: "recommended" }] } as unknown as SnapProposal;
+    const s = { ...set, proposals: [parent, child] };
+    expect(statusChipOf(s, parent).placement).toBe("cut");
+    expect(statusChipOf(s, child).placement).toBe("cut");
+  });
+
   it("4.2 + 4.3 hard-conflicts; 4.0 + 4.1 warns alternatives but is clean", () => {
     const snap = loadSnapshotTest();
     const set = snap.sets.find((s) => s.id === "lpo")!;

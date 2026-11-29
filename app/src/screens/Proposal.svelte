@@ -12,7 +12,7 @@
   import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
-  import { boundWording, guidanceOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
+  import { boundWording, countOf, guidanceOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
   import Seg from "../Seg.svelte";
   import { effectiveText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
@@ -27,7 +27,7 @@
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
-  import type { ConsiderationEntry, SetSnapshot, StateEvent, StatusEntry } from "../core/snapshot";
+  import type { ConsiderationEntry, Correction, Placement, SetSnapshot, StateEvent, StatusEntry } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Icon from "../Icon.svelte";
@@ -114,6 +114,19 @@
   let rollError = $state<string | null>(null);
   let rollSet = "";
   let recNote = $state("");
+  // A placement vote and a count correction (SPEC §5): the chair records them; they share the decision sheet's record, count and roll fields.
+  let placeOpen = $state(false);
+  let placeQuestion = $state("");
+  let placeTo = $state<Placement | "">(""); // no default: where the motion moves the item is what was moved, never assumed
+  let placeResult = $state<"carried" | "lost" | "">("");
+  let correctOpen = $state(false);
+  let correcting = $state<{ id: string; label: string; expected: number } | null>(null);
+  let corrReason = $state("");
+  let corrSource = $state("");
+  // A refusal keeps the sheet's draft for the next open of the same sheet (and, for a correction, the same record).
+  let keptVote: string | null = null;
+  // A correction of a roll call starts from the roll as recorded, matched to the roster by name once it is read.
+  let rollSeed = $state(new Map<string, "yes" | "no" | "abstain" | "absent">());
   // Minority reports (SPEC §5; RONR 51:64-71): declare this proposal for a decided one, or sign it with an optional note of what you do not agree with.
   let declareOpen = $state(false);
   let signOpen = $state(false);
@@ -137,6 +150,8 @@
       stAmended = children.some((c) => c.folded === true);
     }
     keepStatusDraft = false;
+    keptVote = null; // the sheets share their fields: a kept placement or correction draft is gone once these are reset
+    rollSeed = new Map();
     rollError = null;
     decisionOpen = decision;
     statusOpen = !decision;
@@ -158,7 +173,7 @@
       return;
     }
     rollPeople = got.people.filter((x) => x.role === "member" || x.role === "chair");
-    rollVotes = Object.fromEntries(rollPeople.map((x) => [x.id, rollVotes[x.id] ?? "absent"]));
+    rollVotes = Object.fromEntries(rollPeople.map((x) => [x.id, rollVotes[x.id] ?? rollSeed.get(x.name) ?? "absent"]));
   };
   $effect(() => {
     if (manner === "roll") untrack(() => void loadRollPeople());
@@ -166,12 +181,51 @@
   // A decision records how it was decided (RONR 4:58): a count needs yes and no; abstain left blank is 0.
   const whole = (v: string) => /^\d+$/.test(v.trim());
   const countReason = (v: string, needed: boolean): string | null => (v.trim() === "" ? (needed && countTouched ? "Enter a whole number." : null) : whole(v) ? null : "Use a whole number, such as 7.");
-  const countErr = $derived({ yes: countReason(stYes, decisionOpen), no: countReason(stNo, decisionOpen), abs: countReason(stAbs, false) });
+  const countErr = $derived({ yes: countReason(stYes, decisionOpen || placeOpen || correctOpen), no: countReason(stNo, decisionOpen || placeOpen || correctOpen), abs: countReason(stAbs, false) });
   const countOk = $derived(whole(stYes) && whole(stNo) && (stAbs.trim() === "" || whole(stAbs)));
+  // Names a recorded roll holds that the roster no longer has: a correction can name only current members (the Worker checks it).
+  const rollGone = $derived(correctOpen && rollPeople.length > 0 ? [...rollSeed.keys()].filter((name) => !rollPeople.some((x) => x.name === name)) : []);
   const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
   // A vote with no votes cast is not a vote (RONR 44:1): a count of zeros, or a roll of only "absent", states no manner. The Worker refuses it too.
   const noVotes = $derived(manner === "tally" ? countOk && Number(stYes) + Number(stNo) + (stAbs.trim() === "" ? 0 : Number(stAbs)) === 0 : manner === "roll" && rollNow.every((r) => r.vote === "absent"));
   const decisionOk = $derived((manner !== "tally" || countOk) && !noVotes);
+  const openVote = (kind: string, start: typeof manner): boolean => {
+    const kept = keptVote === kind;
+    if (!kept) {
+      stNote = stBallot = stYes = stNo = stAbs = "";
+      stDate = today();
+      countTouched = false;
+      rollVotes = {};
+      rollSeed = new Map();
+      manner = start;
+    }
+    keptVote = null;
+    keepStatusDraft = false; // a kept decision draft is gone once the shared fields are reset
+    rollError = null;
+    return kept;
+  };
+  const openPlacement = () => {
+    if (!openVote("placement", "consensus")) {
+      placeQuestion = "";
+      placeTo = "";
+      placeResult = "";
+    }
+    placeOpen = true;
+  };
+  const openCorrection = (e: { id: string; tally?: StatusEntry["tally"]; roll?: StatusEntry["roll"]; corrections?: Correction[] }, label: string) => {
+    const now = countOf(e);
+    if (!openVote(`correction ${e.id}`, now.roll ? "roll" : "tally")) {
+      corrReason = corrSource = "";
+      // Start from the record as it stands, so the chair changes only what was miscopied.
+      if (now.tally) [stYes, stNo, stAbs] = [String(now.tally.yes), String(now.tally.no), String(now.tally.abstain)];
+      if (now.roll) {
+        rollSeed = new Map(now.roll.map((r) => [r.member, r.vote]));
+        if (rollPeople.length > 0) rollVotes = Object.fromEntries(rollPeople.map((x) => [x.id, rollSeed.get(x.name) ?? "absent"]));
+      }
+    }
+    correcting = { id: e.id, label, expected: Number(e.corrections?.at(-1)?.id ?? 0) };
+    correctOpen = true;
+  };
   const openReconsider = () => {
     recNote = "";
     reconsiderOpen = true;
@@ -312,6 +366,7 @@
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
     if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
+    if (isChair && open && placementOf(set, proposal) !== null) list.push({ label: "Record a placement vote", zone: 1, run: openPlacement });
     if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => void act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision })) });
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
     if (update) list.push(update);
@@ -444,14 +499,15 @@
   };
 
   // One manner per decision: a reported consensus, a count, a roll call or unanimous consent, never two (the Worker refuses a count with consent, SPEC §5).
+  const voteCount = () =>
+    manner === "consensus" ? { consensus: true }
+    : manner === "consent" ? { withoutObjection: true }
+    : manner === "roll" ? { roll: rollNow }
+    : { tally: { yes: Number(stYes), no: Number(stNo), abstain: stAbs.trim() === "" ? 0 : Number(stAbs) } };
   const submitDecision = (proposal: { number: number; revision: number }) => {
     const status = statusId!; // read before the sheet closes: the default status follows which sheet is open
     decisionOpen = false;
-    const count =
-      manner === "consensus" ? { consensus: true }
-      : manner === "consent" ? { withoutObjection: true }
-      : manner === "roll" ? { roll: rollNow }
-      : { tally: { yes: Number(stYes), no: Number(stNo), abstain: stAbs.trim() === "" ? 0 : Number(stAbs) } };
+    const count = voteCount();
     void act("Decision recorded.", () =>
       send("/api/status", {
         set: set.id,
@@ -466,6 +522,41 @@
         ...count,
       }),
     ).then((saved) => { keepStatusDraft = !saved; });
+  };
+
+  // The recorder states the result: a favourable count may carry a motion to remove the item (SPEC §5).
+  const submitPlacement = (proposal: SnapProposal) => {
+    placeOpen = false;
+    const latest = proposal.placementHistory?.filter((e) => e.decision === standing?.id).at(-1)?.id;
+    void act("Placement vote recorded.", () =>
+      send(`/api/proposal/${proposal.number}/placement`, {
+        set: set.id,
+        expectedRev: proposal.revision,
+        expected: Number(latest ?? 0),
+        question: placeQuestion.trim(),
+        placement: placeTo as Placement,
+        carried: placeResult === "carried",
+        ...(stDate.trim() && { date: stDate.trim() }),
+        ...(stNote.trim() && { note: stNote.trim() }),
+        ...(stBallot.trim() && { ballot: stBallot.trim() }),
+        ...voteCount(),
+      }),
+    ).then((saved) => { keptVote = saved ? null : "placement"; });
+  };
+  const submitCorrection = (proposal: { number: number }) => {
+    const target = correcting!;
+    correctOpen = false;
+    void act("Count corrected.", () =>
+      send(`/api/proposal/${proposal.number}/correction`, {
+        set: set.id,
+        corrects: Number(target.id),
+        expected: target.expected,
+        reason: corrReason.trim(),
+        source: corrSource.trim(),
+        ...(stDate.trim() && { date: stDate.trim() }),
+        ...voteCount(),
+      }),
+    ).then((saved) => { keptVote = saved ? null : `correction ${target.id}`; });
   };
 
   const submitReconsider = (proposal: { number: number }) => {
@@ -782,7 +873,7 @@
       {#if minority}<p class="label">Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>#{proposal.minorityReport!.for}</a></p>{/if}
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
       <p class="meta">
-        <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} withdrawn={withdrawn} />
+        <StatusChip def={chip?.def ?? null} id={proposal.status} entry={chip?.entry} withdrawn={withdrawn} placement={chip?.placement} />
         <span>·&nbsp;{proposal.author}</span>
         {#if touchedText}<span>·&nbsp;{touchedText}</span>{/if}
         {#if proc.label}<span class="pair">·&nbsp;<ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} /></span>{/if}
@@ -862,7 +953,7 @@
                 <li class="row no-check" id={`amendment-${c.number}`} tabindex="-1">
                   <span class="id">#{c.id}</span>
                   <a class="title" href={hashFor({ kind: "proposal", set: set.id, id: c.id })}>{c.title}</a>
-                  <span class="status"><StatusChip def={cc.def} id={c.status} entry={cc.entry} withdrawn={isWithdrawn(c)} /></span>
+                  <span class="status"><StatusChip def={cc.def} id={c.status} entry={cc.entry} withdrawn={isWithdrawn(c)} placement={cc.placement} /></span>
                 </li>
               {/each}
             </ul>
@@ -879,7 +970,7 @@
                   <span class="id">#{a}</span>
                   {#if ap}
                     <a class="title" href={hashFor({ kind: "proposal", set: set.id, id: a })}>{ap.title}</a>
-                    <span class="status"><StatusChip def={ac?.def ?? null} id={ap.status} entry={ac?.entry} withdrawn={isWithdrawn(ap)} /></span>
+                    <span class="status"><StatusChip def={ac?.def ?? null} id={ap.status} entry={ac?.entry} withdrawn={isWithdrawn(ap)} placement={ac?.placement} /></span>
                   {:else}
                     <span class="title">#{a}</span>
                   {/if}
@@ -1040,11 +1131,33 @@
                     <ul>{#each s.roll as r, j (j)}<li>{r.member}: {r.vote}</li>{/each}</ul>
                   </details>
                 {/if}
+                {@render corrections(s, `${labelById(s.status)}${s.date ? `, ${fmtDate(s.date)}` : ""}`)}
                 {#if s.boundRev !== undefined}
                   <button type="button" class="btn is-plain" aria-label={s.date ? `View wording decided ${fmtDate(s.date)}` : "View decided wording"} onclick={() => viewWording(decidedTitle(s), s)}>View decided wording</button>
                 {:else if decidedStatus.has(s.status) && s.reconsiders === undefined}
                   <p class="meta">Exact wording not recorded</p>
                 {/if}
+              </li>
+            {/each}
+          </ol>
+        {/if}
+        {#if proposal.placementHistory?.length}
+          <span class="label" id="placement-history">Placement</span>
+          <ol class="timeline" aria-labelledby="placement-history">
+            {#each proposal.placementHistory as v (v.id)}
+              {@const asRecorded = mannerText({ ...v, corrections: undefined })}
+              <li>
+                <strong>{v.question}</strong>{` · ${PLACEMENT_PHRASE[v.placement]} · ${v.carried ? "carried" : "did not carry"}`}{#if asRecorded}{` · ${asRecorded}`}{/if}<br />
+                <span class="meta">{[v.by, v.date && fmtDate(v.date), v.ballot && `ballot ${v.ballot}`].filter(Boolean).join(" · ")}</span>
+                {#if v.note}<br /><span class="meta">{v.note}</span>{/if}
+                {#if v.roll}
+                  <details>
+                    <summary class="meta">Roll call</summary>
+                    <ul>{#each v.roll as r, j (j)}<li>{r.member}: {r.vote}</li>{/each}</ul>
+                  </details>
+                {/if}
+                {#if v.decision !== standing?.id}<p class="meta">Applied to a reconsidered decision</p>{/if}
+                {@render corrections(v, `placement vote${v.date ? `, ${fmtDate(v.date)}` : ""}`)}
               </li>
             {/each}
           </ol>
@@ -1114,6 +1227,38 @@
         <span class="help" id="rec-ballot-help" aria-hidden="true">Only for a vote taken outside a meeting, such as an email ballot's number.</span>
       </label>
     {/snippet}
+    {#snippet corrections(e: { id: string; tally?: StatusEntry["tally"]; roll?: StatusEntry["roll"]; corrections?: Correction[] }, label: string)}
+      {#each e.corrections ?? [] as c (c.id)}
+        <p class="meta">Count corrected to {c.tally.yes} yes, {c.tally.no} no, {c.tally.abstain} abstaining · {c.reason} · source {c.source} · {c.by} · {fmtDate(c.date)}</p>
+      {/each}
+      {#if isChair && (e.tally || e.roll)}
+        <button type="button" class="btn is-plain" aria-label={`Correct the count: ${label}`} onclick={() => openCorrection(e, label)}>Correct the count</button>
+      {/if}
+    {/snippet}
+    {#snippet mannerFields()}
+      {#if rollError}<p class="notice" role="alert">{rollError}</p>{/if}
+      {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter how many voted yes, no or abstained, a roll call with at least one member present, or record it as decided by consensus or without objection.</p>{/if}
+      {#if manner === "consensus"}
+        <p class="help">The committee agreed. No count or roll call is recorded.</p>
+      {:else if manner === "tally"}
+        <p class="help">A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose By consensus, Roll call or Without objection.</p>
+        {@render countFields()}
+      {:else if manner === "roll"}
+        {#each rollPeople as person (person.id)}
+          <label class="field">
+            {person.name}
+            <select class="input" value={rollVotes[person.id] ?? "absent"} oninput={(e) => (rollVotes = { ...rollVotes, [person.id]: e.currentTarget.value as Vote })}>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+              <option value="abstain">Abstain</option>
+              <option value="absent">Absent</option>
+            </select>
+          </label>
+        {/each}
+        {@const t = rollTally(rollNow)}
+        <p class="meta">Counted from the roll: {t.yes} yes, {t.no} no, {t.abstain} abstaining.</p>
+      {/if}
+    {/snippet}
     {#snippet countFields()}
       <div class="trio" oninput={() => (countTouched = true)}>
         <label class="field">Yes <input class="input" id="count-yes" value={stYes} oninput={(e) => (stYes = e.currentTarget.value)} inputmode="numeric" size={3} aria-invalid={countErr.yes ? true : undefined} aria-describedby={countErr.yes ? "count-yes-error" : undefined} />{#if countErr.yes}<span class="error" id="count-yes-error" aria-hidden="true">{countErr.yes}</span>{/if}</label>
@@ -1151,34 +1296,57 @@
           bind:value={manner}
           options={[{ value: "consensus", label: "By consensus" }, { value: "tally", label: "Count" }, ...(isChair ? [{ value: "roll" as const, label: "Roll call" }] : []), { value: "consent", label: "Without objection" }]}
         />
-        {#if rollError}<p class="notice" role="alert">{rollError}</p>{/if}
-        {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter how many voted yes, no or abstained, a roll call with at least one member present, or record it as decided by consensus or without objection.</p>{/if}
-        {#if manner === "consensus"}
-          <p class="help">The committee agreed. No count or roll call is recorded.</p>
-        {:else if manner === "tally"}
-          <p class="help">A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose By consensus, Roll call or Without objection.</p>
-          {@render countFields()}
-        {:else if manner === "roll"}
-          {#each rollPeople as person (person.id)}
-            <label class="field">
-              {person.name}
-              <select class="input" value={rollVotes[person.id] ?? "absent"} oninput={(e) => (rollVotes = { ...rollVotes, [person.id]: e.currentTarget.value as Vote })}>
-                <option value="yes">Yes</option>
-                <option value="no">No</option>
-                <option value="abstain">Abstain</option>
-                <option value="absent">Absent</option>
-              </select>
-            </label>
-          {/each}
-          {@const t = rollTally(rollNow)}
-          <p class="meta">Counted from the roll: {t.yes} yes, {t.no} no, {t.abstain} abstaining.</p>
-        {/if}
+        {@render mannerFields()}
         <label class="field"><span><input type="checkbox" checked={stAmended} aria-describedby="rec-amended-help" onchange={(e) => (stAmended = e.currentTarget.checked)} /> As amended</span><span class="help" id="rec-amended-help" aria-hidden="true">Ticked when the committee adopted it with amendments folded in.</span></label>
       </div>
     </Sheet>
     {#snippet decisionFooter()}
       <button type="button" class="btn is-plain" onclick={() => (decisionOpen = false)}>Cancel</button>
       <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !decisionOk} onclick={() => submitDecision(proposal)}>Record decision</button>
+    {/snippet}
+    <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
+      <div class="fields">
+        <p class="help">Record the motion as put and its count as cast. Yes is for the motion, which may be to remove the item. State the result; it is not worked out from the count.</p>
+        <label class="field">
+          Question as put <input class="input" maxlength="500" value={placeQuestion} oninput={(e) => (placeQuestion = e.currentTarget.value)} />
+        </label>
+        <p class="meta" aria-hidden="true">If it carried, the item goes to</p>
+        <Seg label="If it carried, the item goes to" name="placement-to" bind:value={placeTo}
+          options={[{ value: "primary", label: "Main report" }, { value: "reserve", label: "If time permits" }, { value: "cut", label: "Removed from the report" }]} />
+        <p class="meta" aria-hidden="true">Result</p>
+        <Seg label="Result" name="placement-result" bind:value={placeResult} options={[{ value: "carried", label: "Carried" }, { value: "lost", label: "Did not carry" }]} />
+        {@render recordFields("Date of the vote")}
+        <Seg label="How it was decided" name="placement-manner" bind:value={manner}
+          options={[{ value: "consensus", label: "By consensus" }, { value: "tally", label: "Count" }, { value: "roll", label: "Roll call" }, { value: "consent", label: "Without objection" }]} />
+        {@render mannerFields()}
+      </div>
+    </Sheet>
+    {#snippet placeFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (placeOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !placeQuestion.trim() || placeTo === "" || placeResult === "" || !decisionOk} onclick={() => submitPlacement(proposal)}>Record placement vote</button>
+    {/snippet}
+    <Sheet bind:open={correctOpen} title="Correct the count" footer={correctFooter}>
+      <div class="fields">
+        <p class="help">For a count or roll call that was copied wrongly. The original stays in the history. If the committee changed its decision, record that as new business instead.</p>
+        {#if correcting}<p class="meta">{correcting.label}</p>{/if}
+        {#if manner === "roll" && rollGone.length > 0}<p class="notice">Not on the committee's list now, so not in this roll: {rollGone.join(", ")}. A correction can name only current members.</p>{/if}
+        <Seg label="Corrected record" name="correct-manner" bind:value={manner} options={[{ value: "tally", label: "Count" }, { value: "roll", label: "Roll call" }]} />
+        {@render mannerFields()}
+        <label class="field">
+          Reason <input class="input" maxlength="500" value={corrReason} oninput={(e) => (corrReason = e.currentTarget.value)} />
+        </label>
+        <label class="field">
+          Source <input class="input" maxlength="200" value={corrSource} aria-describedby="corr-source-help" oninput={(e) => (corrSource = e.currentTarget.value)} />
+          <span class="help" id="corr-source-help" aria-hidden="true">Where the right count is recorded, such as the minutes or a ballot sheet.</span>
+        </label>
+        <label class="field">
+          Date of the correction <input class="input" type="date" max={today()} value={stDate} oninput={(e) => (stDate = e.currentTarget.value)} />
+        </label>
+      </div>
+    </Sheet>
+    {#snippet correctFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (correctOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !corrReason.trim() || !corrSource.trim() || (manner !== "tally" && manner !== "roll") || !decisionOk} onclick={() => submitCorrection(proposal)}>Correct the count</button>
     {/snippet}
     <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
       <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote (RONR 37:7). It is not a draft: amend it, decide it again, or Return to drafting with the committee's permission.</p>

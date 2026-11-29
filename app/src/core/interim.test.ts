@@ -171,3 +171,23 @@ it("the Word report is a well-formed document with real headings and no raw Mark
   expect(doc).toContain("•\t#3a — Remove");
   expect(doc).not.toMatch(/<w:t[^>]*>- /);
 });
+
+it("keeps a recommendation removed from the report under other proposals, marks a reserve item, and prints placement votes and corrected counts", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "lpo")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  const second = set.proposals.find((p) => p.id === "2")!;
+  first.statusHistory[0]!.corrections = [{ id: "20", tally: { yes: 2, no: 1, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2", by: "Recorder Hidden", date: "2026-11-21", recordedAt: "2026-11-21T09:00:00Z" }];
+  first.placementHistory = [{ id: "21", decision: "7", question: "Move #1 to the reserve list?", placement: "reserve", carried: true, boundRev: 6, date: "2026-11-21", by: "Recorder Hidden", tally: { yes: 3, no: 1, abstain: 0 }, roll: [{ member: "Placement Voter", vote: "yes" }] }];
+  Object.assign(second, { locked: true, statusHistory: [{ id: "8", status: "recommended", tally: { yes: 4, no: 0, abstain: 0 } }],
+    placementHistory: [{ id: "22", decision: "8", question: "Remove #2 from the report?", placement: "cut", carried: true, boundRev: 1, date: "2026-11-21", by: "Recorder Hidden", tally: { yes: 5, no: 0, abstain: 0 } }] });
+  const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
+  const [pkg, other] = report.split("## Other proposals and amendments\n");
+  expect(pkg).not.toContain("### #2");
+  expect(other).toMatch(/#2 .*Recommended — removed from report by vote of 2026-11-21/);
+  expect(pkg).toContain("Status: Recommended (if time permits)");
+  expect(pkg).toContain("Tally: 2 yes, 1 no, 0 abstain");
+  expect(pkg).toContain("Count corrected to 2 yes, 1 no, 0 abstain by Recorder Hidden on 2026-11-21. Reason: Miscopied. Source: Minutes p. 2.");
+  expect(pkg).toContain("- Placement Voter — yes");
+  expect(pkg).toContain("Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3–1–0), 2026-11-21, recorded by Recorder Hidden.");
+});
