@@ -4,16 +4,17 @@ import { mockWrites, patch, proposal, signIn } from "./helpers";
 
 type Vote = { placement: "primary" | "reserve" | "cut"; carried: boolean } & Record<string, unknown>;
 /** #2 and #3 recommended 9–2–1 (trap 6a: the fixture has none); #2 also carries the given placement votes and corrections. */
-const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = []) =>
+/** #2 and #3 recommended; #2's decision id is read at each snapshot read, so a test can replace it mid-test. */
+const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], decision2 = () => "902") =>
   patch(page, (json) => {
     for (const id of ["2", "3"]) {
       Object.assign(proposal(json, id), {
         status: "recommended",
         locked: true,
-        statusHistory: [{ id: `d${id}`, status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 2, abstain: 1 }, ...(id === "2" && corrections.length && { corrections }) }],
+        statusHistory: [{ id: id === "2" ? decision2() : `90${id}`, status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 2, abstain: 1 }, ...(id === "2" && corrections.length && { corrections }) }],
       });
     }
-    proposal(json, "2").placementHistory = votes.map((v, i) => ({ id: `v${i}`, decision: "d2", question: "Move #2?", boundRev: 1, by: "Chair", date: "2026-03-04", tally: { yes: 7, no: 2, abstain: 0 }, ...v }));
+    proposal(json, "2").placementHistory = votes.map((v, i) => ({ id: `v${i}`, decision: "902", question: "Move #2?", boundRev: 1, by: "Chair", date: "2026-03-04", tally: { yes: 7, no: 2, abstain: 0 }, ...v }));
   });
 const row = (page: Page, id: string) => page.locator("li", { has: page.locator(`a.title[href="#/lpo/p/${id}"]`) });
 const notice = async (page: Page) => {
@@ -89,10 +90,35 @@ test("a placement vote someone else recorded first keeps the chair's draft and s
   await sheet.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByText("Someone recorded a change first. Review the history, then try again.")).toBeVisible();
-  expect(sent.find((r) => r.path.endsWith("/placement"))?.body).toMatchObject({ placement: "reserve", carried: true, consensus: true, expected: 0 });
+  expect(sent.find((r) => r.path.endsWith("/placement"))?.body).toMatchObject({ placement: "reserve", carried: true, consensus: true, expected: 0, decision: 902, expectedRev: 1 });
   await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
   await expect(sheet.getByLabel("Question as put")).toHaveValue("Move #2 to the reserve list");
   await expect(sheet.getByRole("group", { name: "Result" }).getByLabel("Carried")).toBeChecked();
+});
+
+test("a placement vote refused because the decision it was opened on was replaced reads the record again, keeps no draft, and binds the new decision", async ({ page }) => {
+  await signIn(page);
+  const replaced = { now: false };
+  await recommend(page, [], [], () => (replaced.now ? "912" : "902"));
+  const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-decision" }, times: 1 }]);
+  await page.goto("/#/lpo/p/2");
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
+  await sheet.getByLabel("Question as put").fill("Remove #2 from the report");
+  await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
+  await sheet.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  replaced.now = true; // reconsidered and recommended again in another tab
+  await sheet.getByRole("button", { name: "Record placement vote" }).click();
+  await expect(page.getByText("The committee's decision changed since you started this.")).toBeVisible();
+  expect(sent[0]!.body).toMatchObject({ decision: 902 });
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
+  await expect(sheet.getByLabel("Question as put")).toHaveValue("");
+  await sheet.getByLabel("Question as put").fill("Keep #2 in the main report");
+  await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Main report", { exact: true }).click();
+  await sheet.getByRole("group", { name: "Result" }).getByText("Did not carry", { exact: true }).click();
+  await sheet.getByRole("button", { name: "Record placement vote" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]!.body).toMatchObject({ decision: 912, expected: 0 });
 });
 
 test("Correct the count starts from the count as recorded", async ({ page }) => {

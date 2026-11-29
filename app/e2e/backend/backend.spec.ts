@@ -1154,3 +1154,77 @@ template:
   expect(publicRecord).not.toContain("Rationale Writer");
   expect(publicRecord).not.toContain("E2E Admin");
 });
+
+test("a placement or reopening sheet whose decision changed while it was open is refused whole, and reopening asks again on the decisions that stand now", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const set = "stale";
+  const config = `v: 2
+id: stale
+name: Stale Sheet Committee
+short: Stale
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+`;
+  const original = "# Bylaws\n\n## Article I. Meetings\n\nThe deadline is ten days.\n";
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair')`);
+  const proposed = original.replace("ten", "twenty");
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", { set, title: "Extend the deadline", sections: [], changes: [{ doc: "bylaws", baseSha: sha(original), text: proposed }] });
+  expect(filed.status(), await filed.text()).toBe(201);
+  const { number, id } = await filed.json();
+  const amended = await post(request, ADMIN_EMAIL, "/api/propose", { set, parent: number, title: "Thirty instead", sections: [], changes: [{ doc: "bylaws", baseSha: sha(proposed), text: proposed.replace("twenty", "thirty") }] });
+  expect(amended.status(), await amended.text()).toBe(201);
+  const amendment = (await amended.json()).id as string;
+  const recommend = async () => {
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 }, expectedRev: 1 });
+    expect(vote.status(), await vote.text()).toBe(201);
+    return (await vote.json()).event as number;
+  };
+  /** Another chair, in another tab: reconsider the standing recommendation and recommend it again on the same wording. */
+  const replace = async (decision: number) => {
+    expect((await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", reconsidersEventId: decision, note: "Moved and carried" })).status()).toBe(201);
+    return recommend();
+  };
+  let decision = await recommend();
+  await as(page, ADMIN_EMAIL);
+
+  // A cut vote opened on one recommendation is refused after it was replaced by an identical one; the new one stays in the report.
+  await page.goto(`/#/${set}/p/${id}`);
+  await page.getByRole("button", { name: "Record a placement vote", exact: true }).click();
+  const place = page.getByRole("dialog", { name: "Record a placement vote" });
+  await place.getByLabel("Question as put").fill(`Remove #${id} from the report`);
+  await place.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
+  await place.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  decision = await replace(decision);
+  await place.getByRole("button", { name: "Record placement vote" }).click();
+  await expect(page.getByRole("alert")).toContainText("The committee's decision changed since you started this.");
+  await page.reload();
+  await expect(page.getByRole("list", { name: "Placement" })).toHaveCount(0);
+  await expect(page.locator(".head .chip", { hasText: "Recommended" })).not.toContainText("removed from report");
+
+  // Mark under consideration was confirmed against one decision on the proposal; that decision was replaced before the click.
+  await page.goto(`/#/${set}/p/${amendment}`);
+  await page.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  const consider = page.getByRole("dialog", { name: `Mark #${amendment} under consideration?` });
+  await expect(consider).toContainText(`This also reopens the decision on #${id}`);
+  await consider.getByLabel("Note").fill("Agreed to take it up.");
+  decision = await replace(decision);
+  await consider.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect(consider.getByRole("alert")).toContainText("The decisions this would reopen changed. Review the updated list, then confirm again."); // shown again, on the decision that stands now
+  await expect(consider).toContainText(`This also reopens the decision on #${id}`);
+  const snapshot = await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+  const parent = snapshot.sets.find((s: { id: string }) => s.id === set).proposals.find((p: { id: string }) => p.id === id);
+  expect(parent.locked).toBe(true); // nothing was reopened
+  expect(parent.statusHistory.at(-1).id).toBe(String(decision));
+  await consider.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Marked under consideration.");
+  await page.goto(`/#/${set}/p/${id}`);
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
+});

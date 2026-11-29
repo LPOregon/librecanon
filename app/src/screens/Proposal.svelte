@@ -122,6 +122,12 @@
   let placeQuestion = $state("");
   let placeTo = $state<Placement | "">(""); // no default: where the motion moves the item is what was moved, never assumed
   let placeResult = $state<"carried" | "lost" | "">("");
+  // What the placement sheet was opened on: the vote applies to that decision, wording and placement history, or is refused (SPEC §5).
+  let placeTarget = { decision: 0, revision: 0, expected: 0 };
+  // The decisions above that the open Reconsider or Mark-under-consideration sheet shows: the write reopens exactly these, or is refused.
+  let reopenShown = $state<Array<{ id: string; decision: number }>>([]);
+  let recTarget = 0; // the decision the Reconsider sheet was opened on
+  let reopenWhy = $state<string | null>(null); // why a reopening sheet came back: said inside it, since the page's alert sits behind the dialog
   let correctOpen = $state(false);
   let correcting = $state<{ id: string; label: string; expected: number } | null>(null);
   let corrReason = $state("");
@@ -208,11 +214,14 @@
     return kept;
   };
   const openPlacement = () => {
-    if (!openVote("placement", "consensus")) {
+    if (!standing) return;
+    // A kept draft belongs to the decision it was opened on: a vote on a replaced decision is not a draft for the new one.
+    if (!openVote(`placement ${standing.id}`, "consensus")) {
       placeQuestion = "";
       placeTo = "";
       placeResult = "";
     }
+    placeTarget = { decision: Number(standing.id), revision: p?.revision ?? 0, expected: Number(p?.placementHistory?.filter((e) => e.decision === standing!.id).at(-1)?.id ?? 0) };
     placeOpen = true;
   };
   const openCorrection = (e: { id: string; tally?: StatusEntry["tally"]; roll?: StatusEntry["roll"]; corrections?: Correction[] }, label: string) => {
@@ -231,6 +240,9 @@
   };
   const openReconsider = () => {
     recNote = "";
+    reopenWhy = null;
+    reopenShown = reopensAbove;
+    recTarget = Number(standing?.id ?? 0);
     reconsiderOpen = true;
   };
   const openRelease = () => {
@@ -289,13 +301,16 @@
   const standing = $derived(p ? standingDecision(set, p) : null);
   // Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5).
   const reopensAbove = $derived.by(() => {
-    const out: string[] = [];
-    for (let q = p ? ownParent(set, p) : undefined; q; q = ownParent(set, q)) if (standingDecision(set, q)) out.push(q.id);
+    const out: Array<{ id: string; decision: number }> = [];
+    for (let q = p ? ownParent(set, p) : undefined; q; q = ownParent(set, q)) {
+      const d = standingDecision(set, q);
+      if (d) out.push({ id: q.id, decision: Number(d.id) });
+    }
     return out;
   });
   // What each reopened decision stops counting for, so the chair sees it before confirming: this item's own, then those above.
   const dropsOf = (ids: string[]) => ids.map((id) => ({ id, drops: ((q) => (q ? droppedByReopening(set, q) : []))(set.proposals.find((x) => x.id === id)) })).filter((x) => x.drops.length);
-  const aboveDrops = $derived(dropsOf(reopensAbove));
+  const aboveDrops = $derived(dropsOf(reopenShown.map((x) => x.id)));
   const ownDrops = $derived(p ? dropsOf([p.id]) : []);
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
@@ -381,7 +396,12 @@
     if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
     if (isChair && open && placementOf(set, proposal) !== null) list.push({ label: "Record a placement vote", zone: 1, run: openPlacement });
     // Below a decided level it reopens that decision too, so the chair says how the committee agreed (SPEC §5).
-    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => (reopensAbove.length ? (considerOpen = true) : void submitConsider(proposal)) });
+    if (isChair && open && !proposal.locked) list.push({ label: "Mark under consideration", zone: 1, run: () => {
+      reopenWhy = null;
+      reopenShown = reopensAbove;
+      if (reopenShown.length) considerOpen = true;
+      else void submitConsider(proposal);
+    } });
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
     if (update) list.push(update);
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
@@ -544,12 +564,13 @@
   // The recorder states the result: a favourable count may carry a motion to remove the item (SPEC §5).
   const submitPlacement = (proposal: SnapProposal) => {
     placeOpen = false;
-    const latest = proposal.placementHistory?.filter((e) => e.decision === standing?.id).at(-1)?.id;
+    const target = placeTarget;
     void act("Placement vote recorded.", () =>
       send(`/api/proposal/${proposal.number}/placement`, {
         set: set.id,
-        expectedRev: proposal.revision,
-        expected: Number(latest ?? 0),
+        decision: target.decision,
+        expectedRev: target.revision,
+        expected: target.expected,
         question: placeQuestion.trim(),
         placement: placeTo as Placement,
         carried: placeResult === "carried",
@@ -558,7 +579,11 @@
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
         ...voteCount(),
       }),
-    ).then((saved) => { keptVote = saved ? null : "placement"; });
+    ).then(async (saved) => {
+      keptVote = saved ? null : `placement ${target.decision}`;
+      // What the sheet was opened on moved: read the record again, so the next open binds what stands now.
+      if (["stale-decision", "stale-placement", "not-decided", "not-in-package"].includes(lastRefusal ?? "")) await reread();
+    });
   };
   const submitCorrection = (proposal: { number: number }) => {
     const target = correcting!;
@@ -578,17 +603,52 @@
 
   const submitConsider = async (proposal: { number: number; revision: number }, note?: string) => {
     considerOpen = false;
-    const ok = await act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision, ...(note !== undefined && { note }) }));
+    const reopens = reopenShown.map((x) => x.decision);
+    const ok = await act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision, ...(note !== undefined && { note }), reopens }));
     if (ok) conNote = "";
-    // A decision above landed after this page was read: ask for the note instead of only refusing. Any other refusal keeps its own message.
-    else if (note === undefined && lastRefusal === "parent-decided") {
+    // A decision above landed, or was replaced, after this page was read: show the decisions it reopens now and ask again. Any other refusal keeps its own message.
+    else if ((note === undefined && lastRefusal === "parent-decided") || lastRefusal === "reopen-changed") {
+      const why = lastRefusal === "reopen-changed" ? error : null;
+      if (!(await reread())) return;
       error = null;
-      considerOpen = true;
+      reopenShown = reopensAbove;
+      if (p?.locked) error = "It is already under consideration or decided.";
+      else if (!reopenShown.length) error = "Nothing above it is decided now. Mark it under consideration again.";
+      else {
+        reopenWhy = why;
+        considerOpen = true;
+      }
     }
   };
-  const submitReconsider = (proposal: { number: number }) => {
+  const submitReconsider = async (proposal: { number: number }) => {
     reconsiderOpen = false;
-    void act("Reconsidered.", () => send("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: Number(standing!.id), note: recNote.trim() }));
+    const reopens = reopenShown.map((x) => x.decision);
+    const target = recTarget;
+    await act("Reconsidered.", () => send("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: target, note: recNote.trim(), reopens }));
+    if (lastRefusal !== "reopen-changed") return;
+    // Show the decisions that stand now for a fresh confirmation; the note is kept.
+    const why = error;
+    if (!(await reread())) return;
+    error = null;
+    if (!standing) {
+      error = "Its decision no longer stands, so there is nothing to reconsider.";
+      return;
+    }
+    reopenShown = reopensAbove;
+    recTarget = Number(standing.id);
+    reopenWhy = why;
+    reconsiderOpen = true;
+  };
+  /** Reads the record again after a refusal that says it moved. False, with the page saying so, when the read failed. */
+  const reread = async (): Promise<boolean> => {
+    try {
+      await refreshSnapshot();
+    } catch {
+      error = "The record could not be read again. Reload the page before trying again.";
+      return false;
+    }
+    await tick();
+    return true;
   };
 
   const submitDeclare = (proposal: { number: number }) => {
@@ -1377,8 +1437,9 @@
       <button type="button" class="btn is-primary" disabled={busy || blocked || !corrReason.trim() || !corrSource.trim() || (manner !== "tally" && manner !== "roll") || !decisionOk} onclick={() => submitCorrection(proposal)}>Correct the count</button>
     {/snippet}
     <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
+      {#if reopenWhy}<p class="notice" role="alert">{reopenWhy}</p>{/if}
       <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote. It is not a draft: amend it, decide it again, or Return to drafting when the committee agrees to reopen the wording.</p>
-      {#if reopensAbove.length}<p>This also reopens the decision on {reopensAbove.map((id) => `#${id}`).join(" and ")}, since the wording it amends changes too.</p>{/if}
+      {#if reopenShown.length}<p>This also reopens the decision on {reopenShown.map((x) => `#${x.id}`).join(" and ")}, since the wording it amends changes too.</p>{/if}
       {@render drops([...ownDrops, ...aboveDrops])}
       <p class="help">Reopen this decision when the committee agrees to. Note how it agreed.</p>
       <label class="field">
@@ -1411,7 +1472,8 @@
       <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitSign(proposal)}>{mySignature !== undefined ? "Save" : "Sign"}</button>
     {/snippet}
     <Sheet bind:open={considerOpen} title="Mark #{proposal.id} under consideration?" footer={considerFooter}>
-      {#if reopensAbove.length}<p>This also reopens the decision on {reopensAbove.map((id) => `#${id}`).join(" and ")}, since the wording it amends changes too.</p>{:else}<p>This also reopens a decision above it, since the wording it amends changes too.</p>{/if}
+      {#if reopenWhy}<p class="notice" role="alert">{reopenWhy}</p>{/if}
+      <p>This also reopens the decision on {reopenShown.map((x) => `#${x.id}`).join(" and ")}, since the wording it amends changes too.</p>
       {@render drops(aboveDrops)}
       <p class="help">Note how the committee agreed to reopen it.</p>
       <label class="field">
@@ -1427,7 +1489,7 @@
     {/snippet}
     {#snippet reconsiderFooter()}
       <button type="button" class="btn is-plain" onclick={() => (reconsiderOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !recNote.trim()} onclick={() => submitReconsider(proposal)}>Reconsider</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !recNote.trim()} onclick={() => void submitReconsider(proposal)}>Reconsider</button>
     {/snippet}
     <Sheet bind:open={viewingOpen} title={viewing?.title ?? ""} footer={viewFooter} wide>
       {#if viewed}

@@ -4,7 +4,7 @@
 // landed since: a write that lost a race fails whole, then looks again and is either refused with its reason or retried.
 import { deriveState, standingDecision, type Derived, type EventKind, type StateEvent, type StatusConfig } from "../src/core/deriveState";
 import { isSafeName } from "../src/core/members";
-import { chainBases, type Change } from "./propose";
+import { chainBases, MAX_CHAIN, type Change } from "./propose";
 import { textAt } from "./rebase";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
@@ -28,6 +28,7 @@ type Req = {
   consensus: boolean;
   asAmended?: boolean;
   expectedRev?: number;
+  reopens?: number[];
 };
 type Row = { id: string; parent_id: string | null; state: string; current_rev: number };
 
@@ -80,6 +81,10 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
   const tally = b["tally"] === undefined ? undefined : tallyOf(b["tally"]);
   const roll = b["roll"] === undefined ? undefined : rollOf(b["roll"]);
   const expectedRev = b["expectedRev"];
+  // The decisions above that the chair was shown this write reopens (SPEC §5): absent is none.
+  const reopens = b["reopens"];
+  if (has("reopens") && (event === "return_to_drafting" || (event === "status" && b["reconsidersEventId"] === undefined) || !Array.isArray(reopens) || reopens.length > MAX_CHAIN
+      || !reopens.every((id) => Number.isSafeInteger(id) && id >= 1) || new Set(reopens).size !== reopens.length)) return undefined;
   const date = decisionDate(b["date"], now);
   if (date === undefined) return undefined;
   if ((has("note") && note === undefined) || (has("ballot") && ballot === undefined) || (has("tally") && !tally) || (has("roll") && !roll)) return undefined;
@@ -89,7 +94,7 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
   if (has("expectedRev") && (!Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1)) return undefined;
   if (b["withoutObjection"] === true && has("tally", "roll")) return undefined; // unanimous consent has no count
   if (b["consensus"] === true && (has("tally", "roll") || b["withoutObjection"] === true)) return undefined; // a reported consensus is its own manner (SPEC §5)
-  const rest = { set, number: number as number, event, date, ...(note !== undefined && { note }), withoutObjection: b["withoutObjection"] === true, consensus: b["consensus"] === true };
+  const rest = { set, number: number as number, event, date, ...(note !== undefined && { note }), ...(Array.isArray(reopens) && { reopens: reopens as number[] }), withoutObjection: b["withoutObjection"] === true, consensus: b["consensus"] === true };
   const pick = <T extends object>(r: T): Req => ({ ...rest, ...r }) as Req;
 
   if (event === "consider") return has("status", "ballot", "tally", "roll", "withoutObjection", "consensus", "asAmended", "reconsidersEventId") || expectedRev === undefined ? undefined : pick({ expectedRev });
@@ -106,7 +111,7 @@ function parse(b: Record<string, unknown>, now: string): Req | undefined {
 }
 
 /** What one check decided to write: who may write it, the event's columns, the state it leaves the proposal in, and what it was judged against. */
-type Plan = { roles: readonly string[]; next: Derived; statusId: string; boundRev: number | null; reconsiders: number | null; asAmended: boolean; tally: Tally | undefined; lastEvent: number; row: Row; decides: boolean; above: Above[] };
+type Plan = { configJson: string; roles: readonly string[]; next: Derived; statusId: string; boundRev: number | null; reconsiders: number | null; asAmended: boolean; tally: Tally | undefined; lastEvent: number; row: Row; decides: boolean; above: Above[] };
 /** An amendment's ancestor as read, and, when its decision stands and this write reopens it, that reconsideration. */
 type Above = { id: string; lastEvent: number; reopen?: { statusId: string; reconsiders: number; next: Derived } };
 
@@ -162,7 +167,7 @@ export async function status(ctx: Ctx): Promise<Response> {
     const plan = (over: Partial<Pick<Plan, "statusId" | "boundRev" | "reconsiders" | "asAmended" | "tally" | "decides" | "above">>): { plan: Plan } => {
       const p = { statusId: derived.status, boundRev: null, reconsiders: null, asAmended: false, tally: undefined, decides: false, above: [], ...over };
       const next = deriveState([...history, { id: lastEvent + 1, kind: req.event, status: p.statusId, reconsiders: p.reconsiders }], statuses, kind);
-      return { plan: { roles, next, lastEvent, row, ...p } };
+      return { plan: { configJson: setRow.config_json, roles, next, lastEvent, row, ...p } };
     };
 
     if (derived.lock === "decided" && req.reconsiders === undefined) return refuse(409, "decided");
@@ -194,6 +199,12 @@ export async function status(ctx: Ctx): Promise<Response> {
       }
       return out;
     };
+    // The note authorizes exactly the decisions the chair confirmed: one that appeared or was replaced since fails the whole write, and the per-ancestor guards hold it to commit.
+    const sameReopens = (above: Above[]) => {
+      const now = above.flatMap((a) => (a.reopen ? [a.reopen.reconsiders] : [])).sort((x, y) => x - y);
+      const shown = [...(req.reopens ?? [])].sort((x, y) => x - y);
+      return now.length === shown.length && now.every((id, i) => id === shown[i]);
+    };
     if (req.event === "consider") {
       if (derived.lock === "considering") return refuse(409, "locked");
       if (req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
@@ -201,6 +212,7 @@ export async function status(ctx: Ctx): Promise<Response> {
       // Taking up an amendment below a decided level reopens that decision too, in the same write; the note says how the committee agreed.
       const above = await ancestors();
       if (above.some((a) => a.reopen) && req.note === undefined) return refuse(409, "parent-decided");
+      if (!sameReopens(above)) return refuse(409, "reopen-changed");
       return plan({ boundRev: row.current_rev, above });
     }
     if (req.reconsiders !== undefined) {
@@ -210,7 +222,9 @@ export async function status(ctx: Ctx): Promise<Response> {
       const after = deriveState([...history, { id: lastEvent + 1, kind: "status", status: target.status_id, reconsiders: target.id }], statuses, kind);
       if (derived.lock !== "decided" || after.lock !== "considering") return refuse(409, "not-standing");
       // Reopening an amendment reopens every decision that stands above it, in the same write, with the same note: its wording could not change a decided text.
-      return plan({ statusId: target.status_id, reconsiders: target.id, above: await ancestors() });
+      const above = await ancestors();
+      if (!sameReopens(above)) return refuse(409, "reopen-changed");
+      return plan({ statusId: target.status_id, reconsiders: target.id, above });
     }
     // A status, ordinary or decided.
     if (def?.decided === true && req.expectedRev !== row.current_rev) return refuse(409, "stale-revision");
@@ -230,6 +244,8 @@ export async function status(ctx: Ctx): Promise<Response> {
       .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, req.consensus ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now);
     const statements = [
       roleGuard(db, member.fingerprint, set, p.roles),
+      // The statuses it was judged by are still the set's (other settings may change): a status no longer `decided` stops a decision standing without an event.
+      guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, p.configJson),
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ?)", set, row.id, row.current_rev),
       // No event of any kind has landed since the state was derived.
       guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, p.lastEvent),

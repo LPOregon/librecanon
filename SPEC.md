@@ -458,8 +458,12 @@ statuses:
   Report, the Notice, the interim record and published editions all use it. A carried cut removes
   the item and its amendments from the package and Notice and leaves it under "Other proposals" for
   handover. A failed cut leaves its placement intact. A reserve recommendation stays in the package
-  and Notice, labelled "If time permits", in its place in the report order. The request names the
-  latest placement vote the chair saw (`expected`); a stale one is refused whole (`409 stale-placement`).
+  and Notice, labelled "If time permits", in its place in the report order. The request names what
+  the chair saw when the sheet opened: the standing decision (`decision`), its wording revision
+  (`expectedRev`) and the latest placement vote on it (`expected`). A decision reconsidered and
+  recommended again on the same wording since is refused whole (`409 stale-decision`), and the sheet
+  drops that draft (a kept draft belongs to the decision it was opened on); a stale placement is
+  `409 stale-placement`. After either refusal the app reads the record again.
 - **Clerical corrections.** `POST /api/proposal/<n>/correction` appends a correction of a miscopied
   count or roll on a decision or a placement vote: the event it corrects, the corrected tally or
   roll (a roll's own count wins and is stored as its tally), a required reason and source, the
@@ -589,9 +593,16 @@ statuses:
   amendment under consideration while the wording it amends, at any level, is decided does the
   same in one step (decided 2026-11-29): Mark under consideration opens a sheet naming the decisions
   it reopens and asks how the committee agreed; the note is required (`409 parent-decided` without
-  one) and goes on the consideration and on each reopening. Every level above is checked again in
-  the write's transaction. A folded amendment is closed: its wording is part of the proposal's, so
-  the committee reconsiders the proposal and changes the wording there. Who may move or authorize these procedural acts, and by what vote, is
+  one) and goes on the consideration and on each reopening. Both requests name the decisions above
+  that the sheet showed (`reopens`, event ids; absent is none), and the note authorizes exactly those:
+  a decision above that appeared, was replaced or stopped standing since refuses the whole write
+  (`409 reopen-changed`). The app then reads the record again and shows the sheet once more, saying
+  why, on the decisions that stand now (Reconsider also takes the item's own standing decision
+  afresh); when nothing above stands any more, or the item's own decision no longer does, it says
+  so instead, and a failed read asks for a reload. Every level above, and the set's statuses, are
+  checked again in the write's transaction. A folded amendment is closed: its wording is part of
+  the proposal's, so the committee reconsiders the proposal and changes the wording there. Who may
+  move or authorize these procedural acts, and by what vote, is
   the committee's business (background: RONR 37:35); the chair records what happened. Restoration never bypasses a remaining consideration or
   decision lock.
 - **A withdrawn proposal can be restored** by its author or the chair while its cycle is open: the
@@ -2153,7 +2164,9 @@ with `texts/lpo` at 1.0 (#16).
   under consideration at once; a proposal or amendment is not decided while an amendment to it is
   at any level below, under consideration (`409 amendment-pending`); reconsidering an amendment reopens each decided
   level above it in one write, and so does putting an amendment under consideration below a decided
-  level, which needs a note (`409 parent-decided` without one), each checked again at commit; a chair who withdraws or restores another member's
+  level, which needs a note (`409 parent-decided` without one), each checked again at commit; both
+  name the decisions above that the chair confirmed (`reopens`), and any other set refuses the whole
+  write (`409 reopen-changed`); a chair who withdraws or restores another member's
   draft must give a note (`400 note-required`), the author needs none.
 - Decision semantics (§5): a chair-only ordinary status neither creates a decision binding nor
   locks an otherwise editable draft. A `decided` status binds wording, shows the outcome and locks

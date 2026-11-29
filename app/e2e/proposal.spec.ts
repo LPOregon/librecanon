@@ -395,7 +395,7 @@ test("Mark under consideration with nothing decided above sends at once, with no
   await page.goto("/#/lpo/p/4.2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number) });
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), reopens: [] });
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -408,14 +408,112 @@ test("Mark under consideration refused for another reason shows that reason and 
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("Mark under consideration refused because a decision above landed meanwhile asks for the note", async ({ page }) => {
+/** #1 and its amendment #2, each decided when its flag says so at the moment the snapshot is read (the page re-reads it after these refusals). */
+const pair = (page: Page, now: { parent: boolean; own: boolean }) =>
+  patch(page, (json) => {
+    const parent = proposal(json, "1");
+    if (now.parent) Object.assign(parent, { locked: true, status: "recommended", statusHistory: [{ id: "41", status: "recommended", tally: { yes: 3, no: 1, abstain: 0 } }] });
+    const amendment = proposal(json, "2");
+    Object.assign(amendment, { parentId: "1", depth: 1, locked: now.own, status: now.own ? "adopted" : "pending", statusHistory: now.own ? [{ id: "40", status: "adopted", tally: { yes: 4, no: 0, abstain: 0 } }] : [] });
+  });
+const refuseOnce = (page: Page, error: string) => mockWrites(page, [{ path: "/api/status", status: 409, json: { error }, times: 1 }]);
+
+test("Mark under consideration refused because a decision above landed meanwhile reads the record again and asks for the note", async ({ page }) => {
+  const now = { parent: false, own: false };
+  await pair(page, now);
+  const sent = await refuseOnce(page, "parent-decided");
   await signIn(page);
-  await page.route("**/api/status", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "parent-decided" } }) : route.fallback()));
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/lpo/p/2");
+  await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toBeVisible(); // the record is read
+  now.parent = true; // landed in another tab
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
-  const dlg = page.getByRole("dialog", { name: "Mark #4.2 under consideration?" });
-  await expect(dlg).toContainText("This also reopens a decision above it");
+  const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
+  await expect(dlg).toContainText("This also reopens the decision on #1");
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await dlg.getByLabel("Note").fill("Agreed to take it up.");
+  await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]!.body).toMatchObject({ note: "Agreed to take it up.", reopens: [41] });
+});
+
+test("Mark under consideration refused because the decisions above changed, and none stands now, opens no sheet and says to mark it again", async ({ page }) => {
+  const now = { parent: true, own: false };
+  await pair(page, now);
+  await refuseOnce(page, "reopen-changed");
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
+  await dlg.getByLabel("Note").fill("Agreed to take it up.");
+  now.parent = false;
+  await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Nothing above it is decided now. Mark it under consideration again.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Mark under consideration refused as changed because another chair took it up first says so, not to mark it again", async ({ page }) => {
+  const now = { parent: true, own: false };
+  await pair(page, now);
+  await refuseOnce(page, "reopen-changed");
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
+  await dlg.getByLabel("Note").fill("Agreed to take it up.");
+  Object.assign(now, { parent: false, own: true });
+  await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("It is already under consideration or decided.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a reopening refused as changed says so when the record cannot be read again, and opens no sheet", async ({ page }) => {
+  await pair(page, { parent: true, own: false });
+  await refuseOnce(page, "reopen-changed");
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
+  await dlg.getByLabel("Note").fill("Agreed to take it up.");
+  await failSnapshot(page);
+  await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("The record could not be read again. Reload the page before trying again.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Reconsider refused because a decision above appeared shows the sheet again, saying why, on the decisions that stand now, with the note kept", async ({ page }) => {
+  const now = { parent: false, own: true };
+  await pair(page, now);
+  const sent = await refuseOnce(page, "reopen-changed");
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Reconsider #2?" });
+  await expect(dlg).not.toContainText("also reopens");
+  await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
+  now.parent = true;
+  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await expect(dlg.getByRole("alert")).toContainText("The decisions this would reopen changed. Review the updated list, then confirm again.");
+  await expect(dlg).toContainText("This also reopens the decision on #1");
+  await expect(dlg.getByLabel("Note")).toHaveValue("Motion to reconsider carried.");
+  expect(sent[0]!.body).toMatchObject({ reconsidersEventId: 40, reopens: [] });
+  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]!.body).toMatchObject({ reconsidersEventId: 40, reopens: [41] });
+});
+
+test("Reconsider refused as changed when its own decision no longer stands says so and opens no sheet", async ({ page }) => {
+  const now = { parent: true, own: true };
+  await pair(page, now);
+  await refuseOnce(page, "reopen-changed");
+  await signIn(page);
+  await page.goto("/#/lpo/p/2");
+  await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
+  const dlg = page.getByRole("dialog", { name: "Reconsider #2?" });
+  await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
+  now.own = false;
+  await dlg.getByRole("button", { name: "Reconsider" }).click();
+  await expect(page.getByRole("alert")).toContainText("Its decision no longer stands, so there is nothing to reconsider.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("a write whose result cannot be known says so and is not repeated", async ({ page }) => {
@@ -655,7 +753,7 @@ test("the chair reconsiders the standing decision with a note, and only then", a
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
   await dlg.getByRole("button", { name: "Reconsider" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "status", reconsidersEventId: 41, note: "Motion to reconsider carried." });
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "status", reconsidersEventId: 41, note: "Motion to reconsider carried.", reopens: [] });
 });
 
 test("reconsidering an amendment says it reopens the decided proposal above it too", async ({ page }) => {
@@ -705,7 +803,7 @@ test("marking a new amendment under consideration below a decided proposal asks 
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
   await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), note: "Agreed to take it up." });
+  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), note: "Agreed to take it up.", reopens: [41] });
 });
 
 test("a second roll call starts from the roll the screen shows, not from nothing", async ({ page }) => {

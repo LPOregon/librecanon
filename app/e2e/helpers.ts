@@ -60,7 +60,10 @@ export async function mockRoster(page: Page, people: Array<{ id: number; name: s
 export async function patch(page: Page, fn: (json: any) => void) {
   await page.route("**/data/snapshot.json", async (route) => {
     try {
-      const res = await route.fetch();
+      // Never a 304: the patch may differ from the copy the page holds, so each read is patched afresh.
+      const headers = { ...route.request().headers() };
+      delete headers["if-none-match"];
+      const res = await route.fetch({ headers });
       const json = await res.json();
       fn(json);
       await route.fulfill({ response: res, json });

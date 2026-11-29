@@ -43,16 +43,16 @@ export async function proposalOf(ctx: { db: D1 }, set: string, number: number) {
 export const eventsOf = async (ctx: { db: D1 }, set: string, id: string): Promise<Event[]> =>
   (await ctx.db.prepare("SELECT id, event_kind, status_id, bound_rev, reconsiders_event_id, target_event_id, tally_json, roll_json FROM status_events WHERE set_id = ? AND proposal_id = ? ORDER BY id").bind(set, id).all<Event>()).results;
 
-/** POST /api/proposal/<n>/placement {set, expectedRev, expected, question, placement, carried, date?, ballot?, note?, tally? | roll? | withoutObjection | consensus}. */
+/** POST /api/proposal/<n>/placement {set, decision, expectedRev, expected, question, placement, carried, date?, ballot?, note?, tally? | roll? | withoutObjection | consensus}. */
 export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Response> {
   const { db, member, body, now } = ctx;
-  const { set, expectedRev, expected, carried } = body;
+  const { set, decision: expectedDecision, expectedRev, expected, carried } = body;
   const question = oneLine(body["question"], 500);
   const ballot = body["ballot"] === undefined ? undefined : oneLine(body["ballot"], 200);
   const note = body["note"] === undefined ? undefined : oneLine(body["note"], 500);
   const date = decisionDate(body["date"], now);
   const manner = mannerOf(body);
-  if (typeof set !== "string" || !SET_ID.test(set) || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1 || !isId(expected) || question === undefined
+  if (typeof set !== "string" || !SET_ID.test(set) || !isId(expectedDecision) || expectedDecision < 1 || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1 || !isId(expected) || question === undefined
       || !PLACEMENTS.includes(body["placement"] as string) || typeof carried !== "boolean" || date === undefined || !manner
       || (body["ballot"] !== undefined && ballot === undefined) || (body["note"] !== undefined && note === undefined)) return bad();
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
@@ -61,7 +61,7 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
   const check = async () => {
     const found = await proposalOf(ctx, set, number);
     if (found instanceof Response) return found;
-    const { row, statuses } = found;
+    const { row, statuses, configJson } = found;
     if (row.state !== "open") return refuse(409, "closed");
     if (row.parent_id !== null) return bad(); // an amendment is placed with the proposal it amends
     // The last read before the commit: the guards below hold the transaction to it.
@@ -70,6 +70,8 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
     const standing = standingDecision(history, statuses, "proposal");
     const decision = events.find((e) => e.id === standing);
     if (!decision) return refuse(409, "not-decided");
+    // The decision the chair saw: a reconsideration and a fresh recommendation on the same wording, with no placement yet, look the same otherwise.
+    if (decision.id !== expectedDecision) return refuse(409, "stale-decision");
     // A placement moves a recommendation within the report; whether the committee recommends an item at all is a decision (Reconsider, then decide).
     if (statuses.find((s) => s.id === decision.status_id)?.["in_package"] !== true) return refuse(409, "not-in-package");
     if (expectedRev !== row.current_rev) return refuse(409, "stale-revision");
@@ -80,18 +82,19 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
       const roster = await rosterNames(db, set);
       if (manner.roll.some((r) => !roster.includes(r.member))) return refuse(400, "unknown-member");
     }
-    return { row, standing: decision.id, status: deriveState(history, statuses, "proposal").status, lastEvent: events.reduce((m, e) => Math.max(m, e.id), 0) };
+    return { row, configJson, standing: decision.id, status: deriveState(history, statuses, "proposal").status, lastEvent: events.reduce((m, e) => Math.max(m, e.id), 0) };
   };
 
   const checked = await check();
   if (checked instanceof Response) return checked;
-  const { row, standing, status, lastEvent } = checked;
+  const { row, configJson, standing, status, lastEvent } = checked;
   const counted = countedOf(manner.tally, manner.roll);
   const record = db
     .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, target_event_id, placement, carried, question, created_at) VALUES (?, ?, ?, 'placement', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(set, row.id, status, row.current_rev, member.fingerprint, member.name, date, note ?? null, ballot ?? null, counted ? JSON.stringify(counted) : null, manner.roll ? JSON.stringify(manner.roll) : null, manner.withoutObjection ? 1 : 0, manner.consensus ? 1 : 0, standing, body["placement"], carried ? 1 : 0, question, now);
   const statements = [
     roleGuard(db, member.fingerprint, set, ["chair"]),
+    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, configJson), // the statuses it was judged by; other settings may change
     guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = 'decided' AND current_rev = ?)", set, row.id, row.current_rev),
     // No event of any kind has landed since: no other placement, and no reconsideration of the decision it moves.
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, lastEvent),

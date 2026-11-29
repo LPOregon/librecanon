@@ -208,7 +208,7 @@ it("refuses a multibyte payload that exceeds the D1 row limit before inserting o
 
 const read = async (slug: string) => (await json((await handleRead(new Request(`${ORIGIN}/api/editions/lpo/${slug}`), deps()))!)) as unknown as EditionDoc;
 const decisionId = async () => (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE event_kind = 'status'").first<{ id: number }>())!.id;
-const place = (placement: string, carried: boolean, expected = 0) => call("/api/proposal/2/placement", { set: "lpo", expectedRev: 1, expected, question: "Move #2?", placement, carried, tally: { yes: 3, no: 2, abstain: 0 } }, chair);
+const place = async (placement: string, carried: boolean, expected = 0) => call("/api/proposal/2/placement", { set: "lpo", decision: (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = '2' AND event_kind = 'status'").first<{ id: number }>())!.id, expectedRev: 1, expected, question: "Move #2?", placement, carried, tally: { yes: 3, no: 2, abstain: 0 } }, chair);
 
 it("keeps an earlier edition's count after a correction, and the next edition shows the corrected one", async () => {
   expect((await publish()).status).toBe(201);

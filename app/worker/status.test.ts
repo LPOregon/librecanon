@@ -5,6 +5,9 @@ import { addMember, addProposal, addSet, setDocument, type SeedProposal } from "
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
 import type { WriteDeps } from "./write";
+import { assembleSnapshot } from "./snapshot";
+import { standingDecision as shownStanding } from "../src/core/decision";
+import { ownParent } from "../src/core/edit/draft";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -454,7 +457,7 @@ describe("POST /api/status: reconsideration", () => {
     await seed();
     await decide();
     const id = await eventId(1);
-    for (const over of [{ status: "on-hold" }, { tally: { yes: 1, no: 0, abstain: 0 } }, { withoutObjection: true }, { expectedRev: 1 }, { reconsidersEventId: "1" }, { reconsidersEventId: 0 }]) expect((await reconsider(id, over)).status).toBe(400);
+    for (const over of [{ status: "on-hold" }, { tally: { yes: 1, no: 0, abstain: 0 } }, { withoutObjection: true }, { expectedRev: 1 }, { reconsidersEventId: "1" }, { reconsidersEventId: 0 }, { reopens: 1 }, { reopens: [0] }, { reopens: [2, 2] }]) expect((await reconsider(id, over)).status).toBe(400);
     expect(await count("status_events")).toBe(1);
   });
 });
@@ -502,7 +505,9 @@ describe("POST /api/status: amendments under consideration", () => {
   });
 
   const lastDecision = async (id: string) => (await one<{ id: number }>("SELECT id FROM status_events WHERE proposal_id = ? AND event_kind = 'status' AND reconsiders_event_id IS NULL ORDER BY id DESC LIMIT 1", id)).id;
-  const reconsider = (n: number, decision: number, d?: WriteDeps) => call("/api/status", { set: "lpo", number: n, event: "status", reconsidersEventId: decision, note: "Committee agreed to reopen it" }, CHAIR, d);
+  /** `reopens`: the decisions above that the chair was shown. */
+  const reconsider = (n: number, decision: number, reopens: number[] = [], d?: WriteDeps) => call("/api/status", { set: "lpo", number: n, event: "status", reconsidersEventId: decision, note: "Committee agreed to reopen it", reopens }, CHAIR, d);
+  const reopenCount = async () => (await one<{ n: number }>("SELECT count(*) AS n FROM status_events WHERE reconsiders_event_id IS NOT NULL")).n;
   const ANCESTOR_EVENTS = (sql: string) => sql.startsWith("SELECT id, event_kind, status_id, reconsiders_event_id FROM status_events");
 
   it("reopens the proposal's decision too when an amendment to a decided proposal is reconsidered, with the same note", async () => {
@@ -511,7 +516,7 @@ describe("POST /api/status: amendments under consideration", () => {
     const decision = await lastDecision("A.a1");
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
     const proposalDecision = await lastDecision("A");
-    expect((await reconsider(2, decision)).status).toBe(201);
+    expect((await reconsider(2, decision, [proposalDecision])).status).toBe(201);
     expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "considering" });
     expect(await state("A")).toEqual({ status_id: "discussing", lock_state: "considering" });
     expect(await one("SELECT note, recorder_name FROM status_events WHERE proposal_id = 'A' AND reconsiders_event_id = ?", proposalDecision)).toEqual({ note: "Committee agreed to reopen it", recorder_name: expect.any(String) });
@@ -524,7 +529,8 @@ describe("POST /api/status: amendments under consideration", () => {
     const decision = await lastDecision("A.a1.a1");
     await adopt(2);
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
-    expect((await reconsider(4, decision)).status).toBe(201);
+    expect((await reconsider(4, decision, [await lastDecision("A.a1"), await lastDecision("A")])).status).toBe(201);
+    expect(await reopenCount()).toBe(3);
     for (const [id, status_id] of [["A.a1.a1", "pending"], ["A.a1", "pending"], ["A", "discussing"]]) expect(await state(id)).toEqual({ status_id, lock_state: "considering" });
   });
 
@@ -534,34 +540,54 @@ describe("POST /api/status: amendments under consideration", () => {
     await adopt(4);
     const decision = await lastDecision("A.a1.a1");
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
-    expect((await reconsider(4, decision)).status).toBe(201);
+    expect((await reconsider(4, decision, [await lastDecision("A")])).status).toBe(201);
     expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "draft" });
     expect(await state("A")).toEqual({ status_id: "discussing", lock_state: "considering" });
   });
 
-  it("reopens the proposal it finds decided at commit, when the proposal was decided between the check and the commit", async () => {
+  it("refuses whole a reconsideration when the proposal was decided between the check and the commit: the chair never confirmed reopening it", async () => {
     await seedAmendments();
     await adopt(2);
     const decision = await lastDecision("A.a1");
     const racing = afterRead(ANCESTOR_EVENTS, async () => void (await status(1, { status: "recommended", expectedRev: 1 }, CHAIR)));
-    expect((await reconsider(2, decision, deps({ db: racing }))).status).toBe(201);
-    expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "considering" });
-    expect(await state("A")).toEqual({ status_id: "discussing", lock_state: "considering" });
+    expect(await json(await reconsider(2, decision, [], deps({ db: racing })))).toEqual({ error: "reopen-changed" });
+    expect(await reopenCount()).toBe(0);
+    expect(await state("A.a1")).toEqual({ status_id: "adopted", lock_state: "decided" });
+    expect(await state("A")).toEqual({ status_id: "recommended", lock_state: "decided" });
   });
 
-  it("does not reopen the proposal twice when it was reconsidered between the check and the commit", async () => {
+  it("refuses whole a reconsideration when the proposal's decision was replaced between the check and the commit", async () => {
     await seedAmendments();
     await adopt(2);
     const decision = await lastDecision("A.a1");
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
     const proposalDecision = await lastDecision("A");
-    const racing = afterRead(ANCESTOR_EVENTS, async () => void (await reconsider(1, proposalDecision)));
-    expect((await reconsider(2, decision, deps({ db: racing }))).status).toBe(201);
-    expect((await one<{ n: number }>("SELECT count(*) AS n FROM status_events WHERE proposal_id = 'A' AND reconsiders_event_id IS NOT NULL")).n).toBe(1);
-    expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "considering" });
+    const racing = afterRead(ANCESTOR_EVENTS, async () => {
+      await reconsider(1, proposalDecision);
+      await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    });
+    expect(await json(await reconsider(2, decision, [proposalDecision], deps({ db: racing })))).toEqual({ error: "reopen-changed" });
+    expect(await reopenCount()).toBe(1); // the racing reconsideration's own
+    expect(await state("A.a1")).toEqual({ status_id: "adopted", lock_state: "decided" });
+    expect(await state("A")).toEqual({ status_id: "recommended", lock_state: "decided" });
   });
 
-  const considerWith = (n: number, note?: string, d?: WriteDeps) => call("/api/status", { set: "lpo", number: n, event: "consider", expectedRev: 1, ...(note !== undefined && { note }) }, CHAIR, d);
+  it("refuses whole a reconsideration whose confirmed list no longer matches when it is sent: a decision above appeared, or was replaced", async () => {
+    await seedAmendments();
+    await adopt(2);
+    const decision = await lastDecision("A.a1");
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR); // after the chair was shown nothing above
+    expect(await json(await reconsider(2, decision, []))).toEqual({ error: "reopen-changed" });
+    const shown = await lastDecision("A");
+    await reconsider(1, shown);
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    expect(await json(await reconsider(2, decision, [shown]))).toEqual({ error: "reopen-changed" });
+    expect(await state("A.a1")).toEqual({ status_id: "adopted", lock_state: "decided" });
+    expect((await reconsider(2, decision, [await lastDecision("A")])).status).toBe(201); // confirmed again on the updated list
+    expect(await state("A")).toEqual({ status_id: "discussing", lock_state: "considering" });
+  });
+
+  const considerWith = (n: number, note?: string, reopens: number[] = [], d?: WriteDeps) => call("/api/status", { set: "lpo", number: n, event: "consider", expectedRev: 1, ...(note !== undefined && { note }), reopens }, CHAIR, d);
 
   it("needs a note to put an amendment under consideration while the wording it amends is decided, at any level", async () => {
     await seedAmendments();
@@ -577,7 +603,8 @@ describe("POST /api/status: amendments under consideration", () => {
     await seedAmendments();
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
     const proposalDecision = await lastDecision("A");
-    expect((await considerWith(2, "Committee agreed to take it up")).status).toBe(201);
+    expect(await json(await considerWith(2, "Committee agreed to take it up"))).toEqual({ error: "reopen-changed" }); // shown nothing above
+    expect((await considerWith(2, "Committee agreed to take it up", [proposalDecision])).status).toBe(201);
     expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "considering" });
     expect(await state("A")).toEqual({ status_id: "discussing", lock_state: "considering" });
     expect(await one("SELECT note FROM status_events WHERE proposal_id = 'A' AND reconsiders_event_id = ?", proposalDecision)).toEqual({ note: "Committee agreed to take it up" });
@@ -588,23 +615,103 @@ describe("POST /api/status: amendments under consideration", () => {
     await prop("A.a1.a1", 4, { parent: "A.a1" });
     await adopt(2);
     await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
-    expect((await considerWith(4, "Committee agreed to take it up")).status).toBe(201);
+    expect(await json(await considerWith(4, "Committee agreed to take it up", [await lastDecision("A")]))).toEqual({ error: "reopen-changed" }); // one level missing
+    expect(await reopenCount()).toBe(0);
+    expect((await considerWith(4, "Committee agreed to take it up", [await lastDecision("A.a1"), await lastDecision("A")])).status).toBe(201);
+    expect(await reopenCount()).toBe(2);
     for (const [id, status_id] of [["A.a1.a1", "pending"], ["A.a1", "pending"], ["A", "discussing"]]) expect(await state(id)).toEqual({ status_id, lock_state: "considering" });
   });
 
   it("refuses an amendment with no note when its proposal was decided between the check and the commit", async () => {
     await seedAmendments();
     const racing = afterRead(ANCESTOR_EVENTS, async () => void (await status(1, { status: "recommended", expectedRev: 1 }, CHAIR)));
-    expect(await json(await considerWith(2, undefined, deps({ db: racing })))).toEqual({ error: "parent-decided" });
+    expect(await json(await considerWith(2, undefined, [], deps({ db: racing })))).toEqual({ error: "parent-decided" });
     expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "draft" });
   });
 
-  it("reopens the proposal it finds decided at commit when the amendment comes with a note", async () => {
+  it("refuses whole a consideration with a note when the proposal was decided between the check and the commit", async () => {
     await seedAmendments();
     const racing = afterRead(ANCESTOR_EVENTS, async () => void (await status(1, { status: "recommended", expectedRev: 1 }, CHAIR)));
-    expect((await considerWith(2, "Committee agreed to take it up", deps({ db: racing }))).status).toBe(201);
-    expect(await state("A")).toEqual({ status_id: "discussing", lock_state: "considering" });
-    expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "considering" });
+    expect(await json(await considerWith(2, "Committee agreed to take it up", [], deps({ db: racing })))).toEqual({ error: "reopen-changed" });
+    expect(await reopenCount()).toBe(0);
+    expect(await state("A")).toEqual({ status_id: "recommended", lock_state: "decided" });
+    expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "draft" });
+  });
+
+  it("refuses whole a consideration when the proposal's decision was replaced between the check and the commit", async () => {
+    await seedAmendments();
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    const shown = await lastDecision("A");
+    const racing = afterRead(ANCESTOR_EVENTS, async () => {
+      await reconsider(1, shown);
+      await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    });
+    expect(await json(await considerWith(2, "Committee agreed to take it up", [shown], deps({ db: racing })))).toEqual({ error: "reopen-changed" });
+    expect(await state("A.a1")).toEqual({ status_id: "pending", lock_state: "draft" });
+    expect(await state("A")).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+
+  it("refuses whole when a decision the chair was shown stopped standing: reconsidered above, not decided again", async () => {
+    await seedAmendments();
+    await adopt(2);
+    const decision = await lastDecision("A.a1");
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    const shown = await lastDecision("A");
+    await reconsider(1, shown);
+    expect(await json(await reconsider(2, decision, [shown]))).toEqual({ error: "reopen-changed" });
+    expect(await json(await considerWith(3, "Committee agreed to take it up", [shown]))).toEqual({ error: "reopen-changed" });
+    expect(await reopenCount()).toBe(1);
+    expect(await state("A.a1")).toEqual({ status_id: "adopted", lock_state: "decided" });
+    expect(await state("A.a2")).toEqual({ status_id: "pending", lock_state: "draft" });
+  });
+
+  it("refuses whole when a status's decided flag changed in the set's config between the check and the commit", async () => {
+    await seedAmendments();
+    await adopt(2);
+    const decision = await lastDecision("A.a1");
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    const shown = await lastDecision("A");
+    const undecide = afterRead(ANCESTOR_EVENTS, async () => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'lpo'").bind(JSON.stringify({ statuses: STATUSES.map((x) => (x.id === "recommended" ? { ...x, decided: false } : x)) })).run()));
+    expect(await json(await reconsider(2, decision, [shown], deps({ db: undecide })))).toEqual({ error: "reopen-changed" });
+    expect(await reopenCount()).toBe(0);
+  });
+
+  it("takes the confirmed decisions in any order", async () => {
+    await seedAmendments();
+    await prop("A.a1.a1", 4, { parent: "A.a1" });
+    await adopt(2);
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    expect((await considerWith(4, "Committee agreed to take it up", [await lastDecision("A"), await lastDecision("A.a1")])).status).toBe(201);
+    expect(await reopenCount()).toBe(2);
+  });
+
+  it("accepts the decisions the app shows from the snapshot, nearest first, after a reconsideration and a new decision above", async () => {
+    await seedAmendments();
+    await prop("A.a1.a1", 4, { parent: "A.a1" });
+    await adopt(2);
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    await reconsider(1, await lastDecision("A"));
+    await status(1, { status: "recommended", expectedRev: 1 }, CHAIR);
+    const set = (await assembleSnapshot(t.db)).sets.find((x) => x.id === "lpo")!;
+    const shown: number[] = [];
+    for (let q = ownParent(set, set.proposals.find((x) => x.id === "A.a1.a1")!); q; q = ownParent(set, q)) {
+      const d = shownStanding(set, q);
+      if (d) shown.push(Number(d.id));
+    }
+    expect(shown).toEqual([await lastDecision("A.a1"), await lastDecision("A")]);
+    expect((await considerWith(4, "Committee agreed to take it up", shown)).status).toBe(201);
+  });
+
+  it.each([
+    ["a list on an ordinary status", { event: "status", status: "on-hold", reopens: [] }],
+    ["a list on a release", { event: "return_to_drafting", note: "Reopened", reopens: [] }],
+    ["a list that is not one", { event: "consider", expectedRev: 1, reopens: "1" }],
+    ["an id that is not one", { event: "consider", expectedRev: 1, reopens: [1.5] }],
+    ["a repeated id", { event: "consider", expectedRev: 1, reopens: [3, 3] }],
+    ["more ids than levels an amendment may have", { event: "consider", expectedRev: 1, reopens: Array.from({ length: 11 }, (_, i) => i + 1) }],
+  ])("refuses %s as a bad request", async (_, over) => {
+    await seedAmendments();
+    expect((await call("/api/status", { set: "lpo", number: 2, ...over }, CHAIR)).status).toBe(400);
   });
 
   it("refuses to decide a proposal while an amendment two levels below is under consideration, the one between a draft", async () => {

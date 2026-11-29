@@ -284,7 +284,7 @@ describe("stale and competing requests", () => {
   it("does not let a placement vote or a comment elsewhere spoil an acceptance", async () => {
     const decision = await recommended();
     const id = await created(await submit(decision));
-    expect((await call("/api/proposal/1/placement", { set: "lpo", expectedRev: 1, expected: 0, question: "Reserve?", placement: "reserve", carried: true, tally: { yes: 7, no: 2, abstain: 0 } }, CHAIR)).status).toBe(201);
+    expect((await call("/api/proposal/1/placement", { set: "lpo", decision, expectedRev: 1, expected: 0, question: "Reserve?", placement: "reserve", carried: true, tally: { yes: 7, no: 2, abstain: 0 } }, CHAIR)).status).toBe(201);
     await created(await accept(id, decision));
   });
 

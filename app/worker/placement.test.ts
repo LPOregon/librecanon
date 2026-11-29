@@ -49,8 +49,10 @@ const recommended = async () => {
   expect(res.status).toBe(201);
   return (await json(res))["event"] as number;
 };
-const place = (n: number, over: Record<string, unknown> = {}, as = CHAIR, d?: WriteDeps) =>
-  call(`/api/proposal/${n}/placement`, { set: "lpo", expectedRev: 1, expected: 0, question: "Move this to the reserve list?", placement: "reserve", carried: true, tally: { yes: 7, no: 2, abstain: 0 }, ...over }, as, d);
+/** The newest decision recorded on #1: the one a sheet opened now would bind, unless a test names another. */
+const newestDecision = async () => (await t.db.prepare("SELECT COALESCE(MAX(id), 1) AS id FROM status_events WHERE proposal_id = 'A' AND event_kind = 'status' AND reconsiders_event_id IS NULL").first<{ id: number }>())!.id;
+const place = async (n: number, over: Record<string, unknown> = {}, as = CHAIR, d?: WriteDeps) =>
+  call(`/api/proposal/${n}/placement`, { set: "lpo", decision: await newestDecision(), expectedRev: 1, expected: 0, question: "Move this to the reserve list?", placement: "reserve", carried: true, tally: { yes: 7, no: 2, abstain: 0 }, ...over }, as, d);
 const correct = (n: number, over: Record<string, unknown> = {}, as = CHAIR, d?: WriteDeps) =>
   call(`/api/proposal/${n}/correction`, { set: "lpo", expected: 0, tally: T831, reason: "Miscopied from the minutes", source: "Minutes of 12 November, p. 2", ...over }, as, d);
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
@@ -105,6 +107,41 @@ describe("simultaneous and repeated requests", () => {
     expect(await json(res)).toMatchObject({ error: "not-decided" });
     expect(await count("status_events WHERE event_kind = 'placement'")).toBe(0);
   });
+  it("refuses a sheet opened on a decision since reconsidered and recommended again on the same wording, leaving the new recommendation in the report", async () => {
+    const rec = await recommended();
+    const sheet = { decision: rec, expectedRev: 1, expected: 0, placement: "cut", question: "Remove #1 from the report?" }; // captured when the chair opened it
+    expect((await call("/api/status", { set: "lpo", number: 1, event: "status", reconsidersEventId: rec, note: "Moved and carried" }, CHAIR)).status).toBe(201);
+    expect((await decide()).status).toBe(201);
+    const before = [await count("status_events"), await version()];
+    const res = await place(1, sheet);
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: "stale-decision" });
+    expect([await count("status_events"), await version()]).toEqual(before);
+    expect(await count("status_events WHERE event_kind = 'placement'")).toBe(0);
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+  it("refuses whole a placement when its decision is reconsidered and recommended again between its check and its commit", async () => {
+    const rec = await recommended();
+    const replace = async () => {
+      await call("/api/status", { set: "lpo", number: 1, event: "status", reconsidersEventId: rec, note: "Moved and carried" }, CHAIR);
+      await decide();
+    };
+    const res = await place(1, { decision: rec, placement: "cut" }, CHAIR, deps({ db: afterRead(EVENTS_READ, replace) }));
+    expect(res.status).toBe(409);
+    expect(await json(res)).toMatchObject({ error: "stale-decision" });
+    expect(await count("status_events WHERE event_kind = 'placement'")).toBe(0);
+    expect(await state()).toEqual({ status_id: "recommended", lock_state: "decided" });
+  });
+  it("refuses a placement when the set's statuses changed between its check and its commit, and lets another settings change through", async () => {
+    const rec = await recommended();
+    const config = async (statuses: unknown) => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'lpo'").bind(JSON.stringify({ cycle: "2027", name: "Renamed", statuses })).run());
+    const out = STATUSES.map((x) => (x.id === "recommended" ? { ...x, in_package: false } : x));
+    const res = await place(1, { decision: rec }, CHAIR, deps({ db: afterRead(EVENTS_READ, () => config(out)) }));
+    expect(await json(res)).toMatchObject({ error: "not-in-package" });
+    await config(STATUSES);
+    expect((await place(1, { decision: rec }, CHAIR, deps({ db: afterRead(EVENTS_READ, () => config(STATUSES)) }))).status).toBe(201);
+    expect(await count("status_events WHERE event_kind = 'placement'")).toBe(1);
+  });
   it("refuses the same placement resubmitted after a lost response: the first is now the latest", async () => {
     await recommended();
     expect((await place(1)).status).toBe(201);
@@ -145,6 +182,7 @@ describe("POST /api/proposal/<n>/placement", () => {
     ["a stale revision", async () => place(1, { expectedRev: 2 }), 409, "stale-revision"],
     ["no votes cast", async () => place(1, { tally: { yes: 0, no: 0, abstain: 0 } }), 400, "manner-required"],
     ["a roll name not on the roster", async () => place(1, { tally: undefined, roll: [{ member: "Nobody Here", vote: "yes" }] }), 400, "unknown-member"],
+    ["no decision named", async () => place(1, { decision: undefined }), 400, "bad-request"],
     ["a blank question", async () => place(1, { question: "  " }), 400, "bad-request"],
     ["an unknown placement", async () => place(1, { placement: "held" }), 400, "bad-request"],
     ["no outcome", async () => place(1, { carried: undefined }), 400, "bad-request"],
