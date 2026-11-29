@@ -33,6 +33,7 @@ function fixture(): Snapshot {
     condition: "If the companion proposal passes",
     statusHistory: [{
       id: "7", status: "recommended", date: "2026-11-20", by: "Recorder Hidden", boundRev: 6,
+      wording: { boundRev: 6, baseShas: {}, blanks: {}, edits: { [set.documents[0]!.id]: { baseSha: set.documents[0]!.base.sha, edits: [[0, 1, ["New first line."]]] } } },
       roll: [{ member: "Voter Hidden", vote: "yes" }, { member: "Absent Hidden", vote: "absent" }],
       tally: { yes: 1, no: 0, abstain: 0 },
     }],
@@ -72,6 +73,17 @@ it("records the package in report order, rebases, proceedings, and every remaini
   const other = report.split("## Other proposals and amendments\n")[1]!;
   expect(other).toMatch(/#3 .*Draft/i);
   expect(other).toMatch(/#3\.a1 .*Draft/i);
+});
+
+it("keeps the legacy tally in the interim report and withholds its unrecorded wording", async () => {
+  const snapshot = fixture();
+  const first = snapshot.sets.find((s) => s.id === "lpo")!.proposals.find((p) => p.id === "1")!;
+  delete first.statusHistory[0]!.boundRev;
+  delete first.statusHistory[0]!.wording;
+  const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
+  expect(report).toContain("Tally: 1 yes, 0 no, 0 abstain");
+  expect(report).toContain("Exact wording not recorded");
+  expect(report).not.toContain("New first line.");
 });
 
 it("prints the rationale the chair accepted after the vote in place of the voted one (#65)", async () => {

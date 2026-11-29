@@ -40,7 +40,7 @@ function input(body: Record<string, unknown>): PublishEditionInput | undefined {
 const problemText = ({ code, id, headings }: PublicationProblem): string => {
   if (code === "missing-fields") return `#${id}: complete ${headings?.join(", ")}.`;
   if (code === "behind") return `#${id}: commit the wording update before publishing.`;
-  if (code === "unavailable-wording") return `${id ? `#${id}: ` : ""}Historical wording is unavailable.`;
+  if (code === "unavailable-wording") return `${id ? `#${id}: ` : ""}Exact wording could not be verified.`;
   if (code === "empty-package") return "The committee package has no recommendations.";
   return "Review the choices for the Composite.";
 };

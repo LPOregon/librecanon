@@ -49,7 +49,31 @@ it("publishes one immutable readable edition for simultaneous confirmations", as
   expect(doc).toMatchObject({ package: ["2"], date: draft.date, publishedAt: NOW, composite: { included: true } });
   expect(Object.values(doc["baseTexts"] as Record<string, string>)).toEqual(["Twenty days.\n"]);
   expect(JSON.stringify(doc)).not.toContain("Private drafting sentinel");
+  expect(editionOutput(doc as unknown as EditionDoc, "report", false)).toContain("Thirty days.");
   expect((await publish({ expectedRevision: 2 })).status).toBe(409);
+});
+
+it("refuses to publish the wording of a legacy unbound recommendation", async () => {
+  await t.db.prepare("UPDATE status_events SET bound_rev = NULL, tally_json = ? WHERE proposal_id = '2'")
+    .bind(JSON.stringify({ yes: 7, no: 1, abstain: 0 })).run();
+  for (const composite of [draft.composite, { included: false, reason: "Separate consideration." }]) {
+    const refused = await publish({ composite });
+    expect(refused.status).toBe(422);
+    expect(await json(refused)).toMatchObject({ publicationProblems: [{ code: "unavailable-wording", id: "2" }] });
+  }
+  expect(await count()).toBe(0);
+  expect(await version()).toBe(1);
+});
+
+it("refuses publication when the decision's bound base is unavailable", async () => {
+  await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Current recommendation.\n" } });
+  await t.db.prepare("UPDATE proposal_revisions SET changes_json = ? WHERE proposal_id = '2' AND rev = 1")
+    .bind(JSON.stringify([{ docId: "bylaws", baseSha: "0".repeat(64), text: "Earlier recommendation.\n" }])).run();
+  const refused = await publish();
+  expect(refused.status).toBe(422);
+  expect(await json(refused)).toMatchObject({ publicationProblems: [{ code: "unavailable-wording", id: "2" }] });
+  expect(await count()).toBe(0);
+  expect(await version()).toBe(1);
 });
 
 it("refuses members, other-set chairs, admins without the chair role, and demoted chairs", async () => {
@@ -240,6 +264,8 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect((await publish({ slug: "draft-2", expectedRevision: 3, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
   expect((await read("draft-2")).package).toEqual(["2", "3"]);
   expect((await place("cut", true, failed)).status).toBe(201);
+  // Losing the wording binding of an already removed item does not block the remaining package.
+  await t.db.prepare("UPDATE status_events SET bound_rev = NULL WHERE proposal_id = '2' AND event_kind = 'status'").run();
   // An amendment in a package status leaves with its cut parent, and the appendix names it.
   await addProposal(t.db, { id: "2.1", number: 4, parent: "2", changes: { bylaws: "Thirty-one days.\n" }, status: "recommended" });
   // One under a withdrawn intermediate amendment was out of the package already, so it did not leave with the cut.

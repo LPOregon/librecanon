@@ -1,6 +1,6 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5, §6, §8, §18; #10 slice 3, #26). No Svelte, no app state.
 import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank } from "./compute";
-import { placedInPackage, placementOf, standingDecision } from "./decision";
+import { boundWording, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
 import { formalStatement, renumberingStatement } from "./notice";
@@ -134,6 +134,7 @@ export type Passage = { doc: string; current: string[]; proposed: string[]; stat
 export type PackageEntry = {
   p: SnapProposal;
   decision: StatusEntry | null;
+  wordingProblem?: string;
   /** Where a top-level recommendation sits in the report, and the vote that put it there; null for an amendment. */
   placement: ReturnType<typeof placementOf>;
   procedure: { label: string; detail?: string } | null;
@@ -142,8 +143,22 @@ export type PackageEntry = {
   citations?: CitationWarning[];
 };
 
+/** A package item needs a standing decision whose bound wording can be reconstructed. */
+export function packageWordingProblem(set: SetSnapshot, p: SnapProposal, decision = standingDecision(set, p)): string | undefined {
+  if (!decision) return "No standing decision recorded";
+  const kind = boundWording(set, p, decision).kind;
+  if (kind === "unrecorded") return "Exact wording not recorded";
+  if (kind === "unavailable") return "Exact wording unavailable";
+  return undefined;
+}
+
 /** The standing decision, strictest amendment procedure and each edit with its formal statement (Notice, RONR 57:14). */
-export function proposalEntry(set: SetSnapshot, p: SnapProposal): PackageEntry {
+export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording = false } = {}): PackageEntry {
+  const decision = standingDecision(set, p);
+  const placement = placementOf(set, p);
+  const wordingProblem = verifyWording ? packageWordingProblem(set, p, decision) : undefined;
+  // Procedure, numbering, and citations depend on the withheld passages.
+  if (wordingProblem) return { p: { ...p, body: reportBody(set, p) }, decision, placement, wordingProblem, procedure: null, passages: [] };
   const procs: { label: string; detail?: string }[] = [];
   const passages: Passage[] = [];
   const single = !p.behind ? combineSet(set, [p.id]) : undefined;
@@ -202,11 +217,11 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal): PackageEntry {
     }
   }
   const top = procs.sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0];
-  return { p: { ...p, body: reportBody(set, p) }, decision: standingDecision(set, p), placement: placementOf(set, p), procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
+  return { p: { ...p, body: reportBody(set, p) }, decision, placement, procedure: top?.label ? top : null, passages, ...(numberingProblems.length && { numberingProblems }), ...(single?.citations.length && { citations: single.citations }) };
 }
 
 export function packageEntries(set: SetSnapshot): PackageEntry[] {
-  return packageList(set).map((p) => proposalEntry(set, p));
+  return packageList(set).map((p) => proposalEntry(set, p, { verifyWording: true }));
 }
 
 /** A printable what-if selection. Package entries elsewhere remain standalone. */

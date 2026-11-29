@@ -3,7 +3,7 @@ import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
 import { fillMergedBlanks } from "./redline";
 import { placementOf, standingDecision } from "./decision";
-import { appliedRationales, conflictMap, docTitle, missingRequiredHeadings, packageList, proposalEntry, publicationFieldProblems } from "./report";
+import { appliedRationales, conflictMap, docTitle, missingRequiredHeadings, packageList, packageWordingProblem, proposalEntry, publicationFieldProblems } from "./report";
 import { isWithdrawn, selectionForMerge } from "./select";
 import { numberedSegments } from "./structuralNumbering";
 import type { CutItem, EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
@@ -77,7 +77,8 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
   const problems: PublicationProblem[] = [
     ...included.filter(p => p.behind).map(({ id }) => ({ code: "behind" as const, id })),
     ...missing.map(({ id, headings }) => ({ code: "missing-fields" as const, id, headings })),
-    ...included.filter(p => p.statusHistory.some(e => e.boundRev !== undefined && (!e.wording || e.wording.edits === null)) ||
+    ...included.filter(p => (idSet.has(p.id) && packageWordingProblem(set, p)) ||
+      p.statusHistory.some(e => e.boundRev !== undefined && (!e.wording || e.wording.edits === null)) ||
       p.considerationHistory.some(e => (e.boundRev > 0 && (!e.wording || e.wording.edits === null)) || (e.fromRev !== undefined && e.fromRev > 0 && (!e.fromWording || e.fromWording.edits === null))))
       .map(({ id }) => ({ code: "unavailable-wording" as const, id })),
   ];

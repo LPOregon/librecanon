@@ -40,6 +40,7 @@
   const shown = $derived(view === "composite" && !illustrated ? "report" : view);
 
   const entries = $derived(packageEntries(set));
+  const noticedIds = $derived(entries.filter(({ wordingProblem }) => !wordingProblem).map(({ p }) => `#${p.id}`));
   const missingFields = $derived(publicationFieldProblems(set));
   const behind = $derived(behindInPackage(set));
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
@@ -202,7 +203,7 @@
             <CitationWarnings {set} warnings={illustrated.citations} />
           </section>
         {/if}
-        {#each entries as { p, decision, placement, passages, numberingProblems, citations }, position (p.id)}
+        {#each entries as { p, decision, placement, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
           <article>
             <h3>#{p.id} — {p.title}</h3>
             {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
@@ -212,6 +213,7 @@
               <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} placement={placement?.placement} />{#if decision?.date} · {fmtDate(decision.date)}{/if}
             </p>
             {#if placement?.vote}<p class="meta">{editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}</p>{/if}
+            {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
             {#each passages as x, i (i)}
               <div>
                 <h4>{docTitle(x.doc)}</h4>
@@ -228,14 +230,19 @@
     {:else}
       <section id="notice">
         <h2>Notice of proposed amendments</h2>
-        <p>
-          Scope of notice: the committee’s package below ({entries.map((e) => `#${e.p.id}`).join(", ")}). An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.
-        </p>
-        {#each entries as { p, placement, procedure, passages, numberingProblems, citations } (p.id)}
-          {@const single = combineSet(set, [p.id])}
+        {#if noticedIds.length}
+          <p>
+            Scope of notice: {noticedIds.join(", ")}. An amendment offered on the floor to a noticed bylaw amendment cannot go beyond the scope of this notice, so any range or alternative the committee wants available on the floor must appear here.
+          </p>
+        {:else}
+          <p>No package item has verified wording for notice.</p>
+        {/if}
+        {#each entries as { p, placement, procedure, wordingProblem, passages, numberingProblems, citations } (p.id)}
+          {@const single = wordingProblem ? undefined : combineSet(set, [p.id])}
           <article>
             <h3>#{p.id} — {p.title}</h3>
             {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
+            {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
             {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
             <CitationWarnings {set} warnings={citations ?? []} />
             {#each passages as x, i (i)}
@@ -256,8 +263,8 @@
             {/if}
             {#each docsOf(passages) as docId (docId)}
               {@const doc = set.documents.find((d) => d.id === docId)}
-              {@const r = single.perDoc[docId]}
-              {#if r && doc}
+              {@const r = single?.perDoc[docId]}
+              {#if r && doc && single}
                 <h4>{docTitle(docId)}</h4>
                 <Redline
                   base={splitlines(doc.base.text)}
@@ -269,7 +276,7 @@
                 />
               {/if}
             {/each}
-            {#if Object.keys(p.blanks).length > 0}
+            {#if !wordingProblem && Object.keys(p.blanks).length > 0}
               <div>
                 <h4>Blanks</h4>
                 <ul>

@@ -112,7 +112,7 @@
             {#if problem.id}<a href={hashFor({ kind: "proposal", set: set.id, id: problem.id })}>#{problem.id}</a>{/if}
             {#if problem.code === "missing-fields"} Complete {problem.headings?.join(", ")}.
             {:else if problem.code === "behind"} Commit the wording update.
-            {:else if problem.code === "unavailable-wording"} Historical wording is unavailable.
+            {:else if problem.code === "unavailable-wording"} Exact wording could not be verified.
             {:else if problem.code === "empty-package"} The package has no recommendations.
             {:else} Review the Composite choices.{/if}
           </li>

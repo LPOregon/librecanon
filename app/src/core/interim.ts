@@ -46,7 +46,7 @@ function age(generatedAt: Date, snapshotAt: string): string {
   return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
 }
 
-function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingProblems, citations }: PackageEntry, heading: string): string[] {
+function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passages, numberingProblems, citations }: PackageEntry, heading: string): string[] {
   const lines = [`Status: ${proposalStatus(set, p)}`, `Proposed by: ${inline(p.author)}`];
   if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
@@ -64,7 +64,7 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingPro
     if (decision.boundRev !== undefined) lines.push(`Decision bound revision ${decision.boundRev}.`);
     if (decision.ballot) lines.push("Ballot:\n\n" + block(decision.ballot));
     if (decision.note) lines.push("Decision note:\n\n" + block(decision.note));
-  } else {
+  } else if (!wordingProblem) {
     lines.push("No standing decision is recorded.");
   }
   for (const v of p.placementHistory ?? []) {
@@ -87,7 +87,8 @@ function proposalDetails(set: SetSnapshot, { p, decision, passages, numberingPro
     lines.push("Current text:\n\n" + passageText(passage.current, "(insertion point)"));
     lines.push("Proposed text:\n\n" + passageText(passage.proposed, "(deletion)"));
   }
-  if (!passages.length && p.behind?.result !== "conflict") lines.push("No change against the current text.");
+  if (wordingProblem) lines.push(wordingProblem);
+  else if (!passages.length && p.behind?.result !== "conflict") lines.push("No change against the current text.");
   const accepted = appliedRationales(set, p);
   for (const section of p.body) {
     lines.push(`${heading} ${inline(section.heading)}`, block(section.text));

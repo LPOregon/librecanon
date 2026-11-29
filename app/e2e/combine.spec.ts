@@ -483,7 +483,10 @@ test("proposal picks remain independent across documents, and the Notice keeps r
     const a = proposal(json, "2");
     const b = proposal(json, "3");
     a.status = "recommended";
+    a.locked = true;
     a.blanks = { X: { label: "Choice A", candidates: ["10", "11"] } };
+    a.statusHistory = [{ id: "1", status: "recommended", boundRev: a.revision,
+      wording: { boundRev: a.revision, baseShas: { bylaws: "a" }, blanks: a.blanks, edits: "current" } }];
     b.blanks = { X: { label: "Choice B", candidates: ["20", "21"] } };
     a.edits = { bylaws: [[2, 3, ["A [[X]]"]]] };
     b.edits = { second: [[2, 3, ["B [[X]]"]]] };

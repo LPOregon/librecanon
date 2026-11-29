@@ -19,6 +19,36 @@ const mk = (s: SetSnapshot, id: string, number: number, text: string, extra: Par
   ({ ...s.proposals[0]!, id, number, state: "open", parentId: undefined, status: "draft", statusHistory: [], stateHistory: [], edits: { [doc(s)]: [[0, 1, [text]]] }, ...extra }) as unknown as SnapProposal;
 const withProposals = (s: SetSnapshot, proposals: SnapProposal[], report_order?: string[]): SetSnapshot =>
   ({ ...s, proposals, config: { ...s.config, report_order } }) as SetSnapshot;
+const binding = (boundRev: number, blanks: SnapProposal["blanks"] = {}) =>
+  ({ boundRev, wording: { boundRev, baseShas: {}, blanks, edits: "current" as const } });
+const recommend = (p: SnapProposal, status = "recommended"): SnapProposal => ({
+  ...p, status, locked: true, statusHistory: [{ id: "1", status, ...binding(p.revision, p.blanks) }],
+});
+
+it("withholds package passages when no standing decision exists or the binding cannot be resolved", () => {
+  const s = lpo();
+  const p = recommend(mk(s, "A", 1, "Unverified draft wording."));
+  const vote = { id: "1", status: p.status, tally: { yes: 7, no: 1, abstain: 0 } };
+  const boundRev = p.revision;
+  const { wording } = binding(boundRev);
+  const cases = [
+    { history: [], label: "No standing decision recorded" },
+    { history: [vote], label: "Exact wording not recorded" },
+    { history: [{ ...vote, boundRev, wording: { ...wording, edits: null } }], label: "Exact wording unavailable" },
+    { history: [{ ...vote, boundRev, wording: { ...wording, edits: { [doc(s)]: { baseSha: "missing", edits: p.edits[doc(s)]! } } } }], label: "Exact wording unavailable" },
+  ];
+  for (const { history, label } of cases) {
+    const [entry] = packageEntries(withProposals(s, [{ ...p, statusHistory: history }]));
+    expect(entry).toMatchObject({ decision: history[0] ?? null, wordingProblem: label, passages: [] });
+  }
+});
+
+it("keeps the package passages for a revision-bound amendment", () => {
+  const s = lpo();
+  const parent = recommend(mk(s, "A", 1, "Parent wording."));
+  const child = recommend(mk(s, "A.1", 2, "Amended wording.", { parentId: parent.id }));
+  expect(packageEntries(withProposals(s, [parent, child]))[1]?.passages[0]?.proposed).toEqual(["Amended wording."]);
+});
 
 describe("report order", () => {
   const s = lpo();
@@ -127,7 +157,7 @@ describe("the package", () => {
   it.each([["lpo", lpo], ["lp-national", lpNational]])("builds a formal statement for every edit in %s", (_n, load) => {
     const set0 = load();
     const status = set0.config.statuses.find((x) => x.in_package)!.id;
-    const set = { ...set0, proposals: set0.proposals.map((p) => (p.state === "open" && !p.parentId ? { ...p, status } : p)) } as SetSnapshot;
+    const set = { ...set0, proposals: set0.proposals.map((p) => (p.state === "open" && !p.parentId ? recommend(p, status) : p)) };
     const entries = packageEntries(set);
     expect(entries.length).toBeGreaterThan(0);
     for (const { p, passages } of entries) {
@@ -178,7 +208,7 @@ describe("report rationales accepted after the vote (#65)", () => {
     return set;
   };
   const decided = (set: SetSnapshot, over: Partial<SnapProposal> = {}) =>
-    mk(set, "A", 1, "Allow 45 days.", { status: "recommended", locked: true, statusHistory: [{ id: "7", status: "recommended", boundRev: 2, tally: { yes: 5, no: 1, abstain: 0 } }], body: [{ heading: "Effective date", text: "On adoption." }, { heading: "Notes", text: "Kept." }], ...over });
+    mk(set, "A", 1, "Allow 45 days.", { status: "recommended", locked: true, statusHistory: [{ id: "7", status: "recommended", ...binding(2), tally: { yes: 5, no: 1, abstain: 0 } }], body: [{ heading: "Effective date", text: "On adoption." }, { heading: "Notes", text: "Kept." }], ...over });
   const accepted = (id: string, heading: string, text: string, decision = "7", revision = 2) => ({ id, heading, text, decision, revision, acceptedBy: "Chris Chair", acceptedAt: "2026-11-20T00:00:00Z" });
 
   it("blank → accepted → corrected: the required heading is missing, then filled, then the correction replaces it, in template order", () => {
@@ -230,9 +260,9 @@ it("states the standalone consequential change without changing B's adopted targ
   const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
   const s = lpo();
   s.documents[0]!.base.text = fixture.base.join("\n");
-  const set = withProposals(s, ["A", "B"].map((id, i) => mk(s, id, i + 1, "", {
-    status: "recommended", edits: { bylaws: fixture.edits[id as "A" | "B"] } as unknown as SnapProposal["edits"],
-  })));
+  const set = withProposals(s, ["A", "B"].map((id, i) => recommend(mk(s, id, i + 1, "", {
+    edits: { bylaws: fixture.edits[id as "A" | "B"] } as unknown as SnapProposal["edits"],
+  }))));
   const [a, b] = packageEntries(set);
   expect(a?.passages[0]?.statement).toContain("Renumber Sections 4 and 5 as Sections 5 and 6, respectively.");
   expect(a?.passages.flatMap(p => p.proposed)).toContain("### Sec. 4. Registration");
@@ -243,7 +273,7 @@ it("states the standalone consequential change without changing B's adopted targ
 it("states where a heading is inserted within a passage", () => {
   const s = lpo();
   s.documents[0]!.base.text = "## Article I\n### Section 1\nFirst paragraph.\n\nLast paragraph.\n### Section 2\nClosing paragraph.";
-  const a = mk(s, "A", 1, "", { status: "recommended", edits: { bylaws: [[3, 3, ["### A new heading", "New wording."]]] } });
+  const a = recommend(mk(s, "A", 1, "", { edits: { bylaws: [[3, 3, ["### A new heading", "New wording."]]] } }));
   const text = packageEntries(withProposals(s, [a]))[0]?.passages[0]?.statement;
   expect(text).toContain("after the sentence “First paragraph.”");
   expect(text).not.toContain("before Article I, Section 2");
@@ -256,9 +286,8 @@ describe("published packets", () => {
     organization: { name: "Original organization" }, easterEggs: false, sets: [{ ...set, config: { ...set.config, template: [] } }],
   });
   const status = s.config.statuses.find(x => x.in_package)!.id;
-  const recommended = (id: string, number: number, text: string, extra: Partial<SnapProposal> = {}) => mk(s, id, number, text, {
-    status, considerationHistory: [], behind: undefined, ...extra,
-  } as Partial<SnapProposal>);
+  const recommended = (id: string, number: number, text: string, extra: Partial<SnapProposal> = {}) =>
+    recommend(mk(s, id, number, text, { considerationHistory: [], behind: undefined, ...extra } as Partial<SnapProposal>), status);
   const request: PublishEditionInput = {
     set: s.id, expectedRevision: 1, slug: "draft-1", title: "Town hall packet", date: "2026-11-19", designation: "draft", composite: { included: true },
   };

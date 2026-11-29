@@ -5,10 +5,12 @@ import { patchStructuralFixture, lpo, mockWrites, patch, proposal, signIn } from
 
 // Proposal 2 recommended by a 9-3-1 count: the smallest package.
 const pack = (json: any) => {
-  Object.assign(proposal(json, "2"), {
+  const p = proposal(json, "2");
+  Object.assign(p, {
     status: "recommended",
     locked: true,
-    statusHistory: [{ id: "1", status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 3, abstain: 1 } }],
+    statusHistory: [{ id: "1", status: "recommended", date: "2026-03-03", by: "Chair", tally: { yes: 9, no: 3, abstain: 1 },
+      boundRev: p.revision, wording: { boundRev: p.revision, baseShas: {}, blanks: p.blanks, edits: "current" } }],
   });
 };
 
@@ -23,6 +25,36 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
 });
 
+test("the live report retains the legacy vote and withholds its unrecorded wording", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "chair" } });
+  await patch(page, (json) => {
+    pack(json);
+    const p = proposal(json, "2");
+    p.statusHistory = [{ id: "1", status: "recommended", tally: { yes: 7, no: 1, abstain: 0 } }];
+    const doc = lpo(json).documents[0].id;
+    p.edits = { [doc]: [[0, 1, ["Unverified draft wording."]]] };
+  });
+  await page.goto("/#/lpo/reports");
+  const report = page.locator("#report");
+  await expect(report.getByText("7–1–0")).toBeVisible();
+  await expect(report.getByText("Exact wording not recorded")).toBeVisible();
+  await expect(report).not.toContainText("Unverified draft wording.");
+  await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
+  const notice = page.locator("#notice");
+  await expect(notice.getByText("Exact wording not recorded")).toBeVisible();
+  await expect(notice.getByText("No package item has verified wording for notice.")).toBeVisible();
+  await expect(notice).not.toContainText("Unverified draft wording.");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download full record (.zip)" }).click();
+  const files = readStoredZip(await readFile(await (await download).path()));
+  expect(files["report.md"]).toContain("Exact wording not recorded");
+  expect(files["report.md"]).not.toContain("Unverified draft wording.");
+  await page.getByRole("button", { name: "Publish edition…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Publish edition" });
+  await expect(dialog.getByText("Exact wording could not be verified.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Confirm publication" })).toBeDisabled();
+});
+
 test("no in_package status says so", async ({ page }) => {
   await patch(page, (json) => { for (const s of lpo(json).config.statuses) s.in_package = false; });
   await page.goto("/#/lpo/reports");
@@ -30,12 +62,16 @@ test("no in_package status says so", async ({ page }) => {
 });
 
 test("the live Report and Notice show the package", async ({ page }) => {
-  await patch(page, pack);
+  await patch(page, (json) => {
+    pack(json);
+    proposal(json, "2").edits = { [lpo(json).documents[0].id]: [[4, 5, ["Exact recommended wording."]]] };
+  });
   await page.goto("/#/lpo/reports");
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^#2 / })).toBeVisible();
   await expect(page.locator("#report").getByText("Recommended").first()).toBeVisible();
   await expect(page.locator("#report").getByText("9–3–1").first()).toBeVisible();
+  await expect(page.locator("#report").getByText("Exact recommended wording.", { exact: true })).toBeVisible();
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   const notice = page.locator("#notice");
   await expect(notice.getByRole("heading", { name: "Notice of proposed amendments" })).toBeVisible();
@@ -49,7 +85,9 @@ test("the live Report and Notice show the package", async ({ page }) => {
 test("a package proposal decided by consensus shows that manner in the Report, not a count", async ({ page }) => {
   await patch(page, (json) => {
     pack(json);
-    Object.assign(proposal(json, "2"), { statusHistory: [{ id: "1", status: "recommended", date: "2026-03-03", by: "Chair", consensus: true }] });
+    const decision = proposal(json, "2").statusHistory[0];
+    delete decision.tally;
+    decision.consensus = true;
   });
   await page.goto("/#/lpo/reports");
   await expect(page.locator("#report").getByText("by consensus").first()).toBeVisible();
@@ -188,7 +226,14 @@ test("shows required fields before publication", async ({ page }) => {
 
 test("structural numbering follows adopted section 4", async ({ page }) => {
   let reportOrder = ["A", "B"];
-  await patchStructuralFixture(page, () => reportOrder);
+  await patchStructuralFixture(page, (set) => {
+    set.config.report_order = reportOrder;
+    for (const p of set.proposals) {
+      p.locked = true;
+      p.statusHistory = [{ id: String(p.number), status: p.status, boundRev: p.revision,
+        wording: { boundRev: p.revision, baseShas: { bylaws: set.documents[0].base.sha }, blanks: p.blanks, edits: "current" } }];
+    }
+  });
   await page.goto("/#/lpo/reports?sel=A,B");
   const report = page.getByRole("region", { name: "Illustrated locations" });
   const b = report.getByRole("link", { name: "Proposal B", exact: true });

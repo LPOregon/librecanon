@@ -1402,6 +1402,10 @@ may remember a selection in memory for the same ruleset only.
    (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
    is behind it shows **Behind the current text** with a link to each, instead of either document. The Notice view lives here, not in
    Combined's Export. The screen makes no request of its own: it renders the snapshot the reader already holds (§20).
+   A package item with no recorded wording binding keeps its decision and tally in the live Report
+   with “Exact wording not recorded”. An unresolved binding shows “Exact wording unavailable”.
+   An item with no standing decision shows “No standing decision recorded”. These items appear
+   without wording in the Report, Notice and interim download and are outside the stated Notice scope.
 7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set: only the Instance part, so an empty instance can import its first set; hence the set id `admin` is reserved) — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
@@ -3022,7 +3026,8 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   other publication input: each package proposal's body sections and its status record at publish
   time (status, date, recorder, tally, roll call, ballot). Rendering reads these frozen copies,
   never live proposals, so later edits cannot change a published edition. Refuses while any
-  package proposal is behind (§5, committed text only) or an included top-level recommendation
+  package proposal is behind (§5, committed text only), a package item's standing decision wording
+  cannot be verified, or an included top-level recommendation
   lacks a required report heading. Run `publicationFieldProblems` against the same proposal revisions
   and configuration that the Worker freezes, resolving accepted rationales from the same snapshot.
   Include the affected proposal IDs and headings in the refusal. Composite omission leaves the Report and Notice checks in force.

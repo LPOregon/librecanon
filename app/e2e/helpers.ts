@@ -94,14 +94,13 @@ export async function selectSentence(page: Page, text: string) {
   }, text);
 }
 
-export function patchStructuralFixture(page: Page, reportOrder?: () => string[], citations = false) {
+export function patchStructuralFixture(page: Page, configure?: (set: any) => void, citations = false) {
   const structural = JSON.parse(readFileSync(new URL("../../fixtures/structural-numbering.json", import.meta.url), "utf8")) as {
     base: string[];
     edits: Record<string, [number, number, string[]][]>;
   };
   return patch(page, json => {
     const set = lpo(json);
-    if (reportOrder) set.config.report_order = reportOrder();
     set.documents[0].base.text = structural.base.join("\n");
     const template = proposal(json, "2");
     set.proposals = Object.entries(structural.edits).map(([id, edits], i) => ({
@@ -119,5 +118,6 @@ export function patchStructuralFixture(page: Page, reportOrder?: () => string[],
         edits: { rules: [[0, 1, [reference(4)]]] },
       });
     }
+    configure?.(set);
   });
 }
