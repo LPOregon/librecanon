@@ -340,4 +340,16 @@ describe("published packets", () => {
     expect(editionOutput(before, "report", false)).toContain("Old wording.");
     expect(editionOutput(after, "report", false)).toContain("New wording.");
   });
+
+  it("tells apart the same word changed in the first or the second of two identical sentences, live and published", () => {
+    const text = "## Article IV – Meetings\n### Section 2. Voting\nMembers may vote.\nOfficers are elected.\nMembers may vote.";
+    const set = { ...s, documents: [{ ...s.documents[0]!, base: { ...s.documents[0]!.base, text } }, ...s.documents.slice(1)] };
+    const change = (line: number) => recommended("2", 2, "", { edits: { [doc(s)]: [[line, line + 1, ["Members shall vote."]]] } });
+    const [first, second] = [2, 4].map(line => withProposals(set, [change(line)]));
+    const live = [first, second].map(x => packageEntries(x!)[0]?.passages[0]?.statement);
+    expect(live).toEqual(["first", "third"].map(n => expect.stringContaining(`striking out “may” and inserting “shall” in the ${n} sentence.`)));
+    const notices = [first, second].map(x => editionOutput(published(x!), "notice", false));
+    for (const [i, n] of ["first", "third"].entries()) expect(notices[i]).toContain(`striking out “may” and inserting “shall” in the ${n} sentence.`);
+    expect(notices[0]).not.toContain("third sentence");
+  });
 });

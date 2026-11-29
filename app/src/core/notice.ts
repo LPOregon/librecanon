@@ -8,23 +8,31 @@ import { diffWithBlanks, type DiffPart } from "./redline";
 const HEADING = /^#{1,3} /;
 const q = (s: string) => `“${s}”`;
 const partText = (p: DiffPart) => p.tokens.map((t) => ("text" in t ? t.text : `[[${t.blank}]]`)).join("");
-// Whole-word occurrences: "on" does not count inside "Section".
-const count = (hay: string, needle: string) => (needle ? (hay.match(new RegExp(`(?<!\\w)${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "g")) ?? []).length : 0);
+// Whole-word occurrences, overlapping ones too: "on" does not count inside "Section", "a a" is twice in "a a a", and "," counts beside a word.
+const count = (hay: string, needle: string) => (needle ? (hay.match(new RegExp(`(?=${/^\w/.test(needle) ? "(?<!\\w)" : ""}${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${/\w$/.test(needle) ? "(?!\\w)" : ""})`, "g")) ?? []).length : 0);
+const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
+const nth = (n: number) => ORDINALS[n - 1] ?? `${n}${n % 100 - n % 10 === 10 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+// How often a run of whole sentences occurs among a section's sentences (one per line, SPEC §4).
+const repeats = (sentences: string[], run: string[]) => sentences.filter((_, i) => run.every((l, j) => sentences[i + j] === l)).length;
 
-/** `the sentence “…”`, or just the quoted text when a heading is among the lines (markers removed). */
-function quoted(lines: string[]): string {
+/** `the sentence “…”`, or just the quoted text when a heading is among the lines (markers removed).
+ * `first` numbers the sentences (`the third sentence “…”`) when the same run also occurs elsewhere in the section. */
+function quoted(lines: string[], first?: number): string {
   const text = q(lines.map((l) => l.replace(/^#{1,6} /, "")).join(" "));
   if (lines.some((l) => HEADING.test(l))) return text;
-  return `${lines.length === 1 ? "the sentence" : "the sentences"} ${text}`;
+  if (first === undefined) return `${lines.length === 1 ? "the sentence" : "the sentences"} ${text}`;
+  const last = first + lines.length - 1;
+  return lines.length === 1 ? `the ${nth(first)} sentence ${text}`
+    : `the ${nth(first)} ${lines.length === 2 ? "and" : "through"} ${nth(last)} sentences ${text}`;
 }
 
-/** The shortest run of at least 3 whole words next to the change that occurs once in the section; else all the text on that side of the line. */
-function unique(words: string[], section: string, fromEnd: boolean): string {
+/** The shortest run of at least 3 whole words next to the change that occurs once in `hay`; null when even the whole side repeats. */
+function unique(words: string[], hay: string, fromEnd: boolean): string | null {
   for (let n = Math.min(3, words.length); n <= words.length; n++) {
     const run = (fromEnd ? words.slice(-n) : words.slice(0, n)).join(" ");
-    if (count(section, run) === 1) return run;
+    if (count(hay, run) === 1) return run;
   }
-  return words.join(" ");
+  return null;
 }
 
 export function formalStatement(base: string[], edit: Edit, docTitle: string | null): string {
@@ -54,8 +62,11 @@ export function formalStatement(base: string[], edit: Edit, docTitle: string | n
   let end = i2;
   while (end < base.length && !HEADING.test(base[end]!)) end++;
   const section = base.slice(Math.max(start, 0), end).join(" ");
+  const isSentence = (l: string) => l.trim() !== "" && !/^#{1,6} /.test(l);
+  const sentences = base.slice(Math.max(start, 0), end).filter(isSentence);
+  const preceding = base.slice(Math.max(start, 0), i1).filter(isSentence).length;
 
-  const body = wordForm(old, next, section) ?? wholeForm(base, i1, old, next);
+  const body = wordForm(old, next, section, preceding + 1) ?? wholeForm(base, i1, old, next, sentences, preceding);
   const last = (lead + body).at(-2);
   return `${lead}${body}${(lead + body).endsWith("”") && last && ".?!".includes(last) ? "" : "."}`;
 }
@@ -75,7 +86,8 @@ function citeAll(entries: Touched[]): string {
   }).join(" and ");
 }
 
-function wordForm(old: string[], next: string[], section: string): string | null {
+/** `ordinal` is the changed sentence's place in its section, named only when no words locate the change within the section. */
+function wordForm(old: string[], next: string[], section: string, ordinal: number): string | null {
   if (old.length !== 1 || next.length !== 1 || [...old, ...next].some((l) => HEADING.test(l))) return null;
   const parts = diffWithBlanks(old, next);
   const first = parts.findIndex((p) => p.change !== "same");
@@ -90,25 +102,32 @@ function wordForm(old: string[], next: string[], section: string): string | null
   const I = clause.filter((p) => p.change === "ins").map(partText).join("").trim();
   if (!D && !I) return null; // spacing only
   const words = (s: string) => s.trim().split(/\s+/).filter(Boolean);
-  const place = (): string => {
-    const b = words(before);
-    if (b.length > 0) return ` after the words ${q(unique(b, section, true))}`;
-    const a = words(after);
-    return a.length > 0 ? ` before the words ${q(unique(a, section, false))}` : "";
+  // Where in `hay` the change sits: nothing when the struck words occur there once, else a unique run beside them; null when nothing locates it.
+  const place = (hay: string): string | null => {
+    if (D && count(hay, D) === 1) return "";
+    const b = unique(words(before), hay, true);
+    if (b !== null) return ` after the words ${q(b)}`;
+    const a = unique(words(after), hay, false);
+    return a !== null ? ` before the words ${q(a)}` : null;
   };
-  if (D && I) return `striking out ${q(D)} and inserting ${q(I)}${count(section, D) > 1 ? place() : ""}`;
-  if (D) return `striking out ${q(D)}${count(section, D) > 1 ? place() : ""}`;
+  const inSentence = place(old[0]!);
+  const where = place(section) ?? (inSentence === null ? null : `${inSentence} in the ${nth(ordinal)} sentence`);
+  if (where === null) return null; // repeated within its own sentence too: strike out the sentence and insert the new one
+  if (D && I) return `striking out ${q(D)} and inserting ${q(I)}${where}`;
+  if (D) return `striking out ${q(D)}${where}`;
   // Words placed at the end of the sentence are added (12:8 1(a)).
-  return `${/^[\s.,;:!?)”"]*$/.test(after) && words(before).length > 0 ? "adding" : "inserting"} ${q(I)}${place()}`;
+  return `${/^[\s.,;:!?)”"]*$/.test(after) && words(before).length > 0 ? "adding" : "inserting"} ${q(I)}${where}`;
 }
 
-function wholeForm(base: string[], i1: number, old: string[], next: string[]): string {
+/** `sentences` are the section's; `preceding` of them come before the edit. A quoted run that repeats there is numbered. */
+function wholeForm(base: string[], i1: number, old: string[], next: string[], sentences: string[], preceding: number): string {
   if (old.length === 0) {
     const prev = base.slice(0, i1).filter((l) => l.trim() !== "").at(-1);
-    return prev !== undefined && !HEADING.test(prev) ? `inserting ${quoted(next)} after the sentence ${q(prev)}` : `inserting at its beginning ${quoted(next)}`;
+    if (prev === undefined || HEADING.test(prev)) return `inserting at its beginning ${quoted(next)}`;
+    return `inserting ${quoted(next)} after ${quoted([prev], repeats(sentences, [prev]) > 1 ? preceding : undefined)}`;
   }
-  if (next.length === 0) return `striking out ${quoted(old)}`;
-  return `striking out ${quoted(old)} and inserting ${quoted(next)}`;
+  const struck = quoted(old, repeats(sentences, old) > 1 ? preceding + 1 : undefined);
+  return next.length === 0 ? `striking out ${struck}` : `striking out ${struck} and inserting ${quoted(next)}`;
 }
 
 /** Consequential changes within one sibling run, named by the caller's adopted parent. */

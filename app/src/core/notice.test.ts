@@ -58,3 +58,49 @@ describe("formal statement of an amendment (RONR 57:14)", () => {
   it("never says substitute", () =>
     expect(st([3, 5, ["One.", "Two.", "Three."]])).not.toMatch(/substitut/i));
 });
+
+describe("repeated text (RONR 57:10-14)", () => {
+  const twice = ["## Article IV – Meetings", "### Section 2. Voting", "Members may vote.", "Officers are elected.", "Members may vote."];
+  const at = (e: Edit) => formalStatement(twice, e, null);
+  it("names which of two identical sentences a word change is in", () => {
+    expect(at([2, 3, ["Members shall vote."]])).toBe("To amend Article IV, Section 2, by striking out “may” and inserting “shall” in the first sentence.");
+    expect(at([4, 5, ["Members shall vote."]])).toBe("To amend Article IV, Section 2, by striking out “may” and inserting “shall” in the third sentence.");
+  });
+  it("names which identical sentence is struck out, or which one an insertion follows", () => {
+    expect(at([4, 5, []])).toBe("To amend Article IV, Section 2, by striking out the third sentence “Members may vote.”");
+    expect(at([3, 3, ["Proxies are allowed."]])).toBe(
+      "To amend Article IV, Section 2, by inserting the sentence “Proxies are allowed.” after the first sentence “Members may vote.”");
+    expect(at([2, 2, ["Proxies are allowed."]])).toBe(
+      "To amend Article IV, Section 2, by inserting at its beginning the sentence “Proxies are allowed.”");
+  });
+  it("numbers a run of struck sentences that repeats", () => {
+    const b = ["### Section 1. A", "One.", "Two.", "One.", "Two."];
+    expect(formalStatement(b, [3, 5, []], null)).toBe("To amend the text by striking out the third and fourth sentences “One. Two.”");
+  });
+  it("locates a repeated word within the numbered sentence", () => {
+    const b = ["### Section 1. A", "Members may vote or may abstain.", "Members may vote or may abstain."];
+    expect(formalStatement(b, [2, 3, ["Members may vote or shall abstain."]], null)).toBe(
+      "To amend the text by striking out “may” and inserting “shall” after the words “may vote or” in the second sentence.");
+  });
+  it("strikes out the sentence when no words locate the change even within it", () => {
+    const b = ["### Section 1. A", "a b a b", "a b a b"];
+    expect(formalStatement(b, [1, 2, ["a b c a b"]], null)).toBe(
+      "To amend the text by striking out the first sentence “a b a b” and inserting the sentence “a b c a b”.");
+  });
+  it("keeps a punctuation mark that occurs once unplaced, and places one that repeats", () => {
+    const one = ["### Section 1. A", "Members may vote, and officers may not."];
+    expect(formalStatement(one, [1, 2, ["Members may vote; and officers may not."]], null)).toBe("To amend the text by striking out “,” and inserting “;”.");
+    const two = ["### Section 1. A", "Members may vote, and officers, if elected, may not."];
+    expect(formalStatement(two, [1, 2, ["Members may vote; and officers, if elected, may not."]], null)).toBe(
+      "To amend the text by striking out “,” and inserting “;” after the words “Members may vote”.");
+  });
+  it("locates a change by the words after it when the words before it repeat", () => {
+    const b = ["### Section 1. A", "The chair may act.", "The chair may act alone."];
+    expect(formalStatement(b, [2, 3, ["The chair may act quickly alone."]], null)).toBe(
+      "To amend the text by inserting “quickly” before the words “alone.”");
+  });
+  it("numbers past the tenth sentence and does not count a deeper heading as one", () => {
+    const b = ["### Section 1. A", "#### Notes", ...Array.from({ length: 10 }, (_, i) => `Filler ${i}.`), "Members may vote.", "Members may vote."];
+    expect(formalStatement(b, [12, 13, ["Members shall vote."]], null)).toMatch(/ in the 11th sentence\.$/);
+  });
+});
