@@ -2,10 +2,11 @@ import { articlesTouched, combineSet, orderIds, shortCite } from "./compute";
 import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
 import { fillMergedBlanks } from "./redline";
+import { placementOf, standingDecision } from "./decision";
 import { appliedRationales, conflictMap, docTitle, missingRequiredHeadings, packageList, proposalEntry, publicationFieldProblems } from "./report";
-import { selectionForMerge } from "./select";
+import { isWithdrawn, selectionForMerge } from "./select";
 import { numberedSegments } from "./structuralNumbering";
-import type { EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
+import type { CutItem, EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 /** Current adopted bases and exactly the historical bases needed to render bound wording. */
 export function editionBaseShas(documents: EditionDoc["documents"], proposals: FrozenProposal[]): Set<string> {
@@ -191,9 +192,29 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
     for (const message of numberingProblems ?? []) interactions.push(`#${p.id}: ${message}`);
   }
   interactions.push(...combinedCitations);
+  const inPackageStatus = (p: SnapProposal) => set.config.statuses.find(s => s.id === p.status)?.in_package === true;
+  const byId = new Map(set.proposals.map(p => [p.id, p]));
+  const live = (p: SnapProposal) => p.state === "open" && !isWithdrawn(p);
+  // Left with `top`: every ancestor below it is live, as `packageList` requires. A parent is always an earlier proposal, so the walk ends.
+  const leftWith = (a: SnapProposal, top: string): boolean => {
+    for (let x = a.parentId ? byId.get(a.parentId) : undefined; x; x = x.parentId ? byId.get(x.parentId) : undefined) {
+      if (x.id === top) return true;
+      if (!live(x)) return false;
+    }
+    return false;
+  };
+  const cut = set.proposals.flatMap((p): CutItem[] => {
+    const placed = p.state === "open" && !isWithdrawn(p) ? placementOf(set, p) : null;
+    const decision = placed?.placement === "cut" ? standingDecision(set, p) : null;
+    if (!placed?.vote || !decision) return [];
+    const { wording: _bound, ...recorded } = decision;
+    const amendments = set.proposals.filter(a => live(a) && inPackageStatus(a) && leftWith(a, p.id)).sort((a, b) => a.number - b.number).map(({ id, title }) => ({ id, title }));
+    const statusLabel = set.config.statuses.find(s => s.id === decision.status)?.label ?? decision.status;
+    return [{ id: p.id, title: p.title, number: p.number, statusLabel, decision: recorded, vote: placed.vote, ...(amendments.length > 0 && { amendments }) }];
+  }).sort((a, b) => a.number - b.number);
   return { ok: true, payload: {
     v: 2, date: request.date, ...(request.notes !== undefined && { notes: request.notes }), package: packageIds, composite,
     committee: set.config.name, organization: snapshot.organization?.name ?? "", cycle: set.config.cycle,
-    documents, proposals, baseTexts, interactions, ...(compositeTexts && { compositeTexts, compositeBadges }),
+    documents, proposals, baseTexts, interactions, ...(cut.length > 0 && { cut }), ...(compositeTexts && { compositeTexts, compositeBadges }),
   } };
 }

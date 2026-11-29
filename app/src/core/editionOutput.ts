@@ -3,7 +3,7 @@ import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { formalStatement } from "./notice";
 import { fmtDate } from "./format";
-import type { AcceptedRationale, Correction, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
+import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
 
 /** Who accepted a report explanation after the vote, and when (SPEC §5, #65): printed under the heading it fills. */
 export const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
@@ -33,7 +33,7 @@ export const editionItems = (e: EditionDoc, view: EditionView) => {
   return ids.flatMap(id => byId.get(id) ?? []);
 };
 export const editionDecisions = (p: FrozenProposal) => p.statusHistory.filter(e => e.wording || e.id === p.decisionId);
-export const editionDecisionText = (p: FrozenProposal, e: FrozenProposal["statusHistory"][number]) =>
+export const editionDecisionText = (p: Pick<FrozenProposal, "statusHistory" | "decisionId" | "status" | "statusLabel">, e: FrozenProposal["statusHistory"][number]) =>
   [
     p.statusHistory.some(event => event.reconsiders === e.id) ? "Reconsidered decision" : p.decisionId === e.id ? "Standing decision" : "Earlier decision",
     e.status === p.status ? p.statusLabel ?? p.status : e.status, mannerText(e), e.date, e.by, e.note, e.ballot,
@@ -45,6 +45,24 @@ export const editionPlacementText = (e: NonNullable<FrozenProposal["placementHis
 /** A count correction as published: the corrected count, why, from what source, when and by whom. */
 export const editionCorrectionText = (c: Correction) =>
   [`Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstaining`, c.reason, `source ${c.source}`, c.date, c.by].join(" · ");
+/** A recorded roll call as published ("Name: yes, …"); empty when there is none. */
+export const editionRollText = (e: Parameters<typeof countOf>[0]) => countOf(e).roll?.map(entry => `${entry.member}: ${entry.vote}`).join(", ") ?? "";
+/** Ids the edition's appendix explains: each cut item and the amendments that left with it. */
+export const editionCutIds = (e: EditionDoc) => new Set(e.v === 2 ? (e.cut ?? []).flatMap(c => [c.id, ...(c.amendments ?? []).map(a => a.id)]) : []);
+/** The appendix entries a view shows: all of them, or in a supplement only those its changed list names. */
+export const editionCutItems = (e: EditionDoc, view: EditionView): CutItem[] =>
+  e.v !== 2 || view === "notice" ? [] : (e.cut ?? []).filter(c => view !== "supplement" || e.supplement?.changed.includes(c.id));
+/** An appendix entry (#13): the recommendation it removed, the placement vote that removed it, each with its roll and corrections, and the amendments that left with it. */
+export function editionCutLines(item: CutItem): string[] {
+  const { decision, vote } = item;
+  const roll = (e: Parameters<typeof countOf>[0]) => [editionRollText(e)].filter(Boolean);
+  return [
+    editionDecisionText({ statusHistory: [decision], decisionId: decision.id, status: decision.status, statusLabel: item.statusLabel }, decision),
+    ...roll(decision), ...(decision.corrections ?? []).map(editionCorrectionText),
+    editionPlacementText(vote), ...roll(vote), ...(vote.corrections ?? []).map(editionCorrectionText),
+    ...(item.amendments?.length ? [`With its amendments ${item.amendments.map(a => `#${a.id} ${a.title}`).join(", ")}`] : []),
+  ];
+}
 /** Where a frozen item sits in the report, for the line under its title. */
 export const editionPlacementLabel = (p: FrozenProposal) => (p.placement === "reserve" ? "If time permits" : "");
 
@@ -130,8 +148,8 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
       }
       for (const decision of editionDecisions(p)) {
         lines.push(editionDecisionText(p, decision));
-        const roll = countOf(decision).roll;
-        if (roll?.length) lines.push(roll.map(entry => `${entry.member}: ${entry.vote}`).join(", "));
+        const roll = editionRollText(decision);
+        if (roll) lines.push(roll);
         lines.push(...(decision.corrections ?? []).map(editionCorrectionText));
         if (decision.wording && decision.wording.edits !== "current") {
           lines.push(`Wording bound to revision ${decision.wording.boundRev}`);
@@ -143,8 +161,8 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
       }
       for (const vote of p.placementHistory ?? []) {
         lines.push(editionPlacementText(vote));
-        const roll = countOf(vote).roll;
-        if (roll?.length) lines.push(roll.map(entry => `${entry.member}: ${entry.vote}`).join(", "));
+        const roll = editionRollText(vote);
+        if (roll) lines.push(roll);
         lines.push(...(vote.corrections ?? []).map(editionCorrectionText));
       }
     }
@@ -157,9 +175,15 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     minority.forEach(addItem);
   }
   if (view === "supplement" && e.v === 2) {
-    const removed = e.supplement?.changed.filter(id => !e.proposals.some(p => p.id === id)) ?? [];
+    const explained = editionCutIds(e);
+    const removed = e.supplement?.changed.filter(id => !e.proposals.some(p => p.id === id) && !explained.has(id)) ?? [];
     if (removed.length) lines.push(`Removed from the package: ${removed.map(id => "#" + id).join(", ")}`);
   }
   if (view !== "notice" && e.v === 2 && e.interactions?.length) lines.push(heading("Interactions", 2), ...e.interactions);
+  const cut = editionCutItems(e, view);
+  if (cut.length) {
+    lines.push(heading("Removed from the report", 2));
+    for (const item of cut) lines.push(heading(`#${item.id} — ${item.title}`, 3), ...editionCutLines(item));
+  }
   return lines.join("\n\n") + "\n";
 }

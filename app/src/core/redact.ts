@@ -217,6 +217,9 @@ export function redactEdition(e: EditionDoc): EditionDoc {
       [doc, badges.map(({ line, ids }) => ({ line, ids: [...ids] }))],
     )) }),
     ...(e.interactions !== undefined && { interactions: [...e.interactions] }),
+    ...(e.cut !== undefined && { cut: e.cut.map(({ id, title, number, statusLabel, decision, vote, amendments }) => ({
+      id, title, number, statusLabel, decision: status(decision), vote: placementEntry(vote), ...(amendments !== undefined && { amendments: amendments.map(({ id, title }) => ({ id, title })) }),
+    })) }),
     ...(e.supplement !== undefined && { supplement: { final: e.supplement.final, previous: e.supplement.previous, changed: [...e.supplement.changed] } }),
   };
 }

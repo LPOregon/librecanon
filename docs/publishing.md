@@ -6,7 +6,7 @@ From **Reports**, a chair can choose **Publish edition**, review the package and
 
 An edition is a named, dated copy of the committee's report and notice, with an optional combined illustration. It preserves the wording, decisions and report order used when it was published. Later changes do not rewrite that edition.
 
-- **Committee Report:** the recommendations as separate items, their explanations and committee decisions, minority reports where applicable, and an appendix explaining interactions between proposals.
+- **Committee Report:** the recommendations as separate items, their explanations and committee decisions, minority reports where applicable, an appendix explaining interactions between proposals, and an appendix of recommendations removed from the report by a placement vote, each with that vote.
 - **Notice:** the formal proposed changes, including the alternatives and blank candidates to be included in the notice. The organization's notice requirements still apply.
 - **Composite (optional):** an illustration of how the documents would read under a stated selection of recommendations. It is unofficial, not adopted text and not a new committee decision.
 

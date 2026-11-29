@@ -3,8 +3,7 @@
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
   import { editionHistory } from "../core/edition";
-  import { countOf } from "../core/decision";
-  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionDecisions, editionDecisionText, editionCorrectionText, editionDesignation, editionPlacementLabel, editionPlacementText, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
+  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionCutIds, editionCutItems, editionCutLines, editionRollText, editionDecisions, editionDecisionText, editionCorrectionText, editionDesignation, editionPlacementLabel, editionPlacementText, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
   import { diffEditions } from "../core/report";
   import { hashFor } from "../core/route";
   import type { EditionDoc, FrozenPassage, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
@@ -31,6 +30,8 @@
   const canShowComposite = $derived(current?.v === 2 && current.composite.included && !!current.compositeTexts);
   const supplement = $derived(current?.v === 2 ? current.supplement : undefined);
   const items = $derived(current ? editionItems(current, view) : []);
+  const cutItems = $derived(current ? editionCutItems(current, view) : []);
+  const explained = $derived(current ? editionCutIds(current) : new Set<string>());
   const packetDiff = $derived(packetDiffOpen && older && current
     ? diffLines(editionOutput(older, "report", false), editionOutput(current, "report", false), { timeout: 250 }) : undefined);
 
@@ -168,8 +169,8 @@
       {/each}
       {#each editionDecisions(p) as decision}
         <p>{editionDecisionText(p, decision)}</p>
-        {@const roll = countOf(decision).roll}
-        {#if roll?.length}<p>{roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ")}</p>{/if}
+        {@const roll = editionRollText(decision)}
+        {#if roll}<p>{roll}</p>{/if}
         {#each decision.corrections ?? [] as c (c.id)}<p>{editionCorrectionText(c)}</p>{/each}
         {#if decision.wording && decision.wording.edits !== "current"}
           {@const bound = editionBoundPassages(doc, p, decision)}
@@ -180,9 +181,9 @@
         {/if}
       {/each}
       {#each p.placementHistory ?? [] as vote (vote.id)}
-        {@const roll = countOf(vote).roll}
+        {@const roll = editionRollText(vote)}
         <p>{editionPlacementText(vote)}</p>
-        {#if roll?.length}<p>{roll.map(entry => `${entry.member}: ${entry.vote}`).join(", ")}</p>{/if}
+        {#if roll}<p>{roll}</p>{/if}
         {#each vote.corrections ?? [] as c (c.id)}<p>{editionCorrectionText(c)}</p>{/each}
       {/each}
     {/if}
@@ -194,11 +195,14 @@
 {#snippet changelog(diff: ReturnType<typeof diffEditions>)}
   <ul>
     {#each diff.added as id (id)}<li>#{id} added</li>{/each}
-    {#each diff.removed as id (id)}<li>#{id} removed</li>{/each}
+    {#each diff.removed as id (id)}<li>#{id} {diff.cut[id] === id ? "removed from the report by placement vote" : diff.cut[id] ? `left the report with #${diff.cut[id]}` : "removed"}</li>{/each}
     {#each diff.changed as { id, reasons } (id)}<li>#{id} {reasons.join(", ")}</li>{/each}
     {#if diff.reordered}<li>Report order changed</li>{/if}
     {#if diff.frontMatterChanged}<li>Front matter changed</li>{/if}
-    {#if !diff.added.length && !diff.removed.length && !diff.changed.length && !diff.reordered && !diff.frontMatterChanged}<li>No report changes</li>{/if}
+    {#each diff.cutNew.filter(id => !diff.removed.includes(id)) as id (id)}<li>#{id} newly removed from the report</li>{/each}
+    {#each diff.cutChanged as id (id)}<li>#{id} removal record changed</li>{/each}
+    {#each diff.cutDropped as id (id)}<li>#{id} no longer listed as removed</li>{/each}
+    {#if !diff.added.length && !diff.removed.length && !diff.changed.length && !diff.reordered && !diff.frontMatterChanged && !diff.cutNew.length && !diff.cutChanged.length && !diff.cutDropped.length}<li>No report changes</li>{/if}
   </ul>
 {/snippet}
 
@@ -292,13 +296,20 @@
       {#each items.filter(p => p.minorityReport) as p (p.id)}{@render proposal(current, p, false)}{/each}
         {/if}
         {#if view === "supplement" && supplement}
-          {@const removed = supplement.changed.filter(id => !current?.proposals.some(p => p.id === id))}
+          {@const removed = supplement.changed.filter(id => !current?.proposals.some(p => p.id === id) && !explained.has(id))}
           {#if removed.length}<p>Removed from the package: {removed.map(id => "#" + id).join(", ")}</p>{/if}
           {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
         {/if}
         {#if current.v === 2 && current.interactions?.length}
           <h2>Interactions</h2>
           <ul>{#each current.interactions as text}<li>{text}</li>{/each}</ul>
+        {/if}
+        {#if cutItems.length}
+          <h2>Removed from the report</h2>
+          {#each cutItems as item (item.id)}
+            <h3>#{item.id} — {item.title}</h3>
+            {#each editionCutLines(item) as line}<p>{line}</p>{/each}
+          {/each}
         {/if}
       {/if}
     {/if}

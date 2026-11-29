@@ -73,7 +73,8 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
     const next = { ...payload, set, slug, name: title, designation, publishedBy: member.name, publishedAt: now };
     const diff = diffEditions(older, next);
     const changed = new Set([...diff.added, ...diff.changed.map(item => item.id)]);
-    payload.supplement = { final: final.slug, previous: previous.slug, changed: payload.proposals.filter(p => changed.has(p.id)).map(p => p.id).concat(diff.removed) };
+    const cutChanged = [...diff.cutNew, ...diff.cutChanged].filter(id => !diff.removed.includes(id));
+    payload.supplement = { final: final.slug, previous: previous.slug, changed: payload.proposals.filter(p => changed.has(p.id)).map(p => p.id).concat(diff.removed, cutChanged) };
   }
   const serialized = JSON.stringify(payload);
   const fields = [set, slug, title, designation, member.name, now, serialized];

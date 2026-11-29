@@ -421,6 +421,8 @@ describe("restore", () => {
       ["changes that are not a list", "proposalRevisions", { proposal_id: "A", rev: 1 }, "changes_json", '{"a":1}'],
       ["a tally of null", "statusEvents", { proposal_id: "A.a1" }, "tally_json", "null"],
       ["a roll that is an object", "statusEvents", { proposal_id: "A.a1" }, "roll_json", "{}"],
+      ["a tally with an extra key", "statusEvents", { proposal_id: "A.a1" }, "tally_json", '{"yes":3,"no":0,"abstain":1,"email":"a@b"}'],
+      ["a roll entry with an extra key", "statusEvents", { proposal_id: "A.a1" }, "roll_json", '[{"member":"M","vote":"yes","email":"a@b"}]'],
       ["an edition that is not frozen", "editions", { slug: "draft-1" }, "snapshot_json", "{}"],
     ])("refuses %s: a column the readers could not take would break every reader", async (_, table, where, column, value) => {
       await refused(tampered(a, (c) => void (find(c, table, where)[column] = value)), /readers|changes_json|tally|frozen/);

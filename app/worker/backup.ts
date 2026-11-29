@@ -127,8 +127,9 @@ const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number
 /** The shapes the readers (the snapshot assembler and redaction) take for granted: a column that parses is not yet a column they can read. */
 const sectionsOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && isText(x["heading"]) && isText(x["text"]));
 const blanksOk = (v: unknown): boolean => isObj(v) && (Object.keys(v).length === 0 || parseBlanks(v) !== undefined);
-const tallyOk = (v: unknown): boolean => isObj(v) && isCount(v["yes"]) && isCount(v["no"]) && isCount(v["abstain"]);
-const rollOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && isText(x["member"]) && isText(x["vote"]));
+// Exactly these keys: a count or a roll entry carries nothing else into the snapshot or a frozen edition.
+const tallyOk = (v: unknown): boolean => isObj(v) && Object.keys(v).length === 3 && isCount(v["yes"]) && isCount(v["no"]) && isCount(v["abstain"]);
+const rollOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && Object.keys(x).length === 2 && isText(x["member"]) && isText(x["vote"]));
 const parsed = (r: Row, k: string): unknown => (r[k] === null ? null : JSON.parse(str(r, k)));
 /** The state a proposal's withdraw, restore, fold and cycle-closed events leave it in (the last of them counts; none means open). */
 const STATE_OF: Record<string, string> = { withdraw: "withdrawn", restore: "open", fold: "folded", "cycle-closed": "cycle-closed" };

@@ -275,3 +275,20 @@ test("a slow edition fetch cannot replace the newly selected edition", async ({ 
   release();
   await expect(page.getByRole("heading", { name: "Earlier packet" })).toHaveCount(0);
 });
+
+test("an edition lists each item removed from the report with the recommendation and the vote that removed it (#13)", async ({ page }) => {
+  await page.route("**/api/editions/lpo/draft-1", route => route.fulfill({ json: {
+    v: 2, set: "lpo", slug: "draft-1", name: "Draft with a cut", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
+    publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
+    organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
+    cut: [{ id: "7", title: "Move the seat", number: 7, statusLabel: "Recommended", amendments: [{ id: "7.1", title: "Keep the seat" }],
+      decision: { id: "3", status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } },
+      vote: { id: "4", decision: "3", question: "Remove #7 for time?", placement: "cut", carried: true, boundRev: 1, tally: { yes: 3, no: 2, abstain: 0 } } }],
+  } }));
+  await page.goto("/#/lpo/reports/draft-1");
+  await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
+  await expect(page.getByText(/Standing decision · Recommended · 9–3–1/)).toBeVisible();
+  await expect(page.getByText(/Placement vote · Remove #7 for time\? · removed from the report · carried · 3–2–0/)).toBeVisible();
+  await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
+});

@@ -4,7 +4,7 @@
 import { editionBaseShas } from "../src/core/edition";
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
@@ -104,10 +104,24 @@ const FROZEN_PROPOSAL_FIELDS = new Set<string>([
   "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations", "placementHistory", "placement", "rationales",
 ] satisfies (keyof FrozenProposal)[]);
 
-const counted = (v: unknown): boolean => isObj(v) && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
-/** A frozen history list whose corrections each carry a count: what the edition reader prints (absent is fine; an older record has none). */
-const recorded = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((e) => isObj(e)
-  && (e["corrections"] === undefined || (Array.isArray(e["corrections"]) && e["corrections"].every((c) => isObj(c) && counted(c["tally"]))))));
+const counted = (v: unknown): boolean => isObj(v) && Object.keys(v).length === 3 && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
+/** Fields the edition reader prints as text, a count and a roll: each absent or of the printed shape. */
+const PRINTED = ["id", "status", "question", "date", "by", "note", "ballot", "reason", "source"];
+const printable = (e: Record<string, unknown>): boolean => PRINTED.every((k) => e[k] === undefined || typeof e[k] === "string")
+  && (e["tally"] === undefined || counted(e["tally"]))
+  && (e["roll"] === undefined || (Array.isArray(e["roll"]) && e["roll"].every((r) => isObj(r) && Object.keys(r).length === 2 && typeof r["member"] === "string" && typeof r["vote"] === "string")));
+/** A frozen history list whose entries and corrections the edition reader can print; each correction carries a count (absent is fine). */
+const recorded = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((e) => isObj(e) && printable(e)
+  && (e["corrections"] === undefined || (Array.isArray(e["corrections"]) && e["corrections"].every((c) => isObj(c) && counted(c["tally"]) && printable(c))))));
+
+/** The keys a frozen appendix item (#13) and its records may carry: anything else is refused, as for frozen proposals. */
+const CUT_FIELDS = new Set(["id", "title", "number", "statusLabel", "decision", "vote", "amendments"] satisfies (keyof CutItem)[]);
+const CUT_DECISION_FIELDS = new Set(["id", "status", "date", "by", "note", "tally", "ballot", "roll", "withoutObjection", "consensus", "asAmended", "reconsiders", "boundRev", "corrections"] satisfies (keyof CutItem["decision"])[]);
+const CUT_VOTE_FIELDS = new Set(["id", "decision", "question", "placement", "carried", "boundRev", "date", "by", "note", "ballot", "tally", "roll", "withoutObjection", "consensus", "corrections"] satisfies (keyof CutItem["vote"])[]);
+const AMENDMENT_FIELDS = new Set(["id", "title"]);
+const CORRECTION_FIELDS = new Set(["id", "tally", "roll", "reason", "source", "by", "date", "recordedAt"] satisfies (keyof Correction)[]);
+const only = (v: Record<string, unknown>, keys: Set<string>) => Object.keys(v).every((k) => keys.has(k));
+const corrections = (v: Record<string, unknown>) => v["corrections"] === undefined || (v["corrections"] as unknown[]).every((c) => only(c as Record<string, unknown>, CORRECTION_FIELDS));
 
 /** Frozen accepted rationales (#65): the heading and text the body used, and who accepted them when (absent when there are none). */
 const accepted = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((r) => isObj(r)
@@ -154,7 +168,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
   });
   const hashes = editionBaseShas(documents, common.proposals);
   if (Object.keys(baseTexts).length !== hashes.size || [...hashes].some((sha) => !/^[a-f0-9]{64}$/.test(sha) || typeof baseTexts[sha] !== "string")) throw new Error("edition bases unreadable");
-  const { compositeTexts, compositeBadges, interactions, supplement } = f;
+  const { compositeTexts, compositeBadges, interactions, cut, supplement } = f;
   if (common.composite.included === true) {
     if (!isObj(compositeTexts) || Object.keys(compositeTexts).length !== documents.length ||
         documents.some(d => typeof compositeTexts[d.id] !== "string") || !strings(common.composite.ids) ||
@@ -168,6 +182,22 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
           typeof badge["line"] !== "number" || !Number.isSafeInteger(badge["line"]) || badge["line"] < 0 ||
           !strings(badge["ids"]) || badge["ids"].some(id => !common.package.includes(id)))))) throw new Error("edition badges unreadable");
   if (interactions !== undefined && !strings(interactions)) throw new Error("edition interactions unreadable");
+  // Each cut item, and each amendment that left with it: out of the package and listed once. Its vote carried a cut of the
+  // recommendation frozen with it (no bound wording), and every record holds only known keys of a printable shape.
+  if (cut !== undefined) {
+    const named = (v: unknown) => isObj(v) && typeof v["id"] === "string" && PROPOSAL_ID.test(v["id"]) && !common.package.includes(v["id"]) && typeof v["title"] === "string";
+    const items = Array.isArray(cut) ? cut : [];
+    const ids = items.flatMap((c: unknown) => isObj(c) ? [c["id"], ...(Array.isArray(c["amendments"]) ? c["amendments"].map((a: unknown) => isObj(a) && a["id"]) : [])] : [c]);
+    const amendment = (a: unknown) => named(a) && only(a as Record<string, unknown>, AMENDMENT_FIELDS);
+    const item = (c: unknown): boolean => isObj(c) && named(c) && only(c, CUT_FIELDS) && typeof c["statusLabel"] === "string" && Number.isSafeInteger(c["number"])
+      && isObj(c["decision"]) && only(c["decision"], CUT_DECISION_FIELDS) && typeof c["decision"]["id"] === "string" && typeof c["decision"]["status"] === "string"
+      && recorded([c["decision"]]) && corrections(c["decision"])
+      && isObj(c["vote"]) && only(c["vote"], CUT_VOTE_FIELDS) && c["vote"]["placement"] === "cut" && c["vote"]["carried"] === true
+      && typeof c["vote"]["id"] === "string" && typeof c["vote"]["question"] === "string" && Number.isSafeInteger(c["vote"]["boundRev"])
+      && c["vote"]["decision"] === c["decision"]["id"] && recorded([c["vote"]]) && corrections(c["vote"])
+      && (c["amendments"] === undefined || (Array.isArray(c["amendments"]) && c["amendments"].every(amendment)));
+    if (!Array.isArray(cut) || new Set(ids).size !== ids.length || !items.every(item)) throw new Error("edition appendix unreadable");
+  }
   if (supplement !== undefined && (!isObj(supplement) || typeof supplement["final"] !== "string" ||
       typeof supplement["previous"] !== "string" || !strings(supplement["changed"]))) throw new Error("edition supplement unreadable");
   return {
@@ -176,6 +206,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     ...(compositeTexts !== undefined && { compositeTexts: compositeTexts as Record<string, string> }),
     ...(compositeBadges !== undefined && { compositeBadges: compositeBadges as NonNullable<Extract<EditionDoc, { v: 2 }>["compositeBadges"]> }),
     ...(interactions !== undefined && { interactions }),
+    ...(cut !== undefined && { cut: cut as NonNullable<Extract<EditionDoc, { v: 2 }>["cut"]> }),
     ...(supplement !== undefined && { supplement: { final: supplement["final"] as string, previous: supplement["previous"] as string, changed: supplement["changed"] as string[] } }),
   };
 }

@@ -1,7 +1,7 @@
 // Redaction (SPEC §15, Visibility): every structured name becomes "Committee member"; prose is left alone.
 import { describe, expect, it } from "vitest";
 import { ANONYMOUS, redactEdition, redactSnapshot } from "./redact";
-import type { EditionDoc, SnapProposal, Snapshot, Wording } from "./snapshot";
+import type { EditionDoc, SnapProposal, Snapshot, StatusEntry, Wording } from "./snapshot";
 
 /** Every place a person's name can sit, each with a unique sentinel the output must never contain. */
 const NAMES = ["S-author", "S-status-by", "S-roll-voter", "S-consider-by", "S-state-by", "S-comment-by", "S-signer-1", "S-signer-2", "S-declarer", "S-frozen-declarer", "S-edition-by", "S-frozen-author", "S-frozen-status-by", "S-frozen-signer", "S-frozen-consider-by", "S-frozen-roll"] as const;
@@ -159,6 +159,10 @@ describe("redactSnapshot, consensus and agreed wording", () => {
   });
 });
 
+/** A version 2 edition, which can carry the frozen appendix of cut items. */
+const edition2 = (): EditionDoc => ({ ...edition(), v: 2, publishedAt: "2026-11-15T00:00:00Z", organization: "Org", committee: "Bylaws", cycle: "2027",
+  documents: [{ id: "bylaws", sha: "x", title: "Bylaws" }], baseTexts: {} } as EditionDoc);
+
 describe("redactSnapshot, placement votes and corrections", () => {
   const sentinel = () => {
     const s = snapshot();
@@ -187,21 +191,27 @@ describe("redactSnapshot, placement votes and corrections", () => {
     Object.assign(p.statusHistory[0]!.corrections![0]!, { sneaky: "S-recorder" });
     const text = JSON.stringify(redactSnapshot(s));
     expect(text).not.toContain("sneaky");
-    const e = edition();
+    const e = edition2();
     e.proposals[0]!.placementHistory = p.placementHistory;
     e.proposals[0]!.statusHistory[0]!.corrections = p.statusHistory[0]!.corrections;
+    if (e.v === 2) e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: { ...p.statusHistory[0]!, sneaky: "S-recorder" } as StatusEntry, vote: p.placementHistory![0]! }];
     expect(JSON.stringify(redactEdition(e))).not.toContain("sneaky");
   });
   it("redacts them in a frozen edition too", () => {
-    const e = edition();
+    const e = edition2();
     const p = e.proposals[0]!;
     p.statusHistory[0]!.corrections = sentinel().sets[0]!.proposals[0]!.statusHistory[0]!.corrections;
     p.placementHistory = sentinel().sets[0]!.proposals[0]!.placementHistory;
+    const recommended: StatusEntry = { id: "5", status: "recommended", by: "S-recorder", roll: [{ member: "S-voter", vote: "yes" }], tally: { yes: 7, no: 2, abstain: 0 },
+      corrections: sentinel().sets[0]!.proposals[0]!.statusHistory[0]!.corrections };
+    if (e.v === 2) e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: recommended, vote: sentinel().sets[0]!.proposals[0]!.placementHistory![0]!, amendments: [{ id: "C.1", title: "Amend" }] }];
     const out = redactEdition(e);
     const text = JSON.stringify(out);
     expect(text).not.toContain("S-recorder");
     expect(text).not.toContain("S-voter");
     expect(out.proposals[0]!.placementHistory![0]).toMatchObject({ placement: "cut", carried: true, by: ANONYMOUS });
+    expect(out.v === 2 && out.cut).toEqual([{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", amendments: [{ id: "C.1", title: "Amend" }],
+      decision: expect.objectContaining({ id: "5", tally: { yes: 7, no: 2, abstain: 0 }, by: ANONYMOUS }), vote: expect.objectContaining({ placement: "cut", carried: true, by: ANONYMOUS }) }]);
     expect(out.proposals[0]!.statusHistory[0]!.corrections![0]).toMatchObject({ reason: "Michigan miscopied", by: ANONYMOUS });
   });
 });

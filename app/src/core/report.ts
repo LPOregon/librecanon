@@ -263,5 +263,17 @@ export function diffEditions(older: EditionDoc, newer: EditionDoc) {
   const reordered = newer.package.filter(id => older.package.includes(id)).some((id, index) => id !== previousOrder[index]);
   const front = (e: EditionDoc) => [e.name, e.date, e.notes, ...(e.v === 2 ? [e.organization, e.committee, e.cycle] : [])];
   const frontMatterChanged = stableJson(front(older)) !== stableJson(front(newer));
-  return { added, removed, changed, reordered, frontMatterChanged };
+  const appendix = (e: EditionDoc) => (e.v === 2 ? e.cut ?? [] : []);
+  // Removed ids the newer appendix explains, each with the cut item it left with (itself for the item); appendix entries that are new
+  // since the older edition, changed in it, or no longer listed (the item was withdrawn after its cut).
+  const cut = Object.fromEntries(removed.flatMap(id => {
+    const item = appendix(newer).find(c => c.id === id || c.amendments?.some(a => a.id === id));
+    return item ? [[id, item.id]] : [];
+  }));
+  const before = new Map(appendix(older).map(c => [c.id, c]));
+  const cutNew = appendix(newer).filter(c => !before.has(c.id)).map(c => c.id);
+  const cutChanged = appendix(newer).filter(c => before.has(c.id) && stableJson(before.get(c.id)) !== stableJson(c)).map(c => c.id);
+  const listed = new Set([...appendix(newer).map(c => c.id), ...newer.proposals.map(p => p.id)]);
+  const cutDropped = appendix(older).filter(c => !listed.has(c.id)).map(c => c.id);
+  return { added, removed, changed, reordered, frontMatterChanged, cut, cutNew, cutChanged, cutDropped };
 }

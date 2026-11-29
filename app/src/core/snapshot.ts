@@ -194,6 +194,8 @@ export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "aut
   placement?: "reserve";
 };
 
+export type CutItem = { id: string; title: string; number: number; statusLabel: string; decision: Omit<StatusEntry, "wording">; vote: PlacementEntry; amendments?: Array<{ id: string; title: string }> };
+
 /** A published edition as `GET /api/editions/<set>/<slug>` serves it: the `editions` columns plus the frozen `snapshot_json` (SPEC §18). */
 type EditionFields = {
   set: string;
@@ -225,6 +227,11 @@ export type EditionDoc = EditionFields & (
       compositeTexts?: Record<string, string>;
       compositeBadges?: Record<string, Array<{ line: number; ids: string[] }>>;
       interactions?: string[];
+      /**
+       * The frozen appendix (#13, #63 decision 8): each open recommendation a carried placement vote removed from the report, with the
+       * recommendation it removed (without bound wording: a cut item is not noticed), that vote, and the in-package amendments that left with it.
+       */
+      cut?: CutItem[];
       supplement?: { final: string; previous: string; changed: string[] };
     }
 );
