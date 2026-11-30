@@ -37,6 +37,15 @@ beforeEach(async () => {
   await actor(chair, { lpo: "chair" });
 });
 
+it("never freezes a machine review into an edition (#70)", async () => {
+  await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('lpo', 2, 'done', 'r', 'gpt-test', '{}', 'REVIEW-TEXT-MARKER', ?, ?, ?)").bind(NOW, NOW, NOW).run();
+  expect((await publish())?.status).toBe(201);
+  const stored = await t.db.prepare("SELECT snapshot_json FROM editions").first<{ snapshot_json: string }>();
+  expect(stored!.snapshot_json).not.toContain("REVIEW-TEXT-MARKER");
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/lpo/draft-1`), deps()))!;
+  expect(await res.text()).not.toContain("REVIEW-TEXT-MARKER");
+});
+
 it("publishes one immutable readable edition for simultaneous confirmations", async () => {
   const responses = await Promise.all([publish(), publish({ title: "Other tab" })]);
   expect(responses.map((r) => r?.status).sort()).toEqual([201, 409]);

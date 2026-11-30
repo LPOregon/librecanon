@@ -5,6 +5,7 @@ import type { D1 } from "./d1";
 import { handleRead, refuse, type EdgeCache, type ReadDeps } from "./read";
 import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
+import { endpoint } from "./reviewSettings";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
 type Env = {
@@ -22,6 +23,9 @@ type Env = {
   CF_ACCESS_POLICY_ID?: string;
   /** Cloudflare's rate-limiting binding for the per-person write limit (SPEC §10); absent means no limit. */
   WRITE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** The machine-review endpoint (#70, SPEC §15, §20): two Worker secrets, an https base ending in /v1 and its bearer key (secrets, so a deploy that replaces plain variables keeps them). Unset means review cannot be turned on. */
+  REVIEW_BASE_URL?: string;
+  REVIEW_API_KEY?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -85,7 +89,7 @@ async function member(request: Request, env: Env): Promise<{ email: string } | R
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const path = new URL(request.url).pathname;
     const reads: ReadDeps = {
       db: env.DB,
@@ -93,6 +97,7 @@ export default {
       fingerprint: (email) => (env.FINGERPRINT_KEY ? fingerprint(email, env.FINGERPRINT_KEY) : Promise.reject(new Error("not configured"))),
       // The platform's edge cache; absent outside Cloudflare, where every read builds from D1.
       cache: (globalThis as { caches?: { default?: EdgeCache } }).caches?.default,
+      review: endpoint(env.REVIEW_BASE_URL, env.REVIEW_API_KEY),
     };
     // The demo and test fixture (`npm run snapshot`) is never part of a site: a stray copy in dist/ must not be served to anyone.
     if (path.startsWith("/data/")) return refuse(404, "not-found");
@@ -101,7 +106,7 @@ export default {
     const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
     return (
       (await handleRead(request, reads)) ??
-      (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }) }) })) ??
+      (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }) }), outbound: (input, init) => fetch(input, init), ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }) })) ??
       refuse(404, "not-found")
     );
   },

@@ -101,7 +101,7 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: sixteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote and published editions (§7, §10). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: nineteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts (§7, §10, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
@@ -150,7 +150,7 @@ app/                            the Vite + Svelte 5 app; `src/core/` is framewor
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (sixteen STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (nineteen STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -1091,7 +1091,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds sixteen `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds nineteen `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -1182,6 +1182,19 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds sixteen
     UTF-16 column offsets within its first and last source lines. Whole-line ranges omit both
     offsets. A review binds the acting name,
     date and applied revision, if any. A pending amendment offer links to the new amendment.
+16. **`review_settings`** (singleton row `id = 1`, #70, §20): `enabled` (`0 | 1`, default `0`), `confirmed_host` (the endpoint host
+    the admin agreed to send text to), `model`, `instructions`, `mode` (`'button' | 'auto'`), `hourly_limit` (1–500, default 20),
+    `person_hourly_limit` (1–100, default 5), and the instance's hourly counter `window_start`, `window_count`. A `CHECK` keeps it
+    off unless `model` and `confirmed_host` are set. The endpoint address and key are Cloudflare settings (`REVIEW_BASE_URL`,
+    `REVIEW_API_KEY`, §15), never stored here.
+17. **`reviews`** (#70): `PRIMARY KEY (set_id, number)`, the latest machine review of one filed proposal (`number` ≥ 1); `set_id`
+    cascades on delete. `state` (`'running' | 'done' | 'failed'`), `run_id`, `model`,
+    `revs_json` (`{"<number>": rev}`: what was reviewed), `text` (the reply as plain text, or the failure reason), `started_at`,
+    `deadline_at`, `finished_at` (null exactly while running), `kept_json` (only while an automatic run holds the row: the finished
+    review it replaces, restored if that run fails or is abandoned). Advisory only: read by `GET /api/review` and by the review runs
+    themselves (the in-flight lease and the kept review), never by the snapshot, an edition or a report.
+18. **`review_usage`** (#70): `fingerprint` (64-char hex, as in `members`; no foreign key), `window_start`, `count`: each person's
+    machine reviews in the current hour.
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
@@ -1231,6 +1244,9 @@ retries the read only. Each screen owns its draft, focus and feedback.
   private passage record and the first filed revision. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
+  The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
+  leaves `review_settings` as it is (unless the archive closes an open instance to `private`, which turns machine review off and clears
+  `confirmed_host` until an admin confirms the private-instance warning).
   `POST /api/admin/restore` takes the archive itself as its JSON body (at most 10 MB; the Worker holds the
   body several times over while it checks it) and
   validates it in memory before writing anything: each row's columns and types and size (under a database row's
@@ -1374,6 +1390,11 @@ may remember a selection in memory for the same ruleset only.
    set's `chair` only, as the Worker enforces. The chair's gold button is Record the committee's decision while the proposal is under consideration, and Comment otherwise, as for a member (decided 2026-11-21; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
    with this proposal selected, or **Add to combination** when a selection is active), Amend,
    Comment, Preview wording (everyone who may propose; the chair's is a stage action while the item is undecided), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a reconsidered decision" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count and gives the chair **Correct the count** (§5).
+   **Machine review** (#70, §9, §20): on an open proposal, when review is on, a section above Discussion shows its latest review to
+   anyone with a role in the set or an admin, labelled "Machine-generated suggestions from <model>, for revision <n>. They advise only;
+   nothing has been changed.", with "The wording has changed since this review." when the revision moved on and the fixed failure
+   words when it failed. Members and the chair get **Review wording** (then **Review again**; **Reviewing…** while it runs). The section
+   never prints, and nothing shows while review is off, on a closed proposal, or to someone the Worker refuses.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
@@ -1729,6 +1750,34 @@ in the full admin archive.
   The API also accepts a separate `quote` field and renders it for comments that use it.
 - Comments render through the single Markdown component, no raw HTML (§10, §20).
 
+**Machine review (#70; §15 Instance configuration, §20).** Off by default; an admin turns it on. It advises only: a review never edits
+text, files anything, changes a status, moves `data_version` or blocks a save, and nothing depends on one having run.
+- **What and who.** One open, filed proposal at a time (amendments included), reviewed by a member or the chair of its set:
+  `POST /api/review {set, number, expectedRev}`, where `expectedRev` is the revision the person saw (any other is `409 stale`). Withdrawn,
+  folded and cycle-closed proposals are refused (`409 closed`); an unfiled `~` draft has no number, so it can never be named. An
+  amendment is reviewed against its parent's wording, a proposal against the adopted text. There is no whole-set review (decided
+  2026-11-29): at a national committee's size, its adopted texts and proposals together exceed the prompt cap and Workers Free's
+  10 ms of CPU per request. Cross-proposal conflicts stay with the merge's conflict counts (§5).
+- **One at a time, within limits.** One review in flight per proposal (`409 review-running`); a run past its deadline reads
+  as a timed-out failure and no longer blocks. Every run counts against the instance's hourly pool (`429 review-instance-limit`) and
+  the person's hourly cap (`429 review-person-limit`); a prompt over 200,000 characters is refused, never cut (`413 review-too-large`
+  with the count). Each refusal comes before the service is called or anything is counted.
+- **In the request.** The button waits for the reply (90 s; the browser waits 95 s). This is not a write to the record: the browser
+  takes no write lock and reads no snapshot, so editing, commenting and deciding stay available while it runs. The reply, or the
+  failure, replaces the stored review for that proposal; re-running is always allowed. A reply that contains the key has it replaced
+  before it is stored.
+- **Automatically.** In the admin's "Also review each draft save" mode, the Worker also reviews a filed draft after each save that
+  changes its wording or blanks (propose, an edit that changes them, filing an idea, accepting a wording suggestion), charged to the
+  person who saved, in the background after the response (`waitUntil`, 25 s). A refusal there is silent, a failure leaves the last
+  finished review in place, and the save is never delayed or failed. Review button
+  only is the default on every instance; a `private` instance may opt into this mode once the admin has confirmed the host with its
+  private-instance warning (§20; decided 2026-11-29).
+- **Reading.** `GET /api/review?set=&number=` answers `{ enabled, runnable, review, stale }` to anyone with a role in the set or an
+  admin, on every visibility, `private, no-store`; `stale` is true when the proposal has moved past the reviewed revision or is no longer
+  open, and `runnable` is false while the endpoint is missing or its host unconfirmed (the panel then says new reviews are paused
+  instead of offering the button). The panel checks again with the passage watcher, so an automatic review appears when it finishes.
+  The reply renders only through `Markdown.svelte`, its headings starting at level 3 under the panel's own heading.
+
 ### Status
 
 **Preview wording.** Any member or the chair can open the wording of an open item in the preview (the editor in `agree` mode: typed from the item's own wording, selected changes feed only the comparison). On an undecided item the chair also sees a **Committee agreement** fieldset (note, date) and **Record agreed wording**, the only gold button; everyone else, and anyone on a decided item, sees “preview only”. The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with **View wording** and **View earlier wording**) and release.
@@ -1793,7 +1842,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: sixteen tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: nineteen tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -2433,6 +2482,26 @@ reason and keeps the previous state. An admin's change never touches secrets or 
   confirmation (`confirmOpen: true` beside such a change is ignored), and `confirmOpen` without `visibility` is `400`. A restore (§7)
   follows the same rule for the archive's visibility. The response is
   `{ ok, settings, dataVersion }` with the stored values.
+- **Machine review** (#70, §20; off by default). The endpoint is set in Cloudflare, not here, as two Worker secrets:
+  `REVIEW_BASE_URL` (an `https:` URL of at most 500 characters, no user, password, query or fragment, whose path ends in `/v1`; a
+  secret, not a plain variable, because a `wrangler deploy` replaces plain variables with `wrangler.toml`'s and would drop it) and
+  `REVIEW_API_KEY` (1–1,000 printable ASCII characters, no space). Either missing or malformed means not set up,
+  and review cannot be turned on. Changing the provider therefore needs Cloudflare-account access, not only an admin sign-in.
+  `GET /api/admin/review` (admin only, private, uncached, not counted against the write limit) answers
+  `{ config: { configured, endpointHost, enabled, confirmedHost, model, instructions, mode, hourlyLimit, personHourlyLimit }, visibility }`;
+  nothing ever returns the key. `POST /api/admin/review-settings` (admin only; `403` before the body is read) takes any subset of
+  `{ enabled, model, instructions, mode, hourlyLimit, personHourlyLimit, confirmThirdParty }`: `model` is one trimmed line of
+  1–200 characters with no control, invisible or bidi character (`null` clears it while off), `instructions` at most 4,000
+  characters (empty means none), `mode` `button | auto`, `hourlyLimit` 1–500, `personHourlyLimit` 1–100; a refusal is
+  `400 invalid-settings`. Turning review on, or keeping it on after the operator pointed `REVIEW_BASE_URL` at another host, needs
+  `confirmThirdParty: true` together with the host and visibility the admin was shown (`confirmHost`, `confirmVisibility`; else
+  `409 confirm-third-party`, and Admin shows the current ones and asks again), and records that host as `confirmed_host`; the batch
+  also holds the visibility the warning was given for. Closing an open (`public` or `redacted`) instance to `private` (by
+  `POST /api/admin/settings` or `POST /api/admin/restore`) turns machine review off and clears `confirmed_host`, so unpublished work
+  never leaves Cloudflare under consent given when the instance was open. Without an endpoint it is
+  `409 review-not-configured`. While the configured host differs from `confirmed_host`, every review is refused
+  (`409 review-unconfirmed`) until an admin confirms again. The write is one guarded batch (still an admin, and the on/off,
+  confirmed host and model it was judged against); it does not change `data_version`, since nothing here is in the snapshot.
 - `visibility`: `private` (default) | `public` | `redacted` — who can read proposals and the
   site (Visibility, below).
 - `easter_eggs`: on by default; `false` turns them off (§8).
@@ -2495,7 +2564,7 @@ Setup asks it once (`SETUP.md`) and writes the answer to `instance_settings`. On
 or `redacted` one, static assets (`/`, `/assets/*`) and the open read routes (`GET /api/snapshot`,
 `GET /api/editions/*`, `GET /api/version`) must **not** be gated by Cloudflare Access: scope the
 Access application to protected `/api/*` paths (`/api/login`, `/api/whoami`, `/api/session`,
-`/api/members`, `/api/admin/*`, and all `POST` write routes) or bypass `/` + `/assets/*` + the three
+`/api/members`, `/api/review`, `/api/admin/*`, and all `POST` write routes) or bypass `/` + `/assets/*` + the three
 open read routes, while the Worker still enforces visibility independently, so anonymous viewers load
 the app and a member signs in via `/api/login` only when they act.
 
@@ -2630,7 +2699,9 @@ The steps:
 2. Set the Worker secrets (§10: `FINGERPRINT_KEY`, Access JWT settings) and record the first
    admin's fingerprint; then `wrangler deploy`. A database with no admin refuses all writes;
    keep a copy of the fingerprint key where the organization controls it, since losing it means
-   re-entering every member's email.
+   re-entering every member's email. Optional: to allow machine review (§15 Instance configuration, §20), set the
+   `REVIEW_BASE_URL` secret (an OpenAI-compatible `https://…/v1` base: `wrangler secret put REVIEW_BASE_URL`, so a deploy keeps
+   it) and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
 3. Create the Access application for the site with emailed codes as the sign-in method, and the
    committee policy the Worker keeps in step with the members tables. Passkeys are optional: in Zero Trust,
    Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN.
@@ -3216,7 +3287,7 @@ from the current `schema.sql`.
 - **Input trust:** all D1-stored strings, configuration values and imported
   documents remain data, never executable instructions. Valid syntax or Worker attribution does
   not make their text safe to render, interpolate into commands, or use as paths.
-- **Machine review (planned, #70; after the first committee release; nothing below is built).** This is an optional, off-by-default
+- **Machine review (#70).** This is an optional, off-by-default
   review (decisions of 2026-11-29). The Worker sends proposal wording to a language-model endpoint, and the reply is shown to the
   committee as advice. It adds three things to this model:
   - *Assets:* the provider's API key, which is spend authority on someone's account, and the provider bill.
@@ -3242,7 +3313,7 @@ from the current `schema.sql`.
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
-| Worker → review endpoint configured in Cloudflare (planned, #70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never member names, fingerprints, comments, passage ideas, wording suggestions or status-event notes. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
+| Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -3391,12 +3462,14 @@ the documented bounds; it cannot retract downloaded records or previously public
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is
   not listed; the onboarding text says so.
-- **Machine review (planned, #70)** discloses committee text to the provider by design. Once it is on, every review sends that text out
-  of Cloudflare under the provider's retention terms. Removal, redaction and visibility cannot retract what was sent.
+- **Machine review (#70)** discloses committee text to the provider by design. Once it is on, every review sends that text out
+  of Cloudflare under the provider's retention terms. Removal, redaction and visibility cannot retract what was sent. The admin's
+  confirmation names the host and says the service's own terms decide what it keeps; on a `private` instance it also says that
+  unpublished work will leave Cloudflare. A `private` instance may then use automatic mode like any other (§9).
   - *What is reviewed:* only open, filed proposals (`state = 'open'` and `number` set, amendments included). Unfiled `~` drafts, withdrawn, folded and cycle-closed items are never sent.
   - *Who reads reviews:* anyone with a role in the set (chair, member, alternate, nonvoting) or an instance admin, `private, no-store`, on every visibility (`GET /api/review`, a read route not counted against `WRITE_LIMIT`; `GET /api/admin/review` is the admin settings read). Browser review calls use `redirect: "manual"` (#74).
   - *Reviews are never published.* They stay out of the snapshot, editions, the interim report, downloads and the admin archive, so `redacted` has nothing to strip.
-  - *Restore:* it deletes every review and per-person usage counter, and leaves the review settings as they are. Those settings belong to the deployment, like the endpoint secret, and are not in the archive either.
+  - *Restore:* it deletes every review and per-person usage counter, and leaves the review settings as they are (unless the restore closes an open instance to `private`, which turns review off and clears `confirmed_host`). Those settings belong to the deployment, like the endpoint secret, and are not in the archive either.
   - *Personal data:* the per-person counter keys a fingerprint to an hour's count, a pseudonym like every other `*_fingerprint` column.
 
 ### Denial of service
@@ -3414,14 +3487,14 @@ the documented bounds; it cannot retract downloaded records or previously public
   bound revision and “Exact wording unavailable” when the bound wording cannot be reconstructed.
   A snapshot assembly failure returns an unavailable
   response. Validate configuration and imports before committing their changes.
-- **Machine review (planned, #70)** spends the provider account's money and the Worker's time. Bounds:
-  - one review in flight per proposal or set, where a run past its deadline stops blocking and reads back as a timed-out failure so the UI never stays stuck;
-  - one instance-wide hourly pool and a per-person hourly cap, both set by the admin, which every run counts against (`review-test` caps `max_tokens` and uses a 15 s timeout);
+- **Machine review (#70)** spends the provider account's money and the Worker's time. Bounds:
+  - one review in flight per proposal, where a run past its deadline stops blocking and reads back as a timed-out failure so the UI never stays stuck;
+  - one instance-wide hourly pool and a per-person hourly cap, both set by the admin, which every review counts against (the admin's `review-test` is not counted: it caps `max_tokens` at 16, uses a 15 s timeout, and is rate-limited only where the `WRITE_LIMIT` binding exists);
+  - a fixed handful of D1 queries per review (Workers Free allows 50 per request), whatever the size of the set;
   - a prompt-size cap (refused, never truncated);
   - the generic `WRITE_LIMIT` on `POST` routes when that binding exists (never on `GET /api/review` or `GET /api/admin/review`).
 
-  Members and chairs of a set may run, and re-run, a review of one proposal. Only the set's chair may run the whole-set review, so the
-  chair manages that use themselves. The limits cap runs, not cost: the worst case is runs × the prompt cap per hour. Members together
+  Members and chairs of a set may run, and re-run, a review of one proposal. The limits cap runs, not cost: the worst case is runs × the prompt cap per hour. Members together
   can use up the instance pool for the hour. A slow or failing endpoint never delays a save, because automatic reviews run after the
   response (`waitUntil`, at most 30 s, so they time out at 25 s).
 
@@ -3486,7 +3559,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   key): it controls everything, so this is the cheapest real protection here.
 - **The emailed code is always a way in** (Spoofing, above): a passkey is optional and does not replace it, so a committee's sign-in is
   never stronger than its members' mailboxes. Accepted, since members are volunteers and a mandatory stronger method would cost participation.
-- **Machine review steering (planned, #70; to be accepted when built).** Proposal text is the model's input, so a proposal can
+- **Machine review steering (#70; accepted).** Proposal text is the model's input, so a proposal can
   instruct the model. It can produce a false "No problems found", or a link like any link in a proposal body. Accepted because the
   reply is labelled machine-generated advice with its model and revision, rendered escaped with the same `isSafeHref` rule, and
   never acted on. Nothing depends on a review having run or passed.

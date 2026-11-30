@@ -8,6 +8,10 @@ export type WriteDeps = ReadDeps & {
   limit?(key: string): Promise<boolean>;
   /** The Access policy editor (SPEC §10), made per request; absent when the Cloudflare settings are not set. */
   access?(): AccessClient;
+  /** The machine-review endpoint's fetch (#70); `fetch` in production, a stub in tests. */
+  outbound?: typeof fetch;
+  /** Work that may finish after the response (`ctx.waitUntil`): an automatic machine review (#70). Absent in tests unless given. */
+  background?(work: Promise<unknown>): void;
 };
 export type Member = { fingerprint: string; name: string; admin: boolean; roles: Record<string, string> };
 

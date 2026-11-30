@@ -273,6 +273,28 @@ describe("restore", () => {
     expect(row).toEqual({ visibility: "redacted", easter_eggs: 0, organization_json: '{"name":"Mini"}', branding_json: '{"title":"T"}', minority_report_json: '{"allowed":false,"minSigners":3}' });
   });
 
+  it("leaves machine review out of the archive, and a restore clears reviews and usage but keeps the review settings (#70)", async () => {
+    await build();
+    const print = "a".repeat(64);
+    await t.db.batch([
+      t.db.prepare("UPDATE review_settings SET enabled = 1, confirmed_host = 'llm.example.com', model = 'gpt-test', instructions = 'Be brief.', mode = 'auto', hourly_limit = 30, person_hourly_limit = 3, window_start = ?, window_count = 4 WHERE id = 1").bind(NOW),
+      t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('mini', 1, 'done', 'r', 'gpt-test', '{}', 'No problems found.', ?, ?, ?)").bind(NOW, NOW, NOW),
+      t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 2)").bind(print, NOW),
+    ]);
+    const archive = await exported();
+    expect(Object.keys(archive).filter((k) => /review|usage/i.test(k))).toEqual([]);
+    expect(JSON.stringify(archive)).not.toContain("No problems found.");
+    const settings = await t.db.prepare("SELECT * FROM review_settings").first();
+    expect((await restore(archive)).status).toBe(201);
+    expect(await count("reviews")).toBe(0);
+    expect(await count("review_usage")).toBe(0);
+    expect(await t.db.prepare("SELECT * FROM review_settings").first()).toEqual(settings);
+    // Restoring a private archive over an open instance turns review off and clears the confirmed host (#70).
+    await t.db.prepare("UPDATE instance_settings SET visibility = 'public'").run();
+    expect((await restore(archive)).status).toBe(201);
+    expect(await t.db.prepare("SELECT enabled, confirmed_host, model FROM review_settings").first()).toEqual({ enabled: 0, confirmed_host: null, model: "gpt-test" });
+  });
+
   describe("visibility in an archive", () => {
     const withVisibility = async (live: string, inArchive: string) => {
       await build();

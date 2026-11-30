@@ -2,7 +2,8 @@
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
-import { checkVersion, loadVersion, type RationaleRecord, type RationaleView } from "./snapshot";
+import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
+import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
 import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
 import { SnapshotRefused } from "./snapshotRefused";
 
@@ -104,6 +105,79 @@ export const submitRationale = (set: string, number: number, view: RationaleView
 export const acceptRationale = (set: string, number: number, r: RationaleRecord): Promise<Outcome> =>
   send(`/api/proposal/${number}/rationale/accept`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
 
+/**
+ * GET /api/admin/review (#70): the machine-review settings and the instance's visibility, for an admin. Null when signed out or not an
+ * admin (an unfollowed Access redirect included); throws when the answer could not be had.
+ */
+export async function loadReviewConfig(fetchImpl: typeof fetch = fetch): Promise<{ config: ReviewConfig; visibility: Visibility } | null> {
+  const response = await fetchImpl("/api/admin/review", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the machine review settings.");
+  const data: unknown = await response.json();
+  if (!isObj(data) || !isObj(data["config"]) || typeof data["visibility"] !== "string") throw new Error("Couldn’t read the machine review settings.");
+  return data as { config: ReviewConfig; visibility: Visibility };
+}
+
+export type ConnectionTest = { ok: true; connected: true; model: string } | { ok: true; connected: false; reason: ReviewFailure; status?: number } | { ok: false; message: string };
+/**
+ * POST /api/admin/review-test {model} (#70): one tiny request to the configured endpoint. A diagnostic, not a change to the record: it
+ * does not go through `saveWrite`, so it never holds the app-wide write lock or reads the snapshot again.
+ */
+export async function testReviewConnection(model: string, fetchImpl: typeof fetch = fetch): Promise<ConnectionTest> {
+  let response: Response;
+  try {
+    response = await fetchImpl("/api/admin/review-test", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) });
+  } catch {
+    return { ok: false, message: "The test could not be completed. Try again." };
+  }
+  if (response.type === "opaqueredirect" || response.status === 401) return { ok: false, message: WORDS["signed-out"]! };
+  const data: unknown = (response.headers.get("content-type") ?? "").includes("json") ? await response.json().catch(() => null) : null;
+  if (!isObj(data)) return { ok: false, message: "The test could not be completed. Try again." };
+  if (!response.ok) return { ok: false, message: refusalText({ status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused" }) };
+  if (data["connected"] === true && typeof data["model"] === "string") return { ok: true, connected: true, model: data["model"] };
+  if (data["connected"] === false && isReviewFailure(data["reason"])) return { ok: true, connected: false, reason: data["reason"], ...(Number.isSafeInteger(data["status"]) && { status: data["status"] as number }) };
+  return { ok: false, message: "The test could not be completed. Try again." };
+}
+
+export type ReviewRead = { enabled: boolean; runnable: boolean; review: ReviewView | null; stale: boolean };
+/**
+ * GET /api/review (#70): a proposal's latest machine review. Null when this person may not read it, or signed out, or there is no Worker
+ * (a static build): the panel then shows nothing. Throws when it could not be had.
+ */
+export async function loadReview(set: string, number: number, fetchImpl: typeof fetch = fetch): Promise<ReviewRead | null> {
+  const query = new URLSearchParams({ set, number: String(number) });
+  const response = await fetchImpl(`/api/review?${query}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the machine review.");
+  const data: unknown = await response.json();
+  if (!isObj(data) || typeof data["enabled"] !== "boolean" || typeof data["runnable"] !== "boolean" || typeof data["stale"] !== "boolean" || (data["review"] !== null && !isObj(data["review"]))) throw new Error("Couldn’t read the machine review.");
+  return data as ReviewRead;
+}
+
+/**
+ * POST /api/review (#70): run a review and wait for it (the Worker allows 90 s). Advice, not a change to the record: it never goes through
+ * `saveWrite`, so it holds no app-wide write lock and reads no snapshot, and the person can keep editing, commenting and deciding meanwhile.
+ */
+export async function requestReview(set: string, number: number, expectedRev: number, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; review: ReviewView } | { ok: false; message: string; reread?: true }> {
+  const failed = { ok: false as const, message: "The review could not be completed. Reload or try again.", reread: true as const };
+  let response: Response;
+  try {
+    response = await fetchImpl("/api/review", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(95_000), headers: { "content-type": "application/json" }, body: JSON.stringify({ set, number, expectedRev }) });
+  } catch {
+    return failed;
+  }
+  if (response.type === "opaqueredirect" || response.status === 401) return { ok: false, message: "You are signed out. Sign in again." };
+  const data: unknown = (response.headers.get("content-type") ?? "").includes("json") ? await response.json().catch(() => null) : null;
+  if (response.ok && isObj(data) && isObj(data["review"])) return { ok: true, review: data["review"] as ReviewView };
+  if (response.status >= 400 && response.status < 500 && isObj(data) && typeof data["error"] === "string") {
+    if (data["error"] === "review-too-large" && Number.isSafeInteger(data["chars"]) && Number.isSafeInteger(data["max"])) {
+      return { ok: false, message: `Too much text to review at once (${(data["chars"] as number).toLocaleString("en-US")} of ${(data["max"] as number).toLocaleString("en-US")} characters).` };
+    }
+    return { ok: false, message: refusalText({ status: response.status, error: data["error"] }) };
+  }
+  return failed;
+}
+
 /** What a refusal says to a person, by its code. Unknown codes get the generic line; the code itself is never shown as text from the server. */
 const WORDS: Record<string, string> = {
   "already-declared": "This proposal is already a minority report.",
@@ -174,6 +248,15 @@ const WORDS: Record<string, string> = {
   "open-amendments": "It has open amendments.",
   "access-not-configured": "Changing the committee's list is not set up on this instance: its Access policy settings are missing. Ask an admin.",
   "base-unavailable": "The text this was based on can no longer be found.",
+  "review-not-configured": "Machine review is not set up for this site. Ask an admin.",
+  "confirm-third-party": "Confirm that proposal and adopted text may be sent to the review service.",
+  "invalid-settings": "Some settings were not accepted: check what you entered.",
+  "review-running": "A review is already running.",
+  "review-instance-limit": "This instance’s hourly review limit is reached.",
+  "review-person-limit": "You have reached your hourly review limit.",
+  stale: "The wording changed; reload and try again.",
+  "review-unconfirmed": "Reviews are paused until an admin confirms the review service.",
+  "review-off": "Machine review is turned off.",
 };
 export const refusalText = (r: Refusal): string => WORDS[r.error] ?? `The change was refused (${r.status}).`;
 

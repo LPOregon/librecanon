@@ -5,7 +5,7 @@ vi.mock("./snapshot", () => ({ loadVersion: mocks.loadVersion, checkVersion: moc
 vi.mock("./state", async (original) => ({ ...(await original<typeof import("./state")>()), refreshSnapshot: mocks.refreshSnapshot }));
 
 import { accessRefused, writeRecovery } from "./state";
-import { acceptRationale, loadRationales, loadRoster, refusalText, saveWrite, send, submitRationale, WriteUncertain, type Outcome } from "./client";
+import { acceptRationale, loadRationales, loadReview, loadReviewConfig, loadRoster, refusalText, requestReview, saveWrite, send, submitRationale, testReviewConnection, WriteUncertain, type Outcome } from "./client";
 
 const answer = (status: number, body: unknown, over: Partial<{ type: string }> = {}) =>
   (async () => {
@@ -99,6 +99,36 @@ describe("report rationales (#65)", () => {
       globalThis.fetch = real;
     }
     expect(bodies).toEqual([{ set: "lpo", decision: 7, revision: 2, heading: "Justification", expected: 4, text: "Because." }, { set: "lpo", id: 9, decision: 7, revision: 2 }]);
+  });
+});
+
+describe("machine review (#70)", () => {
+  const view = { state: "done", model: "m", revs: { "1": 2 }, text: "ok", reason: null, startedAt: "t", finishedAt: "t" };
+  it("reads a review, and treats signed out, no role, gone and an Access redirect as nothing to show", async () => {
+    let seen = "";
+    const read = { enabled: true, runnable: true, review: view, stale: false };
+    expect(await loadReview("lpo", 3, (async (u) => ((seen = String(u)), new Response(JSON.stringify(read), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(read);
+    expect(seen).toBe("/api/review?set=lpo&number=3");
+    for (const status of [401, 403, 404]) expect(await loadReview("lpo", 3, answer(status, { error: "x" }))).toBeNull();
+    expect(await loadReview("lpo", 3, accessRedirect)).toBeNull();
+    await expect(loadReview("lpo", 3, answer(200, "<html>", { type: "text/html" }))).rejects.toThrow();
+  });
+  it("runs a review with the revisions seen, and says plainly what refused it", async () => {
+    let body: unknown;
+    const ok = (async (_u: unknown, init?: RequestInit) => ((body = JSON.parse(String(init?.body))), new Response(JSON.stringify({ ok: true, review: view }), { status: 201, headers: { "content-type": "application/json" } }))) as typeof fetch;
+    expect(await requestReview("lpo", 1, 2, ok)).toEqual({ ok: true, review: view });
+    expect(body).toEqual({ set: "lpo", number: 1, expectedRev: 2 });
+    expect(await requestReview("lpo", 1, 2, accessRedirect)).toEqual({ ok: false, message: "You are signed out. Sign in again." });
+    expect(await requestReview("lpo", 1, 2, answer(429, { error: "review-person-limit" }))).toEqual({ ok: false, message: "You have reached your hourly review limit." });
+    expect(await requestReview("lpo", 1, 2, answer(413, { error: "review-too-large", chars: 212345, max: 200000 }))).toEqual({ ok: false, message: "Too much text to review at once (212,345 of 200,000 characters)." });
+    expect(await requestReview("lpo", 1, 2, answer(503, { error: "unavailable" }))).toMatchObject({ ok: false, reread: true });
+  });
+  it("tests the connection outside the write path, and reads an Access redirect as signed out", async () => {
+    expect(await testReviewConnection("m", answer(201, { ok: true, connected: false, reason: "refused-key", status: 401 }))).toEqual({ ok: true, connected: false, reason: "refused-key", status: 401 });
+    expect(await testReviewConnection("m", answer(201, { ok: true, connected: false, reason: "made-up" }))).toMatchObject({ ok: false });
+    expect(await testReviewConnection("m", accessRedirect)).toEqual({ ok: false, message: refusalText({ status: 401, error: "signed-out" }) });
+    expect(writeRecovery.get()).toBeNull();
+    expect(await loadReviewConfig(accessRedirect)).toBeNull();
   });
 });
 

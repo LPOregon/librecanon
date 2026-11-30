@@ -5,6 +5,7 @@ import { IDEA_ID, type IdeaDetail, type IdeaReply, type IdeaSummary, type Passag
 import type { D1, D1Statement } from "./d1";
 import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Draft } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
+import { scheduleAutoReview } from "./review";
 import { MAY, SET_ID, bump, commit, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, text, type Ctx } from "./writeKit";
 
 const HEX_SHA = /^[0-9a-f]{64}$/;
@@ -317,10 +318,11 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
       revisionRow(db, set, id, revision, "file", ctx, draft, { origin: null, report: null }),
       bump(db, now), db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id), readVersion(db),
     ]);
-    if (!out.conflict) return created({
-      ideaId, id, number: out.results.at(-2)?.results?.[0]?.["number"], revision,
-      dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"],
-    });
+    if (!out.conflict) {
+      const number = out.results.at(-2)?.results?.[0]?.["number"];
+      scheduleAutoReview(ctx, set, Number(number), revision);
+      return created({ ideaId, id, number, revision, dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"] });
+    }
     if (!await roleStill(db, member.fingerprint, set, MAY.propose)) return refuse(403, "forbidden");
   }
   return refuse(409, "conflict");
