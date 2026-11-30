@@ -1,0 +1,4 @@
+# Static responses never reach the Worker; this denies framing them (SPEC §10, §20). The Worker sets the same on /api/* and /data/*.
+/*
+  Content-Security-Policy: frame-ancestors 'none'
+  X-Frame-Options: DENY

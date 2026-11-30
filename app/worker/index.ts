@@ -88,26 +88,38 @@ async function member(request: Request, env: Env): Promise<{ email: string } | R
   }
 }
 
+/** No page may frame this site (SPEC §10, §20); static files get the same from public/_headers. A `<meta>` CSP cannot carry frame-ancestors, so these are headers. */
+function denyFraming(res: Response): Response {
+  const out = new Response(res.body, res); // cached and asset responses have immutable headers
+  out.headers.append("content-security-policy", "frame-ancestors 'none'");
+  out.headers.set("x-frame-options", "DENY");
+  return out;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
-    const path = new URL(request.url).pathname;
-    const reads: ReadDeps = {
-      db: env.DB,
-      verify: (r) => member(r, env),
-      fingerprint: (email) => (env.FINGERPRINT_KEY ? fingerprint(email, env.FINGERPRINT_KEY) : Promise.reject(new Error("not configured"))),
-      // The platform's edge cache; absent outside Cloudflare, where every read builds from D1.
-      cache: (globalThis as { caches?: { default?: EdgeCache } }).caches?.default,
-      review: endpoint(env.REVIEW_BASE_URL, env.REVIEW_API_KEY),
-    };
-    // The demo and test fixture (`npm run snapshot`) is never part of a site: a stray copy in dist/ must not be served to anyone.
-    if (path.startsWith("/data/")) return refuse(404, "not-found");
-    if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
-    const limiter = env.WRITE_LIMIT;
-    const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
-    return (
-      (await handleRead(request, reads)) ??
-      (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }) }), outbound: (input, init) => fetch(input, init), ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }) })) ??
-      refuse(404, "not-found")
-    );
+    return denyFraming(await route(request, env, ctx));
   },
 };
+
+async function route(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  const reads: ReadDeps = {
+    db: env.DB,
+    verify: (r) => member(r, env),
+    fingerprint: (email) => (env.FINGERPRINT_KEY ? fingerprint(email, env.FINGERPRINT_KEY) : Promise.reject(new Error("not configured"))),
+    // The platform's edge cache; absent outside Cloudflare, where every read builds from D1.
+    cache: (globalThis as { caches?: { default?: EdgeCache } }).caches?.default,
+    review: endpoint(env.REVIEW_BASE_URL, env.REVIEW_API_KEY),
+  };
+  // The demo and test fixture (`npm run snapshot`) is never part of a site: a stray copy in dist/ must not be served to anyone.
+  if (path.startsWith("/data/")) return refuse(404, "not-found");
+  if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
+  const limiter = env.WRITE_LIMIT;
+  const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
+  return (
+    (await handleRead(request, reads)) ??
+    (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }) }), outbound: (input, init) => fetch(input, init), ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }) })) ??
+    refuse(404, "not-found")
+  );
+}

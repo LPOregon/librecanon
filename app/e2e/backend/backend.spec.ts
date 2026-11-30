@@ -32,6 +32,20 @@ async function post(request: APIRequestContext, email: string, path: string, dat
   return request.post(path, { data, headers: { "cf-access-jwt-assertion": await tokenFor(request, email), origin: "http://127.0.0.1:8788" } });
 }
 
+test("no other site may frame the app: the static shell, its assets and the Worker's answers all say so", async ({ page, request }) => {
+  const shell = await request.get("/");
+  const script = (await shell.text()).match(/src="\.?(\/assets\/[^"]+\.js)"/)?.[1];
+  expect(script).toBeTruthy();
+  for (const res of [shell, await request.get(script!), await request.get("/api/snapshot"), await request.get("/data/snapshot.json")]) {
+    expect(res.headers()["content-security-policy"]).toBe("frame-ancestors 'none'");
+    expect(res.headers()["x-frame-options"]).toBe("DENY");
+  }
+  expect((await request.get("/_headers")).status()).toBe(404); // the rules file is configuration, not a served file
+  // Opened directly, the app still loads.
+  await page.goto("/");
+  await expect(page.locator("#root")).not.toBeEmpty();
+});
+
 test("a person who is not on the list is refused by the Worker, not by the page", async ({ request }) => {
   const token = await tokenFor(request, "stranger@e2e.example");
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": token } });

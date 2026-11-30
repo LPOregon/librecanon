@@ -941,8 +941,8 @@ including when one proposal holds most of the comments or events.
   After authorization, a snapshot request with a matching `If-None-Match` receives `304`
   without assembly. The validator includes the engine and format versions, visibility and
   `data_version`. The editor holds it in memory with the snapshot.
-- On `public` or `redacted`: open to anonymous viewers (Cloudflare Access must not gate
-  `GET /api/snapshot`, `GET /api/editions/*` or `GET /api/version`; §10, §15). `redacted` strips
+- On `public` or `redacted`: open to anonymous viewers (Cloudflare Access must not gate the four open read routes,
+  `GET /api/snapshot`, `GET /api/version`, `GET /api/editions/*` and `GET /api/proposal-wording`; §10, §15). `redacted` strips
   structured identity server-side — proposal authors, commenters, status recorders, minority-report declarers
   and signers, and roll-call voters (a signer's note is free prose and stays) — before serialization. Both are cached in Cloudflare's edge `caches.default`
   keyed by `(engine version, format version, visibility, data_version)` (editions add set and slug),
@@ -1830,8 +1830,8 @@ There is no second mode and no member path around the Worker.
 - **Private data is never a static file.** Live snapshots, editions and API responses are served by
   the Worker: on a `private` instance only after the same sign-in check as writes (below) plus a
   current D1 membership lookup, with `Cache-Control: private, no-store`. On `public` and
-  `redacted` instances `GET /api/snapshot`, `GET /api/editions/*` and `GET /api/version` are open
-  (not gated by Cloudflare Access, §15) and snapshot/edition reads are edge-cached (§7), since there
+  `redacted` instances the four open read routes (`GET /api/snapshot`, `GET /api/version`, `GET /api/editions/*`,
+  `GET /api/proposal-wording`) are open (not gated by Cloudflare Access, §15) and snapshot/edition reads are edge-cached (§7), since there
   is nothing to protect. Static `data/snapshot.json` and `data/version.json` files exist only for
   offline, demo and test builds (`npm run snapshot` writes them through the real Worker) and are never part of a deployed
   site: the deploy workflow does not run that step, and the Worker answers `404` to anything under `/data/*` (it is in `run_worker_first`), so a copy left in `dist/` by a local build is never served. A static file is never redacted,
@@ -2087,6 +2087,11 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
 - CSP meta tag: `default-src 'self'; connect-src 'self';
   img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'`. No third-party
   scripts, CDNs or third-party font services at runtime; the two webfonts are served from the site's own origin (§8).
+- No page may frame the app (clickjacking): every response the app itself serves carries the headers
+  `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`, which a `<meta>` CSP cannot express. Static
+  files get them from `app/public/_headers`; the Worker adds them to everything it answers (`/api/*`, `/data/*`). Pages
+  Cloudflare itself generates (Access's login, a Worker exception's error page, a missing file's empty 404) carry neither
+  and show no app UI.
 - Proposal bodies and comments are untrusted: rendered by the single Markdown component, **no raw
   HTML** (no `{@html}`), links `rel="noopener noreferrer"` (§20).
 - No secret or token value is ever logged or rendered, in the app or the Worker.
@@ -2393,7 +2398,7 @@ itself; narrated (voice-over) videos — clips are captioned only.
 | | Engine repo (one) | Instance (one per organization) |
 |---|---|---|
 | Owner | `LPOregon/librecanon` (decided 2026-11-12) | The organization (its Cloudflare account) |
-| Holds | App source, Worker script, D1 schema (`app/worker/schema.sql`), tools, docs, test fixtures | One Worker + one D1 database + one Access application and policy; every adopted text, configuration value, member, proposal, comment, decision and edition lives in D1 |
+| Holds | App source, Worker script, D1 schema (`app/worker/schema.sql`), tools, docs, test fixtures | One Worker + one D1 database + one Access application and policy (plus an application with a Bypass policy for the open read routes on a `public` or `redacted` instance); every adopted text, configuration value, member, proposal, comment, decision and edition lives in D1 |
 | Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + Worker script) and its SHA-256 | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | rows in D1, as §5 |
 
@@ -2561,11 +2566,15 @@ One question at setup, in plain language: **"Who can read the proposals?"**
 
 Setup asks it once (`SETUP.md`) and writes the answer to `instance_settings`. On a
 `private` instance the Access application covers the whole site. On a `public`
-or `redacted` one, static assets (`/`, `/assets/*`) and the open read routes (`GET /api/snapshot`,
-`GET /api/editions/*`, `GET /api/version`) must **not** be gated by Cloudflare Access: scope the
-Access application to protected `/api/*` paths (`/api/login`, `/api/whoami`, `/api/session`,
-`/api/members`, `/api/review`, `/api/admin/*`, and all `POST` write routes) or bypass `/` + `/assets/*` + the three
-open read routes, while the Worker still enforces visibility independently, so anonymous viewers load
+or `redacted` one, everything outside `/api/*` (the static app) and the four open read routes (`GET /api/snapshot`,
+`GET /api/version`, `GET /api/editions/*`, `GET /api/proposal-wording`) must **not** be gated by Cloudflare
+Access, and every other `/api/*` path must be. There is one rule, not a list of protected routes to keep in
+step with `read.ts`: an Access application covers `/api/*` (so new committee routes such as
+`/api/passage-ideas`, `/api/report-rationales` and `/api/review`, which refuse a request without a verified
+`Cf-Access-Jwt-Assertion`, are covered without a setup change), and a second application with a Bypass
+policy covers exactly those four paths and nothing else. Access matches paths, not methods: the Bypass lets
+any method through, and the Worker refuses anything but `GET` and `HEAD` there. The Worker still enforces
+visibility independently, so anonymous viewers load
 the app and a member signs in via `/api/login` only when they act.
 
 Direction matters, and setup says so verbatim: *"Start private — you can
@@ -2575,6 +2584,11 @@ and search caches keep them public."*
   committee's proposals.
 - Changing `public` → `private` later is allowed like any config change, but
   it does not retract what was already public.
+- Changing visibility also changes the Access setup, in the dashboard, at the same time. Going `private`: delete the
+  application with the Bypass policy and widen the Access application to the whole hostname; until then the Worker,
+  which gets no Access token on a bypassed path, refuses members too (it fails closed, but the instance does not
+  load). Going `public` or `redacted`: narrow the Access application to `/api/*` and add the application with a Bypass policy;
+  until then anonymous viewers never reach the open routes.
 
 Member management lives in the app, not the dashboard: the chair or an admin
 changes the committee's list in the Admin screen, and the Worker updates the
@@ -2703,7 +2717,9 @@ The steps:
    `REVIEW_BASE_URL` secret (an OpenAI-compatible `https://…/v1` base: `wrangler secret put REVIEW_BASE_URL`, so a deploy keeps
    it) and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
 3. Create the Access application for the site with emailed codes as the sign-in method, and the
-   committee policy the Worker keeps in step with the members tables. Passkeys are optional: in Zero Trust,
+   committee policy the Worker keeps in step with the members tables. On a `public` or `redacted` instance,
+   scope it to `/api/*` and add an application with a Bypass policy for the four open read routes (§15 Visibility;
+   changing visibility later means changing this too). Passkeys are optional: in Zero Trust,
    Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN.
    A passkey sign-in carries no identity-provider groups, so the policy stays an email rule. A lost passkey is
    recovered by signing in with the emailed code; a stolen device is dealt with by an admin removing the passkey in Zero Trust › Users.
@@ -3524,6 +3540,9 @@ the documented bounds; it cannot retract downloaded records or previously public
     links only; anything else (`javascript:`, `data:`, `vbscript:`) renders as text with no
     `href` (`core/markdown.ts` `isSafeHref`).
   - The CSP of §10 ships with the app and is asserted in the rendering Playwright spec.
+- No page, on this or any other origin, may frame the app, so a signed-in member cannot be tricked into clicking a hidden
+  write (§10: `frame-ancestors 'none'` and `X-Frame-Options: DENY` on static and Worker responses alike, asserted in
+  `worker/index.test.ts` and the backend e2e).
 
 ### Accepted risks and decisions (2026-11-11; D1 update 2026-11-15)
 

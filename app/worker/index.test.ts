@@ -5,6 +5,8 @@ import { fingerprint } from "../src/core/members";
 import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import worker from "./index";
 import { openTestDb, type TestDb } from "./testdb";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const issuer = "https://index-test.cloudflareaccess.com";
 const audience = "test-audience";
@@ -110,6 +112,40 @@ describe("static files", () => {
     }
     expect(assets).not.toHaveBeenCalled();
     expect((await worker.fetch(request("/index.html"), env())).status).toBe(200);
+  });
+});
+
+describe("framing", () => {
+  it("every Worker response, refused, served, written or passed to assets, forbids framing and keeps its own headers", async () => {
+    await join();
+    const token = await sign();
+    const etag = (await worker.fetch(request("/api/snapshot", token), env())).headers.get("etag")!;
+    const unchanged = await worker.fetch(request("/api/snapshot", token, { headers: { "if-none-match": etag } }), env());
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.body).toBeNull();
+    const responses = [
+      unchanged,
+      await worker.fetch(request("/api/snapshot"), env()),
+      await worker.fetch(request("/api/snapshot", token), env()),
+      await worker.fetch(request("/api/nowhere", token), env()),
+      await worker.fetch(request("/api/comment", token, { method: "POST", body: "{}" }), env()),
+      await worker.fetch(request("/data/snapshot.json"), env()),
+      await worker.fetch(request("/index.html"), env()),
+    ];
+    for (const res of responses) {
+      expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+    }
+    expect(responses[1]!.headers.get("cache-control")).toBe("private, no-store");
+    expect(responses.at(-1)!.headers.get("etag")).toBe('"v1"');
+    expect(await responses.at(-1)!.text()).toBe("record");
+  });
+
+  it("static files, which never reach the Worker, get the same from public/_headers", () => {
+    const rules = readFileSync(resolve(import.meta.dirname, "../public/_headers"), "utf8");
+    expect(rules).toMatch(/^\/\*\r?$/m);
+    expect(rules).toMatch(/^ {2}Content-Security-Policy: frame-ancestors 'none'\r?$/m);
+    expect(rules).toMatch(/^ {2}X-Frame-Options: DENY\r?$/m);
   });
 });
 
