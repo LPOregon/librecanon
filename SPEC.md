@@ -101,7 +101,7 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: nineteen `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts (§7, §10, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: twenty `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts (§7, §10, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
@@ -150,7 +150,7 @@ app/                            the Vite + Svelte 5 app; `src/core/` is framewor
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (nineteen STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build + test + deploy workflow (§15)
 ```
 
@@ -1091,7 +1091,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds nineteen `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -1195,6 +1195,10 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds ninetee
     themselves (the in-flight lease and the kept review), never by the snapshot, an edition or a report.
 18. **`review_usage`** (#70): `fingerprint` (64-char hex, as in `members`; no foreign key), `window_start`, `count`: each person's
     machine reviews in the current hour.
+19. **`sign_in_state`** (singleton row `id = 1`, #77, §10 "The sign-in list follows the tables"): `lease_holder`, `lease_until`
+    (the lease that lets one request at a time read and rewrite the Access policy) and `drift_since`, `drift_step`
+    (`'remove' | 'tidy' | 'held' | 'missing' | 'restore'`: the sign-in list may be out of step with the members tables). No address
+    and no fingerprint. Operational state: not in the archive, and a restore only sets its marker.
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
@@ -1246,7 +1250,8 @@ retries the read only. Each screen owns its draft, focus and feedback.
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
   The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
   leaves `review_settings` as it is (unless the archive closes an open instance to `private`, which turns machine review off and clears
-  `confirmed_host` until an admin confirms the private-instance warning).
+  `confirmed_host` until an admin confirms the private-instance warning). Nor is `sign_in_state` (#77): a restore keeps its lease and,
+  when the Access settings are there, sets its out-of-step marker (`restore`) in the same batch.
   `POST /api/admin/restore` takes the archive itself as its JSON body (at most 10 MB; the Worker holds the
   body several times over while it checks it) and
   validates it in memory before writing anything: each row's columns and types and size (under a database row's
@@ -1277,7 +1282,9 @@ retries the read only. Each screen owns its draft, focus and feedback.
   more open than the current one) needs `confirmOpen: true` in the body, else `409 confirm-required`, as the settings endpoint does. The Admin form reads the chosen file's `instanceSettings.visibility` and asks for the confirmation only then, naming both ("This backup makes the record public (anyone can read it, names included); it is private now."; `redacted`: names hidden); Restore stays off until it is ticked.
 - **A restore does not touch the Cloudflare Access policy** (§10). The archive holds fingerprints, not
   emails, so it cannot rebuild the policy: a restored member whose address is not in the policy cannot sign in until the
-  chair re-adds it, and "Check sign-in list" (§10) after a restore removes policy addresses the restored roster lacks. An archive is
+  chair re-adds it, and "Check sign-in list" (§10) after a restore removes policy addresses the restored roster lacks. When the Access
+  settings are there, the restore sets the sign-in list's out-of-step marker, so Admin says so until a clean check (#77); without
+  them there is no policy to be out of step with, and no check that could clear it. An archive is
   portable only between instances that share `FINGERPRINT_KEY`. An old archive brings back members, roles and admins
   removed since it was made, and the provenance it asserts (recorders, names, fingerprints) is the archive's, not a
   Worker check: restore only an archive the organization trusts.
@@ -1842,7 +1849,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: nineteen tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: twenty tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -1965,9 +1972,30 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     stays because the caller was found in those tables. A tidy that would remove more than half the addresses left
     once a just-removed person's own address is out is not applied: the Worker reports the count, and an admin
     confirms it (`confirm`) before it runs. The same check runs before the tidy that follows an add or a removal.
-  - A failed step is reported ("Saved, but the sign-in list was not updated: run Check sign-in
-    list"), never retried silently. A leftover address can still pass Access sign-in, but the
+  - A failed step is reported (`The sign-in list could not be updated (tidy); run "Check sign-in list".`), never retried silently,
+    and the out-of-step marker below keeps saying so across reloads. A leftover address can still pass Access sign-in, but the
     membership check refuses writes immediately and private reads at once.
+  - **One policy edit at a time (#77).** Cloudflare's policy `PUT` has no version check, so two overlapping read-then-write edits
+    would lose one. Every request that rewrites the policy (`add`, every `remove`, `tidy`, when the Access settings are
+    there) and every restore when they are there (§7) first takes a lease in D1 (`sign_in_state`), before anything is written, and
+    holds it to the end of the tidy that follows; another
+    request meanwhile is refused `409 sign-in-busy` before anything is written ("Another change to the sign-in list is still
+    running. Try again in a minute."). The lease runs 60 seconds (four Access calls at 10 seconds each, plus D1) and is let go
+    when the request ends, however it ends; a Worker that dies holding it is freed by the time running out. D1 calls have no
+    timeout, so a hung D1 can outlive the lease and let a second request in: accepted. `unmatched` reads the policy but never rewrites
+    it, and `set-role`, `set-admin` and `rename` never touch it: none takes the lease. Edits made by hand in the Cloudflare dashboard are outside it.
+  - **Out of step, until a clean check (#77).** The tables and the policy can disagree after a failed step, an add whose tables
+    refused it after its address went on the policy, a tidy held for an admin, a person on the tables with no address on the
+    policy, or a restore (§7). Each of these sets a marker in D1
+    (`sign_in_state`: the step and since when, never an address or a fingerprint), only on an instance with the Access settings,
+    since only there can a check clear it. `GET /api/members` carries it to the chair
+    or admin, so Admin shows "The sign-in list may be out of step with the committee list since <date>. Run Check sign-in list."
+    ("An admin must confirm Check sign-in list." while a tidy is held) across reloads. Every tidy reads the whole policy, so any
+    tidy that holds nothing back and finds nobody missing clears it, including the one after an add or a removal. The marker is
+    instance-wide: a chair sees it for drift in any set. It assumes the one committee policy is the only way in: a deployment
+    that also admits members by another Access rule or policy would see `missing` that no check can clear. A marker that cannot be saved is logged with a fixed line and does not
+    change the answer. Each tidy also reports `missing`, the number of people in the tables with no address on the policy
+    (named by `unmatched`), and Admin says "N people on the list cannot sign in: choose Find people who cannot sign in.".
   Cloudflare offers no token scoped to a single policy, so this token
   could change any Access policy in its Cloudflare account (§20). An Access rule that asks the
   Worker at sign-in (External Evaluation) would need no token but was not chosen: the
@@ -1988,16 +2016,16 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     them instead), and `set-admin` to the value already held writes nothing. `tidy` on tables with no member or no admin is
     `409 tables-invalid`. The write is one `db.batch`
     that re-asserts the caller's authority and what was read (`409`, or `403` if the authority is gone). Responses report
-    `signIn: { added, removed, tidied, held, failed? }`: counts only, `failed` names the step (`add`, `remove`, `tidy`) that left the
+    `signIn: { added, removed, tidied, held, missing, failed? }`: counts only, `failed` names the step (`remove`, `tidy`) that left the
     policy as it was; a failed policy step before an add writes anything is `502 sign-in-list-failed`; any failure after the tables
-    changed (including one that is not Cloudflare's) is a `201` with `failed` set, never a failed request. A request that needs the policy when the settings are not there is `503 access-not-configured`.
+    changed (including one that is not Cloudflare's) is a `201` with `failed` set, never a failed request. A request that needs the policy when the settings are not there is `503 access-not-configured`; one that overlaps another policy edit is `409 sign-in-busy` and writes nothing.
   - **The policy** is one reusable Access policy (Worker settings `CF_ACCOUNT_ID`, `CF_ACCESS_POLICY_ID`, secret `CF_ACCESS_TOKEN`,
     token limited to Access policies): the Worker reads it, replaces only its email rules and writes the whole policy back
     (`/accounts/{id}/access/policies/{policy_id}`), keeping its non-email rules and every setting it was sent except the
     read-only ones (so a setting the Worker has never heard of is kept, never dropped, which would loosen the policy); a policy
-    with no rule is never written; a call that does not answer in 10 seconds fails. The read-modify-write is not atomic: two
-    simultaneous changes can lose one, and a tidy only removes addresses, so a lost add is put back by the add's own check
-    afterwards or by repeating the add. Not yet verified against a live policy: whether a PUT accepts everything a GET returns
+    with no rule is never written; a call that does not answer in 10 seconds fails. The read-modify-write is not atomic at
+    Cloudflare, so the Worker holds its own lease around it (above); a change made in the dashboard at the same moment can still be
+    lost, and a lost add is put back by the add's own check afterwards or by repeating the add. Not yet verified against a live policy: whether a PUT accepts everything a GET returns
     (a refusal is a safe `502`, and the field belongs in the client's read-only list).
   - An address is accepted as lower-cased text without a space, quote, bracket or control or invisible character. Whether
     Access compares non-ASCII addresses the way `toLowerCase` does is not verified. A chair's `add` shows (`signIn.added`) whether an
@@ -2007,7 +2035,8 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   column (§7); the fingerprint stays unique
   and stays the key `member_roles` joins on. The id is the only handle the browser gets:
   fingerprints and emails still never leave the Worker. **`GET /api/members?set=<id>`** (the chair
-  of that set, or an admin) returns `{ people: [{ id, name, admin, role }] }` for the set's people (an admin may also list people with
+  of that set, or an admin) returns `{ people: [{ id, name, admin, role }], drift: null | { since, step } }` for the set's people (`drift` is
+  the sign-in list's out-of-step marker, above) (an admin may also list people with
   no role in the set, `role: null`; `400` without a valid `set`, `404` for an admin naming a set that is not there), served as a read like the sign-in routes, `private,
   no-store`, never edge-cached and never in the snapshot, refused for everyone else whatever the
   visibility (§20). `set-role`, `set-admin` and `remove` accept `id` in place of `email`, and a
@@ -3322,7 +3351,7 @@ from the current `schema.sql`.
 |---|---|
 | Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the verified email. Login redirects to the fixed site root (§10). |
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. D1 changes for a write commit atomically. Access-policy updates are separate external operations (§10); a stale `expectedRev` aborts with `409` and keeps the member's draft. |
-| D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy and explicit partial failures; private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
+| D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy, explicit partial failures, the lease that serializes policy edits and the out-of-step marker (no address or fingerprint in it; #77); private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |

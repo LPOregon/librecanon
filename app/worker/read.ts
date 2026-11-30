@@ -14,6 +14,7 @@ import { adminReviewRead } from "./reviewSettings";
 import { assembleSnapshot } from "./snapshot";
 import { PROPOSAL_ID } from "./propose";
 import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
+import { driftOf, driftStatement } from "./signInState";
 
 /** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
 export type EdgeCache = { match(key: string): Promise<Response | undefined>; put(key: string, response: Response): Promise<void> };
@@ -331,13 +332,15 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   if (!member.admin && member.roles[set ?? ""] !== "chair") return refuse(403, "forbidden");
   if (set === null || !SET_ID.test(set)) return refuse(400, "bad-request");
   try {
-    const [row, people] = (await deps.db.batch([
+    const [row, people, marker] = (await deps.db.batch([
       deps.db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set),
       deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(set),
+      driftStatement(deps.db),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
     if (!row?.results.length) return refuse(404, "not-found");
     const list = (people?.results ?? []).filter((p) => member.admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]) }));
-    return new Response(JSON.stringify({ people: list }), { headers: PRIVATE });
+    // Whether the sign-in list may be out of step with the tables (#77): instance-wide, a time and a step, never who.
+    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]) }), { headers: PRIVATE });
   } catch {
     return unavailable("members");
   }

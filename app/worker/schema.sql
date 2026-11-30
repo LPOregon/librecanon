@@ -69,6 +69,19 @@ CREATE TABLE member_roles (
   PRIMARY KEY (fingerprint, set_id)
 ) STRICT;
 
+-- Operational state of the Access sign-in list (SPEC §10): the lease that serializes policy edits, and the marker that says the list
+-- may be out of step with the members tables. No address and no fingerprint. Not backed up, not replaced by a restore.
+CREATE TABLE sign_in_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  lease_holder TEXT,
+  lease_until TEXT,
+  drift_since TEXT,
+  drift_step TEXT CHECK (drift_step IN ('remove', 'tidy', 'held', 'missing', 'restore')),
+  CHECK ((lease_holder IS NULL) = (lease_until IS NULL)),
+  CHECK ((drift_since IS NULL) = (drift_step IS NULL))
+) STRICT;
+INSERT INTO sign_in_state (id) VALUES (1);
+
 -- proposer_fingerprint and the other *_fingerprint columns carry no foreign key on purpose:
 -- removing a member must not rewrite history, which keeps the attested name.
 CREATE TABLE proposals (

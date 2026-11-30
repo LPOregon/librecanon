@@ -9,6 +9,7 @@ import { isSafeName } from "../src/core/members";
 import { validateSetConfig } from "../src/core/setConfig";
 import { IDEA_ID } from "../src/core/passageIdeas";
 import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
+import { markDriftStatement, withLease } from "./signInState";
 import { BACKUP_FORMAT_V } from "../src/core/snapshot";
 import { adminGuard, lost, problems } from "./admin";
 import type { D1Statement } from "./d1";
@@ -539,39 +540,47 @@ export async function restore(ctx: Ctx): Promise<Response> {
   };
   const revisions = by("proposalRevisions", "set_id", "proposal_id");
   const settings = body["instanceSettings"] as Row;
-  const done = await commit(db, [
-    adminGuard(db, member.fingerprint),
-    // Nothing has been written since the version read above: a write that landed would be replaced unseen.
-    guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", live),
-    // Machine reviews and their usage counts are not in the archive (#70, D3): a restore clears them; review_settings stays as it is,
-    // except when the archive closes an open instance to private, where review turns off until an admin confirms the private warning.
-    db.prepare("DELETE FROM reviews"),
-    db.prepare("DELETE FROM review_usage"),
-    ...(settings["visibility"] === "private" && liveRow["visibility"] !== "private" ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
-    ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${t(k).sql}`)),
-    db
-      .prepare("UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1")
-      .bind(settings["visibility"], settings["easter_eggs"], settings["organization_json"], settings["branding_json"], settings["minority_report_json"], settings["data_version"], now),
-    ...["sets", "documents", "baseTexts", "members", "memberRoles"].flatMap((k) => rows(k).map((r) => insert(t(k), r))),
-    // A proposal comes with its revisions: its current_rev is a deferred key to them.
-    ...[...rows("proposals")]
-      .sort((x, y) => Number(x["number"]) - Number(y["number"]))
-      .flatMap((p) => [insert(t("proposals"), p), ...(revisions.get(idOf(p, ["set_id", "id"])) ?? []).map((r) => insert(t("proposalRevisions"), r))]),
-    ...rows("passageIdeas").map((r) => insert(t("passageIdeas"), r)),
-    ...rows("passageSuggestions").map((r) => insert(t("passageSuggestions"), r)),
-    ...rows("minorityReports").map((r) => insert(t("minorityReports"), r)),
-    ...rows("minoritySigners").map((r) => insert(t("minoritySigners"), r)),
-    ...rows("comments").map((r) => insert(t("comments"), r)),
-    ...[...rows("statusEvents")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("statusEvents"), r)),
-    // A correction names an earlier acceptance: written in id order.
-    ...[...rows("reportRationales")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("reportRationales"), r)),
-    ...rows("editions").map((r) => insert(t("editions"), r)),
-    readVersion(db),
-  ]).catch((e: unknown) => {
-    // A rule of the schema the checks above do not look at (an enum, a range): the batch rolled back whole. The database's own text is not passed on.
-    if (e instanceof Error && /constraint|TOOBIG|too big/i.test(e.message)) return "schema" as const;
-    throw e;
-  });
+  // When the Access settings are there the restore sets the sign-in marker, so it waits for any check that is running: that check read the
+  // old tables and would clear the marker this sets (#77).
+  const write = () => commit(db, [
+      adminGuard(db, member.fingerprint),
+      // Nothing has been written since the version read above: a write that landed would be replaced unseen.
+      guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", live),
+      // Machine reviews and their usage counts are not in the archive (#70, D3): a restore clears them; review_settings stays as it is,
+      // except when the archive closes an open instance to private, where review turns off until an admin confirms the private warning.
+      db.prepare("DELETE FROM reviews"),
+      db.prepare("DELETE FROM review_usage"),
+      // The members tables are replaced and the Access policy is not: the sign-in list may now be out of step, which Admin says until a clean
+      // check (SPEC §10). Only when the Access settings are there: otherwise there is no policy, and no check could clear it. The lease is
+      // not the archive's, so it stays as it is.
+      ...(ctx.deps.access ? [markDriftStatement(db, "restore", now)] : []),
+      ...(settings["visibility"] === "private" && liveRow["visibility"] !== "private" ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
+      ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${t(k).sql}`)),
+      db
+        .prepare("UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1")
+        .bind(settings["visibility"], settings["easter_eggs"], settings["organization_json"], settings["branding_json"], settings["minority_report_json"], settings["data_version"], now),
+      ...["sets", "documents", "baseTexts", "members", "memberRoles"].flatMap((k) => rows(k).map((r) => insert(t(k), r))),
+      // A proposal comes with its revisions: its current_rev is a deferred key to them.
+      ...[...rows("proposals")]
+        .sort((x, y) => Number(x["number"]) - Number(y["number"]))
+        .flatMap((p) => [insert(t("proposals"), p), ...(revisions.get(idOf(p, ["set_id", "id"])) ?? []).map((r) => insert(t("proposalRevisions"), r))]),
+      ...rows("passageIdeas").map((r) => insert(t("passageIdeas"), r)),
+      ...rows("passageSuggestions").map((r) => insert(t("passageSuggestions"), r)),
+      ...rows("minorityReports").map((r) => insert(t("minorityReports"), r)),
+      ...rows("minoritySigners").map((r) => insert(t("minoritySigners"), r)),
+      ...rows("comments").map((r) => insert(t("comments"), r)),
+      ...[...rows("statusEvents")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("statusEvents"), r)),
+      // A correction names an earlier acceptance: written in id order.
+      ...[...rows("reportRationales")].sort((x, y) => Number(x["id"]) - Number(y["id"])).map((r) => insert(t("reportRationales"), r)),
+      ...rows("editions").map((r) => insert(t("editions"), r)),
+      readVersion(db),
+    ]).catch((e: unknown) => {
+      // A rule of the schema the checks above do not look at (an enum, a range): the batch rolled back whole. The database's own text is not passed on.
+      if (e instanceof Error && /constraint|TOOBIG|too big/i.test(e.message)) return "schema" as const;
+      throw e;
+    });
+  const done = ctx.deps.access ? await withLease(db, now, write) : await write();
+  if (done === "busy") return refuse(409, "sign-in-busy");
   if (done === "schema") return problems(400, "invalid-archive", ["a row breaks a rule of the database schema, so nothing was restored"]);
   if (done.conflict) return lost(db, member.fingerprint);
   return created({ restored: Object.fromEntries(NAMES.map((k) => [k, rows(k).length])), dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });

@@ -1,10 +1,11 @@
 // POST /api/members and the Access policy client (SPEC §10, "The sign-in list follows the tables"): who may change the roster, in what
 // order D1 and the Access policy change, and what is refused.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { AccessError, cloudflareAccess, type AccessClient } from "./access";
 import { addMember } from "./seedD1";
 import { KEY, afterBatch, json, writeKit } from "./testkit";
+import { readDrift } from "./signInState";
 import { openTestDb, type TestDb } from "./testdb";
 
 let t: TestDb;
@@ -27,17 +28,31 @@ class FakeAccess implements AccessClient {
   log: string[] = [];
   atWrite: Array<{ members: number }> = [];
   fail: "read" | "write" | null = null;
+  /** Awaited at the start of every read: holds a request inside its policy step. */
+  gate?: Promise<void>;
+  /** Fails only the nth call of one kind (1-based, counted from when it is set). */
+  failOn?: { op: "read" | "write"; nth: number };
+  /** Runs once after each successful write: a change to the policy landing from elsewhere. */
+  afterWrite?: () => void;
+  private seen = { read: 0, write: 0 };
   constructor(public emails: string[]) {}
+  private failing(op: "read" | "write") {
+    if (this.fail === op) return true;
+    if (this.failOn?.op !== op) return false;
+    return ++this.seen[op] === this.failOn.nth;
+  }
   async read() {
     this.log.push("read");
-    if (this.fail === "read") throw new AccessError("read");
+    await this.gate;
+    if (this.failing("read")) throw new AccessError("read");
     return [...this.emails];
   }
   async write(emails: string[]) {
     this.log.push("write");
     this.atWrite.push({ members: await count("members") });
-    if (this.fail === "write") throw new AccessError("write");
+    if (this.failing("write")) throw new AccessError("write");
     this.emails = [...emails];
+    this.afterWrite?.();
   }
 }
 let access: FakeAccess;
@@ -188,6 +203,14 @@ describe("add", () => {
     expect(res.status).toBe(403);
     expect(await memberOf(NEW)).toBeNull();
     expect(access.emails).toContain(NEW); // the one thing left behind: an address too many, which a tidy removes
+    expect(await readDrift(t.db)).toMatchObject({ step: "tidy" }); // and Admin says so until that tidy (#77)
+  });
+
+  it("a refused add that found its address already on the policy leaves no marker: nothing changed", async () => {
+    access.emails = [...access.emails, NEW];
+    const raced = afterBatch(t.db, 2, () => t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(CHAIR_FP).run());
+    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: raced }))).status).toBe(403);
+    expect(await readDrift(t.db)).toBeNull();
   });
 
   it("puts an address back that a simultaneous change to the policy overwrote after the commit", async () => {
@@ -724,5 +747,211 @@ describe("the Cloudflare Access client", () => {
     const error = await cloudflareAccess(env, failing).read().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AccessError);
     expect(String((error as Error).message)).not.toContain("secret");
+  });
+});
+
+describe("one change to the sign-in list at a time (#77)", () => {
+  const NEW2 = "second.person@example.org";
+  const holdLease = () => t.db.prepare("UPDATE sign_in_state SET lease_holder = 'elsewhere', lease_until = '2999-01-01T00:00:00.000Z' WHERE id = 1").run();
+  const within = <T>(p: Promise<T>, ms = 2000) => Promise.race([p, new Promise<"timed out">((r) => setTimeout(() => r("timed out"), ms))]);
+
+  it("an add that overlaps another is refused before anything is written, and the first one lands", async () => {
+    let open!: () => void;
+    access.gate = new Promise((r) => (open = r));
+    const first = act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR);
+    await new Promise((r) => setTimeout(r, 50)); // the first add now holds the lease, waiting inside its policy read
+    const second = await within(act({ action: "add", email: NEW2, name: "Sam Second", set: "mini", role: "member" }, CHAIR));
+    expect(second).not.toBe("timed out");
+    const res = second as Response;
+    expect([res.status, await json(res)]).toEqual([409, { error: "sign-in-busy" }]);
+    expect(await memberOf(NEW2)).toBeNull();
+    expect(access.log).toEqual(["read"]); // only the first add's read
+    open();
+    expect((await first).status).toBe(201);
+    expect(access.emails).toContain(NEW);
+  });
+
+  it("two adds one after the other both stay on the policy", async () => {
+    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+    expect((await act({ action: "add", email: NEW2, name: "Sam Second", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+    expect(access.emails).toEqual(expect.arrayContaining([NEW, NEW2]));
+  });
+
+  it("a remove that leaves the person on the list still rewrites the policy, so it waits its turn and writes nothing", async () => {
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
+    await holdLease();
+    const before = await dump();
+    const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR);
+    expect([res.status, await json(res)]).toEqual([409, { error: "sign-in-busy" }]);
+    expect(await dump()).toEqual(before);
+    expect(access.log).toEqual([]);
+  });
+
+  it("a remove that takes someone off, refused as busy, leaves the tables unchanged", async () => {
+    await holdLease();
+    const before = await dump();
+    const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR);
+    expect(res.status).toBe(409);
+    expect(await dump()).toEqual(before);
+  });
+
+  it("a removal by id or from the whole instance, refused as busy, leaves the tables unchanged", async () => {
+    await holdLease();
+    const before = await dump();
+    const id = (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(PAT)).first<{ id: number }>())!.id;
+    expect((await act({ action: "remove", id, set: "mini" }, CHAIR)).status).toBe(409);
+    expect((await act({ action: "remove", email: PAT })).status).toBe(409);
+    expect(await dump()).toEqual(before);
+  });
+
+  it("a lease left by a Worker that died is taken once its time is up, and let go after", async () => {
+    await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'dead', lease_until = '2000-01-01T00:00:00.000Z' WHERE id = 1").run();
+    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+    expect(await t.db.prepare("SELECT lease_holder, lease_until FROM sign_in_state").first()).toEqual({ lease_holder: null, lease_until: null });
+  });
+
+  it("a lease that cannot be let go does not turn a saved change into a failure: its time runs out", async () => {
+    const wrap = (st: ReturnType<typeof t.db.prepare>): ReturnType<typeof t.db.prepare> => ({ bind: (...v) => wrap(st.bind(...v)), first: () => st.first(), all: () => st.all(), run: () => Promise.reject(new Error("d1 down")) });
+    const db = { prepare: (sql: string) => (sql.includes("lease_holder = NULL") ? wrap(t.db.prepare(sql)) : t.db.prepare(sql)), batch: (st: Parameters<typeof t.db.batch>[0]) => t.db.batch(st) };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db }));
+    expect(res.status).toBe(201);
+    expect(await memberOf(NEW)).not.toBeNull();
+    expect(errors.mock.calls).toEqual([["sign-in lease not released"]]);
+    errors.mockRestore();
+  });
+
+  it("Check sign-in list waits its turn too", async () => {
+    await holdLease();
+    const res = await act({ action: "tidy" });
+    expect([res.status, await json(res)]).toEqual([409, { error: "sign-in-busy" }]);
+    expect(access.log).toEqual([]);
+  });
+
+  it("the lease is let go after a failed policy step", async () => {
+    access.fail = "write";
+    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(502);
+    access.fail = null;
+    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+  });
+
+  it("the lease is let go after an unexpected error", async () => {
+    // The third batch is the add's commit (sign-in lookup, the handler's reads, then the commit): D1 fails inside the lease.
+    let batches = 0;
+    const failing = { prepare: (sql: string) => t.db.prepare(sql), batch: (st: Parameters<typeof t.db.batch>[0]) => (++batches === 3 ? Promise.reject(new Error("d1 down")) : t.db.batch(st)) };
+    const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db: failing })).catch(() => "threw");
+    expect(res === "threw" || (res as Response).status >= 500).toBe(true);
+    expect(await memberOf(NEW)).toBeNull();
+    expect(access.log).toContain("read"); // the failure came inside the lease, after the policy was read
+    expect(await readDrift(t.db)).toMatchObject({ step: "tidy" }); // the address it put on the policy is one too many until a tidy
+    expect((await act({ action: "add", email: NEW2, name: "Sam Second", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+  });
+
+  it("a change that never touches the policy takes no lease", async () => {
+    await holdLease();
+    expect((await act({ action: "set-role", email: PAT, set: "mini", role: "alternate" }, CHAIR)).status).toBe(201);
+    expect((await act({ action: "rename", id: (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(PAT)).first<{ id: number }>())!.id, name: "Pat Renamed" }, CHAIR)).status).toBe(201);
+    expect((await act({ action: "unmatched", set: "mini" }, CHAIR)).status).toBe(201);
+  });
+
+  it("with no Access settings, a remove that leaves the person on the list takes no lease", async () => {
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
+    await holdLease();
+    expect((await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, deps())).status).toBe(201);
+  });
+});
+
+describe("the sign-in list's out-of-step marker (#77)", () => {
+  const marker = () => readDrift(t.db);
+  const noAddressOrPrint = async () => {
+    const row = JSON.stringify(await t.db.prepare("SELECT * FROM sign_in_state").first());
+    expect(row).not.toContain("@");
+    expect(row).not.toMatch(/[0-9a-f]{64}/);
+  };
+
+  it("is set when the tidy after an add fails", async () => {
+    access.afterWrite = () => ((access.afterWrite = undefined), (access.emails = access.emails.filter((e) => e !== NEW))); // overwritten from elsewhere
+    access.failOn = { op: "write", nth: 2 }; // and the tidy cannot put it back
+    const res = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR);
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ signIn: { failed: "tidy" } });
+    expect(await marker()).toMatchObject({ step: "tidy" });
+    await noAddressOrPrint();
+  });
+
+  it("is set when the policy step of a remove fails", async () => {
+    access.fail = "write";
+    const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR);
+    expect(await json(res)).toMatchObject({ signIn: { failed: "remove" } });
+    expect(await marker()).toMatchObject({ step: "remove" });
+  });
+
+  it("is cleared by a clean Check sign-in list, which reports nobody missing", async () => {
+    await t.db.prepare("UPDATE sign_in_state SET drift_step = 'tidy', drift_since = '2026-11-01T00:00:00.000Z' WHERE id = 1").run();
+    const res = await act({ action: "tidy" });
+    expect(await json(res)).toMatchObject({ signIn: { missing: 0, tidied: 0, held: 0 } });
+    expect(await marker()).toBeNull();
+  });
+
+  it("stays when the check finds someone on the list who cannot sign in, and keeps its first time", async () => {
+    await t.db.prepare("UPDATE sign_in_state SET drift_step = 'tidy', drift_since = '2026-11-01T00:00:00.000Z' WHERE id = 1").run();
+    access.emails = access.emails.filter((e) => e !== PAT);
+    const res = await act({ action: "tidy" });
+    expect(await json(res)).toMatchObject({ signIn: { missing: 1 } });
+    expect(await marker()).toEqual({ since: "2026-11-01T00:00:00.000Z", step: "missing" });
+    await noAddressOrPrint();
+  });
+
+  it("is set by a check that finds someone missing even when nothing failed", async () => {
+    access.emails = access.emails.filter((e) => e !== PAT);
+    expect(await json(await act({ action: "tidy" }))).toMatchObject({ signIn: { missing: 1 } });
+    expect(await marker()).toMatchObject({ step: "missing" });
+  });
+
+  it("stays while a large tidy waits for an admin's confirmation", async () => {
+    access.emails = [...access.emails, "a@x.org", "b@x.org", "c@x.org", "d@x.org", "e@x.org"];
+    expect(await json(await act({ action: "tidy" }))).toMatchObject({ signIn: { held: 5 } });
+    expect(await marker()).toMatchObject({ step: "held" });
+    expect(await json(await act({ action: "tidy", confirm: true }))).toMatchObject({ signIn: { tidied: 5, held: 0, missing: 0 } });
+    expect(await marker()).toBeNull();
+  });
+
+  it("is cleared by the clean tidy that follows an add, since it reads the whole policy", async () => {
+    await t.db.prepare("UPDATE sign_in_state SET drift_step = 'remove', drift_since = '2026-11-01T00:00:00.000Z' WHERE id = 1").run();
+    expect((await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR)).status).toBe(201);
+    expect(await marker()).toBeNull();
+  });
+
+  it("a marker that cannot be saved does not change the answer", async () => {
+    const wrap = (st: ReturnType<typeof t.db.prepare>, sql: string): ReturnType<typeof t.db.prepare> => ({
+      bind: (...v) => wrap(st.bind(...v), sql),
+      first: () => st.first(),
+      all: () => st.all(),
+      run: () => (sql.includes("drift_") ? Promise.reject(new Error("d1 down")) : st.run()),
+    });
+    // Only the marker's statements are wrapped: a wrapped statement cannot go into batch().
+    const db = { prepare: (sql: string) => (sql.includes("drift_") ? wrap(t.db.prepare(sql), sql) : t.db.prepare(sql)), batch: (st: Parameters<typeof t.db.batch>[0]) => t.db.batch(st) };
+    access.emails = access.emails.filter((e) => e !== PAT);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const tidyRes = await act({ action: "tidy" }, ROOT, withAccess({ db }));
+    expect(errors.mock.calls).toEqual([["members: sign-in marker not saved"]]);
+    errors.mockRestore();
+    expect([tidyRes.status, await json(tidyRes)]).toMatchObject([201, { signIn: { missing: 1 } }]);
+    const addRes = await act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR, withAccess({ db }));
+    expect(addRes.status).toBe(201);
+    expect(await json(addRes)).not.toMatchObject({ signIn: { failed: expect.anything() } });
+  });
+
+  it("is set when Check sign-in list cannot write the policy it read", async () => {
+    access.emails = [...access.emails, STALE];
+    access.fail = "write";
+    expect((await act({ action: "tidy" })).status).toBe(502);
+    expect(await readDrift(t.db)).toMatchObject({ step: "tidy" });
+  });
+
+  it("is never written when the Access settings are not there", async () => {
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
+    expect((await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, deps())).status).toBe(201);
+    expect(await marker()).toBeNull();
   });
 });

@@ -787,3 +787,37 @@ test.describe("machine review settings (#70)", () => {
     await expect(page.getByText("sk-LEAKED-key")).toHaveCount(0);
   });
 });
+
+test("a sign-in list out of step with the committee list stays flagged until a clean check (#77)", async ({ page }) => {
+  await signIn(page, admin);
+  let drift: { since: string; step: string } | null = { since: "2026-11-20T12:00:00.000Z", step: "tidy" };
+  let reads = 0;
+  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? (reads++, route.fulfill({ json: { people: [{ id: 7, name: "Bea Member", role: "member", admin: false }], drift } })) : route.fallback()));
+  await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 0, missing: 1 } } }]);
+  await page.goto("/#/lpo/admin");
+  const banner = page.getByText("The sign-in list may be out of step with the committee list since");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("Run Check sign-in list.");
+  const before = reads;
+  drift = null;
+  await page.getByRole("button", { name: "Check sign-in list" }).click();
+  await expect(page.getByRole("status")).toContainText("1 person on the list cannot sign in: choose Find people who cannot sign in.");
+  await expect.poll(() => reads).toBeGreaterThan(before);
+  await expect(banner).toHaveCount(0);
+});
+
+test("a held check tells a chair that an admin must confirm it (#77)", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "held" } } }) : route.fallback()));
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByText("An admin must confirm Check sign-in list.")).toBeVisible();
+});
+
+test("a change refused because another is still running says to try again (#77)", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  await mockWrites(page, [{ path: "/api/members", status: 409, json: { error: "sign-in-busy" } }]);
+  await page.goto("/#/lpo/admin");
+  await page.getByRole("button", { name: "Check sign-in list" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Another change to the sign-in list is still running. Try again in a minute." })).toBeVisible();
+});

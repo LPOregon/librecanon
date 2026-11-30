@@ -64,7 +64,12 @@ describe("loadRoster", () => {
       return new Response(JSON.stringify({ people: [{ id: 3, name: "Pat", admin: false, role: "member" }, { id: 4, name: "Sam", admin: true, role: null }, { id: "x", name: "Bad" }, "junk"] }), { headers: { "content-type": "application/json" } });
     }) as typeof fetch);
     expect(seen).toBe("/api/members?set=my%20set%2F1");
-    expect(out).toEqual({ ok: true, people: [{ id: 3, name: "Pat", admin: false, role: "member" }, { id: 4, name: "Sam", admin: true, role: null }] });
+    expect(out).toEqual({ ok: true, people: [{ id: 3, name: "Pat", admin: false, role: "member" }, { id: 4, name: "Sam", admin: true, role: null }], drift: null });
+  });
+  it("passes on the sign-in list's out-of-step marker, and drops one it cannot read while keeping the people (#77)", async () => {
+    const pat = { id: 3, name: "Pat", admin: false, role: "member" };
+    expect(await loadRoster("s", answer(200, { people: [pat], drift: { since: "2026-11-01T00:00:00.000Z", step: "missing" } }))).toEqual({ ok: true, people: [pat], drift: { since: "2026-11-01T00:00:00.000Z", step: "missing" } });
+    for (const drift of [{ since: 3, step: "missing" }, { since: "2026-11-01T00:00:00.000Z" }, "junk", { since: "not a date", step: "tidy" }]) expect(await loadRoster("s", answer(200, { people: [pat], drift }))).toEqual({ ok: true, people: [pat], drift: null });
   });
   it("reports a refusal with its code, a login redirect as signed out, and anything it cannot read as no answer", async () => {
     expect(await loadRoster("s", answer(403, { error: "forbidden" }))).toEqual({ ok: false, refusal: { status: 403, error: "forbidden" } });
@@ -135,6 +140,7 @@ describe("machine review (#70)", () => {
 describe("refusalText", () => {
   it("speaks plainly for a known code and never repeats an unknown one", () => {
     expect(refusalText({ status: 409, error: "locked" })).toMatch(/consideration/);
+    expect(refusalText({ status: 409, error: "sign-in-busy" })).toBe("Another change to the sign-in list is still running. Try again in a minute.");
     expect(refusalText({ status: 418, error: "<script>" })).toBe("The change was refused (418).");
   });
 });

@@ -58,7 +58,10 @@ export async function send(path: string, body: Record<string, unknown>, fetchImp
 
 /** One person on the roster (GET /api/members): the id is the only handle the browser holds; role is null for a person with no role in the set (an admin's view). */
 export type Person = { id: number; name: string; admin: boolean; role: string | null };
-export type Roster = { ok: true; people: Person[] } | { ok: false; refusal: Refusal | null };
+/** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10, #77). */
+export type SignInDrift = { since: string; step: string };
+export type Roster = { ok: true; people: Person[]; drift: SignInDrift | null } | { ok: false; refusal: Refusal | null };
+const DRIFT_STEPS: readonly unknown[] = ["remove", "tidy", "held", "missing", "restore"];
 
 /**
  * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin. A read, so a failure is shown and the screen stays as it
@@ -81,7 +84,9 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
   const list = data["people"];
   if (!Array.isArray(list)) return { ok: false, refusal: null };
   const people = list.filter((p): p is Person => isObj(p) && Number.isSafeInteger(p["id"]) && typeof p["name"] === "string" && typeof p["admin"] === "boolean" && (p["role"] === null || typeof p["role"] === "string"));
-  return { ok: true, people };
+  const d = data["drift"];
+  const drift = isObj(d) && typeof d["since"] === "string" && !Number.isNaN(Date.parse(d["since"])) && DRIFT_STEPS.includes(d["step"]) ? { since: d["since"], step: d["step"] as string } : null;
+  return { ok: true, people, drift };
 }
 
 /**
@@ -231,6 +236,7 @@ const WORDS: Record<string, string> = {
   "rebase-conflict": "Its change overlaps with the current text. Revise the proposal to resolve the conflict.",
   "already-in-base": "Its change is already in the adopted text.",
   "tables-invalid": "The list of members is not in a state that is safe to change. Ask an admin.",
+  "sign-in-busy": "Another change to the sign-in list is still running. Try again in a minute.",
   "no-admin-in-archive": "That backup would leave nobody as an admin, so it was not restored.",
   "bad-request": "That was not accepted: check what you entered.",
   locked: "This is under consideration or decided, so its wording cannot change.",

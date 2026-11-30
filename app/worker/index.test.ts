@@ -149,6 +149,33 @@ describe("framing", () => {
   });
 });
 
+describe("a removed person (#77, #75)", () => {
+  it("is refused everywhere a member is let in, on every visibility and every host", async () => {
+    await addSet(t.db);
+    await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+    await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
+    await addMember(t.db, { fingerprint: await fingerprint("member@example.org", key), name: "Pat Member", roles: { lpo: "member" } });
+    await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fingerprint("member@example.org", key)).run(); // removed through the tables
+    const token = await sign();
+    const committee = ["/api/session", "/api/members?set=lpo", "/api/passage-ideas?set=lpo&doc=bylaws", "/api/passage-ideas/activity?set=lpo&numbers=1", "/api/report-rationales?set=lpo&number=1", "/api/review?set=lpo&number=1", "/api/admin/review"];
+    for (const host of ["https://librecanon-x.workers.dev", "https://bylaws.example.org"]) {
+      for (const visibility of ["private", "public", "redacted"]) {
+        await setVisibility(visibility);
+        const at = (path: string, init: RequestInit = {}, withToken = true) => worker.fetch(new Request(`${host}${path}`, { ...init, headers: { ...(withToken ? { "cf-access-jwt-assertion": token } : {}), ...(init.headers ?? {}) } }), env());
+        for (const path of committee) expect([visibility, host, path, (await at(path)).status]).toEqual([visibility, host, path, 403]);
+        const write = await at("/api/comment", { method: "POST", headers: { "content-type": "application/json", origin: host }, body: JSON.stringify({ set: "lpo", number: 1, body: "hi" }) });
+        expect([visibility, host, "write", write.status]).toEqual([visibility, host, "write", 403]);
+        const snapshot = await at("/api/snapshot");
+        if (visibility === "private") expect([host, snapshot.status]).toEqual([host, 403]);
+        else {
+          const body = async (r: Response) => ({ ...((await r.json()) as Record<string, unknown>), generatedAt: "" }); // the build time differs
+          expect([visibility, host, snapshot.status, await body(snapshot)]).toEqual([visibility, host, 200, await body(await at("/api/snapshot", {}, false))]);
+        }
+      }
+    }
+  });
+});
+
 describe("open instances", () => {
   it("serve anonymous reads, without touching the sign-in keys, through the platform edge cache", async () => {
     await setVisibility("public");

@@ -71,6 +71,16 @@ describe("GET /api/members", () => {
   const read = (path: string, as?: string, method = "GET") => handleRead(new Request(`https://example.org${path}`, { method, headers: as ? { "x-email": as } : {} }), { ...deps(), verify: async (r) => (r.headers.get("x-email") ? { email: r.headers.get("x-email")! } : new Response(JSON.stringify({ error: "missing-token" }), { status: 401 })) }) as Promise<Response>;
   const people = async (path: string, as: string) => ((await json(await read(path, as)))["people"] as Array<Record<string, unknown>>);
 
+  it("carries the sign-in list's out-of-step marker, instance-wide, as a time and a step only (#77)", async () => {
+    expect((await json(await read("/api/members?set=mini", CHAIR)))["drift"]).toBeNull();
+    await t.db.prepare("UPDATE sign_in_state SET drift_step = 'missing', drift_since = '2026-11-01T00:00:00.000Z' WHERE id = 1").run();
+    const res = await read("/api/members?set=mini", CHAIR);
+    const body = await res.clone().text();
+    expect((await json(res))["drift"]).toEqual({ since: "2026-11-01T00:00:00.000Z", step: "missing" });
+    expect(body).not.toContain("@");
+    expect(body).not.toMatch(/[0-9a-f]{64}/);
+  });
+
   it("lists the set's people for its chair as id, name, admin and role, and nothing else", async () => {
     const res = await read("/api/members?set=mini", CHAIR);
     expect(res.status).toBe(200);

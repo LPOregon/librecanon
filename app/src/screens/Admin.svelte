@@ -2,9 +2,10 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
   import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
-  import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type Outcome, type Person } from "../core/client";
+  import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type Outcome, type Person, type SignInDrift } from "../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../core/review";
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
+  import { fmtDate } from "../core/format";
   import Sheet from "../Sheet.svelte";
   import { ensureWorkerSession, session } from "../core/session";
   import { recoveryFocus } from "../recoveryFocus";
@@ -160,6 +161,8 @@
 
   let roster = $state<Person[] | null>(null);
   let rosterFailure = $state<"signed-out" | "read" | null>(null);
+  /** The sign-in list may be out of step with the committee list (SPEC §10, #77): the Worker keeps saying so until a clean check. */
+  let drift = $state<SignInDrift | null>(null);
   let rosterRead = 0;
   const loadPeople = async () => {
     const mine = ++rosterRead;
@@ -168,13 +171,18 @@
     if (!mounted || mine !== rosterRead || session.get() !== who) return;
     if (out.ok) {
       roster = out.people;
+      drift = out.drift;
       rosterFailure = null;
     } else if (out.refusal?.error === "signed-out") {
       roster = null;
+      drift = null;
       rosterFailure = "signed-out";
       session.set(null);
     } else {
-      if (out.refusal?.status === 403) roster = null;
+      if (out.refusal?.status === 403) {
+        roster = null;
+        drift = null;
+      }
       rosterFailure = "read";
     }
   };
@@ -185,6 +193,7 @@
     if (!set || !(isAdmin || isChair)) {
       rosterRead++;
       roster = null;
+      drift = null;
       return;
     }
     void untrack(loadPeople);
@@ -193,14 +202,16 @@
   const people = (action: string, body: Record<string, unknown>, label: string) => run("people", label, () => send("/api/members", { action, ...body }));
   let held = $state(0);
   let confirmTidy = $state(false);
+  /** People in the tables whose address is not on the sign-in list: a count only; Find people who cannot sign in names them (#77). */
+  const missingNote = (n: number | undefined): string => (n ? ` ${n} ${n === 1 ? "person" : "people"} on the list cannot sign in: choose Find people who cannot sign in.` : "");
   /** The sign-in list's part of an answer: a failed step is told, a held tidy is counted and waits for an admin (SPEC §10). */
   const signInNote = (data: Record<string, unknown> | null): string => {
-    const s = data?.["signIn"] as { failed?: string; held?: number } | undefined;
+    const s = data?.["signIn"] as { failed?: string; held?: number; missing?: number } | undefined;
     held = s?.held ?? 0;
     if (!held) confirmTidy = false; // the box is only shown while something is held: a tick left behind must not travel on
     if (s?.failed) return ` The sign-in list could not be updated (${s.failed}); run "Check sign-in list".`;
     if (s?.held) return isAdmin ? ` ${s.held} sign-in address(es) are held: tick "Confirm a large removal" and check the list again to remove them.` : ` ${s.held} sign-in address(es) are held until an admin confirms the removal.`;
-    return "";
+    return missingNote(s?.missing);
   };
   const addPerson = async () => {
     const data = await people("add", { email, name: name.trim(), set: setId, role, ...(isAdmin && makeAdmin && { admin: true }) }, "Added.");
@@ -212,6 +223,7 @@
       if (repairing) notice += ` If that was a different address from the one before, remove the old entry for ${repairing}: it still cannot sign in.`;
       repairing = null;
     }
+    void loadPeople(); // a repeated add changes no record but its tidy can clear the sign-in marker, and a refused one can set it (#77)
   };
 
   // One row is edited at a time: its role, or its name.
@@ -243,17 +255,20 @@
     removeOpen = false;
     const data = await people("remove", { id: p.id, ...(!whole && { set: setId }) }, whole ? `${p.name} removed from every set.` : `${p.name} removed from this set.`);
     if (data) notice = `${notice}${signInNote(data)}`;
+    void loadPeople(); // the sign-in marker can change without the revision moving (#77)
   };
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
   const mayAct = (p: Person) => isAdmin || (p.role !== null && p.role !== "chair" && !p.admin);
   const tidy = async () => {
     const data = await people("tidy", { confirm: held > 0 && confirmTidy }, "Sign-in list checked.");
-    const s = data?.["signIn"] as { tidied?: number; held?: number } | undefined;
+    const s = data?.["signIn"] as { tidied?: number; held?: number; missing?: number } | undefined;
     if (data) {
       held = s?.held ?? 0;
       if (!held) confirmTidy = false;
-      notice = `Sign-in list checked: ${s?.tidied ?? 0} address(es) removed${s?.held ? `; ${s.held} held, tick the box and check again to remove them` : ""}.`;
+      notice = `Sign-in list checked: ${s?.tidied ?? 0} address(es) removed${s?.held ? `; ${s.held} held, tick the box and check again to remove them` : ""}.${missingNote(s?.missing)}`;
     }
+    // A check changes no record, so the revision does not move: read the roster again for the marker it may have cleared.
+    void loadPeople();
   };
 
   // Who cannot sign in (SPEC §10; #27): roster rows whose address is not on the sign-in list, by id. The Worker reads the list for this one
@@ -681,6 +696,7 @@
       <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
       {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
       {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
+      {#if drift}<p class="notice">The sign-in list may be out of step with the committee list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must confirm Check sign-in list." : "Run Check sign-in list."}</p>{/if}
       {#if roster}
         <table class="roster">
           <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>

@@ -9,6 +9,7 @@ import { ROLES, isSafeName } from "../src/core/members";
 import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
 import { refuse } from "./read";
+import { clearDrift, markDrift, withLease, type DriftStep } from "./signInState";
 import { SET_ID, adminOrChair, bump, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
@@ -16,7 +17,7 @@ const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"'
 const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], unmatched: ["set"] };
 
 type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
-type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; failed?: "add" | "remove" | "tidy" };
+type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; missing: number; failed?: "remove" | "tidy" };
 
 function parse(b: Record<string, unknown>): Req | undefined {
   const action = b["action"];
@@ -47,9 +48,23 @@ async function assertTables(db: D1): Promise<void> {
 const has = (emails: string[], email: string) => emails.some((e) => e.trim().toLowerCase() === email);
 
 /** Puts `email` on the policy if it is not there (safe to repeat). Used before an add writes the tables. */
-async function addAddress(access: AccessClient, email: string): Promise<void> {
+async function addAddress(access: AccessClient, email: string): Promise<boolean> {
   const emails = await access.read();
-  if (!has(emails, email)) await access.write([...emails, email]);
+  if (has(emails, email)) return false;
+  await access.write([...emails, email]);
+  return true;
+}
+
+/**
+ * Sets (or, with null, clears) the marker that the sign-in list may be out of step with the tables (SPEC §10). Never throws: by now the
+ * policy step is done and its outcome is the answer, so a marker that cannot be saved is logged with a fixed line and nothing else.
+ */
+async function note(ctx: Ctx, step: DriftStep | null): Promise<void> {
+  try {
+    await (step ? markDrift(ctx.db, step, ctx.now) : clearDrift(ctx.db));
+  } catch {
+    console.error("members: sign-in marker not saved");
+  }
 }
 
 /**
@@ -58,25 +73,48 @@ async function addAddress(access: AccessClient, email: string): Promise<void> {
  * `explicit` is out is held for an admin's confirmation (SPEC §10); and puts `ensure` (the person just added) back if a simultaneous
  * change to the policy overwrote it. Never runs on doubtful tables.
  */
-async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a fingerprint */, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held">> {
+async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a fingerprint */, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held" | "missing">> {
   await assertTables(ctx.db);
   const emails = await access.read();
   const known = new Set((await ctx.db.prepare("SELECT fingerprint FROM members").all<{ fingerprint: string }>()).results.map((r) => r.fingerprint));
   const named = explicit;
   const kept: string[] = [];
   const stale: string[] = [];
+  const keptPrints: string[] = [];
   let removed = false;
   for (const e of emails) {
     const print = await ctx.deps.fingerprint(e);
     if (print === named) removed = true;
-    else if (known.has(print)) kept.push(e);
+    else if (known.has(print)) (kept.push(e), keptPrints.push(print));
     else stale.push(e);
   }
   const held = !confirmed && stale.length * 2 > emails.length - (removed ? 1 : 0);
   const restored = ensure !== null && !has(emails, ensure);
   const left = [...kept, ...(held ? stale : []), ...(restored ? [ensure] : [])];
-  if (restored || left.length !== emails.length) await access.write(left);
-  return { removed, tidied: held ? 0 : stale.length, held: held ? stale.length : 0 };
+  if (restored || left.length !== emails.length) {
+    try {
+      await access.write(left);
+    } catch (e) {
+      await note(ctx, "tidy"); // it read a list it could not put right
+      throw e;
+    }
+  }
+  // Who in the tables has no address on the policy as it was just left: a count only, the people are named by `unmatched`. Any tidy reads
+  // the whole policy, so a clean one (nothing held, nobody missing) clears the marker, whatever set it.
+  // A stale address is in no table by definition, so only the kept ones and a restored add can match.
+  const onList = new Set([...keptPrints, ...(restored ? [await ctx.deps.fingerprint(ensure)] : [])]);
+  const missing = [...known].filter((f) => !onList.has(f)).length;
+  await note(ctx, held ? "held" : missing > 0 ? "missing" : null);
+  return { removed, tidied: held ? 0 : stale.length, held: held ? stale.length : 0, missing };
+}
+
+/**
+ * Runs `work` holding the sign-in list's lease (SPEC §10), so no other request reads and rewrites the policy meanwhile: Cloudflare's PUT
+ * has no version check, and two overlapping read-then-write edits would lose one. Refused before anything is written when another holds it.
+ */
+async function leased(ctx: Ctx, work: () => Promise<Response>): Promise<Response> {
+  const out = await withLease(ctx.db, ctx.now, work);
+  return out === "busy" ? refuse(409, "sign-in-busy") : out;
 }
 
 export async function members(ctx: Ctx): Promise<Response> {
@@ -106,13 +144,15 @@ export async function members(ctx: Ctx): Promise<Response> {
   };
   const lost = async (s: string | undefined, needsAdmin: boolean) => ((await holds(db, may(s, needsAdmin))) ? refuse(409, "conflict") : forbidden());
   const signedIn = (): AccessClient | undefined => deps.access?.();
-  const sign = async (work: () => Promise<Partial<SignIn>>, failed: "add" | "remove" | "tidy", base: Partial<SignIn> = {}): Promise<SignIn> => {
+  const sign = async (work: () => Promise<Partial<SignIn>>, failed: "remove" | "tidy", base: Partial<SignIn> = {}): Promise<SignIn> => {
     try {
-      return { added: false, removed: false, tidied: 0, held: 0, ...base, ...(await work()) };
+      return { added: false, removed: false, tidied: 0, held: 0, missing: 0, ...base, ...(await work()) };
     } catch {
-      // The tables are already changed: whatever went wrong now is reported, never turned into a failed request (SPEC §20: no silent partial writes).
+      // The tables are already changed: whatever went wrong now is reported, never turned into a failed request (SPEC §20: no silent partial
+      // writes), and the marker keeps saying so across reloads until a clean check.
       console.error("members: sign-in step failed");
-      return { added: false, removed: false, tidied: 0, held: 0, ...base, failed };
+      await note(ctx, failed);
+      return { added: false, removed: false, tidied: 0, held: 0, missing: 0, ...base, failed };
     }
   };
   const done = (signIn: SignIn | null, results?: Array<{ results?: Array<Record<string, unknown>> }>) => created({ ...(signIn && { signIn }), dataVersion: results?.[results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
@@ -120,13 +160,15 @@ export async function members(ctx: Ctx): Promise<Response> {
   if (action === "tidy") {
     const access = signedIn();
     if (!access) return refuse(503, "access-not-configured");
-    try {
-      return done({ added: false, ...(await tidy(ctx, access, null, req.confirm === true)) });
-    } catch (e) {
-      if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");
-      if (!(e instanceof AccessError)) throw e;
-      return refuse(502, "sign-in-list-failed");
-    }
+    return leased(ctx, async () => {
+      try {
+        return done({ added: false, ...(await tidy(ctx, access, null, req.confirm === true)) });
+      } catch (e) {
+        if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");
+        if (!(e instanceof AccessError)) throw e;
+        return refuse(502, "sign-in-list-failed");
+      }
+    });
   }
 
   // Read-only (SPEC §10, §20): the roster rows, by id and name, whose address is not on the policy. The authority above already limits a chair
@@ -190,28 +232,39 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (held !== undefined && held !== req.role) return refuse(409, "exists");
     const access = signedIn();
     if (!access) return refuse(503, "access-not-configured");
-    try {
-      await addAddress(access, email!); // the policy first: a failure here writes nothing to the tables
-    } catch (e) {
-      if (!(e instanceof AccessError)) throw e;
-      return refuse(502, "sign-in-list-failed");
-    }
-    const unchanged = target !== undefined && (set === undefined || held !== undefined) && (req.admin !== true || target["admin"] === 1);
-    const result = unchanged
-      ? null
-      : await commit(db, [
-          actorGuard(set, needsAdmin),
-          ...(set !== undefined ? [guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set)] : []),
-          target ? guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print) : guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print),
-          target
-            ? db.prepare("UPDATE members SET admin = max(admin, ?) WHERE fingerprint = ?").bind(req.admin === true ? 1 : 0, print)
-            : db.prepare("INSERT INTO members (fingerprint, name, admin, created_at) VALUES (?, ?, ?, ?)").bind(print, req.name, req.admin === true ? 1 : 0, now),
-          ...(set !== undefined && held === undefined ? [db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)] : []),
-          bump(db, now),
-          readVersion(db),
-        ]);
-    if (result?.conflict) return lost(set, needsAdmin);
-    return done(await sign(() => tidy(ctx, access, null, false, email!), "tidy", { added: target === undefined }), result?.results);
+    // Held from the policy's first read to the tidy after the commit, so an overlapping change cannot overwrite this address.
+    return leased(ctx, async () => {
+      let wrote = false;
+      try {
+        wrote = await addAddress(access, email!); // the policy first: a failure here writes nothing to the tables
+      } catch (e) {
+        if (!(e instanceof AccessError)) throw e;
+        return refuse(502, "sign-in-list-failed");
+      }
+      const unchanged = target !== undefined && (set === undefined || held !== undefined) && (req.admin !== true || target["admin"] === 1);
+      // Once the address went onto the policy, tables that refuse it (or fail) leave it one too many until a tidy, which Admin says meanwhile.
+      const tooMany = async () => {
+        if (wrote) await note(ctx, "tidy");
+      };
+      const result = unchanged
+        ? null
+        : await commit(db, [
+            actorGuard(set, needsAdmin),
+            ...(set !== undefined ? [guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set)] : []),
+            target ? guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print) : guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print),
+            target
+              ? db.prepare("UPDATE members SET admin = max(admin, ?) WHERE fingerprint = ?").bind(req.admin === true ? 1 : 0, print)
+              : db.prepare("INSERT INTO members (fingerprint, name, admin, created_at) VALUES (?, ?, ?, ?)").bind(print, req.name, req.admin === true ? 1 : 0, now),
+            ...(set !== undefined && held === undefined ? [db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)] : []),
+            bump(db, now),
+            readVersion(db),
+          ]).catch(async (e: unknown) => {
+            await tooMany();
+            throw e;
+          });
+      if (result?.conflict) return (await tooMany(), lost(set, needsAdmin));
+      return done(await sign(() => tidy(ctx, access, null, false, email!), "tidy", { added: target === undefined }), result?.results);
+    });
   }
 
   if (!target) return refuse(404, "not-found");
@@ -248,19 +301,23 @@ export async function members(ctx: Ctx): Promise<Response> {
   const gone = whole || (target["admin"] === 0 && Object.keys(roles).length === 1);
   const access = signedIn();
   if (gone && !access) return refuse(503, "access-not-configured");
-  const result = await commit(db, [
-    actorGuard(set, needsAdmin),
-    ...sameId(),
-    guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?)", print, Object.keys(roles).length, print, target["admin"]),
-    ...(whole ? [] : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
-    db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
-    // minority_signers stay: a signature outlives the roster entry (SPEC §5).
-    ...(gone ? [db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(print)] : []),
-    bump(db, now),
-    readVersion(db),
-  ]);
-  if (result.conflict) return lost(set, needsAdmin);
-  // The tables are changed, so writes by this person are already refused; now the policy. A failure is reported, never retried.
-  // The removed person's entry is named by fingerprint, so it goes whether they were named by email or by id, and never counts toward the hold.
-  return done(access ? await sign(() => tidy(ctx, access, gone ? print : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0 }, result.results);
+  // Every remove tidies the policy when Access is set up, so it holds the lease from before the commit: a refusal writes nothing.
+  const removal = async (): Promise<Response> => {
+    const result = await commit(db, [
+      actorGuard(set, needsAdmin),
+      ...sameId(),
+      guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?)", print, Object.keys(roles).length, print, target["admin"]),
+      ...(whole ? [] : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
+      db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
+      // minority_signers stay: a signature outlives the roster entry (SPEC §5).
+      ...(gone ? [db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(print)] : []),
+      bump(db, now),
+      readVersion(db),
+    ]);
+    if (result.conflict) return lost(set, needsAdmin);
+    // The tables are changed, so writes by this person are already refused; now the policy. A failure is reported, never retried.
+    // The removed person's entry is named by fingerprint, so it goes whether they were named by email or by id, and never counts toward the hold.
+    return done(access ? await sign(() => tidy(ctx, access, gone ? print : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0, missing: 0 }, result.results);
+  };
+  return access ? leased(ctx, removal) : removal();
 }

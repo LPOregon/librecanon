@@ -8,6 +8,7 @@ import { assembleSnapshot } from "./snapshot";
 import { fitsRestoreRequest, MAX_BACKUP_BYTES, TABLES } from "./backup";
 import { addComment, addEdition, addMember } from "./seedD1";
 import { KEY, NOW, ORIGIN, afterBatch, json, writeKit } from "./testkit";
+import { readDrift } from "./signInState";
 import { openTestDb, type TestDb } from "./testdb";
 import { handleWrite } from "./write";
 
@@ -293,6 +294,30 @@ describe("restore", () => {
     await t.db.prepare("UPDATE instance_settings SET visibility = 'public'").run();
     expect((await restore(archive)).status).toBe(201);
     expect(await t.db.prepare("SELECT enabled, confirmed_host, model FROM review_settings").first()).toEqual({ enabled: 0, confirmed_host: null, model: "gpt-test" });
+  });
+
+  it("leaves the sign-in list's state out of the archive, and a restore marks the list as possibly out of step (#77)", async () => {
+    await build();
+    await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'x', lease_until = '2000-01-01T00:00:00.000Z' WHERE id = 1").run();
+    const archive = await exported();
+    expect(Object.keys(archive).filter((k) => /signIn|sign_in/i.test(k))).toEqual([]);
+    expect(await readDrift(t.db)).toBeNull();
+    // With no Access settings there is no policy to be out of step with, and no check that could clear a marker (the sandbox).
+    expect((await restore(archive)).status).toBe(201);
+    expect(await readDrift(t.db)).toBeNull();
+    const withAccess = deps({ access: () => ({ read: async () => [], write: async () => undefined }) });
+    expect((await restore(archive, ROOT, withAccess)).status).toBe(201);
+    expect(await readDrift(t.db)).toEqual({ since: new Date(NOW).toISOString(), step: "restore" });
+    expect(await t.db.prepare("SELECT lease_holder FROM sign_in_state").first()).toEqual({ lease_holder: null }); // the expired lease was taken and let go
+    // A restore replaces the roster under a check that is running: it waits its turn, so the check cannot clear the marker it sets.
+    await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'tidy', lease_until = '2999-01-01T00:00:00.000Z', drift_step = NULL, drift_since = NULL WHERE id = 1").run();
+    const version = await t.db.prepare("SELECT data_version FROM instance_settings").first();
+    const busy = await restore(archive, ROOT, withAccess);
+    expect([busy.status, await busy.json()]).toEqual([409, { error: "sign-in-busy" }]);
+    expect(await t.db.prepare("SELECT data_version FROM instance_settings").first()).toEqual(version);
+    expect(await readDrift(t.db)).toBeNull();
+    // Without the Access settings nothing touches the policy, so no lease is needed.
+    expect((await restore(archive)).status).toBe(201);
   });
 
   describe("visibility in an archive", () => {
@@ -709,6 +734,15 @@ describe("restore", () => {
   });
 
   describe("a request that loses a race", () => {
+    it("with the Access settings, a refused restore lets the lease go and leaves no marker (#77)", async () => {
+      await build();
+      const archive = await exported();
+      const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
+      const access = { access: () => ({ read: async () => [], write: async () => undefined }) };
+      expect((await restore(archive, ROOT, deps({ db: raced, ...access }))).status).toBe(403);
+      expect(await t.db.prepare("SELECT lease_holder, drift_step FROM sign_in_state").first()).toEqual({ lease_holder: null, drift_step: null });
+    });
+
     it("an admin demoted after the checks is refused (403) and nothing is written", async () => {
       await build();
       const archive = await exported();
