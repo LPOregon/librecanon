@@ -671,3 +671,119 @@ test("an admin gives a role in this set to someone on the roster who has none", 
   await expect(page.getByRole("status")).toContainText("Role given.");
   expect(sent[0]!.body).toEqual({ action: "set-role", id: 8, set: "lpo", role: "alternate" });
 });
+
+test.describe("machine review settings (#70)", () => {
+  const config = (over: Record<string, unknown> = {}) => ({ configured: true, endpointHost: "llm.example.com", enabled: false, confirmedHost: null, model: null, instructions: null, mode: "button", hourlyLimit: 20, personHourlyLimit: 5, ...over });
+  const serve = async (page: import("@playwright/test").Page, c: Record<string, unknown>, visibility = "private") =>
+    page.route("**/api/admin/review", (route) => route.fulfill({ json: { config: c, visibility } }));
+  const section = (page: import("@playwright/test").Page) => page.locator("section", { has: page.getByRole("heading", { name: "Machine review" }) });
+
+  test("not set up: says what the Cloudflare account holder sets, and every control is off", async ({ page }) => {
+    await signIn(page, admin);
+    await serve(page, config({ configured: false, endpointHost: null }));
+    await page.goto("/#/lpo/admin");
+    const s = section(page);
+    await expect(s.getByText("Not set up. The Cloudflare account holder sets the REVIEW_BASE_URL and REVIEW_API_KEY secrets for this site.")).toBeVisible();
+    await expect(s.getByLabel("Enable machine review")).toBeDisabled();
+    await expect(s.getByLabel("Model")).toBeDisabled();
+    await expect(s.getByRole("button", { name: "Save review settings" })).toBeDisabled();
+    await expect(s.getByRole("button", { name: "Test connection" })).toBeDisabled();
+  });
+
+  test("turning it on, on a private instance, asks to send text to the named host and needs a model first", async ({ page }) => {
+    await signIn(page, admin);
+    await serve(page, config());
+    const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", json: { ok: true, config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }) } }]);
+    await page.goto("/#/lpo/admin");
+    const s = section(page);
+    await expect(s.getByText("Service: llm.example.com")).toBeVisible();
+    await s.getByLabel("Enable machine review").check();
+    const confirm = s.getByLabel(/This instance is private: its unpublished work will leave Cloudflare\. Proposal and adopted text will be sent to llm\.example\.com\./);
+    await expect(confirm).toBeVisible();
+    const save = s.getByRole("button", { name: "Save review settings" });
+    await expect(save).toBeDisabled();
+    await s.getByLabel("Model").fill("gpt-test");
+    await expect(save).toBeDisabled();
+    await confirm.check();
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(s.getByRole("status")).toContainText("Machine review settings saved.");
+    expect(sent[0]!.path).toBe("/api/admin/review-settings");
+    expect(sent[0]!.body).toEqual({ enabled: true, model: "gpt-test", instructions: "", mode: "button", hourlyLimit: 20, personHourlyLimit: 5, confirmThirdParty: true, confirmHost: "llm.example.com", confirmVisibility: "private" });
+  });
+
+  test("on an open instance the confirmation does not speak of a private instance", async ({ page }) => {
+    await signIn(page, admin);
+    await serve(page, config(), "public");
+    await page.goto("/#/lpo/admin");
+    await section(page).getByLabel("Enable machine review").check();
+    await expect(section(page).getByText("Proposal and adopted text will be sent to llm.example.com. That service’s own terms decide what it keeps.")).toBeVisible();
+    await expect(section(page).getByText(/This instance is private/)).toHaveCount(0);
+  });
+
+  test("a changed host pauses reviews and asks again before saving", async ({ page }) => {
+    await signIn(page, admin);
+    await serve(page, config({ enabled: true, confirmedHost: "old.example", endpointHost: "new.example", model: "gpt-test" }));
+    await page.goto("/#/lpo/admin");
+    const s = section(page);
+    await expect(s.getByText("The service changed to new.example. Reviews are paused until you confirm it.")).toBeVisible();
+    await expect(s.getByLabel(/will be sent to new\.example/)).toBeVisible();
+    await expect(s.getByRole("button", { name: "Save review settings" })).toBeDisabled();
+    await s.getByLabel(/will be sent to new\.example/).check();
+    await expect(s.getByRole("button", { name: "Save review settings" })).toBeEnabled();
+  });
+
+  test("an uncertain review-settings save is checked once and clears, with focus back on the section", async ({ page }) => {
+    await signIn(page, admin);
+    let reads = 0;
+    await page.route("**/api/admin/review", (route) => (reads++, route.fulfill({ json: { config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }), visibility: "private" } })));
+    const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", status: 503, json: { error: "unavailable" } }]);
+    await page.goto("/#/lpo/admin");
+    const save = section(page).getByRole("button", { name: "Save review settings" });
+    await section(page).getByLabel("Reviews per hour, each person").fill("3");
+    await save.click();
+    await expect(save).toBeDisabled();
+    expect(reads).toBe(1); // no background read before the admin checks the record
+    await page.getByRole("button", { name: "Check the record" }).click();
+    await expect(save).toBeEnabled();
+    await expect(page.getByRole("heading", { name: "Machine review", exact: true })).toBeFocused();
+    expect(reads).toBe(2);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a consent refused because the host changed shows the new host, asks again and keeps the typing", async ({ page }) => {
+    await signIn(page, admin);
+    let host = "llm.example.com";
+    await page.route("**/api/admin/review", (route) => route.fulfill({ json: { config: config({ endpointHost: host }), visibility: "private" } }));
+    await mockWrites(page, [{ path: "/api/admin/review-settings", status: 409, json: { error: "confirm-third-party" } }]);
+    await page.goto("/#/lpo/admin");
+    const s = section(page);
+    await s.getByLabel("Enable machine review").check();
+    await s.getByLabel("Model").fill("gpt-typed");
+    await s.getByLabel(/will be sent to llm\.example\.com/).check();
+    host = "moved.example.net";
+    await s.getByRole("button", { name: "Save review settings" }).click();
+    await expect(s.getByRole("alert")).toBeVisible();
+    await expect(s.getByLabel(/will be sent to moved\.example\.net/)).not.toBeChecked();
+    await expect(s.getByLabel("Model")).toHaveValue("gpt-typed");
+    await expect(s.getByRole("button", { name: "Save review settings" })).toBeDisabled();
+  });
+
+  test("Test connection sends the typed model before review is on, and reports only fixed words", async ({ page }) => {
+    await signIn(page, admin);
+    await serve(page, config());
+    const sent = await mockWrites(page, [
+      { path: "/api/admin/review-test", json: { ok: true, connected: true, model: "try-me" }, times: 1 },
+      { path: "/api/admin/review-test", json: { ok: true, connected: false, reason: "refused-key", status: 401, body: "sk-LEAKED-key" } },
+    ]);
+    await page.goto("/#/lpo/admin");
+    const s = section(page);
+    await s.getByLabel("Model").fill("try-me");
+    await s.getByRole("button", { name: "Test connection" }).click();
+    await expect(s.getByRole("status")).toHaveText("Connected to try-me.");
+    expect(sent[0]!.body).toEqual({ model: "try-me" });
+    await s.getByRole("button", { name: "Test connection" }).click();
+    await expect(s.getByRole("status")).toHaveText("The review service refused the API key. (HTTP 401)");
+    await expect(page.getByText("sk-LEAKED-key")).toHaveCount(0);
+  });
+});

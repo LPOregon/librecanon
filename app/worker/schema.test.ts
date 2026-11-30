@@ -29,7 +29,7 @@ describe("schema.sql", () => {
   it("creates the tables of the spec, all STRICT", async () => {
     const { results } = await t.db.prepare("PRAGMA table_list").all<{ name: string; strict: number }>();
     const mine = results.filter((r) => !r.name.startsWith("sqlite_") && !r.name.startsWith("_cf_")).sort((a, b) => a.name.localeCompare(b.name));
-    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_reports", "minority_signers", "passage_ideas", "passage_suggestions", "proposal_revisions", "proposals", "report_rationales", "sets", "status_events"]);
+    expect(mine.map((r) => r.name)).toEqual(["base_texts", "comments", "documents", "editions", "instance_settings", "member_roles", "members", "minority_reports", "minority_signers", "passage_ideas", "passage_suggestions", "proposal_revisions", "proposals", "report_rationales", "review_settings", "review_usage", "reviews", "sets", "status_events"]);
     expect(mine.filter((r) => !r.strict)).toEqual([]);
   });
 
@@ -45,6 +45,45 @@ describe("schema.sql", () => {
     it("accepts only the three visibilities", async () => {
       await rejects(run("UPDATE instance_settings SET visibility = 'secret'"));
       await run("UPDATE instance_settings SET visibility = 'redacted'");
+    });
+  });
+
+  describe("machine review (#70)", () => {
+    it("starts as the one default row: off, button mode, 20 an hour, 5 a person", async () => {
+      expect(await t.db.prepare("SELECT id, enabled, confirmed_host, model, instructions, mode, hourly_limit, person_hourly_limit, window_start, window_count FROM review_settings").all().then((r) => r.results)).toEqual([
+        { id: 1, enabled: 0, confirmed_host: null, model: null, instructions: null, mode: "button", hourly_limit: 20, person_hourly_limit: 5, window_start: null, window_count: 0 },
+      ]);
+      await rejects(run("INSERT INTO review_settings (id) VALUES (2)"));
+    });
+    it("cannot be on without a model and a confirmed host, and limits mode and the hourly limits", async () => {
+      await rejects(run("UPDATE review_settings SET enabled = 1"));
+      await rejects(run("UPDATE review_settings SET enabled = 1, model = 'm'"));
+      await rejects(run("UPDATE review_settings SET enabled = 1, confirmed_host = 'h.example'"));
+      await run("UPDATE review_settings SET enabled = 1, model = 'm', confirmed_host = 'h.example'");
+      await rejects(run("UPDATE review_settings SET mode = 'always'"));
+      await rejects(run("UPDATE review_settings SET hourly_limit = 0"));
+      await rejects(run("UPDATE review_settings SET hourly_limit = 501"));
+      await rejects(run("UPDATE review_settings SET person_hourly_limit = 101"));
+    });
+    it("keeps a running review without text or a finish, and a finished one with both, for a set that exists", async () => {
+      await set();
+      const review = (state: string, text: string | null, finished: string | null, setId = "lpo") =>
+        run("INSERT OR REPLACE INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES (?, 1, ?, 'r', 'm', '{}', ?, ?, ?, ?)", setId, state, text, now, now, finished);
+      await rejects(review("running", null, now));
+      await rejects(review("done", null, now));
+      await rejects(review("done", "ok", null));
+      await rejects(review("running", null, null, "nope"));
+      await review("running", null, null);
+      await review("done", "ok", now);
+      await review("failed", "timeout", now);
+      await rejects(run("UPDATE reviews SET number = 0"));
+      await run("DELETE FROM sets WHERE id = 'lpo'");
+      expect(await t.db.prepare("SELECT count(*) AS n FROM reviews").first<{ n: number }>()).toEqual({ n: 0 });
+    });
+    it("counts a person's reviews under a hex fingerprint only", async () => {
+      await rejects(run("INSERT INTO review_usage (fingerprint, window_start, count) VALUES ('pat@example.org', ?, 1)", now));
+      await rejects(run("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 0)", "a".repeat(64), now));
+      await run("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, ?, 1)", "a".repeat(64), now);
     });
   });
 

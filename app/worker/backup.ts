@@ -543,8 +543,12 @@ export async function restore(ctx: Ctx): Promise<Response> {
     adminGuard(db, member.fingerprint),
     // Nothing has been written since the version read above: a write that landed would be replaced unseen.
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", live),
+    // Machine reviews and their usage counts are not in the archive (#70, D3): a restore clears them; review_settings stays as it is,
+    // except when the archive closes an open instance to private, where review turns off until an admin confirms the private warning.
+    db.prepare("DELETE FROM reviews"),
+    db.prepare("DELETE FROM review_usage"),
+    ...(settings["visibility"] === "private" && liveRow["visibility"] !== "private" ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
     ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${t(k).sql}`)),
-    // The version moves past this database's and the archive's, so no copy cached under an older one is served for the new state.
     db
       .prepare("UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1")
       .bind(settings["visibility"], settings["easter_eggs"], settings["organization_json"], settings["branding_json"], settings["minority_report_json"], settings["data_version"], now),

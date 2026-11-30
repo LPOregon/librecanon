@@ -298,3 +298,49 @@ CREATE TABLE editions (
   snapshot_json TEXT NOT NULL,
   PRIMARY KEY (set_id, slug)
 ) STRICT;
+
+-- Machine review (SPEC §7, §15, §20; #70). The endpoint and key are Cloudflare settings (REVIEW_BASE_URL, REVIEW_API_KEY), never stored here.
+-- Not in the admin archive; a restore leaves this row as it is.
+CREATE TABLE review_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+  confirmed_host TEXT,
+  model TEXT,
+  instructions TEXT,
+  mode TEXT NOT NULL DEFAULT 'button' CHECK (mode IN ('button', 'auto')),
+  hourly_limit INTEGER NOT NULL DEFAULT 20 CHECK (hourly_limit BETWEEN 1 AND 500),
+  person_hourly_limit INTEGER NOT NULL DEFAULT 5 CHECK (person_hourly_limit BETWEEN 1 AND 100),
+  window_start TEXT,
+  window_count INTEGER NOT NULL DEFAULT 0 CHECK (window_count >= 0),
+  CHECK (enabled = 0 OR (model IS NOT NULL AND confirmed_host IS NOT NULL))
+) STRICT;
+INSERT INTO review_settings (id) VALUES (1);
+
+-- The latest machine review of one filed proposal, by its number. Advisory text, never acted on.
+-- Not in the admin archive; a restore deletes every row.
+CREATE TABLE reviews (
+  set_id TEXT NOT NULL REFERENCES sets (id) ON DELETE CASCADE,
+  number INTEGER NOT NULL CHECK (number >= 1),
+  state TEXT NOT NULL CHECK (state IN ('running', 'done', 'failed')),
+  run_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  revs_json TEXT NOT NULL,
+  text TEXT,
+  started_at TEXT NOT NULL,
+  deadline_at TEXT NOT NULL,
+  finished_at TEXT,
+  -- While an automatic run holds the row: the finished review it replaces, restored if the run fails or is abandoned (JSON of the columns above).
+  kept_json TEXT,
+  PRIMARY KEY (set_id, number),
+  CHECK (kept_json IS NULL OR state = 'running'),
+  CHECK ((state = 'running') = (finished_at IS NULL)),
+  CHECK (state = 'running' OR text IS NOT NULL)
+) STRICT;
+
+-- Each person's machine-review count in the current hour (D9). Keyed by fingerprint like every other *_fingerprint column; no foreign key.
+-- Not in the admin archive; a restore deletes every row.
+CREATE TABLE review_usage (
+  fingerprint TEXT PRIMARY KEY CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
+  window_start TEXT NOT NULL,
+  count INTEGER NOT NULL CHECK (count >= 1)
+) STRICT;

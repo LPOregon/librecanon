@@ -47,15 +47,19 @@ export async function settings(ctx: Ctx): Promise<Response> {
   // Making the instance more open needs the admin's explicit word, and the transaction holds the request to the visibility the word was
   // given against (SPEC §15). Closing, or leaving it as it is, needs nothing.
   const guards = [adminGuard(db, member.fingerprint)];
+  let closingToPrivate = false;
   if (target !== undefined) {
     const current = ((await db.batch([db.prepare("SELECT visibility FROM instance_settings WHERE id = 1")])) as Array<{ results: Array<Record<string, unknown>> }>)[0]?.results[0]?.["visibility"];
     if (rank(current) < 0) throw new Error("instance_settings row is missing");
     if (rank(target) > rank(current) && body["confirmOpen"] !== true) return refuse(409, "confirm-required");
     guards.push(guard(db, "(SELECT visibility FROM instance_settings WHERE id = 1) = ?", current));
+    closingToPrivate = target === "private" && current !== "private";
   }
   const done = await commit(db, [
     ...guards,
     db.prepare(`UPDATE instance_settings SET ${sets.join(", ")}, data_version = data_version + 1, updated_at = ? WHERE id = 1`).bind(...params, now),
+    // Consent given on an open instance did not cover sending private unpublished work out of Cloudflare (#70, SPEC §15, §20).
+    ...(closingToPrivate ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
     db.prepare("SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1"),
   ]);
   if (done.conflict) return lost(db, member.fingerprint);

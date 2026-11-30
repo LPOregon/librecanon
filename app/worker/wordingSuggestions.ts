@@ -8,6 +8,7 @@ import { finishWrite, parseSuggestionRange, suggestionRangeOf, storedDraft, targ
 import { baseGuards, baseRefusal, chainBases, MAX_TEXT, revisionRow, type Draft } from "./propose";
 import type { D1Statement } from "./d1";
 import { refuse } from "./read";
+import { scheduleAutoReview } from "./review";
 import { LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
@@ -106,12 +107,15 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (draft.changes.length > 10 || draft.changes.reduce((total, c) => total + byteLength(c.text), 0) > MAX_TEXT) return refuse(413, "too-large");
   if (target.number !== null && draft.changes.length === 0) return refuse(409, "needs-wording");
   const revision = expectedRev + 1;
-  return finishWrite(ctx, set, "propose", [
+  const saved = await finishWrite(ctx, set, "propose", [
     sameTarget, unreviewed, ...baseGuards(db, set, [...draft.changes, { docId: range.docId, baseSha: base, text: nextText }], bases),
     revisionRow(db, set, target.id, revision, "edit", ctx, draft, { origin: target.origin_text, report: target.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(revision, now, set, target.id),
     resolve(revision),
   ], { suggestionId, revision });
+  // Accepting on a filed draft changes its wording: an automatic review follows, as for an edit (#70).
+  if (saved.status === 201 && target.number !== null) scheduleAutoReview(ctx, set, target.number, revision);
+  return saved;
 }
 
 

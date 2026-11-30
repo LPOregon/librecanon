@@ -23,6 +23,8 @@ import { status } from "./status";
 import { agree } from "./agree";
 import { correction, placement } from "./placement";
 import { acceptRationale, submitRationale } from "./rationale";
+import { saveReviewSettings } from "./reviewSettings";
+import { postReview, testReview } from "./review";
 
 export type { WriteDeps };
 
@@ -113,6 +115,10 @@ const ROUTES: Route[] = [
   { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "note"], maxBytes: 10_000, run: minorityReport },
   { path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
+  // Members and chairs of the proposal's set: the handler checks the role (#70).
+  { path: /^\/api\/review$/, keys: ["set", "number", "expectedRev"], maxBytes: 2_000, run: postReview },
+  { path: /^\/api\/admin\/review-test$/, keys: ["model"], maxBytes: 2_000, admin: true, run: testReview },
+  { path: /^\/api\/admin\/review-settings$/, keys: ["enabled", "model", "instructions", "mode", "hourlyLimit", "personHourlyLimit", "confirmThirdParty", "confirmHost", "confirmVisibility"], maxBytes: 20_000, admin: true, run: saveReviewSettings },
   { path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
   { path: /^\/api\/admin\/export$/, keys: [], maxBytes: 1024, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.

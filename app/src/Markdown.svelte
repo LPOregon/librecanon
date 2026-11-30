@@ -6,7 +6,8 @@
   // Single Markdown owner (§10, §20): no {@html} anywhere. Raw-HTML nodes and
   // unsafe-scheme links render as inert text; images render alt text only
   // (no external fetch). Unknown nodes render their children.
-  let { text }: { text: string } = $props();
+  // `minHeading`: the shallowest heading level to render, so text placed under a page's own h2 keeps the heading order (h1 becomes h3).
+  let { text, minHeading = 1 }: { text: string; minHeading?: number } = $props();
   const tree = $derived(fromMarkdown(text));
 </script>
 
@@ -22,11 +23,12 @@
   {:else if n.type === "paragraph"}
     <p>{@render kids(n)}</p>
   {:else if n.type === "heading"}
-    {#if n.depth === 1}<h1>{@render kids(n)}</h1>
-    {:else if n.depth === 2}<h2>{@render kids(n)}</h2>
-    {:else if n.depth === 3}<h3>{@render kids(n)}</h3>
-    {:else if n.depth === 4}<h4>{@render kids(n)}</h4>
-    {:else if n.depth === 5}<h5>{@render kids(n)}</h5>
+    {@const level = Math.min(6, n.depth + minHeading - 1)}
+    {#if level === 1}<h1>{@render kids(n)}</h1>
+    {:else if level === 2}<h2>{@render kids(n)}</h2>
+    {:else if level === 3}<h3>{@render kids(n)}</h3>
+    {:else if level === 4}<h4>{@render kids(n)}</h4>
+    {:else if level === 5}<h5>{@render kids(n)}</h5>
     {:else}<h6>{@render kids(n)}</h6>{/if}
   {:else if n.type === "emphasis"}<em>{@render kids(n)}</em>
   {:else if n.type === "strong"}<strong>{@render kids(n)}</strong>

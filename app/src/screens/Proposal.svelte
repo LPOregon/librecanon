@@ -6,6 +6,7 @@
   import type { SuggestionRange, PassageRecord, WordingSuggestion } from "../core/passageIdeas";
   import PassageSuggestions from "./PassageSuggestions.svelte";
   import ReportRationale from "./ReportRationale.svelte";
+  import MachineReview from "./MachineReview.svelte";
   import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
@@ -1107,6 +1108,9 @@
             textOf={(docId) => suggestionText(proposal, docId)}
             onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
             onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision ? previewSuggestion : undefined} />
+        {/if}
+        {#if proposal.state === "open" && (mayComment($session, set.id) || $session?.admin === true)}
+          <MachineReview set={set.id} number={proposal.number} revision={proposal.revision} canRun={proposing} />
         {/if}
         <section>
           <h2 id="proposal-comments" tabindex="-1">Discussion ({proposal.comments.length}){newComments.length ? ` · ${newComments.length} new` : ""}</h2>

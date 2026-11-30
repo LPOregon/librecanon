@@ -10,6 +10,7 @@ import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
+import { scheduleAutoReview } from "./review";
 import { LINE_BREAKS, MAY, bump, byteLength, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const MAX_TITLE = 120;
@@ -224,7 +225,9 @@ export async function propose(ctx: Ctx): Promise<Response> {
       continue;
     }
     const n = done.results.length;
-    return created({ id, number: done.results[n - 2]?.results?.[0]?.["number"], revision: 1, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
+    const number = done.results[n - 2]?.results?.[0]?.["number"];
+    scheduleAutoReview(ctx, set, Number(number), 1);
+    return created({ id, number, revision: 1, dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] });
   }
   return refuse(409, "conflict");
 }
@@ -274,5 +277,6 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     const again = await check();
     return again instanceof Response ? again : refuse(409, "conflict");
   }
+  scheduleAutoReview(ctx, set, Number(numberText), rev);
   return created({ id: row.id, number: Number(numberText), revision: rev, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] });
 }

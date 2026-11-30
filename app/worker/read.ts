@@ -9,6 +9,8 @@ import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNA
 import type { D1 } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
+import { readReview } from "./review";
+import { adminReviewRead } from "./reviewSettings";
 import { assembleSnapshot } from "./snapshot";
 import { PROPOSAL_ID } from "./propose";
 import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
@@ -27,6 +29,8 @@ export type ReadDeps = {
   cache?: EdgeCache;
   /** The running engine version, part of every cache key; defaults to this build's. */
   engine?: string;
+  /** The machine-review endpoint and key (#70), from REVIEW_BASE_URL and the REVIEW_API_KEY secret; absent when either is unset or invalid. Never stored in D1 or sent to a browser. */
+  review?: { baseUrl: string; key: string };
 };
 
 const PRIVATE = { "content-type": "application/json", "cache-control": "private, no-store" };
@@ -370,6 +374,9 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
   // Only the read of /api/members is here; its POST is the write route's.
   if (path === "/api/passage-ideas" && (request.method === "GET" || request.method === "HEAD")) return readPassageIdeas(request, deps);
   if (path === "/api/report-rationales" && (request.method === "GET" || request.method === "HEAD")) return readRationales(request, deps);
+  // Only the read of /api/review is here; its POST is the write route's.
+  if (path === "/api/review") return request.method === "GET" || request.method === "HEAD" ? readReview(request, deps) : null;
+  if (path === "/api/admin/review") return request.method === "GET" || request.method === "HEAD" ? adminReviewRead(request, deps) : refuse(405, "method-not-allowed", { allow: "GET, HEAD" });
   if (path === "/api/members") return request.method === "GET" || request.method === "HEAD" ? roster(request, deps) : null;
   if (path === "/api/whoami" || path === "/api/session" || path === "/api/login") {
     if (request.method !== "GET" && request.method !== "HEAD") return refuse(405, "method-not-allowed", { allow: "GET, HEAD" });

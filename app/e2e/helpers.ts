@@ -21,6 +21,8 @@ export async function signIn(page: Page, who: Who = {}) {
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles } }));
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
+  // Admin reads the machine-review settings (#70): none unless a spec serves them (the static preview has no Worker).
+  await page.route("**/api/admin/review", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));
 }
 
 /** Signed in at Access but not on the list: `/api/session` says 403. */
