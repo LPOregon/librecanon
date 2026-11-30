@@ -821,3 +821,91 @@ test("a change refused because another is still running says to try again (#77)"
   await page.getByRole("button", { name: "Check sign-in list" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Another change to the sign-in list is still running. Try again in a minute." })).toBeVisible();
 });
+
+test.describe("New term (#15)", () => {
+  const DOC = "Libertarian Party of Oregon Bylaws";
+  const setUp = async (page: import("@playwright/test").Page, answers: Parameters<typeof mockWrites>[1] = [], moveAfter = Infinity) => {
+    await signIn(page, admin);
+    let reads = 0;
+    await patch(page, (snapshot) => {
+      const lpoSet = snapshot.sets.find((set: { id: string }) => set.id === "lpo");
+      lpoSet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
+      // From the read after `moveAfter`, the stored text is another one (an import by someone else).
+      if (++reads > moveAfter) lpoSet.documents[0].base.sha = "f".repeat(64);
+    });
+    const sent = await mockWrites(page, answers);
+    await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup-v1", v: 2 } }));
+    await page.goto("/#/lpo/admin");
+    await expect(page.getByLabel(`Published text, ${DOC}`)).toHaveCount(0);
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download a backup" }).click();
+    await download;
+    await expect(page.getByText("Done: backup downloaded.")).toBeVisible();
+    return sent;
+  };
+  const newTerm = (page: import("@playwright/test").Page) => page.locator("section", { has: page.getByRole("heading", { name: "New term" }) });
+  const PDF = "ARTICLE I – NAME\nThe chair shall\n12\n\npreside.\n";
+
+  test("rebuilds a PDF copy, compares it with the stored text, and imports it after the shorter-text confirmation", async ({ page }) => {
+    const sent = await setUp(page);
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    await expect(newTerm(page).getByText("Pasted 7 words, built 7.")).toBeVisible();
+    await expect(newTerm(page).getByText("Taken out: 12 (line 3).")).toBeVisible();
+    await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(/# Libertarian Party of Oregon Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/);
+    await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2027-04-17 (2027 Convention)");
+    const importButton = page.getByRole("button", { name: `Import ${DOC}` });
+    await expect(importButton).toBeDisabled();
+    await page.getByLabel("I checked the difference; import this text.").check();
+    await importButton.click();
+    await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
+    await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
+    const req = sent.find((s) => s.path === "/api/admin/import-document")!;
+    expect(req.body).toMatchObject({ set: "lpo", doc: "bylaws" });
+    expect(req.body["expectedSha"]).toMatch(/^[0-9a-f]{64}$/);
+    expect(req.body["text"]).toMatch(/^---\ntitle: Libertarian Party of Oregon Bylaws\nsource: https:\/\/\S+\nadopted: "2027-04-17 \(2027 Convention\)"\n---\n\n# Libertarian Party of Oregon Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/);
+  });
+
+  test("text that was not read as UTF-8 marks the field and keeps Import off; Nothing changed sends nothing", async ({ page }) => {
+    const sent = await setUp(page);
+    const field = page.getByLabel(`Published text, ${DOC}`);
+    await field.fill("Caf\uFFFD.\n");
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(newTerm(page).getByText(/not UTF-8/)).toBeVisible();
+    await expect(page.getByRole("button", { name: `Import ${DOC}` })).toBeDisabled();
+    await page.getByRole("button", { name: `Nothing changed, ${DOC}` }).click();
+    await expect(page.getByText("Done: marked unchanged.")).toBeVisible();
+    expect(sent.filter((s) => s.path === "/api/admin/import-document")).toHaveLength(0);
+  });
+
+  test("a refused import reads the record again and keeps the pasted text", async ({ page }) => {
+    await setUp(page, [{ path: "/api/admin/import-document", status: 409, json: { error: "conflict" } }]);
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    await page.getByLabel("I checked the difference; import this text.").check();
+    const reread = page.waitForRequest("**/data/snapshot.json");
+    await page.getByRole("button", { name: `Import ${DOC}` }).click();
+    await reread;
+    await expect(newTerm(page).getByRole("alert")).toBeVisible();
+    await expect(page.getByLabel(`Published text, ${DOC}`)).toHaveValue(PDF);
+    await expect(page.getByRole("button", { name: `Import ${DOC}` })).toBeEnabled();
+  });
+
+  test("a refused import whose stored text changed says so, and a new paste needs its own confirmation", async ({ page }) => {
+    await setUp(page, [{ path: "/api/admin/import-document", status: 409, json: { error: "conflict" } }], 1);
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    const confirm = page.getByLabel("I checked the difference; import this text.");
+    await confirm.check();
+    await page.getByRole("button", { name: `Import ${DOC}` }).click();
+    await expect(newTerm(page).getByRole("status").filter({ hasText: "The stored text changed since this page was loaded" })).toBeVisible();
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF.replace("preside", "preside today"));
+    await expect(confirm).not.toBeChecked();
+    await expect(page.getByRole("button", { name: `Import ${DOC}` })).toBeDisabled();
+  });
+
+  test("the same text again is reported as nothing changed", async ({ page }) => {
+    await setUp(page, [{ path: "/api/admin/import-document", json: { ok: true, changed: false, dataVersion: null } }]);
+    await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
+    await page.getByLabel("I checked the difference; import this text.").check();
+    await page.getByRole("button", { name: `Import ${DOC}` }).click();
+    await expect(page.getByText("Done: the published text is the one already stored; nothing changed.")).toBeVisible();
+  });
+});

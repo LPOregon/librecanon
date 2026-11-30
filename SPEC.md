@@ -1443,7 +1443,7 @@ may remember a selection in memory for the same ruleset only.
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
    rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
-   term (`POST /api/admin/new-term`), and 1-click portable `.json` backup export
+   term (`POST /api/admin/import-document`, `POST /api/admin/new-term`), and 1-click portable `.json` backup export
    (`POST /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
    Decided 2026-11-19 (#22, #24): the screen has two parts by role. **Committee** holds the
@@ -2393,8 +2393,8 @@ a chair cannot change another set, assign
   11. New term: the admin imports an amended text in which one proposal was adopted as written,
       one was adopted with a changed word, and one was not reached. The first shows "already in"
       and is closed, the second shows a conflict, and the third is carried forward into the new
-      cycle with `origin:` set. The documents hold exactly the imported text, marked
-      `adopted-<set>-<date>`.
+      cycle with `origin:` set. The documents hold exactly the imported text, with the adoption
+      recorded in its front matter (`adopted:`, from the import form's Adopted line).
   12. The chair adds a member by email: the person can sign in and propose within a minute, Admin
       shows their name and role, no email address is stored anywhere, and removing them refuses
       their next write.
@@ -2649,10 +2649,33 @@ one-time jobs of setup: the account, the Access application and the secrets.
   bylaws adopt it" (§5, Voting and quorum guidance). The app supports two levels of amendment (a product
   limit, the constant `MAX_AMENDMENT_DEPTH`; no setting is built).
 - **Cycle:** config `cycle` is free text ("2027", "2026-27"); some bodies amend every year.
-- **Import without local tools (not built: removed in #4, to rebuild in #15):** Admin › Import accepts pasted text or a `.md`/`.txt` file for one document of the set,
-  runs the same heading and sentence rules in the browser, and shows a word-count check
-  against the pasted source before committing. PDF import in the browser (pdf.js) is v2;
-  `tools/bylaws2md.py` remains for CLI `pdftotext` imports (§4).
+- **Import without local tools (#15):** Admin › New term accepts pasted text or a `.md`/`.txt` file for each document of the set
+  and rebuilds it in the browser (`importDocument`, `core/admin.ts`) on the rules of `tools/bylaws2md.py`, tightened where a
+  silent mistake was possible. Line breaks, invisible characters, odd spaces and runs of spaces are normalized; text that was not
+  read as UTF-8 and control characters are refused. Page-number-only lines and the `###` end mark are dropped and listed. A
+  Markdown source (a leading `# ` title, or two or more `##`/`###` headings) keeps its lines, each split one sentence per line,
+  and lines that look broken mid-sentence are listed. Plain text, as copied from a PDF, is first joined into blocks: a block ends
+  at a heading or list-item line (`(a)`, `a)`, `1.`, `a. Capitalised`), after a line holding only a heading, and at a blank line
+  that follows the end of a sentence, so a sentence broken by a page break is joined again. A heading (`Article`, `Rule` or the
+  stored text's own `##` word, in that capitalisation or all capitals; `Sec.`/`Section`; `Provisos`) or a `1.`/`a.` item counts
+  only where one can start: first, after a blank line, after the end of a sentence, or after a heading or item line; a heading may
+  also follow a short title or cover line. A heading also needs a name, title or nothing after its number, so "Article V shall
+  not…" or a wrapped "Section 7 of Article IV…" stays a sentence. Words broken at a line-end hyphen or soft hyphen are joined and
+  listed, and lines that repeat three or more times (running headers and footers, not headings or items) are listed. Headings use
+  the stored text's own words (`## Article N – Name` or `## Rule N – Name`; `### Sec. N. Title` or `### Section N – Title`). Lines
+  before the first article (cover, title, contents) are left out and listed unless the stored text has a preamble there. A pasted
+  file's own front matter is kept; otherwise the stored document's is, with its `adopted:` entry replaced by the form's Adopted
+  line (one line, at most 500 characters), and the stored `# Title` line is added to a body that has none. The admin sees the
+  text to store, a word-count check against the source (counted after joining, so it catches words lost or doubled by
+  splitting), and the stored and new texts' words, headings and paragraphs. Import stays off while a check fails, and any change
+  in the number of headings, or fewer than 90% of the stored words or paragraphs, needs an explicit confirmation of that exact
+  text. `POST /api/admin/import-document {set, doc, expectedSha, text}` (admin only, the admin flag re-asserted inside the
+  transaction) stores the text under the document rules of `import-set` (a front-matter value over 500 characters is refused,
+  not dropped), keeps the new text in `base_texts` beside the old, and answers `409 conflict` when the stored text is no longer
+  the one at `expectedSha` (the page then reads the record again, keeps what was pasted, and says when the stored text changed);
+  the same text again writes nothing (`changed: false`). Footers such as "Page 3 of 12" are not recognised and stay in the text
+  (listed when they repeat). PDF import in the browser (pdf.js) is v2; `tools/bylaws2md.py` remains for CLI `pdftotext`
+  imports (§4).
 - **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and writes the
   proposals to D1 for an admin — one atomic transaction per seed, with `parent:` amendments
   supported — after the same exactly-once check.
@@ -3258,9 +3281,9 @@ steps, in the order of §11:
 
 1. **Import the official text.** The admin imports the published amended document as the new
    adopted text of each document, with the same import and word-count check as at setup (§4, §15).
-   The Worker writes it to the `documents` table in one atomic transaction and records the
-   `adopted-<set>-<YYYY-MM-DD>` marker in the new term's history; the redline against the
-   previous text is the history. One person does this as one recorded Admin action; there is no
+   The Worker writes it to the `documents` table in one atomic transaction, with the adoption
+   (when and by whom) in the document's front matter `adopted:`; the previous text stays in
+   `base_texts`, and the redline against it is the history. One person does this as one recorded Admin action; there is no
    certifier role and no second approval. If the convention adopted nothing, the admin confirms
    that and the adopted text stays.
 2. **Outcomes, if wanted.** The chair or admin may mark each proposal with an ordinary status
@@ -3356,7 +3379,7 @@ from the current `schema.sql`.
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
-| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
+| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
 | Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |

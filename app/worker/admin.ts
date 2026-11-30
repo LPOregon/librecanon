@@ -42,6 +42,25 @@ function frontMatter(text: string): { source: string | null; adopted: string | n
   return { source: pick("source"), adopted: pick("adopted") };
 }
 
+/** What makes a document text unfit to store (SPEC §4, §15): every problem, so the admin fixes them in one pass. */
+function documentProblems(text: string): string[] {
+  return [
+    ...(text.trim() === "" ? ["is empty"] : []),
+    ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []),
+    ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
+    ...inputProblems(splitlines(text)),
+    ...(frontMatter(text) ? [] : ["has front matter that is not a mapping"]),
+    ...frontTooLong(text),
+  ];
+}
+
+/** Front-matter values the store would drop (`frontMatter` keeps at most 500 characters of each): refused, not silently lost. */
+function frontTooLong(text: string): string[] {
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  const v = m ? parseYaml(m[1] ?? "", true) : undefined;
+  return isObj(v) ? ["source", "adopted"].filter((k) => typeof v[k] === "string" && v[k].length > 500).map((k) => `front matter ${k} is longer than 500 characters`) : [];
+}
+
 type DocConfig = { id: string; file: string; title: string; kind?: string; amendment_rules?: unknown; default_rule?: unknown };
 
 /** POST /api/admin/import-set {config, files}: a set's `config.yml` as text, and each document it lists as `files[<file>]`. Creates the set or replaces its config and documents. */
@@ -94,10 +113,8 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
         list.push(`${d.id}: no file uploaded as ${d.file}`);
         continue;
       }
-      const lines = splitlines(text);
-      const bad = [...(text.trim() === "" ? ["is empty"] : []), ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []), ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []), ...inputProblems(lines)];
+      const bad = documentProblems(text);
       const front = frontMatter(text);
-      if (!front) bad.push("has front matter that is not a mapping");
       for (const m of bad) list.push(`${d.id}: ${m}`);
       if (!bad.length && front) texts.set(d.id, { text, sha: await sha256Hex(text), ...front });
     }
@@ -203,4 +220,33 @@ export async function seed(ctx: Ctx): Promise<Response> {
     skipped,
     dataVersion: done.results[n - 1]?.results?.[0]?.["dataVersion"] ?? null,
   });
+}
+
+/**
+ * POST /api/admin/import-document {set, doc, expectedSha, text}: replace one adopted text with the organization's published one (SPEC §11, §19,
+ * #15 New term). `expectedSha` is the text the admin saw; a text imported meanwhile is a conflict. The same text again writes nothing.
+ */
+export async function importDocument({ db, member, body, now }: Ctx): Promise<Response> {
+  const { set, doc, expectedSha, text } = body;
+  if (typeof set !== "string" || !SET_ID.test(set) || typeof doc !== "string" || doc.length > 200 || typeof expectedSha !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha) || typeof text !== "string") return refuse(400, "bad-request");
+  const [row] = (await db.batch([db.prepare("SELECT sha FROM documents WHERE set_id = ? AND id = ?").bind(set, doc)])) as Array<{ results: Array<{ sha: string }> }>;
+  const held = row?.results[0]?.sha;
+  if (held === undefined) return refuse(404, "not-found");
+  const bad = documentProblems(text);
+  if (bad.length) return problems(400, "invalid-document", bad);
+  if (held !== expectedSha) return refuse(409, "conflict");
+  const sha = await sha256Hex(text);
+  if (sha === held) return created({ set, doc, sha, changed: false, dataVersion: null });
+  const front = frontMatter(text)!;
+  const done = await commit(db, [
+    adminGuard(db, member.fingerprint),
+    guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, doc, expectedSha),
+    db.prepare("UPDATE documents SET text = ?, sha = ?, source = ?, adopted = ? WHERE set_id = ? AND id = ?").bind(text, sha, front.source, front.adopted, set, doc),
+    // The old text is already here by its hash; the new one joins it, so a proposal on either can be rebased (SPEC §6, §7).
+    db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, doc, sha, text),
+    bump(db, now),
+    readVersion(db),
+  ]);
+  if (done.conflict) return lost(db, member.fingerprint);
+  return created({ set, doc, sha, changed: true, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
 }

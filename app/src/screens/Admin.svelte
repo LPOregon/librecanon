@@ -7,6 +7,7 @@
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
   import { fmtDate } from "../core/format";
   import Sheet from "../Sheet.svelte";
+  import NewTerm from "./NewTerm.svelte";
   import { ensureWorkerSession, session } from "../core/session";
   import { recoveryFocus } from "../recoveryFocus";
   import { checkWriteRecord, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
@@ -576,11 +577,12 @@
   };
 
   // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
-  const exportBackup = async () => {
+  /** True once the file is handed to the browser to save. */
+  const exportBackup = async (where = "backup"): Promise<boolean> => {
     const who = session.get();
-    if (!who?.admin) return;
+    if (!who?.admin) return false;
     const current = () => mounted && session.get() === who;
-    area = "backup";
+    area = where;
     problems = [];
     error = null;
     notice = null;
@@ -590,16 +592,16 @@
         method: "POST", headers: { "content-type": "application/json" }, body: "{}",
         cache: "no-store", redirect: "manual",
       });
-      if (!current()) return;
+      if (!current()) return false;
       if (res.type === "opaqueredirect" || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
       if (!res.ok) {
         const refusal = await res.json();
-        if (!current()) return;
+        if (!current()) return false;
         if (Array.isArray(refusal?.problems)) problems = refusal.problems.filter((p: unknown) => typeof p === "string");
         throw new Error("The backup could not be made.");
       }
       const archive = await res.blob();
-      if (!current()) return;
+      if (!current()) return false;
       const url = URL.createObjectURL(archive);
       const a = document.createElement("a");
       a.href = url;
@@ -607,8 +609,10 @@
       a.click();
       URL.revokeObjectURL(url);
       notice = "Backup downloaded. Keep it somewhere private and outside Cloudflare.";
+      return true;
     } catch (e) {
       if (current()) error = e instanceof Error ? e.message : "The backup could not be made.";
+      return false;
     } finally {
       busy = false;
     }
@@ -930,6 +934,13 @@
       <div class="actions"><button class="btn is-danger" disabled={busy || blocked || parsing || !restoreFile || !restoreSure || (opensRecord && !restoreOpen)} onclick={() => void restore()}>Restore</button></div>
       {@render report("backup")}
     </section>
+
+    {#if set}
+    <section>
+      <h3 id="admin-new-term" tabindex="-1">New term</h3>
+      {#key set.id}<NewTerm {set} {busy} {blocked} {run} exportBackup={() => exportBackup("new-term")} {report} />{/key}
+    </section>
+    {/if}
     </section>
   {/if}
 </main>

@@ -276,6 +276,97 @@ describe("import-set", () => {
   });
 });
 
+describe("import-document (#15 New term)", () => {
+  const NEW = "# Mini Bylaws\n\nUno.\nTwo.\nThree.\n";
+  const importDoc = (body: Record<string, unknown>, as = ROOT, d = deps()) => call("/api/admin/import-document", body, as, d);
+  const body = async (over: Record<string, unknown> = {}) => ({ set: "mini", doc: "bylaws", expectedSha: await sha(TEXT), text: NEW, ...over });
+  const stored = () => one<{ text: string; sha: string; adopted: string | null; source: string | null }>("SELECT text, sha, adopted, source FROM documents WHERE set_id = 'mini' AND id = 'bylaws'");
+  beforeEach(async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    await makeChair();
+  });
+
+  it.each([
+    ["a member", PAT],
+    ["a chair", CHAIR],
+  ])("refuses %s who is not an admin, and changes nothing", async (_, as) => {
+    const before = await version();
+    expect((await importDoc(await body(), as)).status).toBe(403);
+    expect((await stored()).text).toBe(TEXT);
+    expect(await version()).toBe(before);
+  });
+
+  it("refuses a non-admin before reading the body: a malformed one is still 403", async () => {
+    const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/import-document`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
+    expect((await post(PAT)).status).toBe(403);
+    expect((await post(CHAIR)).status).toBe(403);
+    expect((await post(ROOT)).status).toBe(400);
+  });
+
+  it("an admin demoted after the checks is refused (403) and nothing is written", async () => {
+    const raced = afterReads(() => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
+    expect((await importDoc(await body(), ROOT, deps({ db: raced }))).status).toBe(403);
+    expect((await stored()).text).toBe(TEXT);
+  });
+
+  it("refuses a stale expectedSha (409) and changes nothing", async () => {
+    const before = await version();
+    const res = await importDoc(await body({ expectedSha: await sha("something else\n") }));
+    expect(res.status).toBe(409);
+    expect((await json(res))["error"]).toBe("conflict");
+    expect((await stored()).text).toBe(TEXT);
+    expect(await version()).toBe(before);
+  });
+
+  it("a text imported by someone else after the checks is a conflict (409), and theirs stays", async () => {
+    const theirs = TEXT.replace("Three.", "Drei.");
+    const raced = afterReads(() => importSet(mini({ files: { "bylaws.md": theirs } })));
+    expect((await importDoc(await body(), ROOT, deps({ db: raced }))).status).toBe(409);
+    expect((await stored()).text).toBe(theirs);
+  });
+
+  it("refuses a text that breaks the document rules, listing each problem", async () => {
+    const res = await importDoc(await body({ text: "\n# Mini\n\n\nOne.\n" }));
+    expect(res.status).toBe(400);
+    const refusal = await json(res);
+    expect(refusal["error"]).toBe("invalid-document");
+    const list = (refusal["problems"] as string[]).join("\n");
+    expect(list).toMatch(/starts with a blank line/);
+    expect(list).toMatch(/two blank lines/);
+    for (const bad of ["", "a\rb\n", "---\n- not a mapping\n---\nOne.\n"]) expect((await importDoc(await body({ text: bad }))).status).toBe(400);
+    const long = await importDoc(await body({ text: `---\nadopted: "${"x".repeat(501)}"\n---\n${NEW}` }));
+    expect(long.status).toBe(400);
+    expect(((await json(long))["problems"] as string[]).join("\n")).toMatch(/front matter adopted is longer than 500 characters/);
+    expect((await stored()).text).toBe(TEXT);
+  });
+
+  it("refuses an unknown set or document (404) and a malformed body (400)", async () => {
+    expect((await importDoc(await body({ doc: "nope" }))).status).toBe(404);
+    expect((await importDoc(await body({ set: "nope" }))).status).toBe(404);
+    expect((await importDoc(await body({ expectedSha: 7 }))).status).toBe(400);
+    expect((await importDoc(await body({ text: 7 }))).status).toBe(400);
+  });
+
+  it("imports the text: hash, front matter, both texts kept by hash, data_version bumped", async () => {
+    const before = await version();
+    const text = `---\nsource: "https://example.org/bylaws.pdf"\nadopted: "2027-05-01 (Convention)"\n---\n${NEW}`;
+    const res = await importDoc(await body({ text }));
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ set: "mini", doc: "bylaws", sha: await sha(text), changed: true, dataVersion: before + 1 });
+    expect(await stored()).toEqual({ text, sha: await sha(text), adopted: "2027-05-01 (Convention)", source: "https://example.org/bylaws.pdf" });
+    for (const s of [TEXT, text]) expect(await one("SELECT 1 AS ok FROM base_texts WHERE set_id = 'mini' AND doc_id = 'bylaws' AND sha = ?", await sha(s))).toEqual({ ok: 1 });
+    expect(await version()).toBe(before + 1);
+  });
+
+  it("the same text again changes nothing and says so", async () => {
+    const before = await version();
+    const res = await importDoc(await body({ text: TEXT }));
+    expect(res.status).toBe(201);
+    expect(await json(res)).toMatchObject({ changed: false, sha: await sha(TEXT), dataVersion: null });
+    expect(await version()).toBe(before);
+  });
+});
+
 describe("config-only import (#24)", () => {
   const stored = async () => (await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json;
   const doc = () => one<{ text: string; sha: string; title: string; kind: string | null; source: string | null; adopted: string | null }>("SELECT text, sha, title, kind, source, adopted FROM documents");

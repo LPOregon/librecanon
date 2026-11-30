@@ -6,7 +6,7 @@
 import { isSafeName } from "../src/core/members";
 import { privately, refuse } from "./read";
 import { MAY, memberOf, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
-import { importSet, seed } from "./admin";
+import { importDocument, importSet, seed } from "./admin";
 import { exportArchive, MAX_BACKUP_BYTES, restore } from "./backup";
 import { committeeSettings } from "./committee";
 import { members } from "./members";
@@ -108,6 +108,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev"], maxBytes: 10_000, run: fold },
   { path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "consensus", "asAmended", "expectedRev", "reconsidersEventId", "reopens"], maxBytes: 50_000, run: status },
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
+  { path: /^\/api\/admin\/import-document$/, keys: ["set", "doc", "expectedSha", "text"], maxBytes: 1_100_000, admin: true, run: importDocument },
   { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
   { path: /^\/api\/admin\/committee-settings$/, keys: ["set", "expected", "cycle", "convention", "committee_rules"], maxBytes: 20_000, admin: true, run: committeeSettings },
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
