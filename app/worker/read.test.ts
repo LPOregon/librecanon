@@ -710,13 +710,19 @@ describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => 
     await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" } });
     const res = await handleRead(get("/api/session", ME), deps());
     expect(res?.status).toBe(200);
-    expect(await body(res!)).toEqual({ name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" } });
+    expect(await body(res!)).toEqual({
+      name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" }, activityOwner: await sha256Hex(ME),
+    });
+    const other = "other@example.org";
+    await addMember(t.db, { fingerprint: await fingerprint(other, KEY), name: "Pat Chair" });
+    const sameName = (await handleRead(get("/api/session", other), deps()))!;
+    expect((await body(sameName))["activityOwner"]).toBe(await sha256Hex(other));
     expectPrivate(res!);
   });
 
   it("session says admin false and no roles for a plain member", async () => {
     await join();
-    expect(await body((await handleRead(get("/api/session", ME), deps()))!)).toEqual({ name: "Pat Member", admin: false, roles: {} });
+    expect(await body((await handleRead(get("/api/session", ME), deps()))!)).toEqual({ name: "Pat Member", admin: false, roles: {}, activityOwner: await sha256Hex(ME) });
   });
 
   it("session refuses a caller who is not on the list, and reads the list fresh each time", async () => {

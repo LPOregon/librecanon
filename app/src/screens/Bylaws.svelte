@@ -102,8 +102,9 @@
     let issued = 0;
     const read = async (alive = () => mounted) => {
       const request = ++issued;
-      const fresh = await loadPassages(setId, { docId });
-      if (!mounted || !alive() || request !== issued || session.get() !== who) return;
+      const current = () => mounted && alive() && request === issued && session.get() === who;
+      const fresh = await loadPassages(setId, { docId }, current);
+      if (!current()) return;
       if (!fresh) { ideas = []; clearCapture(); return; }
       if (fresh.dataVersion < version) return;
       version = fresh.dataVersion;
@@ -139,8 +140,9 @@
       set: setId, ideaId: id, title: captureTitle, question,
       anchor: { docId: ask.docId, sha: ask.baseSha, start: ask.start, end: ask.end },
     }, async () => {
-      const found = !!(await loadPassages(setId, { ideaId: id }));
-      if (found && mounted && cur.id === docId && who === session.get() && captureId === id) {
+      const current = () => mounted && cur.id === docId && who === session.get() && captureId === id;
+      const found = !!(await loadPassages(setId, { ideaId: id }, current));
+      if (found && current()) {
         captureOpen = false;
         navigate({ kind: "idea", set: setId, ideaId: id });
       }

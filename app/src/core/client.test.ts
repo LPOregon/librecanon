@@ -7,12 +7,18 @@ vi.mock("./state", async (original) => ({ ...(await original<typeof import("./st
 import { accessRefused, writeRecovery } from "./state";
 import { acceptRationale, loadRationales, loadRoster, refusalText, saveWrite, send, submitRationale, WriteUncertain, type Outcome } from "./client";
 
-const answer = (status: number, body: unknown, over: Partial<{ redirected: boolean; type: string }> = {}) =>
+const answer = (status: number, body: unknown, over: Partial<{ type: string }> = {}) =>
   (async () => {
     const res = new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: { "content-type": over.type ?? "application/json" } });
-    if (over.redirected) Object.defineProperty(res, "redirected", { value: true });
     return res;
   }) as typeof fetch;
+
+const accessRedirect: typeof fetch = async (_url, init) => {
+  expect(init?.redirect).toBe("manual");
+  return Object.defineProperties(new Response(), {
+    type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false },
+  });
+};
 
 describe("send", () => {
   it("posts JSON and returns what a 2xx says", async () => {
@@ -23,6 +29,7 @@ describe("send", () => {
     }) as typeof fetch);
     expect(out).toEqual({ ok: true, status: 201, data: { ok: true, dataVersion: 4 } });
     expect(seen?.method).toBe("POST");
+    expect(seen?.redirect).toBe("manual");
     expect(JSON.parse(String(seen?.body))).toEqual({ set: "lpo", number: 7, body: "hi" });
   });
   it("returns a 4xx as a refusal with its code and problems, never as an error", async () => {
@@ -35,10 +42,9 @@ describe("send", () => {
     expect(await send("/api/members", {}, answer(503, { error: "access-not-configured" }))).toEqual({ ok: false, refusal: { status: 503, error: "access-not-configured" } });
     await expect(send("/api/members", {}, answer(503, { error: "unavailable" }))).rejects.toBeInstanceOf(WriteUncertain);
   });
-  it("throws WriteUncertain when the result cannot be known: network, 5xx, redirect, not JSON", async () => {
+  it("throws WriteUncertain when the result cannot be known: network, 5xx, not JSON", async () => {
     await expect(send("/api/x", {}, (async () => { throw new Error("offline"); }) as typeof fetch)).rejects.toBeInstanceOf(WriteUncertain);
     await expect(send("/api/x", {}, answer(503, { error: "unavailable" }))).rejects.toBeInstanceOf(WriteUncertain);
-    await expect(send("/api/x", {}, answer(200, { ok: true }, { redirected: true }))).rejects.toBeInstanceOf(WriteUncertain);
     await expect(send("/api/x", {}, answer(200, "<html>login</html>", { type: "text/html" }))).rejects.toBeInstanceOf(WriteUncertain);
     await expect(send("/api/x", {}, answer(201, "[]"))).rejects.toBeInstanceOf(WriteUncertain);
   });
@@ -62,7 +68,8 @@ describe("loadRoster", () => {
   });
   it("reports a refusal with its code, a login redirect as signed out, and anything it cannot read as no answer", async () => {
     expect(await loadRoster("s", answer(403, { error: "forbidden" }))).toEqual({ ok: false, refusal: { status: 403, error: "forbidden" } });
-    expect(await loadRoster("s", answer(200, "<html>", { redirected: true, type: "text/html" }))).toEqual({ ok: false, refusal: { status: 401, error: "signed-out" } });
+    expect(await loadRoster("s", answer(403, "<html>Denied</html>", { type: "text/html" }))).toEqual({ ok: false, refusal: { status: 403, error: "forbidden" } });
+    expect(await loadRoster("s", accessRedirect)).toEqual({ ok: false, refusal: { status: 401, error: "signed-out" } });
     expect(await loadRoster("s", answer(200, "<html>", { type: "text/html" }))).toEqual({ ok: false, refusal: null });
     expect(await loadRoster("s", answer(200, { nope: 1 }))).toEqual({ ok: false, refusal: null });
     expect(await loadRoster("s", (async () => { throw new Error("offline"); }) as typeof fetch)).toEqual({ ok: false, refusal: null });
@@ -76,7 +83,7 @@ describe("report rationales (#65)", () => {
     expect(await loadRationales("lpo", 12, (async (u) => ((seen = String(u)), new Response(JSON.stringify(view), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(view);
     expect(seen).toBe("/api/report-rationales?set=lpo&number=12");
     for (const status of [401, 403, 404]) expect(await loadRationales("lpo", 12, answer(status, { error: "x" }))).toBeNull();
-    expect(await loadRationales("lpo", 12, answer(200, "<html>", { redirected: true, type: "text/html" }))).toBeNull();
+    expect(await loadRationales("lpo", 12, accessRedirect)).toBeNull();
     await expect(loadRationales("lpo", 12, answer(503, { error: "unavailable" }))).rejects.toThrow();
     await expect(loadRationales("lpo", 12, answer(200, { nope: 1 }))).rejects.toThrow();
   });
@@ -129,6 +136,16 @@ describe("saveWrite", () => {
       expect(mocks.refreshSnapshot).not.toHaveBeenCalled();
     }
   });
+  it("treats an Access redirect between the version check and POST as a definite signed-out refusal", async () => {
+    const onConfirmed = vi.fn();
+    await expect(saveWrite(() => send("/api/comment", {}, accessRedirect), onConfirmed)).resolves.toEqual({
+      kind: "refused", refusal: { status: 401, error: "signed-out" },
+    });
+    expect(onConfirmed).not.toHaveBeenCalled();
+    expect(mocks.refreshSnapshot).not.toHaveBeenCalled();
+    expect(writeRecovery.get()).toBeNull();
+  });
+
   it("sends no POST when the version read is redirected or refused, and says the session ended only when the record read confirms it (#73)", async () => {
     const { SnapshotRefused } = await import("./snapshotRefused");
     for (const [status, confirmed, message] of [

@@ -7,7 +7,7 @@ import type { Seed, SelectionHit } from "./edit/selection";
 import { hashFor, parseHash } from "./route";
 import { ROLES } from "./members";
 
-export type Session = { name: string; admin: boolean; roles: Record<string, string> };
+export type Session = { name: string; admin: boolean; roles: Record<string, string>; activityOwner?: string };
 export const session = atom<Session | null>(null);
 /** Signed in at Access but not in the committee's tables (`403 not-on-list`): the app shows a standing banner, never a dead Sign in (SPEC §8). */
 export const notOnList = atom<boolean>(false);
@@ -35,7 +35,7 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   const current = ++requestId;
   session.set(null);
   try {
-    const response = await fetchImpl("/api/session", { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+    const response = await fetchImpl("/api/session", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
     // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
     const refused = !response.ok && response.status === 403 && ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error === "not-on-list";
     if (current === requestId) notOnList.set(refused);
@@ -46,7 +46,11 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
     if (typeof data["name"] !== "string" || typeof data["admin"] !== "boolean" || !data["roles"] || typeof data["roles"] !== "object" || Array.isArray(data["roles"])) return;
     const roles = data["roles"] as Record<string, unknown>;
     if (!Object.entries(roles).every(([set, role]) => /^[a-z0-9][a-z0-9-]*$/.test(set) && (ROLES as readonly unknown[]).includes(role))) return;
-    if (current === requestId) session.set({ name: data["name"], admin: data["admin"], roles: roles as Record<string, string> });
+    const owner = data["activityOwner"];
+    if (current === requestId) session.set({
+      name: data["name"], admin: data["admin"], roles: roles as Record<string, string>,
+      ...(typeof owner === "string" && /^[a-f0-9]{64}$/.test(owner) && { activityOwner: owner }),
+    });
   } catch {
     // A failed lookup never leaves earlier browser rights active.
   }
@@ -114,7 +118,7 @@ export const mayPropose = (who: Session | null, set: string): boolean => who?.ro
 /** The Access caller's email, or null when not signed in. A login page is never an identity. */
 export async function whoami(fetchImpl: typeof fetch = fetch): Promise<string | null> {
   try {
-    const response = await fetchImpl("/api/whoami", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const response = await fetchImpl("/api/whoami", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(10000) });
     if (!response.ok) return null;
     const value: unknown = await response.json();
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;

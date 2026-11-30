@@ -1189,7 +1189,7 @@ Comments, status events, report rationales and suggestions are indexed by `(set_
 
 Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,agree,placement,correction,rationale,rationale/accept,rebase,fold,withdraw,minority-report}`,
 `/api/comment`, `/api/passage-ideas`, `/api/wording-suggestions` and their action routes,
-`/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, `/api/admin/*`) executes as a single
+`/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, and the admin mutations) executes as a single
 atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_version`, and returns
 the updated state immediately. There is no background snapshot Action, no rebuild delay, no receipt
 or read-back overlay reconciliation, and no GitHub API rate-limit budget to track.
@@ -1216,9 +1216,9 @@ retries the read only. Each screen owns its draft, focus and feedback.
   by the unique keys; a collision looks again.
 - **No committee text in browser storage:** Confirmed changes come directly from the Worker's D1
   response; nothing confirmed is written to `localStorage` (§20).
-- **1-click portable backups (`librecanon-backup-v1`):** `GET /api/admin/export` (admin only; a download:
-  no body; no `Origin` is required, but one that names another site, or a `Sec-Fetch-Site` other than
-  `same-origin` or `none`, is refused; the per-person limit applies) returns a complete,
+- **1-click portable backups (`librecanon-backup-v1`):** `POST /api/admin/export` takes an empty JSON object,
+  requires a same-origin `Origin` and a current instance admin, and applies the per-person limit. It accepts
+  a supplied `Sec-Fetch-Site` only if it is `same-origin` or `none`. It returns a complete,
   self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", v, exportedAt,
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
   minorityReports, minoritySigners, comments, statusEvents, reportRationales, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
@@ -1416,7 +1416,7 @@ may remember a selection in memory for the same ruleset only.
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
    rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
    term (`POST /api/admin/new-term`), and 1-click portable `.json` backup export
-   (`GET /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
+   (`POST /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
    Decided 2026-11-19 (#22, #24): the screen has two parts by role. **Committee** holds the
    people of the set as a **roster table** (name, plain role label and what it permits; change
@@ -1833,7 +1833,10 @@ application's audience tag either way).
 on every visibility, need only a verified Access token, and answer the caller alone, so every answer is
 `Cache-Control: private, no-store` with no `ETag`. `/api/whoami` returns `{ email }` for any verified caller,
 listed or not. `/api/session` looks the caller up by fingerprint in `members` and `member_roles`, fresh on
-every request, and returns `{ name, admin, roles }`; or `403 not-on-list`, `500 not-configured` (no fingerprint
+every request, and returns `{ name, admin, roles, activityOwner }`. The activity owner is the browser's
+existing SHA-256 key for the verified caller's lowercase email, used only to scope local activity and suggestion
+drafts. Keeping it in the session lets the browser clear the right account's data if Access refuses a passage
+read after that session expires. The route can also return `403 not-on-list`, `500 not-configured` (no fingerprint
 key), `500 bad-member-name` (a stored name that fails `isSafeName`) or `503 unavailable` (D1 failed, never with
 SQL). `/api/login` returns `303` to `/` for a verified caller; it exists so the app can send the browser
 through the Access login on an open instance, where `/` itself is not gated (§8 Sign-in). An unverified caller
@@ -3236,7 +3239,7 @@ from the current `schema.sql`.
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
-| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that set's saved suggestion drafts and private activity markers. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
+| Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
 | Worker → review endpoint configured in Cloudflare (planned, #70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never member names, fingerprints, comments, passage ideas, wording suggestions or status-event notes. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
@@ -3367,9 +3370,12 @@ the documented bounds; it cannot retract downloaded records or previously public
   designated recorder (#64), expose only the set-scoped seat and member choices needed to
   transcribe the roll. Recheck the grant on read and write. Keep administrative roster fields
   private and redact structured sponsor, voter and substitute identities in published records.
-- **Sign out clears the browser's unsaved wording (decided 2026-11-19; built in #21; checked on the sandbox for a code sign-in, 2026-11-20).** This is
-  a privacy measure for a shared device, not a defence against a hostile user of the same browser
-  profile, and it cannot retract a copy already saved or exported.
+- **Drafts on a shared device.** Explicit sign-out clears unsaved wording from the browser and open sibling tabs
+  (#21, #59). Editor wording in localStorage survives confirmed expiry, a temporary connection failure, and
+  closing and reopening the browser, so it can be recovered after signing in again (#74). Anyone with access
+  to the same browser profile can inspect wording left there. Sign out before leaving a shared device.
+  A set-level passage or suggestion refusal clears the affected account’s suggestion drafts and suggestion activity
+  markers for that set. Public activity and other sets are retained.
 - Worker secrets (the fingerprint key, the Access-policies token) are never in git,
   never logged and never sent to the browser.
 - Errors shown to people never include raw Cloudflare or provider output.
@@ -3377,11 +3383,11 @@ the documented bounds; it cannot retract downloaded records or previously public
   responses. They expose the caller’s own identity or session, or a fixed redirect to
   `/`. Session additionally requires current membership. These reads have no per-person
   write limit or Fetch Metadata gate. Session looks up the member and roles in one D1 batch.
-- The browser's `/api/snapshot` and `/api/version` reads do not follow redirects. The Worker never redirects them, so a redirect is
-  Access sending an expired session to its login: it counts as a confirmed refusal, never as a network failure retried quietly with
-  the old record still shown (#73). A held record is dropped and the screen says access ended; with nothing held, the load fails. A
-  redirected or refused (401/403) version check before a write sends nothing and reads the record, so a Save on an ended session
-  says so too. Other reads still follow redirects (#74).
+- Browser API fetches use manual redirect handling (#73, #74). An opaque redirect from Access to sign-in counts as
+  a confirmed refusal. A snapshot refusal drops the held record and shows that access ended. A refused version check before
+  Save sends nothing and reads the record. An opaque redirect on the write itself is a signed-out refusal.
+  A connection failure after sending a write leaves its result uncertain and requires checking the record before retrying.
+  The browser still follows redirects on top-level navigation for sign-in and sign-out.
 - Access's login page does not reveal whether an address is on the list (it says a code was sent
   either way), which protects a private committee's membership and can confuse a person who is
   not listed; the onboarding text says so.
@@ -3433,12 +3439,10 @@ the documented bounds; it cannot retract downloaded records or previously public
   their own signature (§5). The declarer's and signers' names are structured identity
   (`redacted` replaces them); a signer's note is free prose and stays. The report order is the chair
   of the set's or an admin's, and only that field of the config changes (§5, §15). Both re-assert the caller's role inside the batch.
-- The Worker accepts a write only with a JSON content type and a same-origin `Origin`, so
-  another site cannot make a signed-in member's browser write.
-  The one GET that needs an admin, the export download, may omit `Origin` (a same-site GET sends none)
-  but is refused when it names another origin. Writes and the archive download accept a supplied
-  `Sec-Fetch-Site` only when it is `same-origin` or `none`; the download’s
-  response is not readable by another site either way.
+- The Worker requires a JSON POST and a same-origin `Origin` for writes and the admin archive download.
+  A supplied `Sec-Fetch-Site` must be `same-origin` or `none`. The Worker checks the method and origin
+  before Access and D1 membership checks. The admin flag is checked before the body on admin routes.
+  Set and proposal authorization follows body validation on routes that take those targets in JSON.
 - The renderer is the boundary against script injection: untrusted Markdown must not execute
   script, which could act as the signed-in member through `/api/*`.
   - One Markdown component owns the no-raw-HTML rule: no `{@html}`; `html` nodes render as

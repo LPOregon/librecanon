@@ -105,9 +105,15 @@ test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ r
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`);
   sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'lpo', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'lpo', 'chair')`);
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
-  expect(await session.json()).toEqual({ name: "E2E Member", admin: false, roles: { lpo: "member" } });
+  expect(await session.json()).toEqual({
+    name: "E2E Member", admin: false, roles: { lpo: "member" },
+    activityOwner: createHash("sha256").update(MEMBER_EMAIL.toLowerCase()).digest("hex"),
+  });
   const admin = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
-  expect(await admin.json()).toEqual({ name: "E2E Admin", admin: true, roles: { lpo: "chair" } });
+  expect(await admin.json()).toEqual({
+    name: "E2E Admin", admin: true, roles: { lpo: "chair" },
+    activityOwner: createHash("sha256").update(ADMIN_EMAIL.toLowerCase()).digest("hex"),
+  });
 });
 
 test("a member's comment is kept by the Worker and is there after a reload", async ({ page }) => {
@@ -667,7 +673,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     expect(author.url()).toBe(ideaUrl);
     await expect(author.getByRole("link", { name: /Back to proposal/ })).toHaveAttribute("href", /\?activity=suggestions$/);
 
-    const exported = await request.get("/api/admin/export", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
+    const exported = await post(request, ADMIN_EMAIL, "/api/admin/export", {});
     expect(exported.status()).toBe(200);
     const restored = await post(request, ADMIN_EMAIL, "/api/admin/restore", await exported.json());
     expect(restored.status(), await restored.text()).toBe(201);
@@ -886,7 +892,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await review.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
     await review.getByRole("button", { name: "Accept reviewed wording" }).click();
     await expect(author.getByText(/Accepted by Wording Author in revision 3/)).toBeVisible();
-    const record = await (await request.get(`/api/admin/export`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json();
+    const record = await (await post(request, ADMIN_EMAIL, "/api/admin/export", {})).json();
     const stored = record.proposalRevisions.find((entry: Record<string, unknown>) => entry["proposal_id"] === id && entry["set_id"] === set && entry["rev"] === 3);
     expect(JSON.parse(stored.changes_json)[0].text).toBe(revised.replace("or 30 days", "or 45 days"));
     const denied = await request.get(`/api/passage-ideas/activity?set=${set}&numbers=${number}`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, "unlisted@e2e.example") } });

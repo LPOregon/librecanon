@@ -2,6 +2,7 @@
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
 import { editionBaseShas } from "../src/core/edition";
+import { sha256Hex } from "../src/core/hash";
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
 import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
@@ -303,7 +304,8 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   if (!member) return refuse(403, "not-on-list");
   // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
   if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
-  return ok({ name: member.name, admin: member.admin, roles: member.roles });
+  // Match the existing browser storage key, scoped to this verified caller even if Access expires on the next read.
+  return ok({ name: member.name, admin: member.admin, roles: member.roles, activityOwner: await sha256Hex(who.email.toLowerCase()) });
 }
 
 /**

@@ -21,8 +21,8 @@ export async function memberOf(db: D1, print: string): Promise<Member | undefine
   return m ? { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) } : undefined;
 }
 export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
-/** `admin`: only an admin may call it; the request is refused before its body is read. `method`: POST unless it says GET (a download: no body, and no Origin header to require, since a same-site GET carries none). */
-export type Route = { path: RegExp; method?: "GET"; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
+/** `admin`: only an admin may call the route. The request is refused before its body is read. */
+export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */

@@ -1,4 +1,4 @@
-// The write endpoints of the Worker (SPEC.md §7, §10). Every write is one POST with a JSON body (the admin export is a GET), run in this order, and each
+// The Worker’s write endpoints and admin export (SPEC.md §7, §10) use POST with a JSON body, run in this order, and each
 // step refuses before the next does any work: method, same-origin (Origin and Sec-Fetch-Site), Access sign-in, member lookup in D1, per-person limit,
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
@@ -28,7 +28,8 @@ export type { WriteDeps };
 
 /** Read a JSON object body, counting bytes as they arrive so a missing or false content-length cannot get a big body buffered. */
 async function readJson(request: Request, keys: readonly string[], maxBytes: number): Promise<Record<string, unknown> | Response> {
-  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) return refuse(415, "json-required");
+  const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") return refuse(415, "json-required");
   if (Number(request.headers.get("content-length") ?? 0) > maxBytes) return refuse(413, "too-large");
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -113,7 +114,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "note"], maxBytes: 10_000, run: minorityReport },
   { path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   { path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
-  { path: /^\/api\/admin\/export$/, method: "GET", keys: [] /* a GET has no body */, maxBytes: 0, admin: true, run: exportArchive },
+  { path: /^\/api\/admin\/export$/, keys: [], maxBytes: 1024, admin: true, run: exportArchive },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
   // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
   { path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "reportRationales", "editions"], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
@@ -129,13 +130,10 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
     return m !== null;
   });
   if (!route) return null;
-  const method = route.method ?? "POST";
-  if (request.method !== method) return refuse(405, "method-not-allowed", { allow: method });
-  // Same-origin only: a page on another site cannot make a signed-in member's browser write. A GET sends no Origin when it is same-site, so it may omit it but not name another.
-  const origin = request.headers.get("origin");
-  // Browsers also say where the request came from: only this origin (or the address bar, `none`) may ask, so a link on another site, a sibling subdomain included, is refused even without an Origin.
+  if (request.method !== "POST") return refuse(405, "method-not-allowed", { allow: "POST" });
+  // Refuse requests from other origins, including sibling subdomains, before checking credentials.
   const site = request.headers.get("sec-fetch-site");
-  if ((origin !== url.origin && !(method === "GET" && origin === null)) || (site !== null && site !== "same-origin" && site !== "none")) return refuse(403, "bad-origin");
+  if (request.headers.get("origin") !== url.origin || (site !== null && site !== "same-origin" && site !== "none")) return refuse(403, "bad-origin");
 
   const who = await deps.verify(request);
   if (who instanceof Response) return privately(who);
@@ -169,7 +167,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   // An admin route is for admins: anyone else is refused before the body is read, so they cannot make the Worker buffer or parse it.
   if (route.admin && !member.admin) return refuse(403, "forbidden");
 
-  const body = method === "GET" ? {} : await readJson(request, route.keys, route.maxBytes);
+  const body = await readJson(request, route.keys, route.maxBytes);
   if (body instanceof Response) return body;
   try {
     return await route.run({ deps, db: deps.db, member, body, now: deps.now?.() ?? new Date().toISOString() }, params);

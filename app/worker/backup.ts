@@ -1,5 +1,5 @@
 import { applySuggestion } from "../src/core/edit/suggestionTarget";
-// GET /api/admin/export and POST /api/admin/restore (SPEC.md §7, Portable backups; §10, §20). Admin only (a route flag in write.ts).
+// POST /api/admin/export and POST /api/admin/restore (SPEC.md §7, Portable backups; §10, §20). Admin only (a route flag in write.ts).
 // The archive is the tables as they are, with the columns they have, so a restore is a replacement and never a migration.
 // Restore checks the whole archive in memory first (shape, hashes, keys between tables, the status and lock each proposal's events
 // derive) and then replaces the instance in ONE db.batch: a request refused by a check changes nothing, and a lost race fails whole.
@@ -72,7 +72,7 @@ export const TABLES: Record<string, Table> = {
 };
 const NAMES = Object.keys(TABLES);
 
-/** GET /api/admin/export: the whole instance as one download. Every table is read in ONE batch, so the archive is one moment of it. */
+/** POST /api/admin/export: the whole instance as one download. Every table is read in ONE batch, so the archive is one moment of it. */
 // shortcut: built in memory, not streamed, and restore takes 10 MB at most; stream table by table when an instance nears that.
 export async function exportArchive({ db, now, member }: Ctx): Promise<Response> {
   const select = (sql: string, cols: Cols, order: string[], where = "") => db.prepare(`SELECT ${Object.keys(cols).join(", ")} FROM ${sql}${where} ORDER BY ${order.join(", ")}`);

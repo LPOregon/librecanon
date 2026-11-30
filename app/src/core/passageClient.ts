@@ -4,28 +4,29 @@ import type { IdeaSelector, PassageList, PassageRecord } from "./passageIdeas";
 import { mayComment, session } from "./session";
 
 type Selector = IdeaSelector | { docId: string };
-export async function loadPassages(set: string, selector: { docId: string }): Promise<PassageList | null>;
-export async function loadPassages(set: string, selector: IdeaSelector): Promise<PassageRecord | null>;
-export async function loadPassages(set: string, selector: Selector): Promise<PassageList | PassageRecord | null> {
+export async function loadPassages(set: string, selector: { docId: string }, current: () => boolean): Promise<PassageList | null>;
+export async function loadPassages(set: string, selector: IdeaSelector, current: () => boolean): Promise<PassageRecord | null>;
+export async function loadPassages(set: string, selector: Selector, current: () => boolean): Promise<PassageList | PassageRecord | null> {
   const who = session.get();
   if (!who || !mayComment(who, set)) return null;
+  const readCurrent = () => session.get() === who && current();
   const params = new URLSearchParams({ set });
   if ("docId" in selector) params.set("doc", selector.docId);
   else if ("ideaId" in selector) params.set("idea", selector.ideaId);
   else params.set("number", String(selector.number));
-  const response = await fetch(`/api/passage-ideas?${params}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  if (session.get() !== who) return null;
-  if (response.redirected || response.status === 401 || response.status === 403) {
-    void forgetPrivateActivity(who, set);
+  const response = await fetch(`/api/passage-ideas?${params}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  if (!readCurrent()) return null;
+  if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+    void forgetPrivateActivity(who, set, readCurrent);
     return null;
   }
   if (response.status === 404) {
-    if (!("docId" in selector)) void forgetPrivateActivity(who, set, "ideaId" in selector ? selector.ideaId : selector.number);
+    if (!("docId" in selector)) void forgetPrivateActivity(who, set, readCurrent, "ideaId" in selector ? selector.ideaId : selector.number);
     return null;
   }
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t read the committee discussion.");
   const data = await response.json() as PassageList | PassageRecord;
-  return session.get() === who ? data : null;
+  return readCurrent() ? data : null;
 }
 
 export async function savePassage(path: string, body: Record<string, unknown>, read: () => Promise<unknown>, confirmed?: () => void): Promise<string> {
@@ -47,13 +48,20 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
   const requests = [];
   for (let from = 0; from < numbers.length; from += 50) {
     const params = new URLSearchParams({ set, numbers: numbers.slice(from, from + 50).join(",") });
-    requests.push(fetch(`/api/passage-ideas/activity?${params}`, { cache: "no-store", signal }).then(async (response) => {
-      if (response.redirected || response.status === 401 || response.status === 403) throw new SuggestionActivityDenied();
+    requests.push(fetch(`/api/passage-ideas/activity?${params}`, { cache: "no-store", redirect: "manual", signal }).then(async (response) => {
+      if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) throw new SuggestionActivityDenied();
       if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t read wording suggestion activity.");
-      return await response.json() as { number: number; suggestionId: string }[];
+      return { items: await response.json() as { number: number; suggestionId: string }[] };
+    }).catch((error: unknown) => {
+      // Surface a refusal immediately. Other failures wait for any outstanding refusal.
+      if (error instanceof SuggestionActivityDenied) throw error;
+      return { error };
     }));
   }
-  const results = (await Promise.all(requests)).flat();
+  const results = (await Promise.all(requests)).flatMap(batch => {
+    if ("error" in batch) throw batch.error;
+    return batch.items;
+  });
   if (session.get() !== who || signal.aborted) return undefined;
   const byNumber = new Map<number, string[]>();
   for (const number of numbers) byNumber.set(number, []);

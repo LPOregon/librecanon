@@ -23,24 +23,24 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 /**
  * POST a JSON body. A 2xx answers `{ ok: true, data }`; a 4xx answers `{ ok: false, refusal }`, and the caller keeps the person's draft.
- * A network failure (an expired Access session's cross-origin redirect to the login arrives as one), a 5xx, a followed redirect or an
- * answer that is not the Worker's JSON throws `WriteUncertain`, except a 401 or 403 that does say so, which is a refusal (`signed-out`, `not-on-list`).
+ * An unfollowed Access login redirect is a definite refusal. A network failure, an unrecognized 5xx or a non-JSON
+ * response without a refusal status throws `WriteUncertain`.
  */
 export async function send(path: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<Outcome> {
   let response: Response;
   try {
-    response = await fetchImpl(path, { method: "POST", signal: AbortSignal.timeout(30_000), headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    response = await fetchImpl(path, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(30_000), headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   } catch {
     throw new WriteUncertain();
   }
-  // The Worker's own 401 (an expired or missing token that reached it) is the same fact as a login page: the person is signed out.
-  if (response.status === 401) return { ok: false, refusal: { status: 401, error: "signed-out" } };
+  // Writes never redirect at the Worker. An Access login redirect blocked the write before it reached the Worker.
+  if (response.type === "opaqueredirect" || response.status === 401) return { ok: false, refusal: { status: 401, error: "signed-out" } };
   if (response.status === 503 && (response.headers.get("content-type") ?? "").includes("json")) {
     const said = (await response.clone().json().catch(() => null)) as Record<string, unknown> | null;
     if (typeof said?.["error"] === "string" && NOT_DONE.has(said["error"])) return { ok: false, refusal: { status: 503, error: said["error"] } };
   }
-  if (response.redirected || response.status >= 500 || !(response.headers.get("content-type") ?? "").includes("json")) {
-    if (response.status === 401 || response.status === 403) return { ok: false, refusal: { status: response.status, error: "signed-out" } };
+  if (response.status >= 500 || !(response.headers.get("content-type") ?? "").includes("json")) {
+    if (response.status === 403) return { ok: false, refusal: { status: 403, error: "signed-out" } };
     throw new WriteUncertain();
   }
   let data: unknown;
@@ -66,18 +66,16 @@ export type Roster = { ok: true; people: Person[] } | { ok: false; refusal: Refu
 export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): Promise<Roster> {
   let response: Response;
   try {
-    response = await fetchImpl(`/api/members?set=${encodeURIComponent(set)}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
+    response = await fetchImpl(`/api/members?set=${encodeURIComponent(set)}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
   } catch {
     return { ok: false, refusal: null };
   }
-  if (response.status === 401 || response.redirected) return { ok: false, refusal: { status: 401, error: "signed-out" } };
-  let data: unknown;
-  try {
-    data = (response.headers.get("content-type") ?? "").includes("json") ? await response.json() : null;
-  } catch {
-    return { ok: false, refusal: null };
+  if (response.status === 401 || response.type === "opaqueredirect") return { ok: false, refusal: { status: 401, error: "signed-out" } };
+  const data: unknown = (response.headers.get("content-type") ?? "").includes("json") ? await response.json().catch(() => null) : null;
+  if (!isObj(data)) {
+    const refusal = response.status === 403 ? { status: 403, error: "forbidden" } : null;
+    return { ok: false, refusal };
   }
-  if (!isObj(data)) return { ok: false, refusal: null };
   if (!response.ok) return { ok: false, refusal: { status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused" } };
   const list = data["people"];
   if (!Array.isArray(list)) return { ok: false, refusal: null };
@@ -90,8 +88,8 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
  * person may not read it (signed out, no role in the set) or the proposal is gone; throws when the answer could not be had.
  */
 export async function loadRationales(set: string, number: number, fetchImpl: typeof fetch = fetch): Promise<RationaleView | null> {
-  const response = await fetchImpl(`/api/report-rationales?${new URLSearchParams({ set, number: String(number) })}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-  if (response.redirected || [401, 403, 404].includes(response.status)) return null;
+  const response = await fetchImpl(`/api/report-rationales?${new URLSearchParams({ set, number: String(number) })}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
   if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the committee’s report explanations.");
   const data: unknown = await response.json();
   if (!isObj(data) || !Array.isArray(data["rationales"]) || !Array.isArray(data["headings"]) || !isObj(data["current"])) throw new Error("Couldn’t read the committee’s report explanations.");

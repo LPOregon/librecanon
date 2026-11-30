@@ -124,6 +124,47 @@ test("the people table says so when the roster cannot be read", async ({ page })
   await expect(page.getByRole("alert")).toContainText("could not be loaded");
 });
 
+test("the roster keeps people on connection loss and clears them on a confirmed refusal", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 7, name: "Private Roster Name", role: "member" }]);
+  await mockWrites(page);
+  let revision = 1;
+  await patch(page, snapshot => { snapshot.revision = revision; });
+  let outcome: "success" | "network" | "forbidden" | "expired" = "success";
+  await page.route(/\/api\/members\?/, route => {
+    if (outcome === "network") return route.abort();
+    if (outcome === "forbidden") return route.fulfill({ status: 403, contentType: "text/html", body: "<p>Access denied</p>" });
+    if (outcome === "expired") return route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } });
+    return route.fallback();
+  });
+  await page.goto("/#/lpo/admin");
+  const held = page.getByRole("row", { name: /Private Roster Name/ });
+  await expect(held).toBeVisible();
+
+  const refresh = async () => {
+    revision++;
+    await page.getByLabel("Organization name").fill(`Revision ${revision}`);
+    await page.getByRole("button", { name: "Save settings" }).click();
+  };
+  outcome = "network";
+  await refresh();
+  await expect(page.getByText("The list of people could not be loaded. Reload to try again.")).toBeVisible();
+  await expect(held).toBeVisible();
+
+  outcome = "forbidden";
+  await refresh();
+  await expect(held).toHaveCount(0);
+  outcome = "success";
+  await refresh();
+  await expect(held).toBeVisible();
+
+  outcome = "expired";
+  await refresh();
+  await expect(page.getByText("You are signed out. Sign in again to see the people.")).toBeVisible();
+  await expect(held).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+});
+
 test("a refusal says why, lists the problems, and keeps what was typed", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page, [{ path: "/api/admin/seed", status: 400, json: { error: "invalid-seed", problems: ["proposal 3: find occurs twice"] } }]);
@@ -208,14 +249,63 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
   expect(sent[0]!.body).toEqual({ format: "librecanon-backup", v: 1 });
 });
 
-test("export downloads the backup file and says where to keep it", async ({ page }) => {
+test("export posts and downloads the backup file and says where to keep it", async ({ page }) => {
   await signIn(page, admin);
-  await page.route("**/api/admin/export", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ format: "librecanon-backup", v: 1 }) }));
+  await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup-v1", v: 2 } }));
   await page.goto("/#/lpo/admin");
   const download = page.waitForEvent("download");
+  const requested = page.waitForRequest("**/api/admin/export");
   await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  const request = await requested;
+  expect(request.method()).toBe("POST");
+  expect(request.postDataJSON()).toEqual({});
   expect((await download).suggestedFilename()).toMatch(/^librecanon-backup-\d{4}-\d{2}-\d{2}\.json$/);
   await expect(page.getByRole("status")).toContainText("outside Cloudflare");
+});
+
+test("an Access redirect on backup export gives a failure and no download", async ({ page }) => {
+  await signIn(page, admin);
+  await page.route("**/api/admin/export", route => route.fulfill({
+    status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" },
+  }));
+  await page.goto("/#/lpo/admin");
+  let downloaded = false;
+  page.on("download", () => { downloaded = true; });
+  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The backup could not be made.");
+  expect(downloaded).toBe(false);
+});
+
+test("a backup still pending when another tab signs out is discarded", async ({ page, context }) => {
+  const sibling = await context.newPage();
+  await signIn(sibling, admin);
+  await sibling.route("**/cdn-cgi/access/logout", route => route.fulfill({ body: "Signed out" }));
+  await sibling.goto("/#/lpo");
+
+  await signIn(page, admin);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/admin/export", async route => {
+    await pending;
+    await route.fulfill({ json: { format: "librecanon-backup-v1", v: 2 } });
+  });
+  await page.goto("/#/lpo/admin");
+  const requested = page.waitForRequest("**/api/admin/export");
+  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  await requested;
+  try {
+    await sibling.getByRole("button", { name: /signed in as/i }).click();
+    await sibling.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("button", { name: /signed in as/i })).toHaveCount(0);
+    const download = page.waitForEvent("download", { timeout: 750 }).catch(() => null);
+    const response = page.waitForResponse("**/api/admin/export");
+    release();
+    expect((await response).status()).toBe(200);
+    expect(await download).toBeNull();
+  } finally {
+    release();
+    await sibling.close();
+  }
 });
 
 test("the settings form shows what the record says after a save, so an old value is never saved back", async ({ page }) => {

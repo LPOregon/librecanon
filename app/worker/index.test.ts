@@ -1,4 +1,5 @@
 // The deployed Worker's read boundary, end to end: a real Access-style JWT, a real local D1 (SPEC §7, §10).
+import { sha256Hex } from "../src/core/hash";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { addMember, addProposal, addSet, setDocument } from "./seedD1";
@@ -187,7 +188,7 @@ describe("sign-in routes", () => {
     const token = await sign();
     expect((await worker.fetch(request("/api/whoami", token), env())).status).toBe(200);
     const session = await worker.fetch(request("/api/session", token), env());
-    expect(await session.json()).toEqual({ name: "Pat Member", admin: false, roles: {} });
+    expect(await session.json()).toEqual({ name: "Pat Member", admin: false, roles: {}, activityOwner: await sha256Hex("member@example.org") });
     const login = await worker.fetch(request("/api/login", token), env());
     expect(login.status).toBe(303);
     expect(login.headers.get("location")).toBe("/");

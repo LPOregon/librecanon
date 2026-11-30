@@ -200,7 +200,7 @@
         }
       } catch (error) {
         if (current()) {
-          if (who && error instanceof SuggestionActivityDenied) void forgetPrivateActivity(who, setId);
+          if (who && error instanceof SuggestionActivityDenied) void forgetPrivateActivity(who, setId, current);
           privateActivity = undefined;
           // A removed role is not a load failure: there is nothing to retry.
           privateError = !(error instanceof SuggestionActivityDenied);

@@ -1,4 +1,4 @@
-// GET /api/admin/export and POST /api/admin/restore (SPEC §7, Portable backups): admin only, complete, validated in memory, atomic.
+// POST /api/admin/export and POST /api/admin/restore (SPEC §7, Portable backups): admin only, complete, validated in memory, atomic.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -87,8 +87,9 @@ async function build(): Promise<void> {
   expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
 }
 
-const get = (as = ROOT, d = deps(), headers: Record<string, string> = {}) => handleWrite(new Request(`${ORIGIN}/api/admin/export`, { method: "GET", headers: { "x-email": as, ...headers } }), d) as Promise<Response>;
-const exported = async (): Promise<Archive> => JSON.parse(await (await get()).text()) as Archive;
+const exportPath = "/api/admin/export";
+const exportResponse = (as = ROOT, d = deps()) => call(exportPath, {}, as, d);
+const exported = async (): Promise<Archive> => JSON.parse(await (await exportResponse()).text()) as Archive;
 const restore = (archive: unknown, as = ROOT, d = deps()) => call("/api/admin/restore", archive as Record<string, unknown>, as, d);
 /** An archive with `change` applied to a copy of it. */
 const tampered = (a: Archive, change: (c: Archive) => void): Archive => {
@@ -125,7 +126,7 @@ describe("export", () => {
   it("refuses to download a decision missing its history and restores an explicitly confirmed unbound decision", async () => {
     await build();
     await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'A.a1'").run();
-    const rejected = await get();
+    const rejected = await exportResponse();
     expect(rejected.status).toBe(409);
     expect(rejected.headers.has("content-disposition")).toBe(false);
     expect(await rejected.text()).toContain("A.a1");
@@ -138,7 +139,7 @@ describe("export", () => {
 
   it("is a download: the whole instance, uncacheable, named by date", async () => {
     await build();
-    const res = await get();
+    const res = await exportResponse();
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
@@ -157,7 +158,7 @@ describe("export", () => {
 
   it("holds fingerprints and never an email address", async () => {
     await build();
-    const text = await (await get()).text();
+    const text = await (await exportResponse()).text();
     for (const email of [ROOT, PAT, CHAIR]) expect(text).not.toContain(email);
     expect(rowsOf(JSON.parse(text) as Archive, "members").map((m) => (m["fingerprint"] as string).length)).toEqual([64, 64, 64]);
   });
@@ -167,24 +168,55 @@ describe("export", () => {
     ["a chair", CHAIR],
   ])("refuses %s who is not an admin", async (_, as) => {
     await build();
-    const res = await get(as);
+    const res = await exportResponse(as);
     expect(res.status).toBe(403);
     expect(await res.text()).not.toContain("librecanon-backup-v1");
   });
 
-  it("is a GET, and a page on another site cannot ask for it", async () => {
+  it("exports only to a same-origin authenticated POST", async () => {
     await build();
-    expect((await handleWrite(new Request(`${ORIGIN}/api/admin/export`, { method: "POST", headers: { "x-email": ROOT, origin: ORIGIN, "content-type": "application/json" }, body: "{}" }), deps()))!.status).toBe(405);
-    expect((await get(ROOT, deps(), { origin: "https://evil.example" })).status).toBe(403);
-    expect((await get(ROOT, deps(), { origin: ORIGIN })).status).toBe(200);
-    expect((await get(ROOT, deps(), { "sec-fetch-site": "cross-site" })).status).toBe(403); // a link from another site sends no Origin
-    expect((await get(ROOT, deps(), { "sec-fetch-site": "same-site" })).status).toBe(403); // a sibling subdomain
-    for (const site of ["same-origin", "none"]) expect((await get(ROOT, deps(), { "sec-fetch-site": site })).status).toBe(200);
-    expect((await get()).headers.get("x-content-type-options")).toBe("nosniff");
+    const url = `${ORIGIN}${exportPath}`;
+    const legacy = (await handleWrite(new Request(url, { headers: { "x-email": ROOT } }), deps()))!;
+    expect(legacy.status).toBe(405);
+    expect(legacy.headers.get("allow")).toBe("POST");
+    expect(legacy.headers.get("content-disposition")).toBeNull();
+    const refusedHeaders: Record<string, string>[] = [
+      {},
+      { origin: "null" },
+      { origin: "https://other.example" },
+      { origin: ORIGIN, "sec-fetch-site": "same-site" },
+      { origin: ORIGIN, "sec-fetch-site": "cross-site" },
+    ];
+    for (const headers of refusedHeaders) {
+      const request = new Request(url, { method: "POST", headers: { "x-email": ROOT, "content-type": "application/json", ...headers }, body: "{}" });
+      const denied = (await handleWrite(request, deps()))!;
+      expect(denied.status).toBe(403);
+      expect(await json(denied)).toEqual({ error: "bad-origin" });
+      expect(denied.headers.get("content-disposition")).toBeNull();
+    }
+    const signedOut = await exportResponse(ROOT, deps({ verify: async () => Response.json({ error: "missing" }, { status: 401 }) }));
+    expect(signedOut.status).toBe(401);
+    expect(signedOut.headers.get("content-disposition")).toBeNull();
+    const allowed = await exportResponse();
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it("validates the archive export's empty JSON object", async () => {
+    const post = async (type: string, body: string, site = "same-origin") => (await handleWrite(new Request(`${ORIGIN}${exportPath}`, {
+      method: "POST", headers: { "x-email": ROOT, origin: ORIGIN, "content-type": type, "sec-fetch-site": site }, body,
+    }), deps()))!;
+    expect((await post("application/json-invalid", "{}")).status).toBe(415);
+    expect((await post("application/json", '{"extra":true}')).status).toBe(400);
+    expect((await post("application/json", "")).status).toBe(400);
+    expect((await post("application/json", " ".repeat(1025))).status).toBe(413);
+    for (const site of ["same-origin", "none"]) {
+      expect((await post("Application/JSON; charset=UTF-8", "{}", site)).status).toBe(200);
+    }
   });
 
   it("refuses a sign-in that is not on the list", async () => {
-    expect((await get("stranger@example.org")).status).toBe(403);
+    expect((await exportResponse("stranger@example.org")).status).toBe(403);
   });
 });
 

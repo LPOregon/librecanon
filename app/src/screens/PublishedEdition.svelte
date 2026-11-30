@@ -40,10 +40,10 @@
 
   async function readEdition(setId: string, slug: string, signal: AbortSignal): Promise<EditionDoc> {
     const response = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, {
-      cache: "no-cache", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      cache: "no-cache", redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     });
     if (response.status === 404) throw new Error("Edition not found.");
-    if (response.status === 401 || response.status === 403 || response.redirected) throw new Error("Sign in with access to this edition.");
+    if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") throw new Error("Sign in with access to this edition.");
     if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t load the edition. Try again.");
     const doc: EditionDoc = await response.json();
     if ((doc.v !== 1 && doc.v !== 2) || doc.set !== setId || doc.slug !== slug) throw new Error("This edition could not be read.");

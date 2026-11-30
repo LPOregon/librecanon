@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
   import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
   import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
@@ -29,6 +29,8 @@
   const isAdmin = $derived($session?.admin === true);
   const isChair = $derived(!!set && $session?.roles[set.id] === "chair");
 
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
   let busy = $state(false);
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
   // App-wide, so leaving this screen and coming back never re-enables a write before the record has been read.
@@ -155,17 +157,23 @@
   const words = roleWords;
 
   let roster = $state<Person[] | null>(null);
-  let rosterNote = $state<string | null>(null);
+  let rosterFailure = $state<"signed-out" | "read" | null>(null);
   let rosterRead = 0;
   const loadPeople = async () => {
     const mine = ++rosterRead;
+    const who = session.get();
     const out = await loadRoster(setId);
-    if (mine !== rosterRead) return; // a newer read (another set, a newer record) is the one to show
+    if (!mounted || mine !== rosterRead || session.get() !== who) return;
     if (out.ok) {
       roster = out.people;
-      rosterNote = null;
+      rosterFailure = null;
+    } else if (out.refusal?.error === "signed-out") {
+      roster = null;
+      rosterFailure = "signed-out";
+      session.set(null);
     } else {
-      rosterNote = out.refusal?.error === "signed-out" ? "You are signed out. Sign in again to see the people." : "The list of people could not be loaded. Reload to try again.";
+      if (out.refusal?.status === 403) roster = null;
+      rosterFailure = "read";
     }
   };
   // Every confirmed write refreshes the snapshot, so its revision moving is the cue to read the roster again.
@@ -452,20 +460,30 @@
 
   // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
   const exportBackup = async () => {
+    const who = session.get();
+    if (!who?.admin) return;
+    const current = () => mounted && session.get() === who;
     area = "backup";
     problems = [];
     error = null;
     notice = null;
     busy = true;
     try {
-      const res = await fetch("/api/admin/export", { cache: "no-store" });
-      if (res.redirected || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
+      const res = await fetch("/api/admin/export", {
+        method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+        cache: "no-store", redirect: "manual",
+      });
+      if (!current()) return;
+      if (res.type === "opaqueredirect" || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
       if (!res.ok) {
         const refusal = await res.json();
+        if (!current()) return;
         if (Array.isArray(refusal?.problems)) problems = refusal.problems.filter((p: unknown) => typeof p === "string");
         throw new Error("The backup could not be made.");
       }
-      const url = URL.createObjectURL(await res.blob());
+      const archive = await res.blob();
+      if (!current()) return;
+      const url = URL.createObjectURL(archive);
       const a = document.createElement("a");
       a.href = url;
       a.download = `librecanon-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -473,7 +491,7 @@
       URL.revokeObjectURL(url);
       notice = "Backup downloaded. Keep it somewhere private and outside Cloudflare.";
     } catch (e) {
-      error = e instanceof Error ? e.message : "The backup could not be made.";
+      if (current()) error = e instanceof Error ? e.message : "The backup could not be made.";
     } finally {
       busy = false;
     }
@@ -548,6 +566,7 @@
     <p><button type="button" class="btn" bind:this={recoverBtn} disabled={busy} onclick={() => void checkRecord()}>Check the record</button></p>
   {/if}
   {#if !$session}
+    {#if rosterFailure === "signed-out"}<p role="alert">You are signed out. Sign in again to see the people.</p>{/if}
     <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
   {/if}
 
@@ -558,8 +577,8 @@
     <section>
       <h3 id="admin-people" tabindex="-1">People</h3>
       <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
-      {#if rosterNote}<p role="alert">{rosterNote}</p>{/if}
-      {#if roster === null && !rosterNote}<p class="help">Loading the people…</p>{/if}
+      {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
+      {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
       {#if roster}
         <table class="roster">
           <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>

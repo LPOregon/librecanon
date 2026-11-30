@@ -299,6 +299,18 @@ test("an ordinary member can open an edition but cannot publish", async ({ page 
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
 });
 
+test("an Access redirect on an edition gives sign-in feedback", async ({ page }) => {
+  let expired = false;
+  await page.route("**/api/editions/lpo/draft-1", route => expired
+    ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
+    : route.abort());
+  await page.goto("/#/lpo/reports/draft-1");
+  await expect(page.getByRole("alert")).toBeVisible();
+  expired = true;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Sign in with access to this edition.");
+});
+
 test("a slow edition fetch cannot replace the newly selected edition", async ({ page }) => {
   let release: () => void = () => {};
   const slow = new Promise<void>(resolve => { release = resolve; });

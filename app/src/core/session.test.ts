@@ -24,6 +24,23 @@ it("clears prior rights when the session is refused or malformed", async () => {
   expect(session.get()).toBeNull();
 });
 
+it("treats an unfollowed Access redirect as no current identity or rights", async () => {
+  const modes: Array<RequestRedirect | undefined> = [];
+  const redirect: typeof fetch = async (_url, init) => {
+    modes.push(init?.redirect);
+    return Object.defineProperties(new Response(), {
+      type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false },
+    });
+  };
+  session.set({ name: "Jane", admin: true, roles: { lpo: "chair" } });
+  notOnList.set(true);
+  await loadSession(redirect);
+  expect(session.get()).toBeNull();
+  expect(notOnList.get()).toBe(false);
+  expect(await whoami(redirect)).toBeNull();
+  expect(modes).toEqual(["manual", "manual"]);
+});
+
 it("does not restore rights from an older lookup after a later refusal", async () => {
   let finish!: (response: Response) => void;
   const first = loadSession((() => new Promise<Response>((resolve) => { finish = resolve; })) as typeof fetch);

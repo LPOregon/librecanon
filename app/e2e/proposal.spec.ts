@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { failSnapshot, lpo, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
 
@@ -11,6 +12,51 @@ test("open one, see the proposed wording", async ({ page }) => {
   await expect(page.locator(".doc .hunk").first()).toContainText("forty-five days");
   await expect(page.locator(".doc .hunk").first()).toBeVisible();
   await expect(page.locator(".doc").getByRole("heading", { name: /^Article I – Name/ })).toHaveCount(0);
+});
+
+test("wording comparison offers retry on a connection failure and reports an Access refusal", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("librecanon:activity:public:lpo:1", JSON.stringify({ wording: 1 })));
+  await patch(page, snapshot => Object.assign(proposal(snapshot, "1"), { wordingRevision: 2 }));
+  let expired = false;
+  await page.route("**/api/proposal-wording?*", route => expired
+    ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
+    : route.abort());
+  await page.goto("/#/lpo/p/1?activity=wording");
+  const sheet = page.getByRole("dialog", { name: "Wording changes · revisions 1 to 2" });
+  await expect(sheet.getByText("Couldn’t compare the two revisions.")).toBeVisible();
+  expired = true;
+  await sheet.getByRole("button", { name: "Retry" }).click();
+  await expect(sheet.getByRole("status")).toHaveText("You need access to both revisions to compare their wording.");
+  await expect(sheet.getByRole("button", { name: "Retry" })).toHaveCount(0);
+});
+
+test("sign-out closes an open wording comparison before a pending response arrives", async ({ page }) => {
+  const owner = createHash("sha256").update("e2e@example.org").digest("hex");
+  await page.addInitScript(owner => localStorage.setItem(`librecanon:activity:${owner}:lpo:1`, JSON.stringify({ wording: 1 })), owner);
+  await signIn(page);
+  await patch(page, snapshot => Object.assign(proposal(snapshot, "1"), { wordingRevision: 2 }));
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/proposal-wording?*", async route => {
+    await pending;
+    await route.fulfill({ json: [{ changes: [], blanks: {} }, { changes: [], blanks: {} }] });
+  });
+  const requested = page.waitForRequest("**/api/proposal-wording?*");
+  await page.goto("/#/lpo/p/1");
+  await page.getByRole("link", { name: "Wording changed · rev 2" }).click();
+  const sheet = page.getByRole("dialog", { name: "Wording changes · revisions 1 to 2" });
+  await requested;
+  try {
+    await expect(sheet).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", { key: "librecanon:sign-out", newValue: "sign-out" })));
+    await expect(sheet).toBeHidden();
+    const response = page.waitForResponse("**/api/proposal-wording?*");
+    release();
+    await response;
+    await expect(page.getByRole("button", { name: "Mark wording read" })).toHaveCount(0);
+  } finally {
+    release();
+  }
 });
 
 test("changed passage is one paragraph, struck before added", async ({ page }) => {

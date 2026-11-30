@@ -1,4 +1,5 @@
 // The working passage (#43; SPEC §9): borrow proposed changes into the editor's wording, reconcile conflicts, file one motion.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { chooseSection, patchStructuralFixture, lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
@@ -732,6 +733,57 @@ test("a source withdrawn while the passage is open stops contributing and the wo
   await expect(field(dialog)).toHaveValue(typed);
 });
 
+for (const { endpoint, path, failure, retry } of [
+  { endpoint: "/api/passage-ideas", path: "/#/lpo/p/1", failure: "Couldn’t load wording suggestions.", retry: "Try again" },
+  { endpoint: "/api/passage-ideas/activity", path: "/#/lpo", failure: "Couldn’t load wording suggestion activity.", retry: "Retry" },
+]) {
+  test(`an Access redirect on ${endpoint} clears only the affected private suggestion data`, async ({ page }) => {
+    const email = "e2e@example.org";
+    const owner = createHash("sha256").update(email).digest("hex");
+    const marker = `librecanon:activity:${owner}:lpo:1`;
+    const other = `librecanon:activity:${owner}:other:1`;
+    const publicMarker = "librecanon:activity:public:lpo:1";
+    const draft = JSON.stringify([owner, "lpo", 1]);
+    const otherDraft = JSON.stringify([owner, "other", 1]);
+    const draftsKey = "librecanon:suggestion-drafts";
+    await page.addInitScript(({ marker, other, publicMarker, draft, otherDraft, draftsKey }) => {
+      localStorage.setItem(marker, JSON.stringify({ wording: 1, suggestions: ["seen"] }));
+      localStorage.setItem(other, JSON.stringify({ suggestions: ["other"] }));
+      localStorage.setItem(publicMarker, JSON.stringify({ comments: ["public"] }));
+      sessionStorage.setItem(draftsKey, JSON.stringify({ [draft]: { replacement: "private" }, [otherDraft]: { replacement: "other" } }));
+    }, { marker, other, publicMarker, draft, otherDraft, draftsKey });
+    await signIn(page, { email });
+    let expired = false;
+    await page.route(url => url.pathname === endpoint, route => expired
+      ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
+      : route.abort());
+    const storage = () => page.evaluate(({ marker, other, publicMarker, draftsKey }) => ({
+      marker: JSON.parse(localStorage.getItem(marker) ?? "{}"),
+      other: JSON.parse(localStorage.getItem(other) ?? "{}"),
+      publicMarker: JSON.parse(localStorage.getItem(publicMarker) ?? "{}"),
+      drafts: JSON.parse(sessionStorage.getItem(draftsKey) ?? "{}"),
+    }), { marker, other, publicMarker, draftsKey });
+    await page.goto(path);
+    const notice = page.getByRole("status").filter({ hasText: failure });
+    await expect(notice).toBeVisible();
+    const before = await storage();
+    expect(before.marker.suggestions).toEqual(["seen"]);
+    expect(before.drafts[draft]).toEqual({ replacement: "private" });
+
+    expired = true;
+    await page.getByRole("button", { name: retry, exact: true }).click();
+    await expect.poll(async () => (await storage()).drafts).toEqual({ [otherDraft]: { replacement: "other" } });
+    expect(await storage()).toEqual({
+      marker: expect.objectContaining({ wording: 1 }),
+      other: before.other,
+      publicMarker: expect.objectContaining({ comments: ["public"] }),
+      drafts: { [otherDraft]: { replacement: "other" } },
+    });
+    expect((await storage()).marker.suggestions).toBeUndefined();
+    await expect(notice).toHaveCount(0);
+  });
+}
+
 test("a confirmed refusal ends the shared view and keeps the typed wording on this device", async ({ page }) => {
   const live = await sharedRecord(page);
   await page.clock.install();
@@ -755,12 +807,45 @@ test("an expired session that Access redirects to its login ends the shared view
   await page.clock.install();
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, L245);
-  await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
+  const typed = `${await field(dialog).inputValue()} Typed sentence.`;
+  await field(dialog).fill(typed);
   redirect = true;
   await page.clock.runFor(10_000);
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
+
+  redirect = false;
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
+  await selectSentence(page, L245);
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(field(dialog)).toHaveValue(typed);
+});
+
+test("editor wording is restored after closing and reopening the browser profile", async ({ browser, baseURL }, testInfo) => {
+  const profile = testInfo.outputPath("draft-profile");
+  const typed = "Recover this wording after restarting the browser.";
+  const first = await browser.browserType().launchPersistentContext(profile, { baseURL });
+  try {
+    const page = first.pages()[0]!;
+    await signIn(page, CHAIR);
+    const dialog = await openPropose(page, L245);
+    await field(dialog).fill(typed);
+    await expect(field(dialog)).toHaveValue(typed);
+  } finally {
+    await first.close();
+  }
+
+  const reopened = await browser.browserType().launchPersistentContext(profile, { baseURL });
+  try {
+    const page = reopened.pages()[0]!;
+    await signIn(page, CHAIR);
+    const dialog = await openPropose(page, L245);
+    await expect(field(dialog)).toHaveValue(typed);
+  } finally {
+    await reopened.close();
+  }
 });
 
 test("a target revised while the editor is open stops Save, writes nothing, and the member's wording stays", async ({ page }) => {

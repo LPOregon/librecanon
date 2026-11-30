@@ -8,7 +8,6 @@ import { handleRead, type EdgeCache } from "./read";
 import { addEdition, addMember, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
-import { handleWrite } from "./write";
 import { KEY, ORIGIN, writeKit, json } from "./testkit";
 
 let t: TestDb;
@@ -155,8 +154,8 @@ it("round-trips a private idea and rejects a malformed anchor", async () => {
   expect((await edit(1, replacement)).status).toBe(201);
   expect((await call(`${route}/${IDEA}/reply`, { set: "lpo", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
   const before = await detail();
-  const exported = await handleWrite(new Request(`${ORIGIN}/api/admin/export`, { headers: { "x-email": pat } }), deps());
-  const archive = await json(exported!);
+  const exported = await call("/api/admin/export", {}, pat);
+  const archive = await json(exported);
   expect(archive["passageIdeas"]).toMatchObject([{ idea_id: IDEA }]);
   const restored = await call("/api/admin/restore", archive);
   expect(restored.status, await restored.clone().text()).toBe(201);
@@ -374,8 +373,8 @@ it("does not disclose the idea after the member loses the set role", async () =>
 
 it("refuses archived editions containing private fields copied into a frozen proposal", async () => {
   await addEdition(t.db, {});
-  const exported = await handleWrite(new Request(`${ORIGIN}/api/admin/export`, { headers: { "x-email": pat } }), deps());
-  const archive = await json(exported!);
+  const exported = await call("/api/admin/export", {}, pat);
+  const archive = await json(exported);
   const editions = archive["editions"] as Record<string, unknown>[];
   const frozen = JSON.parse(String(editions[0]!["snapshot_json"]));
   frozen.proposals = [{

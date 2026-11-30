@@ -14,6 +14,7 @@ export const activityChanged = atom(0);
 
 export function activityOwner(who: Session | null): Promise<string | undefined> {
   if (!who) return Promise.resolve("public");
+  if (who.activityOwner) return Promise.resolve(who.activityOwner);
   let owner = owners.get(who);
   if (!owner) {
     owner = whoami()
@@ -69,9 +70,9 @@ export function activityLabel(noun: string, total: number, unseen: number): stri
 }
 
 
-export async function forgetPrivateActivity(who: Session, set: string, target?: string | number) {
+export async function forgetPrivateActivity(who: Session, set: string, current: () => boolean, target?: string | number) {
   const owner = await activityOwner(who);
-  if (!owner) return;
+  if (!owner || !current()) return;
   if (target === undefined) clearSuggestionDrafts(owner, set);
   else storeSuggestionDraft(JSON.stringify([owner, set, target]));
   if (typeof target === "string") return;

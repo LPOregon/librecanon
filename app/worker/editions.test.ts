@@ -4,7 +4,6 @@ import { diffEditions } from "../src/core/report";
 import { ANONYMOUS } from "../src/core/redact";
 import type { EditionDoc } from "../src/core/snapshot";
 import { fingerprint } from "../src/core/members";
-import { handleWrite } from "./write";
 import { handleRead } from "./read";
 import { addComment, addMember, addProposal, addSet, addStatusEvent, setDocument } from "./seedD1";
 import { openTestDb, type TestDb } from "./testdb";
@@ -113,7 +112,7 @@ it("archives the exact historical bases and refuses a corrupt base without repla
   const original = await load();
   expect(original.v === 2 && original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
   expect(editionOutput(original, "report", true)).toContain("Earlier recommendation.");
-  const archive = await (await handleWrite(new Request(`${ORIGIN}/api/admin/export`), deps()))!.json() as Record<string, unknown>;
+  const archive = await (await call("/api/admin/export", {}, chair)).json() as Record<string, unknown>;
   const destination = await openTestDb();
   try {
     await destination.reset();

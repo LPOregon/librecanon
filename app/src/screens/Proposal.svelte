@@ -712,17 +712,18 @@
     let version = -1;
     const read = async (alive = () => mounted) => {
       const seq = ++issued;
+      const current = () => mounted && alive() && seq === issued && session.get() === who;
       let next: PassageRecord | null;
       try {
-        next = await loadPassages(setId, { number });
+        next = await loadPassages(setId, { number }, current);
       } catch (error) {
-        if (mounted && alive() && seq === issued && session.get() === who) {
+        if (current()) {
           discussionError = true;
           discussionLoading = false;
         }
         throw error;
       }
-      if (!mounted || !alive() || seq !== issued || session.get() !== who) return;
+      if (!current()) return;
       discussionError = false;
       discussionLoading = false;
       if (!next) { privateDiscussion = null; return; }
@@ -835,9 +836,17 @@
   let comparisonTo = $state(0);
   let comparisonDocs = $state<{ id: string; before: string[]; after: string[] }[]>([]);
   let comparisonBlanks = $state(false);
-  let comparisonFailed = $state(false);
+  let comparisonFailure = $state<"denied" | "read">();
   let returnFromComparison: HTMLElement | null = null;
   let comparisonRequest = 0;
+  let comparisonSession: typeof $session;
+  const comparisonCurrent = () => comparisonOpen && comparisonSession === session.get();
+  $effect(() => {
+    if (comparisonOpen && $session !== comparisonSession) {
+      comparisonOpen = false;
+      comparisonDocs = [];
+    }
+  });
   let handledActivity: ActivitySection | undefined;
 
   $effect(() => {
@@ -870,6 +879,7 @@
       returnFromComparison = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       comparisonFrom = seen.wording;
       comparisonTo = wordingRev;
+      comparisonSession = session.get();
       comparisonOpen = true;
       await loadComparison(p.number);
       return;
@@ -885,18 +895,24 @@
 
   async function loadComparison(number: number) {
     const request = ++comparisonRequest;
+    const current = () => request === comparisonRequest && comparisonCurrent();
     comparisonRead = true;
-    comparisonFailed = false;
+    comparisonFailure = undefined;
     comparisonBlanks = false;
     comparisonDocs = [];
     const params = new URLSearchParams({ set: set.id, number: String(number), from: String(comparisonFrom), to: String(comparisonTo) });
     try {
-      const response = await fetch(`/api/proposal-wording?${params}`, { cache: "no-store", signal: AbortSignal.timeout(15000) });
+      const response = await fetch(`/api/proposal-wording?${params}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15000) });
+      if (!current()) return;
+      if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+        comparisonFailure = "denied";
+        return;
+      }
       if (!response.ok) throw new Error();
       type Change = { docId: string; baseSha: string; text: string };
       const [before, after] = await response.json() as { changes: Change[]; blanks: unknown }[];
       if (!before || !after) throw new Error();
-      if (request !== comparisonRequest) return;
+      if (!current()) return;
       const from = new Map(before.changes.map((change) => [change.docId, change]));
       const to = new Map(after.changes.map((change) => [change.docId, change]));
       comparisonBlanks = JSON.stringify(before.blanks) !== JSON.stringify(after.blanks);
@@ -911,9 +927,9 @@
         if (prior !== updated) comparisonDocs.push({ id, before: splitlines(prior), after: splitlines(updated) });
       }
     } catch {
-      if (request === comparisonRequest) comparisonFailed = true;
+      if (current()) comparisonFailure = "read";
     } finally {
-      if (request === comparisonRequest) comparisonRead = false;
+      if (current()) comparisonRead = false;
     }
   }
 
@@ -924,7 +940,7 @@
   }
 
   function markComparison() {
-    if (p) markActivity(owner, set.id, p.number, "wording", comparisonTo);
+    if (p && comparisonCurrent()) markActivity(owner, set.id, p.number, "wording", comparisonTo);
     comparisonOpen = false;
     void tick().then(() => (returnFromComparison?.isConnected ? returnFromComparison : document.getElementById("proposal-wording"))?.focus());
   }
@@ -1574,10 +1590,12 @@
     <Sheet bind:open={comparisonOpen} title={`Wording changes · revisions ${comparisonFrom} to ${comparisonTo}`} wide>
       {#if comparisonRead}
         <p role="status">Loading both revisions…</p>
-      {:else if comparisonFailed}
+      {:else if comparisonFailure === "denied"}
+        <p role="status">You need access to both revisions to compare their wording.</p>
+      {:else if comparisonFailure === "read"}
         <p role="status">Couldn’t compare the two revisions. <button type="button" class="btn is-plain" onclick={() => void loadComparison(proposal.number)}>Retry</button></p>
         <button type="button" class="btn" onclick={() => {
-          markActivity(owner, set.id, proposal.number, "wording", wordingRev);
+          if (comparisonCurrent()) markActivity(owner, set.id, proposal.number, "wording", wordingRev);
           comparisonOpen = false;
           void tick().then(() => document.getElementById("proposal-wording")?.focus());
         }}>View current wording</button>

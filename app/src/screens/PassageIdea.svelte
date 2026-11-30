@@ -58,9 +58,10 @@
     let version = -1;
     const read = async (alive = () => mounted) => {
       const seq = ++issued;
+      const current = () => mounted && alive() && seq === issued && session.get() === who;
       try {
-        const next = await loadPassages(setId, { ideaId: id });
-        if (!mounted || !alive() || seq !== issued || session.get() !== who) return next;
+        const next = await loadPassages(setId, { ideaId: id }, current);
+        if (!current()) return next;
         loaded = true;
         readError = false;
         if (!next) { clear(); return null; }
@@ -71,7 +72,7 @@
         if (next.idea?.filed) fileOpen = false;
         return next;
       } catch (error) {
-        if (mounted && seq === issued) { loaded = true; readError = true; }
+        if (current()) { loaded = true; readError = true; }
         throw error;
       }
     };
