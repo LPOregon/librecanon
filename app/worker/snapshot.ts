@@ -38,7 +38,12 @@ const QUERIES = [
 
 const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]> => {
   const m = new Map<string, T[]>();
-  for (const r of rows) m.set(key(r), [...(m.get(key(r)) ?? []), r]);
+  for (const r of rows) {
+    const k = key(r);
+    const list = m.get(k);
+    if (list) list.push(r);
+    else m.set(k, [r]);
+  }
   return m;
 };
 

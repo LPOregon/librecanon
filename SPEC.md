@@ -2851,6 +2851,7 @@ and exports belong to that organization.
   time, serialized snapshot bytes, and elapsed time from a confirmed write to display of
   the refreshed snapshot. Use these measurements to decide whether per-ruleset delivery
   warrants changing the snapshot API.
+  Measured 2026-12-01 (`worker/scale.test.ts`, local D1, node 24, #16): a 1,590-line text plus a 200-line second document, 202 proposals (every fifth amends both documents; two rivals rewrite one sentence and combine as a conflict), 1,000 comments (400 on one proposal), 300 events: assembly 300 ms, snapshot 281 KB, combining 30 proposals 2 ms. These are wall-clock times on a laptop, with D1 time and JavaScript time mixed: they show the interface is fast, not that the Workers Free plan's 10 ms CPU per invocation (D1 waits do not count), 50 queries per invocation, or D1's 5M reads and 100K writes per day are met. Those, and write-to-display time, are still unmeasured and need the deployed sandbox (§16 below stays open).
 - **Records:** decisions and comments live in D1 history; Reports › Report adds a
   per-proposal log (decisions with dates and recorders) for committees that must publish one.
 
