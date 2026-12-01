@@ -275,7 +275,8 @@
   $effect(() => {
     if (present) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
+      // A modal (Help, the editor) covers the page: its keys are not for the document behind it.
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e) || document.querySelector("dialog[open]")) return;
       if (e.key === "n") jump(1);
       else if (e.key === "p") jump(-1);
     };

@@ -62,3 +62,12 @@ it("round-trips permanent editions, latest, and two-edition comparisons", () => 
     expect(hashFor(parseHash(hash))).toBe(hash);
   }
 });
+
+describe("proposal activity", () => {
+  it("parses and writes the Report explanation landing, and drops an unknown section", () => {
+    const route = parseHash("#/lpo/p/2?activity=explanation");
+    expect(route).toEqual({ kind: "proposal", set: "lpo", id: "2", activity: "explanation" });
+    expect(hashFor(route)).toBe("#/lpo/p/2?activity=explanation");
+    expect(parseHash("#/lpo/p/2?activity=nope")).toEqual({ kind: "proposal", set: "lpo", id: "2" });
+  });
+});

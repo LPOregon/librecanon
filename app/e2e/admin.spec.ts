@@ -196,7 +196,7 @@ test("each visibility choice says in plain words what it does, and redacted says
   await signIn(page, admin);
   await page.goto("/#/lpo/admin");
   await expect(page.getByRole("radio", { name: "Private" })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Private" })).toHaveAccessibleDescription(/sign-in list/);
+  await expect(page.getByRole("radio", { name: "Private" })).toHaveAccessibleDescription(/committee.s list/);
   await expect(page.getByRole("radio", { name: "Redacted" })).toHaveAccessibleDescription(/structured fields.*remain/);
   await expect(page.getByRole("radio", { name: "Public" })).toHaveAccessibleDescription(/names included/);
 });
@@ -795,7 +795,7 @@ test("a sign-in list out of step with the committee list stays flagged until a c
   await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? (reads++, route.fulfill({ json: { people: [{ id: 7, name: "Bea Member", role: "member", admin: false }], drift } })) : route.fallback()));
   await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 0, missing: 1 } } }]);
   await page.goto("/#/lpo/admin");
-  const banner = page.getByText("The sign-in list may be out of step with the committee list since");
+  const banner = page.getByText("The sign-in list may be out of step with the committee's list since");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Run Check sign-in list.");
   const before = reads;

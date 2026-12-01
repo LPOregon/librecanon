@@ -600,7 +600,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await selectSentence(author, files["bylaws-2024-excerpt.md"].split("\n")[6]!);
     await author.getByRole("button", { name: "Ask a question", exact: true }).click();
     const capture = author.getByRole("dialog", { name: "Ask a question" });
-    await expect(capture.getByText(/Visible to members of/)).toBeVisible();
+    await expect(capture.getByText(/Visible only to people with a role in/)).toBeVisible();
     await capture.getByLabel("Title").fill("Notice timing");
     await capture.getByLabel("Question").fill("Should this rule change?");
     await capture.getByRole("button", { name: "Save question" }).click();

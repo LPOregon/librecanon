@@ -243,8 +243,11 @@ phone (< 48rem)
   current route. Hide the badge for an empty selection. Shared links, reload and Back/Forward
   restore the encoded state, including Combined order, blank choices and presentation mode.
   Off these screens, carry a remembered selection only within its own ruleset (SPEC §8, #7).
-- Planned contextual help (#14): a quiet “?” button named “Help” opens the current task’s
-  guide inside the app. Combined and Reports include the publishing guide.
+- **Help**: a quiet `.btn.is-plain.is-icon.help-btn` “?” named and titled “Help”, last in the bar on every screen, opens the current
+  screen’s page (`docs/help/`) in a wide `.sheet` titled “Help”, rendered by the one Markdown component. Combined and
+  Reports add the publishing guide below. The editor has its own “?” beside Close, since its sheet covers the bar. The bar’s “?” sits `--s-2` from the control
+  before it, at every width (the bar’s gap is one `--bar-gap`), from 48 to 64rem that gap is `--s-3`, so the set name keeps room beside the nav, and below 30rem
+  the wordmark shows the § mark alone (its text stays as the link’s name), so a signed-out phone bar fits.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
   popover with the name (and “Administrator” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet

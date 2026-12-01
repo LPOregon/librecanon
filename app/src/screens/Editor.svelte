@@ -22,7 +22,7 @@
   import { refusalText, saveWrite, send, type Outcome } from "../core/client";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { checkWriteRecord, readPassively, refreshSnapshot, writeRecovery } from "../core/state";
+  import { checkWriteRecord, readPassively, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import { watchPassage } from "../core/passageUpdates";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
@@ -31,6 +31,7 @@
   import { docTitle, missingRequiredHeadings } from "../core/report";
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
+  import Help from "../Help.svelte";
   import Sheet from "../Sheet.svelte";
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
@@ -925,7 +926,7 @@
 
 {#snippet footer()}
   <div class="editor-footer">
-    <p>{agreeing ? (canRecord ? "Agreed wording is part of the permanent record." : "") : open.idea ? `Visible to members of ${set.config.name}.` : "Comments and proposals are part of the permanent record."}</p>
+    <p>{agreeing ? (canRecord ? "Agreed wording is part of the permanent record." : "") : open.idea ? `Visible only to people with a role in ${set.config.name}.` : "Your name and this wording become part of the permanent record."}{#if $snapshot?.visibility === "redacted" && !open.idea && (!agreeing || canRecord)} Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>{agreeing && !canRecord ? "Done" : "Cancel"}</button>
       {#if !agreeing || canRecord}<button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>{/if}
@@ -1199,6 +1200,7 @@
   <section class="editor-in-place no-print" aria-labelledby={`${uid}-title`} bind:this={inPlaceEl} onkeydown={(e) => { if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || (e.target as Element).closest("dialog")) return; e.preventDefault(); if (beforeClose()) sheetOpen = false; }}>
     <header class="editor-in-place-head">
       <h3 class="label" id={`${uid}-title`}>{heading}</h3>
+      <Help page="editor" />
       <button type="button" class="btn is-plain is-icon" aria-label="Close" onclick={() => { if (beforeClose()) sheetOpen = false; }}><Icon name="close" /></button>
     </header>
     <section aria-label="Proposal editor" class="editor">
@@ -1213,7 +1215,8 @@
   </section>
   {/if}
 {:else}
-<Sheet bind:open={sheetOpen} wide {beforeClose} title={heading} {footer}>
+{#snippet help()}<Help page="editor" />{/snippet}
+<Sheet bind:open={sheetOpen} wide {beforeClose} title={heading} {footer} actions={help}>
 <section aria-label="Proposal editor" class="editor">
   {@render notices()}
   {@render sourcesBlock()}

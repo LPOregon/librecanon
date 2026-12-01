@@ -160,7 +160,7 @@
         <a href={hashFor({ kind: "text", set: set.id, doc: idea.anchor.docId, ...(currentAnchor && { line: currentAnchor.start }) })}>Back to {set.config.documents.find((doc) => doc.id === idea?.anchor.docId)?.title ?? "adopted text"}</a>
       </p>
       <h1>{idea.title}</h1>
-      <p class="meta">{idea.author} · Visible to members of {set.config.name}</p>
+      <p class="meta">{idea.author} · Visible only to people with a role in {set.config.name}</p>
     </div>
     <section aria-label="Passage question">
       <h2>Question</h2>

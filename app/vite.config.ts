@@ -7,6 +7,8 @@ export default defineConfig({
   base: "./",
   define: { __ENGINE_VERSION__: JSON.stringify(engineVersion()) },
   plugins: [svelte()],
+  // The in-app help pages live in the repository's docs/ (SPEC §18); the dev server may read only those outside app/.
+  server: { fs: { allow: [".", "../docs/help", "../docs/publishing.md"] } },
   test: {
     include: ["src/**/*.test.ts", "worker/**/*.test.ts"],
   },

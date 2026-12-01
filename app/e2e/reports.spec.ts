@@ -219,9 +219,23 @@ test("shows required fields before publication", async ({ page }) => {
   });
   await page.goto("/#/lpo/reports");
   const fields = page.getByRole("region", { name: "Fields needed for publication" });
-  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2");
+  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2"); // signed out: no Report explanation to land on
   await expect(fields).toContainText("Justification");
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+});
+
+test("the publication blocker lands the chair on the proposal's Report explanation", async ({ page }) => {
+  await signIn(page, { name: "Chair", roles: { lpo: "chair" } });
+  await patch(page, (json) => {
+    pack(json);
+    proposal(json, "2").body = [];
+  });
+  await page.route("**/api/report-rationales?*", (route) => route.fulfill({ json: {
+    dataVersion: 1, decision: "1", revision: 1, headings: ["Justification"], current: {}, canSubmit: true, canAccept: true, rationales: [],
+  } }));
+  await page.goto("/#/lpo/reports");
+  await page.getByRole("region", { name: "Fields needed for publication" }).getByRole("link", { name: /^#2 / }).click();
+  await expect(page.getByRole("heading", { name: "Report explanation" })).toBeFocused();
 });
 
 test("structural numbering follows adopted section 4", async ({ page }) => {

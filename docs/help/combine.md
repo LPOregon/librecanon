@@ -1,0 +1,29 @@
+# Combined
+
+Combined shows how the text would read with your selected proposals together.
+
+## What this view is
+
+Combined is a what-if workspace.
+Your selection, its order and your choices for blanks are your own; they change nothing for anyone else and record no decision.
+A combined text is an illustration, not adopted text and not a committee decision.
+
+The committee's official outputs, the Report and the Notice, ignore your selection and are under **Reports**.
+
+When nothing is selected, **Load recommended package** selects the proposals the committee has recommended so far.
+
+## What happens in meetings
+
+Which proposals the committee recommends, and in what order, is decided in its meetings or by its authorized procedures, then recorded on each proposal.
+Trying a combination here is preparation for that discussion, not part of the decision.
+
+## Conflicts
+
+When two selected proposals change the same words in different ways, there is no single text that shows both.
+Combined marks the conflict at the affected words and will not export it as a clean result.
+Deciding between them is for the committee or the convention, by their own procedures; the app does not choose a winner.
+
+## Exporting
+
+Export covers only the current combination.
+A downloaded or printed copy is outside the app: it cannot be recalled or updated later.

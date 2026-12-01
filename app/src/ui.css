@@ -50,12 +50,13 @@ ins::before {
 }
 
 .app-bar {
+  --bar-gap: var(--s-5); /* one value, so the "?" below can sit a fixed distance from its neighbour at every width */
   position: sticky;
   top: 0;
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: var(--s-5);
+  gap: var(--bar-gap);
   height: var(--bar-h);
   padding-inline: clamp(var(--s-4), 4vw, var(--s-7));
   background: var(--paper);
@@ -125,6 +126,28 @@ a.meta:focus-visible {
 .theme-end {
   margin-inline-start: auto; /* no .nav to push it right on the picker */
 }
+/* The bar's "?" sits close to the control before it, so a crowded bar still has room for the set name. */
+/* A narrow phone shows the § mark alone, so a signed-out bar (Sign in, Theme, Help) still fits; the link keeps its name. */
+@media (width < 30rem) {
+  .wordmark span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+.app-bar > .help-btn {
+  flex: none;
+  margin-inline-start: calc(var(--s-2) - var(--bar-gap));
+}
+/* Between phone and wide desktop the bar holds the nav and up to three buttons: tighter gaps keep the set name readable. */
+@media (48rem <= width < 64rem) {
+  .app-bar {
+    --bar-gap: var(--s-3);
+  }
+}
 
 .nav {
   display: flex;
@@ -175,7 +198,7 @@ a.meta:focus-visible {
        nav inside it must paint above the positioned rows that follow it. */
     position: relative;
     justify-content: space-between;
-    gap: var(--s-3); /* the signed-out Theme and Sign in controls must fit 360px */
+    --bar-gap: var(--s-3); /* the signed-out Theme, Sign in and Help controls must fit 360px */
   }
   .set-name {
     border: 0;
@@ -1055,6 +1078,11 @@ dialog.sheet > header {
   padding: var(--s-4) var(--s-5);
   border-bottom: 1px solid var(--line);
 }
+/* A header's extra buttons (the editor's Help) sit beside Close, not midway. */
+dialog.sheet > header > h2,
+.editor-in-place-head > h3 {
+  margin-inline-end: auto;
+}
 dialog.sheet > .body {
   padding: var(--s-5);
   overflow-y: auto;
@@ -1629,7 +1657,7 @@ dialog.sheet > .body {
 /* Text's Propose a change, in place where the passage sat (#25). */
 .editor-in-place { margin-block: var(--s-5); padding: var(--s-4); display: grid; gap: var(--s-4); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-2); }
 .editor-in-place-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
-.editor-in-place-head h3 { margin: 0; }
+.editor-in-place-head > h3 { margin: 0; }
 @media (width < 48rem) { dialog.sheet:has(.editor) { height: 100dvh; max-height: 100dvh; } }
 /* Anchored to the selection at every width (placed by EditPopover); phones no longer use the bottom-centre menu position for it. */
 [popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); translate: none; }

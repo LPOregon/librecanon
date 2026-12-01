@@ -2006,7 +2006,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     policy, or a restore (§7). Each of these sets a marker in D1
     (`sign_in_state`: the step and since when, never an address or a fingerprint), only on an instance with the Access settings,
     since only there can a check clear it. `GET /api/members` carries it to the chair
-    or admin, so Admin shows "The sign-in list may be out of step with the committee list since <date>. Run Check sign-in list."
+    or admin, so Admin shows "The sign-in list may be out of step with the committee's list since <date>. Run Check sign-in list."
     ("An admin must confirm Check sign-in list." while a tidy is held) across reloads. Every tidy reads the whole policy, so any
     tidy that holds nothing back and finds nobody missing clears it, including the one after an add or a removal. The marker is
     instance-wide: a chair sees it for drift in any set. It assumes the one committee policy is the only way in: a deployment
@@ -2095,8 +2095,8 @@ listed in the D1 members tables acts within their role, and **Sign in** / write 
 `/api/whoami` through Cloudflare Access and returns in place. Write surfaces display the
 permanent-record notice inline (acknowledged on the session's first write, or shown directly
 above the submit action): "Your name, proposals and comments are permanent and visible to
-everyone who can read this committee's proposals. Comments can be removed on request by an
-admin; names in the change history cannot." Minority-report signatures (§5) are part of that record once their signer leaves the roster. The wording holds for every `visibility` value.
+everyone who can read this committee's proposals. Names in the change history stay after you
+leave the committee's list." There is no way to remove a posted comment, so no notice offers one (decided 2026-11-30). Minority-report signatures (§5) are part of that record once their signer leaves the roster. The wording holds for every `visibility` value.
 A person who is signed in but not in the tables sees the standing not-on-list banner with **Sign out**
 (§8, Sign-in; #21), never a Cloudflare error.
 
@@ -3271,10 +3271,14 @@ Non-technical readers track **named, dated editions**, never version numbers or 
 
 ### End-user documentation and videos
 
-- `docs/` in the engine: task pages written for non-technical members — viewing and
-  presenting; signing in; proposing; amending; commenting; setting status and recording votes;
-  publishing an edition; keeping an interim record; managing the committee's list; and an admin
-  set: instance setup (§15) and starting a new term. Each screen's "?" opens its page. The pages lead
+- `docs/help/` in the engine: one page per screen (Proposals, a proposal, the editor, the text, Combined, Reports,
+  Admin; the picker and unknown routes open Proposals), written for non-technical members and covering viewing,
+  signing in, proposing, amending, commenting, recording outcomes, publishing, the interim record, managing the
+  committee's list, instance setup (§15) and starting a new term. Each screen's "?" opens its page; the editor
+  has its own. The pages also state what the record keeps and who reads it (TP-01 to TP-03): names that outlast
+  a roster removal, that a posted comment stays and removing a person recalls no copy already made, that the next committee
+  reads this one's working record and whole-site backups hold it, and that on `redacted` a name typed into prose
+  stays visible (the editor and comment form say this last point too). The pages lead
   with what the interface cannot show and carry interface how-to only where observation shows it
   is needed (below).
 - Publishing help is `docs/publishing.md`. It explains a clean package with all outputs, alternatives

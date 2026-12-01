@@ -42,7 +42,8 @@
   import Toast from "../Toast.svelte";
   import Editor, { type EditOpen } from "./Editor.svelte";
 
-  let { set, id, activity }: { set: SetSnapshot; id: string; activity?: ActivitySection } = $props();
+  // "explanation" only lands on the Report explanation (the Reports blocker links there); it is not tracked activity.
+  let { set, id, activity }: { set: SetSnapshot; id: string; activity?: ActivitySection | "explanation" } = $props();
 
   const p = $derived(set.proposals.find((q) => q.id === id));
   let picks = $state<Record<string, string>>({});
@@ -874,7 +875,7 @@
       comparisonDocs = [];
     }
   });
-  let handledActivity: ActivitySection | undefined;
+  let handledActivity: ActivitySection | "explanation" | undefined;
 
   $effect(() => {
     const who = $session;
@@ -900,8 +901,8 @@
     if (section) void tick().then(() => openActivity(section));
   });
 
-  async function openActivity(section: ActivitySection) {
-    if (!p) return;
+  async function openActivity(section: ActivitySection | "explanation") {
+    if (!p || section === "explanation") return; // ReportRationale lands there itself once its section has loaded
     if (section === "wording" && wordingNew && seen.wording !== undefined) {
       returnFromComparison = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       comparisonFrom = seen.wording;
@@ -1064,7 +1065,7 @@
             <Markdown text={s.text} />
           </section>
         {/each}
-        <ReportRationale {set} {proposal} toast={(text) => toaster?.show(text)} />
+        <ReportRationale {set} {proposal} land={activity === "explanation"} toast={(text) => toaster?.show(text)} />
         {#if unpicked.length > 0}
           <section>
             <h2>Blanks</h2>
@@ -1186,7 +1187,7 @@
               <button type="button" class="btn" class:is-primary={!dialogOpen && typing} disabled={busy || blocked || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
                 Post comment
               </button>
-              <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Comments can be removed on request by an admin; names in the change history cannot.</p>
+              <p class="help">Your name, proposals and comments are permanent and visible to everyone who can read this committee's proposals. Names in the change history stay after you leave the committee's list.{#if redacted} Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}</p>
               {#if commentMode === "uncertain"}
                 <p class="notice" role="alert">The result could not be confirmed. Check the record above before trying again.</p>
               {/if}
@@ -1503,6 +1504,7 @@
         <label class="field">
           What you do not agree with in this report (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
         </label>
+        {#if redacted}<p class="help">Names are hidden from the public on this site, but a name or email address you type here stays visible.</p>{/if}
       </div>
     </Sheet>
     {#snippet declareFooter()}
@@ -1515,6 +1517,7 @@
       <label class="field">
         What you do not agree with (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
       </label>
+      {#if redacted}<p class="help">Names are hidden from the public on this site, but a name or email address you type here stays visible.</p>{/if}
     </Sheet>
     {#snippet signFooter()}
       <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>

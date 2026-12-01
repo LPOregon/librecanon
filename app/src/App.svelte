@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Admin from "./screens/Admin.svelte";
   import Bylaws from "./screens/Bylaws.svelte";
+  import Help, { type HelpPage } from "./Help.svelte";
   import Icon from "./Icon.svelte";
   import Popover from "./Popover.svelte";
   import Seg from "./Seg.svelte";
@@ -50,6 +51,11 @@
   // Which nav tab the current route belongs to.
   const tab = $derived(
     r.kind === "combine" ? "combine" : (r.kind === "text" || r.kind === "idea") ? "text" : r.kind === "reports" ? "reports" : r.kind === "admin" ? "admin" : "proposals",
+  );
+  // The task page "?" opens (SPEC §18); the picker and unknown routes get the Proposals page.
+  const helpPage = $derived<HelpPage>(
+    r.kind === "combine" ? "combine" : r.kind === "proposal" ? "proposal" : r.kind === "text" || r.kind === "idea" ? "text"
+    : r.kind === "reports" ? "reports" : r.kind === "admin" || r.kind === "instance" ? "admin" : "proposals",
   );
   // The ruleset's accepted selection travels between its screens (SPEC §8); another ruleset's never appears here.
   const selForNav = $derived((set && $remembered[set.id]) || { ids: [], blanks: {} });
@@ -215,6 +221,7 @@
         {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}
       </Popover>
     {/if}
+    <Help page={helpPage} />
   </header>
   <div id="content" tabindex="-1">
     {#if unlisted}

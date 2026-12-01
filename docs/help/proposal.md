@@ -1,0 +1,39 @@
+# A proposal
+
+This page holds one proposal: its wording, its explanation, its discussion, its amendments and its history.
+
+## What happens here, and what happens in meetings
+
+Debate, motions, votes and rulings happen in the committee's meetings or by its authorized procedures.
+The chair, or a member where the committee's settings allow, records here what was decided, with the date and how it was decided: by consensus, by a count, by a roll call or without objection.
+Recording a count does not show who attended, who was eligible to vote or that a quorum was present; those remain the committee's own determinations.
+
+The app records exactly the wording that was decided.
+Later edits never carry an earlier decision over to new words, so a changed proposal needs its own decision.
+
+## Amendments, suggestions and comments
+
+- **Amend** files an amendment to this proposal, with its own wording and its own decision.
+- **Suggest wording** offers exact replacement wording that the author can take or leave; it files nothing by itself.
+- **Comments** are part of the permanent record and visible to everyone who can read this committee's proposals.
+
+## The Report explanation
+
+Before an edition can be published, each recommendation in the committee's package needs text under every heading the committee's template requires.
+After the vote, anyone on the committee's list can propose text for a missing heading with **Send to the committee**, and the chair accepts one proposal as written.
+That text explains the recommendation; it never changes the wording that was voted.
+
+## Who can read what
+
+Ideas that are not yet filed, earlier drafts, committee-only replies, wording suggestions and explanation texts waiting for the chair are read only by people with a current role in this body of rules.
+They are the committee's working record, not one person's private notes.
+After a new term, the next committee reads them too, and the cycle archive downloaded at the new term keeps all of them.
+
+On a site that hides names, the names of authors, commenters, voters, signers and recorders are hidden from the public.
+A name or email address typed into wording or a comment is not hidden: it stays visible as written.
+
+## What stays on the record
+
+Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
+A posted comment cannot be taken back.
+Printed pages, downloaded copies and published editions keep what they held.

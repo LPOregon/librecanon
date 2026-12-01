@@ -10,7 +10,7 @@ export type Route =
   | { kind: "set"; set: string; sel?: Selection }
   | { kind: "combine"; set: string; sel: Selection }
   | { kind: "idea"; set: string; ideaId: string }
-  | { kind: "proposal"; set: string; id: string; activity?: ActivitySection }
+  | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
   | { kind: "text"; set: string; doc?: string; line?: number }
   | { kind: "admin"; set: string }
   | { kind: "reports"; set: string; illustration?: Selection; edition?: string; complete?: boolean; compare?: [string, string] }
@@ -69,7 +69,7 @@ export function parseHash(hash: string): Route {
   if (page === "idea" && arg !== undefined && IDEA_ID.test(arg) && path.length === 3) return { kind: "idea", set, ideaId: arg };
   if (page === "p" && arg !== undefined) {
     const activity = new URLSearchParams(query).get("activity");
-    return { kind: "proposal", set, id: arg, ...((activity === "wording" || activity === "comments" || activity === "suggestions" || activity === "amendments") && { activity }) };
+    return { kind: "proposal", set, id: arg, ...((activity === "wording" || activity === "comments" || activity === "suggestions" || activity === "amendments" || activity === "explanation") && { activity }) };
   }
   if (page === "text") {
     const at = new URLSearchParams(query).get("line");

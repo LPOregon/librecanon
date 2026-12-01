@@ -336,7 +336,7 @@
   {#if !edit}<button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
   <Sheet bind:open={captureOpen} title="Ask a question">
-    <p class="help">Visible to members of {set.config.name}.</p>
+    <p class="help">Visible only to people with a role in {set.config.name}.</p>
     <form onsubmit={(event) => { event.preventDefault(); void saveQuestion(); }}>
       <label class="field">Title<input bind:value={captureTitle} maxlength={120} required /></label>
       <label class="field">Question<textarea bind:value={question} maxlength={20000} required rows={4}></textarea></label>

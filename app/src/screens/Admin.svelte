@@ -17,7 +17,7 @@
   const KNOWN_CONFIG_KEYS = ["v", "id", "name", "short", "source", "cycle", "convention", "report_order", "minority_report", "documents", "statuses", "template", "committee_rules"];
   const VISIBILITY = ["private", "redacted", "public"] as const;
   const VISIBILITY_WORDS = {
-    private: { label: "Private", says: "Only people on the committee's sign-in list can read anything." },
+    private: { label: "Private", says: "Only people on the committee's list can read anything." },
     redacted: { label: "Redacted", says: "Anyone can read. Names in structured fields (authors, commenters, voters, signers, recorders) are hidden; names written inside proposal text, comments and documents remain." },
     public: { label: "Public", says: "Anyone can read everything, names included." },
   } as const;
@@ -709,7 +709,7 @@
       <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
       {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
       {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
-      {#if drift}<p class="notice">The sign-in list may be out of step with the committee list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must confirm Check sign-in list." : "Run Check sign-in list."}</p>{/if}
+      {#if drift}<p class="notice">The sign-in list may be out of step with the committee's list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must confirm Check sign-in list." : "Run Check sign-in list."}</p>{/if}
       {#if roster}
         <table class="roster">
           <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>

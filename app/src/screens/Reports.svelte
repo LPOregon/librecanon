@@ -8,6 +8,7 @@
   import { fmtDate } from "../core/format";
   import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
+  import { mayComment, session } from "../core/session";
   import { behindInPackage, docTitle as docTitleOf, packageEntries, packageParts, publicationFieldProblems, illustratedReport } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
@@ -42,6 +43,10 @@
   const entries = $derived(packageEntries(set));
   const noticedIds = $derived(entries.filter(({ wordingProblem }) => !wordingProblem).map(({ p }) => `#${p.id}`));
   const missingFields = $derived(publicationFieldProblems(set));
+  // The proposal page's Report explanation offers only rationale headings, and only to a reader with a role: link there when it can fix
+  // every missing heading, otherwise to the proposal itself.
+  const fixable = (headings: string[]) => mayComment($session, set.id)
+    && headings.every((h) => set.config.template.some((t) => t.heading === h && t.role === "rationale"));
   const behind = $derived(behindInPackage(set));
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
@@ -131,7 +136,7 @@
       <h2>Fields needed for publication</h2>
       <ul>
         {#each missingFields as { id, headings } (id)}
-          <li><a href={hashFor({ kind: "proposal", set: set.id, id })}>#{id} {titles[id]}</a> · {headings.join(", ")}</li>
+          <li><a href={hashFor({ kind: "proposal", set: set.id, id, ...(fixable(headings) && { activity: "explanation" as const }) })}>#{id} {titles[id]}</a> · {headings.join(", ")}</li>
         {/each}
       </ul>
     </section>
