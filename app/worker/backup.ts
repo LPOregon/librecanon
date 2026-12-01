@@ -1,3 +1,4 @@
+import { cycleArchiveOf, originText, type CycleArchive } from "../src/core/newTerm";
 import { applySuggestion } from "../src/core/edit/suggestionTarget";
 // POST /api/admin/export and POST /api/admin/restore (SPEC.md §7, Portable backups; §10, §20). Admin only (a route flag in write.ts).
 // The archive is the tables as they are, with the columns they have, so a restore is a replacement and never a migration.
@@ -12,7 +13,7 @@ import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { markDriftStatement, withLease } from "./signInState";
 import { BACKUP_FORMAT_V } from "../src/core/snapshot";
 import { adminGuard, lost, problems } from "./admin";
-import type { D1Statement } from "./d1";
+import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
@@ -28,7 +29,7 @@ export function fitsRestoreRequest(archiveBytes: number, visibility: unknown): b
 
 const MAX_PROBLEMS = 50;
 const MAX_ECHO = 300; // characters of a problem: an archive value in it is cut, so a huge id cannot make a huge refusal
-const MAX_ROW = 2_000_000; // bytes: what a D1 row holds
+export const MAX_ROW = 2_000_000; // bytes: what a D1 row holds
 const MAX_TEXT = 1_000_000; // bytes of one document, as import-set takes
 const MAX_NUMBER = 9_999_999_999; // the routes match [1-9]\d{0,9}
 const MAX_VERSION = 2 ** 52; // past this, adding one is no longer exact
@@ -43,7 +44,7 @@ type Table = { sql: string; pk: string[]; order?: string[]; cols: Cols };
 const SETTINGS: Cols = { visibility: "t", easter_eggs: "i", organization_json: "t", branding_json: "t", minority_report_json: "t", data_version: "i", updated_at: "t" };
 /** In the order rows are written (parents first); deletes run the other way. Keys are the archive's names. */
 export const TABLES: Record<string, Table> = {
-  sets: { sql: "sets", pk: ["id"], cols: { id: "t", sort_order: "i", config_json: "t", updated_at: "t" } },
+  sets: { sql: "sets", pk: ["id"], cols: { id: "t", sort_order: "i", config_json: "t", new_term_json: "t?", updated_at: "t" } },
   documents: { sql: "documents", pk: ["set_id", "id"], cols: { set_id: "t", id: "t", sort_order: "i", title: "t", kind: "t?", source: "t?", adopted: "t?", amendment_rules_json: "t", default_rule_json: "t?", text: "t", sha: "t" } },
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
   members: { sql: "members", pk: ["fingerprint"], order: ["id"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t" } },
@@ -72,6 +73,37 @@ export const TABLES: Record<string, Table> = {
   editions: { sql: "editions", pk: ["set_id", "slug"], cols: { set_id: "t", slug: "t", title: "t", designation: "t", published_by_name: "t", published_at: "t", snapshot_json: "t" } },
 };
 const NAMES = Object.keys(TABLES);
+
+/** Check the resulting backup size inside a write batch, so refusal rolls back the whole write. */
+export function backupSizeGuard(db: D1, now: string): D1Statement {
+  // Count each JSON-quoted column separately. Count large text in byte slices so escaping never makes a value too big for D1.
+  const jsonBytes = (cols: Cols) => {
+    const fields = Object.entries(cols);
+    const overhead = 2 + fields.length - 1 + fields.reduce((total, [key]) => total + byteLength(JSON.stringify(key)) + 1, 0);
+    const terms = fields.map(([key, kind]) => {
+      const scalar = `octet_length(json_quote(${key}))`;
+      if (kind[0] !== "t") return scalar;
+      const sliceBytes = 300_000; // JSON escaping can use six bytes per input byte.
+      const slices = Array.from({ length: Math.ceil(MAX_ROW / sliceBytes) }, (_, i) =>
+        `octet_length(json_quote(cast(substr(cast(${key} as blob),${i * sliceBytes + 1},${sliceBytes}) as text)))`);
+      return `(CASE WHEN coalesce(octet_length(${key}), 0) <= ${sliceBytes} THEN ${scalar}
+        ELSE ${slices.join("+")}-${2 * (slices.length - 1)} END)`;
+    });
+    return `(${overhead} + ${terms.join(" + ")})`;
+  };
+  const envelope = JSON.stringify({
+    format: BACKUP_FORMAT, v: BACKUP_FORMAT_V, exportedAt: now, instanceSettings: {},
+    ...Object.fromEntries(NAMES.map((k) => [k, []])),
+  });
+  const arrays = NAMES.map((k) => {
+    const { sql, cols } = TABLES[k]!;
+    return `(SELECT coalesce(sum(${jsonBytes(cols)} + 1) - 1, 0) FROM ${sql})`;
+  });
+  const settings = `(SELECT ${jsonBytes(SETTINGS)} + CASE WHEN visibility = 'private' THEN 0 ELSE ? END FROM instance_settings WHERE id = 1)`;
+  // An invalid JSON path supplies a distinct rollback reason for the size check.
+  return db.prepare(`SELECT CASE WHEN ? + ${settings} + ${arrays.join(" + ")} <= ? THEN 1 ELSE json_extract('{}', 'cycle-backup-too-large') END AS ok`)
+    .bind(byteLength(envelope) - 2, ',"confirmOpen":true'.length, MAX_BACKUP_BYTES);
+}
 
 /** POST /api/admin/export: the whole instance as one download. Every table is read in ONE batch, so the archive is one moment of it. */
 // shortcut: built in memory, not streamed, and restore takes 10 MB at most; stream table by table when an instance nears that.
@@ -181,6 +213,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
 
   const statuses = new Map<string, StatusConfig[]>();
   const configDocs = new Map<string, string[]>();
+  const receipts = new Map<string, CycleArchive>();
   for (const s of R("sets")) {
     let raw: unknown;
     try {
@@ -189,6 +222,11 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
       /* shapeOk made sure it parses */
     }
     const checked = validateSetConfig(raw);
+    if (s["new_term_json"] !== null) {
+      const receipt = cycleArchiveOf(parsed(s, "new_term_json"));
+      if (!receipt) bad(`sets: ${str(s, "id")} has an invalid new-term receipt`);
+      else receipts.set(str(s, "id"), receipt);
+    }
     const config = checked.config;
     if (config && config.id === s["id"]) {
       statuses.set(str(s, "id"), config.statuses as StatusConfig[]);
@@ -452,6 +490,48 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     }
     if (kind === "correction" && (blank("note") || blank("ballot") || e["tally_json"] === null || e["without_objection"] !== 0 || e["consensus"] !== 0 || e["as_amended"] !== 0 || e["reconsiders_event_id"] !== null || e["bound_rev"] !== null)) bad(`statusEvents[${i}]: a correction carries a reason, a source and a count, and nothing else of a vote`);
     eventsBy.set(key, [...(eventsBy.get(key) ?? []), e]);
+  }
+  if (receipts.size) {
+    const byNumber = new Map(proposals.filter((p) => p["number"] !== null).map((p) => [p["number"], p]));
+    for (const [set, receipt] of receipts) {
+      const included = new Set(receipt.included);
+      const closed = new Set<number>();
+      const carried = new Map<number, Row>();
+      let invalid = receipt.cutoff > Number(proposals.at(-1)?.["number"] ?? 0) || included.size !== receipt.included.length
+        || receipt.included.some((number) => number > receipt.cutoff || byNumber.get(number)?.["set_id"] !== set);
+      for (const row of receipt.rows) {
+        const key = `${set}/${row.id}`;
+        const proposal = byKey.get(key);
+        const event = eventsBy.get(key)?.filter((e) => e["event_kind"] === "cycle-closed")
+          .sort((a, b) => Number(b["id"]) - Number(a["id"]))[0];
+        if (closed.has(row.number) || !included.has(row.number) || !proposal || proposal["number"] !== row.number || !event) {
+          invalid = true;
+          continue;
+        }
+        closed.add(row.number);
+        const note = str(event, "note");
+        const suffix = /(?:^Carried forward as #|; carried forward as #)([1-9][0-9]*)$/.exec(note);
+        if (!suffix) continue;
+        const number = Number(suffix[1]);
+        const into = byNumber.get(number);
+        if (!into || into["set_id"] !== set || into["cycle"] !== receipt.cycle || into["parent_id"] !== null || number <= receipt.cutoff) continue;
+        // A freeform close note alone is not evidence of a carry. The matching seed was created in the same write.
+        const seed = revisions.get(`${set}/${str(into, "id")}`)?.find((r) => r["rev"] === 1);
+        if (seed?.["reason"] !== "seed" || seed["created_at"] !== event["created_at"]) continue;
+        const oldRevision = revisions.get(key)?.find((r) => r["rev"] === proposal["current_rev"]);
+        const origin = originText({ number: row.number, id: row.id, cycle: str(proposal, "cycle"), reportNumber: oldRevision?.["report_number"] ? str(oldRevision, "report_number") : undefined },
+          into["passed_first"] === null ? undefined : str(into, "passed_first"), note.slice(0, suffix.index));
+        if (seed["origin_text"] === origin) carried.set(row.number, into);
+      }
+      const from = new Set<number>();
+      for (const carry of receipt.carried) {
+        const into = carried.get(carry.from);
+        if (from.has(carry.from) || !into || into["number"] !== carry.number || into["id"] !== carry.id
+          || (carry.ratifyStatus !== undefined) !== (into["passed_first"] !== null)) invalid = true;
+        from.add(carry.from);
+      }
+      if (invalid || carried.size !== receipt.carried.length) bad(`sets: ${set} has invalid proposal references in its new-term receipt`);
+    }
   }
   // Report rationales (SPEC §5, #65): each is bound to a decision of its own top-level proposal and the revision that decision voted, and a
   // correction names an earlier acceptance for the same decision and heading. A stale submission is history, not a problem.

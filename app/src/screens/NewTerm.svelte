@@ -3,27 +3,35 @@
   // officially published text imported (with the word-count check) or marked unchanged, then the cycle closed (every open proposal closed
   // with its outcome, the chosen ones carried into the new cycle).
   // Admin renders this inside {#key set.id}, so nothing typed or done here carries over to another set.
-  import type { Snippet } from "svelte";
+  import { onMount, untrack, type Snippet } from "svelte";
   import { bodyStats, compareWarning, composeDocument, cycleSlug, importDocument, type ImportedDocument } from "../core/admin";
   import { send, type Outcome } from "../core/client";
-  import { closeRows, GROUPS, MAX_NOTE, OUTCOME_NOTES, ratifyStatuses, type Row } from "../core/newTerm";
+  import { buildCycleArchive, closeRows, GROUPS, MAX_NOTE, OUTCOME_NOTES, ratifyStatuses, type CycleClose, type Row } from "../core/newTerm";
   import { refreshSnapshot, snapshot } from "../core/state";
-  import type { SetSnapshot } from "../core/snapshot";
+  import { ENGINE_VERSION, type EditionDoc, type SetSnapshot } from "../core/snapshot";
+  import { guidanceOf } from "../core/decision";
+  import { ruleFor } from "../core/minority";
+  import { sha256Hex } from "../core/hash";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
-  let { set, busy, blocked, run, exportBackup, report }: {
+  let { set, busy, blocked, run, exportBackup, clearRoles, receipt, chairAssigned, signInControls, signInNeedsCheck, report }: {
     set: SetSnapshot;
     busy: boolean;
     blocked: boolean;
     run: (where: string, label: string, request: () => Promise<Outcome>) => Promise<Record<string, unknown> | null>;
-    exportBackup: () => Promise<boolean>;
+    exportBackup: (pack?: (json: string) => Promise<{ blob: Blob; filename: string }>) => Promise<boolean>;
+    clearRoles: (setId: string, version: number, transition: string) => Promise<boolean>;
+    receipt: CycleClose | undefined;
+    chairAssigned: boolean;
+    signInControls: Snippet<[string]>;
+    signInNeedsCheck: boolean;
     report: Snippet<[string]>;
   } = $props();
 
   const AREA = "new-term";
   const MAX_ADOPTED = 500; // the Worker refuses a longer front-matter value
-  // Per session only: a reload starts again from the backup, so no step is ever taken on a record nobody has copied.
+  // Before the cycle closes, a reload starts again from the restore-point backup.
   let backedUp = $state(false);
   let pasted = $state<Record<string, string>>({});
   let adopted = $state<Record<string, string>>({});
@@ -71,7 +79,53 @@
   let convName = $state("");
   let convDate = $state("");
   let confirmOpen = $state(false);
-  let closed = $state<{ cycle: string; closed: number; carried: Array<{ from: number; number: number; id: string }> } | null>(null);
+  type Progress = { id: string; archiveVersion?: number; engine?: string; rules?: string };
+  const setId = untrack(() => set.id); // Admin keys this component by set id.
+  const resumeKey = `librecanon/new-term/${setId}`;
+  const finishedKey = `${resumeKey}/finished`;
+  let finished = $state<string | null>(null);
+  let progress = $state<Progress | null>(null);
+  let immediate = $state<CycleClose | null>(null);
+  const active = $derived(immediate && immediate.id !== receipt?.id ? immediate : receipt ?? immediate);
+  $effect(() => {
+    if (immediate?.id === receipt?.id && immediate) immediate = null;
+  });
+  const closed = $derived(active && (!active.cleared || active.id !== finished) ? active : null);
+  const progressOf = (id: string): Progress => progress?.id === id ? progress : { id };
+  const archiveVersion = $derived(closed && progressOf(closed.id).archiveVersion);
+  const phase = $derived(closed?.cleared ? "cleared" : archiveVersion != null ? "archived" : "closed");
+  let clearOpen = $state(false);
+  const engineChecked = $derived(closed && progressOf(closed.id).engine === ENGINE_VERSION);
+  const minority = $derived($snapshot && ruleFor($snapshot, set));
+  const rulesShown = $derived(JSON.stringify([minority, guidanceOf(set), set.config.documents.map((doc) => [doc.title, doc.amendment_rules, doc.default_rule])]));
+  let rulesHash = $state("");
+  $effect(() => {
+    const shown = rulesShown;
+    let current = true;
+    rulesHash = "";
+    void sha256Hex(shown).then((hash) => { if (current) rulesHash = hash; });
+    return () => { current = false; };
+  });
+  const rulesChecked = $derived(closed && rulesHash !== "" && progressOf(closed.id).rules === rulesHash);
+  const remember = (value: Progress | null) => {
+    progress = value;
+    try {
+      if (value) sessionStorage.setItem(resumeKey, JSON.stringify(value));
+      else sessionStorage.removeItem(resumeKey);
+    } catch { /* the in-memory flow still works */ }
+  };
+  onMount(() => {
+    try {
+      finished = localStorage.getItem(finishedKey);
+      const saved = JSON.parse(sessionStorage.getItem(resumeKey) ?? "null") as Progress | null;
+      if (typeof saved?.id === "string") progress = saved;
+    } catch { /* the Worker still holds the transition */ }
+  });
+  const jump = (event: MouseEvent, id: string) => {
+    event.preventDefault();
+    document.getElementById(id)?.focus();
+  };
+
   // As the Worker counts them: the current label and every filed proposal's (SPEC §11).
   const cycleTaken = $derived(newCycle.trim() !== "" && [set.config.cycle, ...set.proposals.map((p) => p.cycle)].some((c) => cycleSlug(c) === cycleSlug(newCycle.trim())));
   const carrying = $derived(rows.filter((r) => r.group !== "amendment" && choice[r.number]?.outcome === "carry"));
@@ -88,18 +142,73 @@
     const version = $snapshot?.revision;
     if (!canClose || version === undefined) return;
     confirmOpen = false;
-    const c = set.config;
+    const before = set;
+    const c = before.config;
     const expected = { cycle: c.cycle, ...(c["convention"] !== undefined && { convention: c["convention"] }), ...(c["committee_rules"] !== undefined && { committee_rules: c["committee_rules"] }) };
     const sent = rows.map((r) => {
       const x = choice[r.number]!;
       const carry = r.group !== "amendment" && x.outcome === "carry";
       return { number: r.number, outcome: carry ? "carry" : "close", ...(x.note.trim() && { note: x.note.trim() }), ...(carry && x.passedFirst && x.ratify && { ratifyStatus: x.ratify }) };
     });
-    const blank = !convName.trim() && !convDate.trim();
-    const data = await run(AREA, "The cycle is closed.", () => send("/api/admin/new-term", { set: set.id, expectedDataVersion: version, expected, cycle: newCycle.trim(), convention: blank ? null : { name: convName.trim(), date: convDate.trim() }, rows: sent }));
-    if (data) closed = { cycle: String(data["cycle"]), closed: Number(data["closed"]), carried: data["carried"] as Array<{ from: number; number: number; id: string }> };
-    // Refused: the list re-reads, so what changed shows before the next try. A choice already made for a row that is still there is kept.
+    const cycle = newCycle.trim();
+    const convention = convName.trim() || convDate.trim() ? { name: convName.trim(), date: convDate.trim() } : null;
+    const data = await run(AREA, "The cycle is closed.", () => send("/api/admin/new-term", { set: setId, expectedDataVersion: version, expected, cycle, convention, rows: sent }));
+    if (data) immediate = data["receipt"] as CycleClose;
+    // Refused: the list re-reads, so what changed shows before the next try.
     else if (!blocked) await refreshSnapshot().catch(() => undefined);
+  };
+
+  const downloadArchive = async () => {
+    const transition = closed;
+    if (!transition || phase !== "closed") return;
+    let revision: number | undefined;
+    const downloaded = await exportBackup(async (json) => {
+      const snap = await refreshSnapshot();
+      const current = snap.sets.find((s) => s.id === setId);
+      const version = JSON.parse(json).instanceSettings?.data_version;
+      if (!current || version !== snap.revision) {
+        throw new Error("The records changed while the archive was read. Check the cycle and try again.");
+      }
+      const editions = await Promise.all(current.editions.map(async ({ slug }) => {
+        const res = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+        if (!res.ok || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error(`Edition ${slug} could not be downloaded.`);
+        const edition = await res.json() as EditionDoc;
+        if (edition.slug !== slug) throw new Error(`Edition ${slug} could not be downloaded.`);
+        return edition;
+      }));
+      if (editions.length && (await refreshSnapshot()).revision !== version) throw new Error("The records changed while the archive was read. Try again.");
+      const archived = await buildCycleArchive(json, setId, editions, transition.id);
+      revision = version;
+      return {
+        blob: new Blob([archived], { type: "application/zip" }),
+        filename: `${setId}-${cycleSlug(transition.previous)}-archive.zip`,
+      };
+    });
+    if (downloaded && revision !== undefined) remember({ ...progressOf(transition.id), archiveVersion: revision });
+  };
+
+  const clear = async () => {
+    const transition = closed;
+    const version = archiveVersion;
+    if (!transition || phase !== "archived" || version == null) return;
+    clearOpen = false;
+    if (await clearRoles(setId, version, transition.id)) remember({ ...progressOf(transition.id), archiveVersion: undefined });
+  };
+
+  const startAnother = () => {
+    if (!closed?.cleared || !chairAssigned || !engineChecked || !rulesChecked) return;
+    finished = closed.id;
+    try { localStorage.setItem(finishedKey, finished); } catch { /* this page still remembers the dismissal */ }
+    immediate = null;
+    backedUp = false;
+    pasted = {};
+    adopted = {};
+    confirmed = {};
+    moved = {};
+    done = {};
+    choice = {};
+    newCycle = convName = convDate = "";
+    remember(null);
   };
 
   const backup = async () => {
@@ -115,7 +224,7 @@
     if (!p || !ready(doc.id)) return;
     const sentSha = doc.base.sha;
     moved = { ...moved, [doc.id]: false };
-    const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, () => send("/api/admin/import-document", { set: set.id, doc: doc.id, expectedSha: sentSha, text: p.text }));
+    const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, () => send("/api/admin/import-document", { set: setId, doc: doc.id, expectedSha: sentSha, text: p.text }));
     if (data) {
       done = { ...done, [doc.id]: data["changed"] === false ? "same" : "imported" };
       return;
@@ -133,13 +242,15 @@
   <li>
     <h4>Download a backup</h4>
     <p class="help">A restore point taken before anything changes. Keep it outside Cloudflare.</p>
-    {#if backedUp}<p>Done: backup downloaded.</p>{/if}
-    <div class="actions"><button class="btn" disabled={busy} onclick={() => void backup()}>{backedUp ? "Download another backup" : "Download a backup"}</button></div>
+    {#if backedUp || closed}<p>Done: backup downloaded.</p>{/if}
+    {#if !closed}<div class="actions"><button class="btn" disabled={busy || blocked} onclick={() => void backup()}>{backedUp ? "Download another backup" : "Download a backup"}</button></div>{/if}
   </li>
   <li>
     <h4>Import the published text</h4>
     <p class="help">Paste each document as the organization published it, or choose its file. Never type the convention's changes in by hand: only the published text says what was adopted. Text copied from a PDF is put back together: page numbers and cover lines are taken out, broken lines are joined, and articles and sections become headings. Check the result before importing.</p>
-    {#if backedUp}
+    {#if closed && !allDone}
+      <p>Done: every document is imported or unchanged.</p>
+    {:else if backedUp}
       {#each set.documents as doc (doc.id)}
         {@const p = prepared[doc.id]}
         {@const title = titleOf(doc.id)}
@@ -185,7 +296,7 @@
     <h4>Close the cycle</h4>
     <p class="help">Every open proposal closes with this cycle; note what became of each. Choose Carry for one the new committee should take up: it becomes a new proposal in the new cycle that cites this one, and is brought up to date with Update. A closed proposal keeps its decisions, placement and number as recorded. What you note is part of the record: anyone who can read the proposals sees it in the proposal's history and in a carried proposal's origin.</p>
     {#if closed}
-      <p>Done: {plural(closed.closed, "proposal")} closed; the cycle is now {closed.cycle}.{closed.carried.length ? ` Carried forward: ${closed.carried.map((c) => `#${c.from} as #${c.number} (${c.id})`).join(", ")}.` : ""}</p>
+      <p>Done: {plural(closed.closed, "proposal")} closed; the cycle is now {receipt?.id === closed.id ? set.config.cycle : closed.cycle}.{closed.carried.length ? ` Carried forward: ${closed.carried.map((c) => `#${c.from} as #${c.number} (${c.id})`).join(", ")}.` : ""}</p>
     {:else if allDone}
       <div class="fields">
         <label class="field">New cycle <input class="input" aria-invalid={cycleTaken || undefined} aria-describedby={cycleTaken ? "nt-cycle-error" : undefined} value={newCycle} oninput={(e) => (newCycle = e.currentTarget.value)} />
@@ -208,6 +319,69 @@
         {/if}
       {/each}
       <div class="actions"><button class="btn is-danger" disabled={busy || blocked || !canClose} onclick={() => (confirmOpen = true)}>Close the cycle…</button></div>
+    {/if}
+  </li>
+  <li>
+    <h4>Download the cycle archive</h4>
+    {#if closed}
+      <p class="help">The archive includes the outgoing roster, names and unpublished work. Keep it private and outside Cloudflare.</p>
+      {#if phase === "closed"}
+        <div class="actions"><button class="btn" disabled={busy || blocked} onclick={() => void downloadArchive()}>Download cycle archive</button></div>
+      {:else}
+        <p>{archiveVersion != null ? "Done: cycle archive downloaded." : "Role reset recorded for this cycle."}</p>
+      {/if}
+    {/if}
+  </li>
+  <li>
+    <h4>Clear the committee's roles</h4>
+    {#if closed && phase === "archived"}
+      <div class="actions"><button class="btn is-danger" disabled={busy || blocked} onclick={() => (clearOpen = true)}>Clear this committee's roles…</button></div>
+    {:else if closed && phase === "cleared"}
+      <p>Done: committee roles cleared.</p>
+      {#if signInNeedsCheck}<div class="actions" aria-label="New term sign-in list">{@render signInControls(AREA)}</div>{/if}
+    {/if}
+  </li>
+  <li>
+    <h4>Check the engine</h4>
+    {#if closed && phase === "cleared"}
+      <p>Running release: <code>{ENGINE_VERSION}</code></p>
+      <p class="help">Update the engine before the new committee starts if a newer release exists.</p>
+      {#if engineChecked}
+        <p>Done: engine checked.</p>
+      {:else}
+        <button class="btn" onclick={() => remember({ ...progressOf(closed.id), engine: ENGINE_VERSION })}>Engine checked</button>
+      {/if}
+    {/if}
+  </li>
+  <li>
+    <h4>Re-confirm rules and assign the incoming chair</h4>
+    {#if closed && engineChecked}
+      <dl>
+        {#if minority}
+          <dt>Minority-report minimum</dt>
+          <dd>{minority.minSigners} {minority.minSigners === 1 ? "signer" : "signers"}{minority.allowed ? "" : " (minority reports disabled)"} · Basis: {minority.basis}</dd>
+        {/if}
+        {#each guidanceOf(set) as { title, rule } (title)}
+          <dt>{title}</dt>
+          <dd>{rule?.label}{rule?.detail ? ` · ${rule.detail}` : ""} · Basis: {rule?.basis ?? "Unspecified"}</dd>
+        {/each}
+        {#each set.config.documents as doc (doc.id)}
+          <dt>{doc.title} adoption thresholds (config-only import)</dt>
+          {#each doc.amendment_rules ?? [] as rule}
+            <dd>{rule.articles?.join(", ") || "All articles"}: {rule.label} · Basis: {rule.detail || "Unspecified"}</dd>
+          {/each}
+          <dd>Default: {doc.default_rule?.label ?? "Unspecified"} · Basis: {doc.default_rule?.detail || "Unspecified"}</dd>
+        {/each}
+      </dl>
+      <p><a href="#admin-committee" onclick={(e) => jump(e, "admin-committee")}>Committee settings</a> · <a href="#admin-settings" onclick={(e) => jump(e, "admin-settings")}>Instance settings</a></p>
+      {#if !rulesChecked}
+        <button class="btn" disabled={!rulesHash} onclick={() => remember({ ...progressOf(closed.id), rules: rulesHash })}>Rules re-confirmed</button>
+      {:else if chairAssigned}
+        <p>Done: rules re-confirmed and incoming chair assigned.</p>
+        <button class="btn is-plain" onclick={startAnother}>Start another rollover</button>
+      {:else}
+        <p>Done: rules re-confirmed. <a href="#admin-people" onclick={(e) => jump(e, "admin-people")}>Add the incoming chair in People</a>.</p>
+      {/if}
     {/if}
   </li>
 </ol>
@@ -239,6 +413,13 @@
   <div class="actions">
     <button class="btn is-danger" disabled={busy || blocked || !canClose} onclick={() => void closeCycle()}>Close the cycle</button>
     <button class="btn is-plain" onclick={() => (confirmOpen = false)}>Cancel</button>
+  </div>
+</Sheet>
+<Sheet bind:open={clearOpen} title="Clear this committee's roles?">
+  <p>Everyone loses their role in {set.config.name}. Instance admins and people with roles in other sets keep their sign-in.</p>
+  <div class="actions">
+    <button class="btn is-danger" disabled={busy || blocked} onclick={() => void clear()}>Clear this committee's roles</button>
+    <button class="btn is-plain" onclick={() => (clearOpen = false)}>Cancel</button>
   </div>
 </Sheet>
 {@render report(AREA)}

@@ -96,13 +96,17 @@ function denyFraming(res: Response): Response {
   return out;
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
-    return denyFraming(await route(request, env, ctx));
-  },
-};
+export function createWorker(accessFetch?: typeof fetch) {
+  return {
+    async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
+      return denyFraming(await route(request, env, ctx, accessFetch));
+    },
+  };
+}
 
-async function route(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
+export default createWorker();
+
+async function route(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }, accessFetch?: typeof fetch): Promise<Response> {
   const path = new URL(request.url).pathname;
   const reads: ReadDeps = {
     db: env.DB,
@@ -119,7 +123,7 @@ async function route(request: Request, env: Env, ctx?: { waitUntil(work: Promise
   const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
   return (
     (await handleRead(request, reads)) ??
-    (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }) }), outbound: (input, init) => fetch(input, init), ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }) })) ??
+    (await handleWrite(request, { ...reads, ...(limiter && { limit: async (key: string) => (await limiter.limit({ key })).success }), ...(token && account && policy && { access: () => cloudflareAccess({ token, account, policy }, accessFetch) }), outbound: (input, init) => fetch(input, init), ...(ctx && { background: (work: Promise<unknown>) => ctx.waitUntil(work) }) })) ??
     refuse(404, "not-found")
   );
 }

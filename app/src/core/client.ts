@@ -1,3 +1,4 @@
+import { cycleCloseOf, type CycleClose } from "./newTerm";
 // The browser's one way to write to the Worker (SPEC.md §7, §10): `POST /api/*` with a JSON body, same origin, the Access session
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
@@ -60,7 +61,7 @@ export async function send(path: string, body: Record<string, unknown>, fetchImp
 export type Person = { id: number; name: string; admin: boolean; role: string | null };
 /** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10, #77). */
 export type SignInDrift = { since: string; step: string };
-export type Roster = { ok: true; people: Person[]; drift: SignInDrift | null } | { ok: false; refusal: Refusal | null };
+export type Roster = { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose } | { ok: false; refusal: Refusal | null };
 const DRIFT_STEPS: readonly unknown[] = ["remove", "tidy", "held", "missing", "restore"];
 
 /**
@@ -86,7 +87,8 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
   const people = list.filter((p): p is Person => isObj(p) && Number.isSafeInteger(p["id"]) && typeof p["name"] === "string" && typeof p["admin"] === "boolean" && (p["role"] === null || typeof p["role"] === "string"));
   const d = data["drift"];
   const drift = isObj(d) && typeof d["since"] === "string" && !Number.isNaN(Date.parse(d["since"])) && DRIFT_STEPS.includes(d["step"]) ? { since: d["since"], step: d["step"] as string } : null;
-  return { ok: true, people, drift };
+  const newTerm = cycleCloseOf(data["newTerm"]);
+  return { ok: true, people, drift, ...(newTerm && { newTerm }) };
 }
 
 /**
@@ -245,6 +247,11 @@ const WORDS: Record<string, string> = {
   "amendment-locked": "An amendment of it is under consideration.",
   "not-withdrawn": "It is not withdrawn.",
   conflict: "Another change landed first. Reload and try again.",
+  "term-incomplete": "Finish the previous rollover before closing another cycle.",
+  "cycle-report-too-large": "The frozen cycle report is too large to store. The cycle remains open.",
+  "cycle-backup-too-large": "Closing this cycle would exceed the 10 MB backup limit. The cycle remains open.",
+  "term-advanced": "This rollover has already advanced. Check the current record.",
+  "archive-changed": "The record changed after the archive was downloaded. Download the cycle archive again before clearing roles.",
   "rows-changed": "The open proposals changed since this list was read. Check the list again.",
   "cycle-used": "That cycle name is already used in this set. Choose a new one.",
   "passed-first": "This wording passed a convention once and is up for ratification as it stands. To change it, re-file it as a new first-passage proposal.",

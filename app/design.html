@@ -61,6 +61,7 @@
         </div>
 
         <div class="toolbar">
+          <label class="field">Cycle <select><option>2027 (current)</option><option>2025</option></select></label>
           <div class="scroll-x" role="group" aria-label="Filter by status">
             <button class="chip" aria-pressed="true">All 15</button>
             <button class="chip" aria-pressed="false">Submitted 7</button>
@@ -641,6 +642,30 @@
             <button class="btn is-danger">Withdraw #4</button>
           </footer>
         </dialog>
+      </section>
+      <section id="admin" class="specimen">
+        <h1>Admin</h1>
+        <h2>New term</h2>
+        <ol>
+          <li><h3>Download a backup</h3><p>Done: backup downloaded.</p></li>
+          <li><h3>Import the published text</h3><p>Done: every document is imported or unchanged.</p></li>
+          <li>
+            <h3>Close the cycle</h3>
+            <label class="field">New cycle <input class="input" value="2029" /></label>
+            <h4>Recommended</h4>
+            <p><strong>#4 (D)</strong> Clarify the deadlines · Recommended · 7–2–0</p>
+            <div class="seg" role="group" aria-label="Carry or close #4">
+              <label><input type="radio" name="demo-new-term" /> Carry</label>
+              <label><input type="radio" name="demo-new-term" checked /> Close</label>
+            </div>
+            <label class="field">What became of it <input class="input" value="Not reached" /></label>
+            <button type="button" class="btn is-danger">Close the cycle…</button>
+          </li>
+          <li><h3>Download the cycle archive</h3></li>
+          <li><h3>Clear the committee's roles</h3></li>
+          <li><h3>Check the engine</h3></li>
+          <li><h3>Re-confirm rules and assign the incoming chair</h3></li>
+        </ol>
       </section>
     </main>
     <script>

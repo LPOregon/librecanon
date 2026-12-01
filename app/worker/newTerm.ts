@@ -7,13 +7,18 @@
 import { deriveState, type StatusConfig } from "../src/core/deriveState";
 import { cycleSlug } from "../src/core/admin";
 import { nextLetter } from "../src/core/ids";
-import { closeNote, MAX_NOTE, originText } from "../src/core/newTerm";
+import { closeNote, closeRows, MAX_NOTE, originText, type CycleArchive } from "../src/core/newTerm";
+import { reportMarkdown } from "../src/core/interim";
+import { redactSnapshot } from "../src/core/redact";
+import { cycleProposals } from "../src/core/select";
 import { validateSetConfig } from "../src/core/setConfig";
 import type { D1Statement } from "./d1";
+import { backupSizeGuard, MAX_ROW } from "./backup";
 import { adminGuard, lost, problems } from "./admin";
 import { FIELDS, canon, mergeConfig } from "./committee";
 import { refuse } from "./read";
-import { SET_ID, bump, commit, created, guard, isObj, oneLine, readVersion, type Ctx } from "./writeKit";
+import { assembleSnapshot } from "./snapshot";
+import { SET_ID, bump, byteLength, commit, created, guard, isObj, oneLine, readVersion, type Ctx } from "./writeKit";
 
 type Choice = { number: number; carry: boolean; note: string; ratifyStatus?: string };
 type Open = { number: number; id: string; parent_id: string | null; status_id: string; cycle: string; proposer_fingerprint: string | null; proposer_name: string; current_rev: number; passed_first: string | null; report_number: string | null };
@@ -45,7 +50,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   // Everything the close relies on, read in one transaction at one data_version.
   const [version, setRow, open, used, cycles, max] = (await db.batch([
     db.prepare("SELECT data_version AS v FROM instance_settings WHERE id = 1"),
-    db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
+    db.prepare("SELECT config_json, new_term_json FROM sets WHERE id = ?").bind(set),
     db.prepare("SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number").bind(set),
     db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
     // Filed proposals only: an unfiled idea is not in any cycle's list, and filing it later puts it in the cycle current then.
@@ -55,6 +60,9 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   const read = setRow?.results[0]?.["config_json"] as string | undefined;
   if (read === undefined) return refuse(404, "not-found");
   if (version?.results[0]?.["v"] !== expectedDataVersion) return refuse(409, "conflict");
+  const savedReceipt = setRow?.results[0]?.["new_term_json"];
+  const prior = typeof savedReceipt === "string" ? JSON.parse(savedReceipt) as CycleArchive : null;
+  if (prior && !prior.cleared) return refuse(409, "term-incomplete");
   const held = JSON.parse(read) as Record<string, unknown>;
   if (FIELDS.some((k) => canon(held[k]) !== canon(expected[k]))) return refuse(409, "conflict");
 
@@ -88,14 +96,15 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   const convention = isObj(held["convention"]) && String(held["convention"]["date"]) <= date ? (held["convention"] as { name: string; date: string }) : undefined;
   const ids = (used?.results ?? []).map((r) => String(r["id"]));
   let number = Number(max?.results[0]?.["n"] ?? 0);
-  const carried: Array<{ from: number; number: number; id: string }> = [];
+  const cutoff = number;
+  const carried: CycleArchive["carried"] = [];
   const carries: D1Statement[] = [];
   for (const r of rows.filter((x) => x.carry)) {
     const old = byNumber.get(r.number)!;
     const id = nextLetter(ids);
     ids.push(id);
     number += 1;
-    carried.push({ from: old.number, number, id });
+    carried.push({ from: old.number, number, id, ...(r.ratifyStatus && { ratifyStatus: r.ratifyStatus }) });
     const passedFirst = r.ratifyStatus !== undefined;
     // Carried to be ratified a second time (not reached again): it still passed first when it first did.
     const firstPassage = old.passed_first ?? old.cycle;
@@ -120,10 +129,29 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   }
   const carriedAs = new Map(carried.map((c) => [c.from, c.number]));
 
+  // Freeze the live report at the same revision the transaction guards.
+  const raw = await assembleSnapshot(db, { now: () => now });
+  if (raw.revision !== expectedDataVersion) return lost(db, member.fingerprint);
+  const snapshot = raw.visibility === "redacted" ? redactSnapshot(raw) : raw;
+  const found = snapshot.sets.find((s) => s.id === set);
+  if (!found) return lost(db, member.fingerprint);
+  const priorCutoff = prior?.cutoff ?? 0;
+  const included = cycleProposals(found, found.config.cycle).filter((p) => p.state === "open" || p.number > priorCutoff);
+  const closing = { ...found, proposals: included };
+  const receipt = { id: crypto.randomUUID(), cycle, previous: found.config.cycle, carried, closed: openRows.length, cleared: false };
+  const archive: CycleArchive = { ...receipt, name: found.config.name, cutoff, included: included.map((p) => p.number), rows: closeRows(closing),
+    statuses: found.config.statuses.map(({ id, label }) => [id, label]), report: reportMarkdown(snapshot, closing, new Date(now)) };
+
+  const configJson = JSON.stringify(merged);
+  const archiveJson = JSON.stringify(archive);
+  // Reserve room for the SQLite row header, sort order, and later updates to the cleared flag.
+  if (byteLength(configJson) + byteLength(archiveJson) + byteLength(set) + byteLength(now) + 128 > MAX_ROW) {
+    return refuse(409, "cycle-report-too-large");
+  }
   const done = await commit(db, [
     adminGuard(db, member.fingerprint),
     guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expectedDataVersion),
-    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, read),
+    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ? AND (new_term_json IS NULL OR json_extract(new_term_json, '$.cleared') = 1))", set, read),
     // Each closed proposal's event names its status as it stands; events first, since they read the state the update changes.
     ...openRows.map((p) =>
       db
@@ -132,12 +160,17 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     ),
     db.prepare("UPDATE proposals SET state = 'cycle-closed', updated_at = ? WHERE set_id = ? AND state = 'open' AND number IS NOT NULL").bind(now, set),
     ...carries,
-    db.prepare("UPDATE sets SET config_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(merged), now, set),
+    db.prepare("UPDATE sets SET config_json = ?, new_term_json = ?, updated_at = ? WHERE id = ?").bind(configJson, archiveJson, now, set),
     // Machine reviews of the finished cycle do not carry into the new term (#70 cross-note).
     db.prepare("DELETE FROM reviews WHERE set_id = ?").bind(set),
     bump(db, now),
+    backupSizeGuard(db, now),
     readVersion(db),
-  ]);
+  ]).catch((e: unknown) => {
+    if (e instanceof Error && e.message.includes("cycle-backup-too-large")) return null;
+    throw e;
+  });
+  if (!done) return refuse(409, "cycle-backup-too-large");
   if (done.conflict) return lost(db, member.fingerprint);
-  return created({ set, cycle, carried, closed: openRows.length, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
+  return created({ set, cycle, carried: carried.map(({ from, number, id }) => ({ from, number, id })), closed: openRows.length, receipt, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
 }

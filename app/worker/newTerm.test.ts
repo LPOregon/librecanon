@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
+import type { CycleArchive } from "../src/core/newTerm";
 import { packageList } from "../src/core/report";
 import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
@@ -180,7 +181,27 @@ describe("new-term: who may close a cycle, and races", () => {
   });
 });
 
+const recordClear = () => t.db.prepare("UPDATE sets SET new_term_json = json_set(new_term_json, '$.cleared', json('true')) WHERE id = 'mini'").run();
+
 describe("new-term: what a close records", () => {
+  it("records a close with no open proposals and keeps its withdrawn rows out of the next archive", async () => {
+    await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE set_id = 'mini'").run();
+    const first = await close(await body({ rows: [] }));
+    expect(first.status).toBe(201);
+    const archive = async () => JSON.parse((await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt);
+    expect(await archive()).toMatchObject({ cycle: "2029", closed: 0, included: [1, 2, 3, 4], cutoff: 4, cleared: false });
+    const original = await archive();
+    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', 'Renamed') WHERE id = 'mini'").run();
+    const next = await body({ expected: { cycle: "Renamed", convention: CONVENTION }, cycle: "2031", rows: [] });
+    const blocked = await close(next);
+    expect([blocked.status, await json(blocked)]).toEqual([409, { error: "term-incomplete" }]);
+    expect(await archive()).toEqual(original);
+    await recordClear();
+    const second = await close(next);
+    expect(second.status).toBe(201);
+    expect(await archive()).toMatchObject({ cycle: "2031", closed: 0, included: [], cutoff: 4, cleared: false });
+  });
+
   it("acceptance 11: after the published text is imported, adopted, conflicting and untouched proposals show as such; closed ones keep their record and the carried one is new and behind", async () => {
     // A was adopted as written; B's line was changed another way on the floor; C's line is untouched.
     const published = TEXT.replace("One.", "Uno.").replace("Three.", "Drei.");
@@ -285,9 +306,57 @@ describe("new-term: what a close records", () => {
     }
   });
 
+  it("restore rejects invalid receipt references before changing the live record", async () => {
+    expect((await close(await body())).status).toBe(201);
+    const backup = await json(await call("/api/admin/export", {}, ROOT)) as { sets: Array<{ new_term_json: string }> };
+    const row = backup.sets[0]!;
+    const receipt = JSON.parse(row.new_term_json) as CycleArchive;
+    const before = await state();
+    const damages: Array<(r: CycleArchive) => void> = [
+      (r) => { r.included.push(r.included[0]!); },
+      (r) => { r.included.push(50_000); },
+      (r) => { r.rows[0] = r.rows[1]!; },
+      (r) => { r.rows[0] = { ...r.rows[0]!, id: "D", number: 5 }; r.included.push(5); r.cutoff = 5; },
+      (r) => { r.carried.push(r.carried[0]!); },
+      (r) => { r.carried.pop(); },
+      (r) => { r.carried[0]!.number = 50_000; },
+    ];
+    for (const damage of damages) {
+      const changed = structuredClone(receipt);
+      damage(changed);
+      row.new_term_json = JSON.stringify(changed);
+      const response = await call("/api/admin/restore", backup, ROOT);
+      expect(response.status).toBe(400);
+      expect(await json(response)).toMatchObject({ problems: expect.arrayContaining([expect.stringContaining("new-term receipt")]) });
+      expect(await state()).toEqual(before);
+    }
+  });
+
+  it.each([
+    { count: 110, proposal: "A", error: "cycle-report-too-large" },
+    { count: 499, proposal: "B", error: "cycle-backup-too-large" },
+  ])("refuses $error before changing cycle, proposals, or receipt", async ({ count, proposal, error }) => {
+    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+      INSERT INTO comments (set_id, proposal_id, author_name, body, created_at)
+      SELECT 'mini', ?, 'Pat Member', ?, ? FROM n`).bind(count, proposal, "é".repeat(10_000), NOW).run();
+    const before = await state();
+    const response = await close(await body());
+    expect([response.status, await json(response)]).toEqual([409, { error }]);
+    expect(await state()).toEqual(before);
+    expect(await one("SELECT new_term_json FROM sets WHERE id = 'mini'")).toEqual({ new_term_json: null });
+  });
+
+  it("counts large escaped backup values without refusing a restorable rollover", async () => {
+    await t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', ?, ?)")
+      .bind('"\\'.repeat(600_000), NOW).run();
+    expect((await close(await body())).status).toBe(201);
+    expect((await call("/api/admin/export", {}, ROOT)).status).toBe(200);
+  });
+
   it("carrying a passed-first item again keeps the cycle and record of its first passage", async () => {
     const first = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
     expect((await close(await body({ rows: first }))).status).toBe(201);
+    await recordClear();
     // The 2029 convention (in Committee settings now) is not the one that passed it: the copy must not take its name or date.
     const fall = { name: "Fall Convention", date: "2026-10-01" };
     await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.convention', json(?)) WHERE id = 'mini'").bind(JSON.stringify(fall)).run();
@@ -310,6 +379,7 @@ describe("new-term: what a close records", () => {
   it("a re-carried passed-first item whose first-passage record is missing names its first cycle, dated today", async () => {
     const first = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
     expect((await close(await body({ rows: first }))).status).toBe(201);
+    await recordClear();
     await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'D'").run();
     expect((await close(await body({ expected: { cycle: "2029", convention: CONVENTION }, cycle: "2031", rows: [{ number: 5, outcome: "carry", ratifyStatus: "ratify" }, { number: 6, outcome: "close" }] }))).status).toBe(201);
     const f = (await snapshotSet()).proposals.find((p) => p.id === "F")!;

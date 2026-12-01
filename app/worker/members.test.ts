@@ -757,16 +757,27 @@ describe("one change to the sign-in list at a time (#77)", () => {
 
   it("an add that overlaps another is refused before anything is written, and the first one lands", async () => {
     let open!: () => void;
-    access.gate = new Promise((r) => (open = r));
+    let reading!: () => void;
+    const entered = new Promise<void>((resolve) => (reading = resolve));
+    access.gate = new Promise((resolve) => (open = resolve));
+    const read = access.read.bind(access);
+    access.read = () => {
+      reading();
+      return read();
+    };
     const first = act({ action: "add", email: NEW, name: "Nina New", set: "mini", role: "member" }, CHAIR);
-    await new Promise((r) => setTimeout(r, 50)); // the first add now holds the lease, waiting inside its policy read
-    const second = await within(act({ action: "add", email: NEW2, name: "Sam Second", set: "mini", role: "member" }, CHAIR));
-    expect(second).not.toBe("timed out");
-    const res = second as Response;
-    expect([res.status, await json(res)]).toEqual([409, { error: "sign-in-busy" }]);
-    expect(await memberOf(NEW2)).toBeNull();
-    expect(access.log).toEqual(["read"]); // only the first add's read
-    open();
+    try {
+      expect(await within(entered)).not.toBe("timed out"); // Access read begins only after acquiring the lease.
+      const second = await within(act({ action: "add", email: NEW2, name: "Sam Second", set: "mini", role: "member" }, CHAIR));
+      expect(second).not.toBe("timed out");
+      const res = second as Response;
+      expect([res.status, await json(res)]).toEqual([409, { error: "sign-in-busy" }]);
+      expect(await memberOf(NEW2)).toBeNull();
+      expect(access.log).toEqual(["read"]); // only the first add's read
+    } finally {
+      open();
+      await first;
+    }
     expect((await first).status).toBe(201);
     expect(access.emails).toContain(NEW);
   });
@@ -953,5 +964,84 @@ describe("the sign-in list's out-of-step marker (#77)", () => {
     await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')").bind(await fp(PAT)).run();
     expect((await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, deps())).status).toBe(201);
     expect(await marker()).toBeNull();
+  });
+});
+
+describe("clear-set", () => {
+  const clear = { action: "clear-set", set: "mini" };
+
+  it("refuses a chair and member before touching D1 or Access", async () => {
+    const before = await dump();
+    for (const actor of [CHAIR, PAT]) expect((await act(clear, actor)).status).toBe(403);
+    expect(await dump()).toEqual(before);
+    expect(access.log).toEqual([]);
+  });
+
+  it("clears only the set's roles before editing Access, under its lease", async () => {
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair'), (?, 'mini', 'member')").bind(await fp(ROOT), await fp(OTHER_CHAIR)).run();
+    await t.db.prepare("UPDATE members SET admin = 1 WHERE fingerprint = ?").bind(await fp(CHAIR)).run();
+    const write = access.write.bind(access);
+    access.write = async (emails) => {
+      expect(await count("member_roles")).toBe(1);
+      expect((await t.db.prepare("SELECT lease_holder FROM sign_in_state").first<{ lease_holder: string }>())?.lease_holder).toBeTruthy();
+      await write(emails);
+    };
+    expect((await act(clear)).status).toBe(201);
+    expect(access.atWrite).toEqual([{ members: 3 }]);
+    expect(access.emails).toEqual([ROOT, CHAIR, OTHER_CHAIR]);
+    expect(await rolesOf(ROOT)).toEqual({});
+    expect(await rolesOf(CHAIR)).toEqual({});
+    expect(await rolesOf(OTHER_CHAIR)).toEqual({ other: "chair" });
+    expect(await memberOf(PAT)).toBeNull();
+  });
+
+  it("refuses a reset if the archive revision changed after authorization", async () => {
+    const before = await dump();
+    const db = afterBatch(t.db, 1, () => t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run());
+    const response = await act({ ...clear, expectedDataVersion: before.version }, ROOT, withAccess({ db }));
+    expect([response.status, await json(response)]).toEqual([409, { error: "archive-changed" }]);
+    expect(await dump()).toEqual({ ...before, version: Number(before.version) + 1 });
+    expect(access.log).toEqual([]);
+  });
+
+  it("retires a pending receipt by identity, including a standalone reset after a rename", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    await t.db.prepare("UPDATE sets SET new_term_json = ?, config_json = json_set(config_json, '$.cycle', 'Renamed') WHERE id = 'mini'")
+      .bind(JSON.stringify({ id, cycle: "2027", cleared: false })).run();
+    expect((await act(clear)).status).toBe(201);
+    expect(await t.db.prepare("SELECT json_extract(new_term_json, '$.cleared') AS cleared FROM sets WHERE id = 'mini'").first()).toEqual({ cleared: 1 });
+    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.cycle', '2027') WHERE id = 'mini'").run();
+    await t.db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'mini', 'chair')").bind(await fp(OTHER_CHAIR)).run();
+    const before = await dump();
+    access.log.length = 0;
+    const replay = await act({ ...clear, expectedDataVersion: before.version, transition: id });
+    expect([replay.status, await json(replay)]).toEqual([409, { error: "term-advanced" }]);
+    expect(await dump()).toEqual(before);
+    expect(access.log).toEqual([]);
+  });
+
+  it("rechecks the caller's admin flag inside the reset transaction", async () => {
+    const before = await dump();
+    const root = await fp(ROOT);
+    const db = afterBatch(t.db, 1, () => t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(root).run());
+    expect((await act(clear, ROOT, withAccess({ db }))).status).toBe(403);
+    expect((await dump()).roles).toEqual(before.roles);
+    expect(access.log).toEqual([]);
+  });
+
+  it("holds large policy removals until explicitly confirmed, with D1 already cleared", async () => {
+    access.emails.push(STALE);
+    expect(await json(await act(clear))).toMatchObject({ signIn: { held: 3, tidied: 0 } });
+    expect(await count("member_roles")).toBe(1);
+    expect(access.emails).toContain(PAT);
+    expect(await json(await act({ action: "tidy", confirm: true }))).toMatchObject({ signIn: { held: 0, tidied: 3 } });
+    expect(access.emails).toEqual([ROOT, OTHER_CHAIR]);
+  });
+
+  it("reports policy failure with roles already cleared and records drift", async () => {
+    access.fail = "write";
+    expect(await json(await act(clear))).toMatchObject({ signIn: { failed: "tidy" } });
+    expect(await count("member_roles")).toBe(1);
+    expect(await readDrift(t.db)).toMatchObject({ step: "tidy" });
   });
 });

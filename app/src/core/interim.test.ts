@@ -219,6 +219,7 @@ it("puts items to ratify in their own part before the new ones (SPEC §5, R12)",
   const set = snapshot.sets.find((s) => s.id === "lpo")!;
   const first = set.proposals.find((p) => p.id === "1")!;
   Object.assign(first, { status: "ratify", passedFirst: "2025", statusHistory: first.statusHistory.map((e) => ({ ...e, status: "ratify" })) });
+  set.config.statuses.find((s) => s.id === "ratify")!.label = "Vote [A]";
   const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
-  expect(report).toMatch(/## Approved package\n[\s\S]*## To ratify\n\n### #1 [\s\S]*Passed first: 2025; up for ratification as it stands[\s\S]*## New proposals\n\n### #2 /);
+  expect(report).toMatch(/## Approved package\n[\s\S]*## Vote \\\[A\\\]\n\n### #1 [\s\S]*Passed first: 2025; up for ratification as it stands[\s\S]*## New proposals\n\n### #2 /);
 });

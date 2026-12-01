@@ -5,16 +5,18 @@
 // (GET /api/members, read.ts), the only handle the browser holds. The write is one db.batch, guards first (the caller's authority and what was
 // read are re-asserted inside it). The Access policy is changed in the order that can only leave an address too many:
 //   add    → policy first, then the tables;   remove → tables first, then the policy;   both then tidy the list (bounded, below).
+import { isCycleTermId } from "../src/core/newTerm";
 import { ROLES, isSafeName } from "../src/core/members";
+import { adminGuard } from "./admin";
 import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
 import { refuse } from "./read";
-import { clearDrift, markDrift, withLease, type DriftStep } from "./signInState";
+import { clearDrift, markDrift, markDriftStatement, withLease, type DriftStep } from "./signInState";
 import { SET_ID, adminOrChair, bump, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
-const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], unmatched: ["set"] };
+const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], "clear-set": ["set", "expectedDataVersion", "transition"], unmatched: ["set"] };
 
 type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
 type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; missing: number; failed?: "remove" | "tidy" };
@@ -27,8 +29,9 @@ function parse(b: Record<string, unknown>): Req | undefined {
   if (b["email"] !== undefined && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
   if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) return undefined;
   // A new person is named by email; one on the roster by exactly one of email and id; a rename by id.
-  if (action === "add" ? email === undefined : action === "rename" ? id === undefined : action !== "tidy" && action !== "unmatched" && (email === undefined) === (id === undefined)) return undefined;
+  if (action === "add" ? email === undefined : action === "rename" ? id === undefined : action !== "tidy" && action !== "unmatched" && action !== "clear-set" && (email === undefined) === (id === undefined)) return undefined;
   const set = b["set"];
+  if (action === "clear-set" && set === undefined) return undefined;
   const role = b["role"];
   if ((set !== undefined && (typeof set !== "string" || !SET_ID.test(set))) || (role !== undefined && !(ROLES as readonly unknown[]).includes(role))) return undefined;
   if ((b["admin"] !== undefined && typeof b["admin"] !== "boolean") || (b["confirm"] !== undefined && typeof b["confirm"] !== "boolean")) return undefined;
@@ -132,7 +135,7 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (!member.admin && (!anyChair || req.confirm === true)) return forbidden();
   } else if (action === "rename") {
     if (!member.admin && !anyChair) return forbidden(); // which person is decided after the read
-  } else if (!member.admin && (!chairOf(set) || req.admin === true || req.role === "chair")) return forbidden();
+  } else if (!member.admin && (action === "clear-set" || !chairOf(set) || req.admin === true || req.role === "chair")) return forbidden();
 
   const adminOnly = (s: string | undefined, needs: boolean) => needs || s === undefined;
   /** The caller's authority as a condition, so it is asserted in the transaction and asked again after a conflict. */
@@ -168,6 +171,39 @@ export async function members(ctx: Ctx): Promise<Response> {
         if (!(e instanceof AccessError)) throw e;
         return refuse(502, "sign-in-list-failed");
       }
+    });
+  }
+
+  if (action === "clear-set") {
+    const expected = body["expectedDataVersion"];
+    const transition = body["transition"];
+    if (expected !== undefined && (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0)) return refuse(400, "bad-request");
+    if (transition !== undefined && (!isCycleTermId(transition) || expected === undefined)) return refuse(400, "bad-request");
+    const uncleared = "json_extract(new_term_json, '$.cleared') = 0";
+    const pending = `id = ? AND json_extract(new_term_json, '$.id') = ? AND ${uncleared}`;
+    if (!(await db.prepare("SELECT 1 FROM sets WHERE id = ?").bind(set).first())) return refuse(404, "not-found");
+    const access = signedIn();
+    if (!access) return refuse(503, "access-not-configured");
+    return leased(ctx, async () => {
+      const result = await commit(db, [
+        adminGuard(db, member.fingerprint),
+        guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set),
+        ...(transition === undefined ? [] : [guard(db, `EXISTS (SELECT 1 FROM sets WHERE ${pending})`, set, transition)]),
+        ...(expected === undefined ? [] : [guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expected)]),
+        db.prepare("DELETE FROM member_roles WHERE set_id = ?").bind(set),
+        db.prepare("DELETE FROM members WHERE admin = 0 AND fingerprint NOT IN (SELECT fingerprint FROM member_roles)"),
+        db.prepare(`UPDATE sets SET new_term_json = json_set(new_term_json, '$.cleared', json('true')) WHERE id = ? AND ${uncleared}`).bind(set),
+        markDriftStatement(db, "tidy", now),
+        bump(db, now),
+        readVersion(db),
+      ]);
+      if (result.conflict) {
+        const refusal = await lost(set, true);
+        if (refusal.status !== 409) return refusal;
+        if (transition !== undefined && !(await db.prepare(`SELECT 1 FROM sets WHERE ${pending}`).bind(set, transition).first())) return refuse(409, "term-advanced");
+        return expected !== undefined ? refuse(409, "archive-changed") : refusal;
+      }
+      return done(await sign(() => tidy(ctx, access, null, false), "tidy"), result.results);
     });
   }
 

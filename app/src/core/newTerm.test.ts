@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { closeNote, closeRows, handoverMarkdown, originText, ratifyStatuses } from "./newTerm";
-import type { PlacementEntry, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
+import { buildCycleArchive, proposalsMarkdown, closeNote, type CycleArchive, closeRows, handoverMarkdown, originText, ratifyStatuses } from "./newTerm";
+import type { EditionDoc, PlacementEntry, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 const lpNational = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lp-national")!;
@@ -86,4 +86,70 @@ describe("handoverMarkdown", () => {
     expect(md).toContain(`#${c.number} (${c.id}) → #99 (Q)`);
     expect(md).toContain("Fix \\*bold\\* \\[link\\](x) \\<b\\>");
   });
+});
+
+const backup = {
+  proposals: [
+    { set_id: "lp-national", id: "A", number: 1, cycle: "2027", current_rev: 2, proposer_name: "Pat", status_id: "keep", state: "cycle-closed" },
+    { set_id: "lp-national", id: "B", number: 2, cycle: "2027", current_rev: 1, proposer_name: "Lee", status_id: "hold", state: "withdrawn" },
+    { set_id: "lp-national", id: "C", number: 3, cycle: "2029" },
+    { set_id: "other", id: "D", number: 4, cycle: "2027" },
+  ],
+  proposalRevisions: [
+    { set_id: "lp-national", proposal_id: "A", rev: 2, title: "# heading [link](x) <b>", origin_text: "2025 report", editor_name: "Chris", reason: "edit", created_at: "2026-05-02", changes_json: '[{"docId":"bylaws","baseSha":"base","text":"Newest."}]', sections_json: '[{"heading":"Reason","text":"New rationale"}]', condition_text: "After #2", alternatives_json: '["C"]', blanks_json: '{"n":{"label":"Days","candidates":["10"]}}' },
+    { set_id: "lp-national", proposal_id: "A", rev: 1, title: "Earlier", editor_name: "Pat", reason: "file", created_at: "2026-05-01", changes_json: '[{"docId":"bylaws","baseSha":"base","text":"Earlier."}]', sections_json: "[]" },
+    { set_id: "lp-national", proposal_id: "B", rev: 1, title: "Withdrawn item", changes_json: "[]", sections_json: "[]" },
+  ],
+  documents: [{ set_id: "lp-national", id: "bylaws", title: "Bylaws", sha: "base", text: "Original." }],
+  baseTexts: [],
+  statusEvents: [
+    { id: 1, set_id: "lp-national", proposal_id: "A", event_kind: "status", status_id: "keep", tally_json: '{"yes":7,"no":2,"abstain":0}', bound_rev: 1, recorder_name: "Chair" },
+    { id: 2, set_id: "lp-national", proposal_id: "A", event_kind: "placement", placement: "cut", carried: 1, target_event_id: 1, question: "Remove it?" },
+    { id: 3, set_id: "lp-national", proposal_id: "A", event_kind: "cycle-closed", note: "Not reached" },
+  ],
+  comments: [{ id: 1, set_id: "lp-national", proposal_id: "A", author_name: "Lee", quote: "Original.", body: "# heading\n[link](x) <b>", created_at: "2026-05-02" }],
+};
+
+it("makes the cycle's cut and withdrawn proposals readable with all wording, events and discussion", async () => {
+  const out = await proposalsMarkdown(backup, "lp-national", "2027");
+  expect(out).toContain("## #1 (A) \\# heading \\[link\\](x) \\<b\\>");
+  expect(out).toContain("## #2 (B) Withdrawn item");
+  expect(out).toContain("State: withdrawn");
+  expect(out).not.toMatch(/## #[34]/);
+  expect(out).toContain("placement · cut · carried");
+  expect(out).toContain("7 yes, 2 no, 0 abstain");
+  expect(out).toContain("Note: Not reached");
+  expect(out).toContain("**Lee** · 2026-05-02");
+  expect(out).toContain("    # heading\n    [link](x) <b>");
+  expect(out).toContain("    Original.");
+  expect(out).toContain("    Earlier.");
+  expect(out).toContain("    Newest.");
+  expect(out).toContain("    New rationale");
+  expect(out).toContain("Adoption condition: After \\#2");
+  expect(out).toContain("Alternatives: C");
+  expect(out).toContain("Blank n: Days · Candidates: 10");
+  expect(out.indexOf("#### Revision 1")).toBeLessThan(out.indexOf("#### Revision 2"));
+});
+
+it("packages the backup and readable records with the rendered edition views", async () => {
+  const setId = "lp-national";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const archive: CycleArchive = { id, cycle: "2029", previous: "2027", closed: 1, cleared: false, carried: [], name: "Committee", cutoff: 2, included: [1, 2], statuses: [], report: "Frozen report",
+    rows: [{ number: 1, id: "A", title: "Amend this", status: "keep", group: "cut", decision: "Recommended", suggested: { kind: "close" } }] };
+  const edition: EditionDoc = { v: 1, set: setId, slug: "final-1", name: "Final", designation: "final", date: "2026-05-01", publishedBy: "Chair", package: [], composite: { included: true }, proposals: [], documents: [] };
+  const json = JSON.stringify({ ...backup, sets: [{ id: setId, new_term_json: JSON.stringify(archive) }] });
+  const zip = Buffer.from(await buildCycleArchive(json, setId, [edition], id));
+  const entries: Record<string, string> = {};
+  for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
+    const size = zip.readUInt32LE(at + 18);
+    const start = at + 30 + zip.readUInt16LE(at + 26);
+    entries[zip.toString("utf8", at + 30, start)] = zip.toString("utf8", start, start + size);
+    at = start + size;
+  }
+  expect(Object.keys(entries)).toEqual(["backup.json", "handover.md", "report.md", "proposals.md", "editions/final-1-composite.md", "editions/final-1-report.md", "editions/final-1-notice.md"]);
+  expect(entries["backup.json"]).toBe(json);
+  expect(entries["handover.md"]).toContain("Outcome: Not reached");
+  expect(entries["report.md"]).toBe("Frozen report");
+  expect(entries["editions/final-1-composite.md"]).toContain("no composite text");
+  expect(entries["proposals.md"]).toContain("Withdrawn item");
 });

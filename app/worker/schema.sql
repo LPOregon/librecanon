@@ -23,6 +23,7 @@ CREATE TABLE sets (
   id TEXT PRIMARY KEY CHECK (length(id) > 0 AND id NOT GLOB '*[^a-z0-9-]*' AND id GLOB '[a-z0-9]*'),
   sort_order INTEGER NOT NULL,
   config_json TEXT NOT NULL,
+  new_term_json TEXT, -- Latest rollover receipt, frozen report, and handover inputs (admin export).
   updated_at TEXT NOT NULL
 ) STRICT;
 

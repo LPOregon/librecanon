@@ -8,6 +8,7 @@
   import { fmtDate } from "../core/format";
   import Sheet from "../Sheet.svelte";
   import NewTerm from "./NewTerm.svelte";
+  import type { CycleClose } from "../core/newTerm";
   import { ensureWorkerSession, session } from "../core/session";
   import { recoveryFocus } from "../recoveryFocus";
   import { checkWriteRecord, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
@@ -136,6 +137,7 @@
       // The recovery button is gone and Admin has no single primary control: focus the heading of the section that was saved, whose
       // notice sits under it (the page heading when a remount lost which one).
       const at = recoveryArea;
+      if (at === "new-term") await loadPeople();
       void tick().then(() => {
         const now = document.activeElement;
         // Only where focus was lost with the button: never pull it back from somewhere the person moved it during the read.
@@ -165,12 +167,17 @@
   /** The sign-in list may be out of step with the committee list (SPEC §10, #77): the Worker keeps saying so until a clean check. */
   let drift = $state<SignInDrift | null>(null);
   let rosterRead = 0;
+  let rosterSet = $state("");
+  let termReceipt = $state<CycleClose>();
   const loadPeople = async () => {
     const mine = ++rosterRead;
     const who = session.get();
-    const out = await loadRoster(setId);
-    if (!mounted || mine !== rosterRead || session.get() !== who) return;
+    const readingSet = setId;
+    const out = await loadRoster(readingSet);
+    if (!mounted || mine !== rosterRead || session.get() !== who || readingSet !== setId) return;
     if (out.ok) {
+      rosterSet = readingSet;
+      termReceipt = out.newTerm;
       roster = out.people;
       drift = out.drift;
       rosterFailure = null;
@@ -260,8 +267,8 @@
   };
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
   const mayAct = (p: Person) => isAdmin || (p.role !== null && p.role !== "chair" && !p.admin);
-  const tidy = async () => {
-    const data = await people("tidy", { confirm: held > 0 && confirmTidy }, "Sign-in list checked.");
+  const tidy = async (where = "people") => {
+    const data = await run(where, "Sign-in list checked.", () => send("/api/members", { action: "tidy", confirm: held > 0 && confirmTidy }));
     const s = data?.["signIn"] as { tidied?: number; held?: number; missing?: number } | undefined;
     if (data) {
       held = s?.held ?? 0;
@@ -578,7 +585,7 @@
 
   // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
   /** True once the file is handed to the browser to save. */
-  const exportBackup = async (where = "backup"): Promise<boolean> => {
+  const exportBackup = async (where = "backup", packageBackup?: (json: string) => Promise<{ blob: Blob; filename: string }>): Promise<boolean> => {
     const who = session.get();
     if (!who?.admin) return false;
     const current = () => mounted && session.get() === who;
@@ -600,15 +607,17 @@
         if (Array.isArray(refusal?.problems)) problems = refusal.problems.filter((p: unknown) => typeof p === "string");
         throw new Error("The backup could not be made.");
       }
-      const archive = await res.blob();
+      const archive = packageBackup
+        ? await packageBackup(await res.text())
+        : { blob: await res.blob(), filename: `librecanon-backup-${new Date().toISOString().slice(0, 10)}.json` };
       if (!current()) return false;
-      const url = URL.createObjectURL(archive);
+      const url = URL.createObjectURL(archive.blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `librecanon-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = archive.filename;
       a.click();
       URL.revokeObjectURL(url);
-      notice = "Backup downloaded. Keep it somewhere private and outside Cloudflare.";
+      notice = `${packageBackup ? "Cycle archive" : "Backup"} downloaded. Keep it somewhere private and outside Cloudflare.`;
       return true;
     } catch (e) {
       if (current()) error = e instanceof Error ? e.message : "The backup could not be made.";
@@ -769,8 +778,7 @@
       <div class="actions">
         <button class="btn is-plain" disabled={busy || blocked} onclick={() => void findUnmatched()}>Find people who cannot sign in</button>
         {#if isAdmin}
-          <button class="btn is-plain" disabled={busy || blocked} onclick={() => void tidy()}>Check sign-in list</button>
-          {#if held > 0}<label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>{/if}
+          {@render signInControls("people")}
         {/if}
       </div>
     </section>
@@ -938,12 +946,40 @@
     {#if set}
     <section>
       <h3 id="admin-new-term" tabindex="-1">New term</h3>
-      {#key set.id}<NewTerm {set} {busy} {blocked} {run} exportBackup={() => exportBackup("new-term")} {report} />{/key}
+      {#if rosterFailure === "read"}
+        <p role="status">The rollover record could not be read.</p>
+        <button class="btn is-plain" disabled={busy} onclick={() => void loadPeople()}>Retry rollover record</button>
+      {:else if rosterSet !== setId}
+        <p role="status">Checking the rollover record…</p>
+      {/if}
+      {#key set.id}<NewTerm {set} {busy} blocked={blocked || rosterSet !== setId || rosterFailure !== null} {run} exportBackup={(pack) => exportBackup("new-term", pack)} {report}
+        {signInControls} signInNeedsCheck={held > 0 || !!drift}
+        receipt={rosterSet === setId ? termReceipt : undefined}
+        chairAssigned={rosterSet === setId && !rosterFailure && termReceipt?.cleared === true && (roster?.some((p) => p.role === "chair") ?? false)}
+        clearRoles={async (clearingSet, expectedDataVersion, transition) => {
+          let staleArchive = false;
+          const data = await run("new-term", "Committee roles cleared.", async () => {
+            const out = await send("/api/members", { action: "clear-set", set: clearingSet, expectedDataVersion, transition });
+            staleArchive = !out.ok && out.refusal.error === "archive-changed";
+            return out;
+          });
+          if (data) {
+            confirmTidy = false;
+            notice = `Committee roles cleared.${signInNote(data)}`;
+          }
+          await loadPeople();
+          return staleArchive;
+        }} />{/key}
     </section>
     {/if}
     </section>
   {/if}
 </main>
+
+{#snippet signInControls(where: string)}
+  <button class="btn is-plain" disabled={busy || blocked} onclick={() => void tidy(where)}>Check sign-in list</button>
+  {#if held > 0}<label class="field"><span><input type="checkbox" checked={confirmTidy} onchange={(e) => (confirmTidy = e.currentTarget.checked)} /> Confirm a large removal</span></label>{/if}
+{/snippet}
 
 <Sheet bind:open={removeOpen} title={removing ? `Remove ${removing.name}?` : "Remove"}>
   {#if removing}

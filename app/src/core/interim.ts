@@ -25,7 +25,7 @@ const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
 const corrected = (list: Correction[] | undefined): string[] => (list ?? []).map((c) =>
   `Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstain by ${inline(c.by)} on ${inline(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`);
 
-function passageText(lines: string[], empty: string): string {
+export function passageText(lines: string[], empty: string): string {
   if (!lines.length) return empty;
   if (lines.every((line) => line.trim() === "")) return lines.length === 1 ? "(blank line)" : `(${lines.length} blank lines)`;
   return block(lines.join("\n"));
@@ -114,7 +114,7 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
   return lines;
 }
 
-function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date): string {
+export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date): string {
   const report = [
     `# Interim committee record — ${inline(set.config.name)}`,
     "This record is interim and unofficial.",

@@ -667,15 +667,17 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
   `texts/*.md` documents (`SPEC.md` §4, §15). The config alone is accepted when the documents are unchanged (#24).
 - **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §17) with inline validation
   errors before anything is written.
-- **New term:** build the finished cycle's portable archive, import the organization's officially
-  published amended text (or confirm unchanged) as the new canonical documents, carry forward or
-  close proposals, and reset roles for the next cycle (`SPEC.md` §11, §19).
-  Built so far (#15): a numbered `<ol>` of steps, each opening when the one before is done, each with a “Done: …” line. The close step
-  has New cycle and Next convention fields, then the open proposals grouped under `h5`s (Recommended, If time permits, Removed from the
-  report, Held or undecided, Amendments); each row is one line of number, title, standing decision and where it stands against the new text,
-  a `Seg` Carry | Close (an amendment says it closes with its cycle instead), “What became of it” (an input with the outcome phrases as a
-  `datalist`) and, when carried, a “Passed first” checkbox with the status `<select>`; **Close the cycle…** is `.btn.is-danger` behind a
-  Sheet confirm naming the counts.
+- **New term** (`SPEC.md` §11, §19): a numbered `<ol>`, each step opening after the preceding step's “Done: …” line.
+  1. Download a restore-point backup.
+  2. Import or mark each published document unchanged.
+  3. Set the next cycle and convention, then close the open proposals. The list groups them under Recommended, If time permits,
+     Removed from the report, Held or undecided, and Amendments. Rows show number, title, standing decision and position against the
+     new text, a Carry | Close `Seg` when eligible, an outcome input with a `datalist`, and optional Passed first status.
+     **Close the cycle…** uses `.btn.is-danger` and a Sheet naming the counts.
+  4. Download the cycle ZIP before clearing roles. Its help says to keep it private and outside Cloudflare.
+  5. Clear roles with a danger button and Sheet. Held sign-in removals use the People confirmation and check controls.
+  6. Show the running engine version and acknowledge the engine check.
+  7. List the current rules and their bases as read-only text, link to Committee settings, and link to People to add the chair.
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §10, §15).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.

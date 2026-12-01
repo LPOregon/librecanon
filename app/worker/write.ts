@@ -115,7 +115,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/new-term$/, keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows"], maxBytes: 200_000, admin: true, run: newTerm },
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
-  { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },
+  { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm", "expectedDataVersion", "transition"], maxBytes: 10_000, run: members },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "note"], maxBytes: 10_000, run: minorityReport },
   { path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   // Members and chairs of the proposal's set: the handler checks the role (#70).

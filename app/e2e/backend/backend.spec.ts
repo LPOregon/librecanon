@@ -284,7 +284,7 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await expect(picker.getByRole("button", { name: /^#\d+/ })).toHaveText([/^#2 /]);
   await page.keyboard.press("Escape");
   await declare.getByRole("button", { name: "Declare", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Declared the minority report for #2.");
+  await expect(page.getByRole("status").filter({ hasText: "Declared the minority report for #2." })).toContainText("Declared the minority report for #2.");
   await expect(page.locator(".head")).toContainText("Minority report on #2");
   await expect(page.getByRole("region", { name: "Signers" })).toContainText("E2E Member");
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
@@ -302,11 +302,11 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await as(page, ADMIN_EMAIL);
   await page.reload();
   await page.getByRole("button", { name: "Withdraw my signature", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Signature withdrawn.");
+  await expect(page.getByRole("status").filter({ hasText: "Signature withdrawn." })).toContainText("Signature withdrawn.");
   await as(page, MEMBER_EMAIL);
   await page.reload();
   await page.getByRole("button", { name: "Withdraw the declaration", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Declaration withdrawn.");
+  await expect(page.getByRole("status").filter({ hasText: "Declaration withdrawn." })).toContainText("Declaration withdrawn.");
   await expect(page.locator(".head")).not.toContainText("Minority report on");
   await page.goto("/#/lpo/p/2");
   await expect(page.locator(".head")).not.toContainText("minority report has been filed");
@@ -1346,4 +1346,117 @@ statuses:
   const report = page.locator("article", { has: page.getByRole("heading", { name: `#${id} — Spanish one` }) });
   await expect(report).toContainText("Uno.");
   await expect(page.getByRole("button", { name: "Print" })).toBeVisible();
+});
+
+test("New term archives the outgoing roster and proposal history after reload, then clears roles and Access", async ({ page, request }) => {
+  const set = "nt-archive";
+  const outgoing = "outgoing@e2e.example";
+  const original = "# Archive Bylaws\n\n## Article I – Name\n\nOne.\nTwo.\nThree.\nFour.\nFive.\n";
+  const config = `v: 2
+id: ${set}
+name: Archive Committee
+short: Archive
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Archive Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true }
+`;
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } })).status()).toBe(201);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair')`);
+  const policyUrl = "http://127.0.0.1:8791/policy";
+  const { result: { include } } = await (await request.get(policyUrl)).json();
+  await request.put(policyUrl, { data: { include: [...include, { email: { email: outgoing } }] } });
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(outgoing)}', 'Outgoing Member', 0, '2026-11-18T00:00:00Z');
+    INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(outgoing)}', '${set}', 'chair')`);
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+    set, title: "Spanish one", sections: [],
+    changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(original).digest("hex"), text: original.replace("One.", "Uno.") }],
+  });
+  expect(filed.status()).toBe(201);
+  const { number } = await filed.json();
+  const recommendation = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status: "recommended", expectedRev: 1, withoutObjection: true });
+  expect(recommendation.status(), await recommendation.text()).toBe(201);
+
+  const revision = (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } })).json()).revision;
+  const edition = await post(request, ADMIN_EMAIL, "/api/editions", { set, expectedRevision: revision, slug: "draft-1", title: "Convention packet", designation: "draft", date: "2026-11-30", composite: { included: true } });
+  expect(edition.status(), await edition.text()).toBe(201);
+
+  await page.context().setExtraHTTPHeaders({ "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), "x-e2e-policy": "on" });
+  await page.goto(`/#/${set}/admin`);
+  const restore = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download a backup", exact: true }).click();
+  await restore;
+  await page.getByLabel("Published text, Archive Bylaws").fill(original.replace("Four.", "Vier."));
+  await page.getByRole("button", { name: "Import Archive Bylaws" }).click();
+  await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
+  await page.getByLabel("New cycle", { exact: true }).fill("2029");
+  await page.getByRole("group", { name: `Carry or close #${number}`, exact: true }).getByText("Carry", { exact: true }).click();
+  await page.getByLabel(`What became of #${number}`, { exact: true }).fill("Not reached");
+  await page.getByRole("button", { name: "Close the cycle…" }).click();
+  await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle", exact: true }).click();
+  await expect(page.getByText(/^Done: 1 proposal closed; the cycle is now 2029/)).toBeVisible();
+  // The close-time archive must use the old recommendation wording, even after another tab edits the label.
+  sql(`UPDATE sets SET config_json = json_set(config_json, '$.statuses[2].label', 'Renamed recommendation') WHERE id = '${set}';
+    UPDATE sets SET config_json = json_set(config_json, '$.cycle', '2029 revised') WHERE id = '${set}';
+    UPDATE instance_settings SET data_version = data_version + 1 WHERE id = 1`);
+  const asOutgoing = { "cf-access-jwt-assertion": await tokenFor(request, outgoing) };
+  expect(await (await request.get(`/api/members?set=${set}`, { headers: asOutgoing })).json()).not.toHaveProperty("newTerm");
+  const privilegedRead = await page.request.get(`/api/members?set=${set}`);
+  const recovered = (await privilegedRead.json()).newTerm;
+  expect(recovered).toMatchObject({ cycle: "2029", cleared: false });
+  expect(recovered).not.toHaveProperty("report");
+  await page.reload();
+
+  const archive = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download cycle archive" }).click();
+  const file = await archive;
+  expect(file.suggestedFilename()).toBe("nt-archive-2027-archive.zip");
+  const entry = (name: string) => execFileSync("unzip", ["-p", archivePath, name], { encoding: "utf8" });
+  const archivePath = (await file.path())!;
+  expect(entry("handover.md")).toContain("Not reached");
+  expect(entry("handover.md")).toContain("Carried forward as");
+  expect(entry("report.md")).not.toContain("Renamed recommendation");
+  expect(entry("report.md")).toMatch(/## Approved package[\s\S]*### #A — Spanish one/);
+  expect(entry("editions/draft-1-notice.md")).toContain("Spanish one");
+  expect(entry("editions/draft-1-composite.md")).toContain("Uno.");
+  expect(entry("proposals.md")).toContain("Note: Not reached");
+  expect(entry("proposals.md")).toContain("    Uno.");
+  const backup = JSON.parse(entry("backup.json"));
+  expect(backup.members.some((p: { name: string }) => p.name === "Outgoing Member")).toBe(true);
+  expect(entry("backup.json")).not.toContain(outgoing);
+
+  await page.getByRole("button", { name: "Clear this committee's roles…" }).click();
+  await page.getByRole("dialog", { name: "Clear this committee's roles?" }).getByRole("button", { name: "Clear this committee's roles", exact: true }).click();
+  await expect(page.getByText(/Done: committee roles cleared/)).toBeVisible();
+  await expect(page.getByRole("row", { name: /Outgoing Member/ })).toHaveCount(0);
+  const policy = await (await request.get(policyUrl)).json();
+  expect(policy.result.include).toContainEqual({ email: { email: ADMIN_EMAIL } });
+  expect(policy.result.include).not.toContainEqual({ email: { email: outgoing } });
+  expect((await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, outgoing) } })).status()).toBe(403);
+  await page.getByLabel("Email", { exact: true }).fill("incoming@e2e.example");
+  await page.getByLabel("Name", { exact: true }).fill("Incoming Chair");
+  await page.getByRole("combobox", { name: "Role in Archive Committee", exact: true }).selectOption("chair");
+  await page.getByRole("button", { name: "Add person", exact: true }).click();
+  await expect(page.getByRole("row", { name: /Incoming Chair/ })).toBeVisible();
+  const handoff = await page.context().newPage();
+  await handoff.goto(`/#/${set}/admin`);
+  await handoff.getByRole("button", { name: "Engine checked", exact: true }).click();
+  await handoff.getByRole("button", { name: "Rules re-confirmed", exact: true }).click();
+  await expect(handoff.getByText("Done: rules re-confirmed and incoming chair assigned.")).toBeVisible();
+  await handoff.getByRole("button", { name: "Start another rollover" }).click();
+  await handoff.reload();
+  await expect(handoff.getByRole("button", { name: "Download a backup", exact: true })).toBeEnabled();
+  await handoff.close();
+  const transition = backup.sets.find((row: { id: string }) => row.id === set);
+  const retried = await request.post("/api/members", {
+    data: { action: "clear-set", set, expectedDataVersion: backup.instanceSettings.data_version, transition: JSON.parse(transition.new_term_json).id },
+    headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL), "x-e2e-policy": "on", origin: "http://127.0.0.1:8788" },
+  });
+  expect([retried.status(), await retried.json()]).toEqual([409, { error: "term-advanced" }]);
+  expect((await (await request.get(policyUrl)).json()).result.include).toContainEqual({ email: { email: "incoming@e2e.example" } });
+  await page.goto(`/#/${set}/text/bylaws`);
+  await expect(page.getByText("Vier.", { exact: true })).toBeVisible();
 });

@@ -1991,7 +1991,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     and the out-of-step marker below keeps saying so across reloads. A leftover address can still pass Access sign-in, but the
     membership check refuses writes immediately and private reads at once.
   - **One policy edit at a time (#77).** Cloudflare's policy `PUT` has no version check, so two overlapping read-then-write edits
-    would lose one. Every request that rewrites the policy (`add`, every `remove`, `tidy`, when the Access settings are
+    would lose one. Every request that rewrites the policy (`add`, every `remove`, `clear-set`, `tidy`, when the Access settings are
     there) and every restore when they are there (§7) first takes a lease in D1 (`sign_in_state`), before anything is written, and
     holds it to the end of the tidy that follows; another
     request meanwhile is refused `409 sign-in-busy` before anything is written ("Another change to the sign-in list is still
@@ -2159,24 +2159,33 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
      The same transaction sets the new cycle (its slug must be new to the set: `409 cycle-used`) and the next convention
      through the Committee settings validator, clears the chair's report order and deletes the set's machine reviews.
      It is bound to the `data_version` the list was read at, so any write landing after that (a status, a proposal, a
-     second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`);
+     second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`). The same transaction
+     saves the set's latest close receipt, outgoing proposal identifiers and live report. The close is refused if the frozen report
+     exceeds the D1 row limit or the resulting backup exceeds the 10 MB restore limit. Admin can resume the archive by receipt
+     after reload, a lost response or a cycle rename. A pending receipt prevents a second close. The admin export holds the
+     report and handover inputs. The private roster read returns the receipt summary;
   4. build the **cycle archive** (below) with the 1-click Admin export, and store the file
      outside Cloudflare;
-  5. clear the set's roles in the D1 members tables, which also removes sign-in for anyone with no
-     other role;
+  5. clear the set's roles (`POST /api/members {action: "clear-set", set, expectedDataVersion?, transition?}`, admin only). Under the sign-in lease, D1 removes the
+     set's roles and then removes roster entries with neither another role nor the instance admin flag. The Access list follows D1.
+     New term supplies the close receipt ID and archive revision. The same transaction marks the receipt cleared so a retry cannot
+     remove the incoming committee's roles (`409 term-advanced`). If the record changed before the first clear, download the archive
+     again (`409 archive-changed`).
+     The usual large-removal confirmation and policy-failure reporting apply (§10); the D1 changes stay in effect.
   6. confirm the engine is current (the Admin page reports the running release, §15);
   7. re-confirm, in Committee settings (`amendment_rules` by a config-only import), the organization's rules that may have
      changed, each listed here read-only with its current value and basis (decided 2026-11-30: no second editor in New term):
      the minority-report minimum (§5), committee recommendation/quorum guidance (`committee_rules`) and convention adoption
-     thresholds (`amendment_rules` / `default_rule`, §15);
-  8. assign the new chair, who adds the members; seed if there is an outside document (§12).
+     thresholds (`amendment_rules` / `default_rule`, §15). Then assign the new chair in People. The chair adds the members
+     and seeds the set if there is an outside document (§12).
 
   An admin can do step 5 alone at any time to stop writing, for example at adjournment.
-- **Cycle archive:** one portable archive per cycle — the Admin export `.json`
-  (`librecanon-backup-v1`) plus the rendered edition files — containing every edition, each
-  proposal's final text, metadata, history and discussion (as Markdown), the roster as it stood,
-  and the text in force after the import. The record must not depend on a single
-  Cloudflare account surviving.
+- **Cycle archive:** one `<set>-<cycle-slug>-archive.zip` per cycle. It contains `backup.json` (the whole Admin export
+  in `librecanon-backup-v1` format, including the outgoing roster and the text in force after import), `handover.md` (where
+  each closed proposal stood, its outcome and any carried proposal), `report.md` (the live report at close),
+  `proposals.md` (each proposal of the cycle, with final text, metadata, revisions, decision history and discussion as Markdown),
+  and `editions/<slug>-<view>.md` (each edition's Report, Notice, and any included Composite or Supplement).
+  Keep it private and outside Cloudflare.
 - **Between committees:** the site stays up read-only: the text in force and past reports. With
   no roles in the set, nobody can write; on a `private` instance only admins and people with a
   role in another set can then sign in to read it.
@@ -2426,7 +2435,7 @@ a chair cannot change another set, assign
       every wording change to it is refused (`409 passed-first`).
   15. A person signed in but not on the list sees the "not on this committee's list" message and
       can change nothing.
-  16. New term produces an archive whose contents match the list in §11.
+  16. Before clearing roles, New term downloads the §11 ZIP, including the outgoing roster, the readable proposal record and rendered editions.
   17. The docs clips re-record from a reset dev instance without manual steps.
 
 **Added 2026-11-19, to build with their issues:** the roster read's gating by role, set and
@@ -2808,7 +2817,7 @@ The steps:
    is recorded. Every later membership change is made in the app (§10).
 5. The admin assigns the chair; the chair adds the members and shares the site link.
 6. Write the handover page (§11 Succession); give the Cloudflare account a second operator.
-7. After each convention: Admin › New term (§11, §19). Keep portable exports outside Cloudflare;
+7. After each convention: Admin › New term (§11, §19). Download the cycle archive before clearing roles and keep it private and outside Cloudflare;
    before abandoning the account, build the cycle archive.
 
 ### Dev/test instance
@@ -3361,7 +3370,7 @@ require operator verification.
 The 2026-11-29 source check confirmed that the set’s chair can publish a frozen edition (§18)
 and record agreed wording on any eligible item in the set (§5). Proposal history displays
 the wording bound to a decision when the revision and its source text are available.
-New term (§19, #15): importing the published text and closing the cycle are built; the cycle archive and the role reset remain planned.
+New term (§19, #15) includes document import, cycle close, a private admin archive and a role reset that commits to D1 before updating Access.
 
 **Pre-release status (for reviewers).** The following guidance assumes no instance holds real data or supports committee business.
 Operators must confirm both conditions for it to apply. Edit `schema.sql`, backup and

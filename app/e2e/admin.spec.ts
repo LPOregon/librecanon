@@ -908,7 +908,8 @@ test.describe("New term (#15)", () => {
     await page.getByRole("button", { name: `Nothing changed, ${DOC}` }).click();
     await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
   };
-  const CLOSED = { ok: true, set: "lpo", cycle: "2029", carried: [{ from: 1, number: 19, id: "Z" }], closed: 18, dataVersion: null };
+  const RECEIPT = { id: "11111111-1111-4111-8111-111111111111", cycle: "2029", previous: "2027", carried: [{ from: 1, number: 19, id: "Z" }], closed: 18, cleared: false };
+  const CLOSED = { ok: true, set: "lpo", cycle: "2029", carried: RECEIPT.carried, closed: 18, receipt: RECEIPT, dataVersion: null };
 
   test("closes the cycle: every open proposal is sent with its choice, one carried to be ratified", async ({ page }) => {
     const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
@@ -940,6 +941,102 @@ test.describe("New term (#15)", () => {
     expect(rows.find((r) => r["number"] === 1)).toEqual({ number: 1, outcome: "carry", ratifyStatus: "ratify" });
     expect(rows.find((r) => r["number"] === 5)).toEqual({ number: 5, outcome: "close", note: "Not reached" });
     expect(rows.filter((r) => r["outcome"] === "close")).toHaveLength(17);
+  });
+
+  test("keeps a fresh rollover blocked until the receipt read succeeds", async ({ page }) => {
+    await signIn(page, admin);
+    let retry = false;
+    await page.route("**/api/members?set=lpo", (route) => retry
+      ? route.fulfill({ json: { newTerm: RECEIPT, people: [] } })
+      : route.fulfill({ status: 503, json: { error: "unavailable" } }));
+    await page.goto("/#/lpo/admin");
+    const scope = newTerm(page);
+    await expect(scope.getByText("The rollover record could not be read.")).toBeVisible();
+    await expect(scope.getByRole("button", { name: "Download a backup", exact: true })).toBeDisabled();
+    retry = true;
+    await scope.getByRole("button", { name: "Retry rollover record" }).click();
+    await expect(scope.getByRole("button", { name: "Download cycle archive" })).toBeEnabled();
+    await expect(scope.getByRole("button", { name: "Download a backup", exact: true })).toHaveCount(0);
+  });
+
+  test("downloads both archives, clears roles and opens the rules and chair handover", async ({ page }) => {
+    const receipt = { ...RECEIPT, closed: 0, carried: [] };
+    let rolled = false;
+    let cleared = false;
+    let newWrite = true;
+    let revision = 0;
+    await setUp(page);
+    const scope = newTerm(page);
+    await patch(page, (snap) => {
+      revision = snap.revision;
+      if (!rolled) return;
+      const set = lpo(snap);
+      set.config.cycle = "2029";
+      for (const p of set.proposals) {
+        if (p.state !== "open") continue;
+        p.state = "closed";
+        p.stateHistory.push({ event: "cycle-closed", by: "Admin", date: "2026-11-30", note: "Not reached" });
+      }
+    });
+    await page.route("**/api/admin/new-term", (route) => {
+      rolled = true;
+      return route.abort("failed");
+    });
+    await page.route("**/api/admin/export", (route) => route.fulfill({
+      json: { instanceSettings: { data_version: revision },
+        sets: [{ id: "lpo", new_term_json: JSON.stringify({ ...receipt, name: "Committee", cutoff: 0, included: [], rows: [], statuses: [], report: "Frozen report" }) }],
+        proposals: [], proposalRevisions: [], statusEvents: [], comments: [], documents: [], baseTexts: [] },
+    }));
+    await page.route("**/api/members", (route) => {
+      expect(route.request().postDataJSON()).toEqual({ action: "clear-set", set: "lpo", expectedDataVersion: revision, transition: receipt.id });
+      if (newWrite) {
+        newWrite = false;
+        return route.fulfill({ status: 409, json: { error: "archive-changed" } });
+      }
+      cleared = true;
+      return route.abort("failed");
+    });
+    await page.route("**/api/members?set=lpo", (route) => route.fulfill({
+      json: { ...(rolled && { newTerm: { ...receipt, cleared } }), people: [{ id: 9, name: "Ada Admin", role: null, admin: true }, ...(!cleared ? [{ id: 7, name: "Bea Member", role: "member", admin: false }] : [])] },
+    }));
+    await page.reload();
+    const restore = page.waitForEvent("download");
+    await scope.getByRole("button", { name: "Download a backup", exact: true }).click();
+    await restore;
+    await closeReady(page);
+    await scope.getByLabel("New cycle", { exact: true }).fill("2029");
+    await scope.getByRole("button", { name: "Close the cycle…" }).click();
+    await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Check the record" })).toBeVisible();
+    await page.reload();
+    await expect(scope.getByRole("button", { name: "Clear this committee's roles…" })).toHaveCount(0);
+    const archive = page.waitForEvent("download");
+    await scope.getByRole("button", { name: "Download cycle archive" }).click();
+    expect((await archive).suggestedFilename()).toBe("lpo-2027-archive.zip");
+    await expect(page.getByRole("row", { name: /Bea Member/ })).toBeVisible();
+    const confirmClear = async () => {
+      await scope.getByRole("button", { name: "Clear this committee's roles…" }).click();
+      await page.getByRole("dialog", { name: "Clear this committee's roles?" }).getByRole("button", { name: "Clear this committee's roles", exact: true }).click();
+    };
+    await confirmClear();
+    await expect(scope.getByRole("alert").filter({ hasText: "The record changed after the archive was downloaded." })).toBeVisible();
+    await expect(page.getByRole("row", { name: /Bea Member/ })).toBeVisible();
+    const replacement = page.waitForEvent("download");
+    await scope.getByRole("button", { name: "Download cycle archive" }).click();
+    await replacement;
+    await confirmClear();
+    await expect(page.getByRole("button", { name: "Check the record" })).toBeVisible();
+    await page.reload();
+    await expect(scope.getByText("Done: committee roles cleared.")).toBeVisible();
+    await expect(page.getByRole("row", { name: /Bea Member/ })).toHaveCount(0);
+    await expect(page.getByRole("row", { name: /Ada Admin/ })).toBeVisible();
+    await scope.getByRole("button", { name: "Engine checked" }).click();
+    await expect(scope.getByText("Minority-report minimum", { exact: true })).toBeVisible();
+    await expect(scope.getByText(/Basis: Four-fifths vote/)).toBeVisible();
+    await scope.getByRole("button", { name: "Rules re-confirmed" }).click();
+    await page.reload();
+    await scope.getByRole("link", { name: "Add the incoming chair in People" }).click();
+    await expect(page.getByRole("heading", { name: "People", exact: true })).toBeFocused();
   });
 
   test("a refused close reads the record again and says why", async ({ page }) => {

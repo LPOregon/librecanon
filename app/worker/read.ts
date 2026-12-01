@@ -1,3 +1,4 @@
+import { cycleCloseOf } from "../src/core/newTerm";
 // Read routes of the Worker: GET /api/snapshot, /api/version and /api/editions/* (SPEC §7, §10), the sign-in routes
 // (/api/whoami, /api/session, /api/login), the roster read (GET /api/members), and the one sign-in gate they share. Everything here fails closed: no refusal says why beyond a short code, and
 // no database error text, email address or fingerprint ever reaches the caller.
@@ -333,14 +334,16 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   if (set === null || !SET_ID.test(set)) return refuse(400, "bad-request");
   try {
     const [row, people, marker] = (await deps.db.batch([
-      deps.db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set),
+      deps.db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?").bind(member.fingerprint, set),
       deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(set),
       driftStatement(deps.db),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
     if (!row?.results.length) return refuse(404, "not-found");
+    const stored = row.results[0]?.["receipt"];
+    const newTerm = member.admin && typeof stored === "string" ? cycleCloseOf(JSON.parse(stored)) : undefined;
     const list = (people?.results ?? []).filter((p) => member.admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]) }));
     // Whether the sign-in list may be out of step with the tables (#77): instance-wide, a time and a step, never who.
-    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]) }), { headers: PRIVATE });
+    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), ...(newTerm && { newTerm }) }), { headers: PRIVATE });
   } catch {
     return unavailable("members");
   }
