@@ -1,4 +1,5 @@
 import { refusalText, saveWrite, send } from "./client";
+import { isDecided } from "./decision";
 import { packageList } from "./report";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
@@ -60,7 +61,8 @@ export async function updateAll(start: SetSnapshot, scope: Scope, {
     if (scope === "package" && !packageList(set).some((member) => member.id === p.id)) {
       throw new NoPost("This proposal is no longer in the package.");
     }
-    if (p.locked) throw new NoPost("This proposal is under consideration or decided.");
+    // A passed-first item is decided yet updated like a draft (SPEC §5): the same change on the published text.
+    if (p.locked && !(p.passedFirst !== undefined && isDecided(set, p))) throw new NoPost("This proposal is under consideration or decided.");
     for (let id = p.parentId; id;) {
       const parent = proposals.get(id);
       if (!parent || parent.state !== "open") throw new NoPost(`Parent #${id} is unavailable or closed.`);

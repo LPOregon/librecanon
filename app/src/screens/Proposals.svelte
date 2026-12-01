@@ -15,7 +15,7 @@
   import { hashFor } from "../core/route";
   import { navigate, readPassively, snapshot } from "../core/state";
   import { ruleFor } from "../core/minority";
-  import { dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
+  import { cycleProposals, cyclesOf, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker, { SEARCHABLE_LIST_SIZE } from "../ChoicePicker.svelte";
@@ -47,6 +47,11 @@
     for (const doc of set.documents) m.set(doc.id, splitlines(doc.base.text));
     return m;
   });
+  // One cycle at a time (SPEC §11): the current one unless the reader chose an earlier one for this set.
+  let chosenCycle = $state<{ set: string; cycle: string } | null>(null);
+  const cycle = $derived(chosenCycle?.set === set.id ? chosenCycle.cycle : set.config.cycle);
+  const cycles = $derived(cyclesOf(set));
+  const inView = $derived(cycleProposals(set, cycle));
   let filter = $state("all");
   let query = $state("");
   let section = $state("");
@@ -94,23 +99,23 @@
     const title = set.config.documents.find((d) => d.id === docId)?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${head}` : head;
   };
-  const sections = $derived([...new Set(set.proposals.map(keyOf))]);
+  const sections = $derived([...new Set(inView.map(keyOf))]);
 
   // Once per snapshot: filters and search never recompute the pairwise merges.
   const conflicts = $derived(conflictMap(set));
   const pairs = $derived(conflictPairs(conflicts));
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-  const countOf = (f: string): number => visibleProposals(set.proposals, f).length;
+  const countOf = (f: string): number => visibleProposals(inView, f).length;
   const summary = $derived.by(() => {
-    const total = set.proposals.filter((p) => !p.parentId && !isWithdrawn(p)).length;
+    const total = inView.filter((p) => !p.parentId && !isWithdrawn(p)).length;
     const parts = [`${total} ${total === 1 ? "proposal" : "proposals"}`];
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
       const n = countOf(s.id);
       if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
     }
-    const removed = set.proposals.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
+    const removed = inView.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
     if (removed > 0) parts.push(`${removed} removed from report`);
     if (pairs > 0) parts.push(plural(pairs, "conflict"));
     return parts.join(" · ");
@@ -123,7 +128,7 @@
     p.title.toLowerCase().includes(needle) ||
     p.author.toLowerCase().includes(needle);
   const shown = $derived(
-    visibleProposals(set.proposals, filter).filter((p) => matches(p) && (section === "" || keyOf(p) === section)),
+    visibleProposals(inView, filter).filter((p) => matches(p) && (section === "" || keyOf(p) === section)),
   );
   const shownIds = $derived(new Set(shown.map((p) => p.id)));
 
@@ -279,6 +284,7 @@
       {#if p.minorityReport && minorityAllowed}<span class="item">Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a></span>{/if}
       {#if location}<span class="item">{location}</span>{/if}
       <span class="item">{p.author}</span>
+      {#if p.state === "closed"}<span class="item">{p.folded ? "folded" : "closed with the cycle"}</span>{/if}
       {#if p.parentId}
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
       {/if}
@@ -300,6 +306,10 @@
   </div>
 
   <div class="toolbar">
+    {#if cycles.length > 1}
+      <ChoicePicker label="Cycle" searchLabel="Find a cycle" value={cycle} nativeForShortList onChoose={(c) => { chosenCycle = { set: set.id, cycle: c }; section = ""; }}
+        options={cycles.map((c) => ({ value: c, label: c === set.config.cycle ? `${c} (current)` : c }))} />
+    {/if}
     {#if proposalStatuses.length > SEARCHABLE_LIST_SIZE}
       <ChoicePicker label="Filter by status" searchLabel="Find a status" value={filter} compact onChoose={(id) => (filter = id)}
         options={[
@@ -336,8 +346,8 @@
 
   {#if shown.length === 0}
     <div class="empty">
-      {#if set.proposals.length === 0}
-        <p class="lead">Nothing has been proposed yet.</p>
+      {#if inView.length === 0}
+        <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>
       {:else}
         <p class="lead">No proposals match these filters.</p>
         <p>Try another status, article or search.</p>

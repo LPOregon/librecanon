@@ -46,7 +46,8 @@ export function selectionActions(o: {
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
     if (mayPropose(who, set.id)) {
-      for (const p of owners.filter((x) => x.state === "open")) {
+      // A passed-first proposal takes no amendment (SPEC §5): its wording is ratified as it stands.
+      for (const p of owners.filter((x) => x.state === "open" && x.passedFirst === undefined)) {
         const parent = ownParent(set, p);
         const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
         const edits = relative && parent ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc))) : p.edits[doc] ?? [];
@@ -68,7 +69,7 @@ export function selectionActions(o: {
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const seed: Seed = { docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) };
     const out: PopoverAction[] = [];
-    if (parent.state === "open" && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend(parent, [seed]) });
+    if (parent.state === "open" && parent.passedFirst === undefined && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend(parent, [seed]) });
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
     return out;
   }

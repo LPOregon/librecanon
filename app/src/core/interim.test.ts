@@ -213,3 +213,12 @@ it("keeps a recommendation removed from the report under other proposals, marks 
   expect(pkg).toContain("- Placement Voter — yes");
   expect(pkg).toContain("Placement vote: Move \\#1 to the reserve list? — to the if-time-permits list, carried (3–1–0), 2026-11-21, recorded by Recorder Hidden.");
 });
+
+it("puts items to ratify in their own part before the new ones (SPEC §5, R12)", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "lpo")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  Object.assign(first, { status: "ratify", passedFirst: "2025", statusHistory: first.statusHistory.map((e) => ({ ...e, status: "ratify" })) });
+  const report = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt))["report.md"]!;
+  expect(report).toMatch(/## Approved package\n[\s\S]*## To ratify\n\n### #1 [\s\S]*Passed first: 2025; up for ratification as it stands[\s\S]*## New proposals\n\n### #2 /);
+});

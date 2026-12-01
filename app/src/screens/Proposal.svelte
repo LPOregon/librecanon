@@ -375,8 +375,10 @@
     if (!p) return [];
     const proposal = p;
     const open = proposal.state === "open";
+    // Wording one convention passed is ratified as it stands (SPEC §5): no edit, amendment or agreed wording; it can be re-filed as a new proposal.
+    const passedFirst = proposal.passedFirst !== undefined;
     // A child cannot be updated while its parent is behind (SPEC §5).
-    const update: Action | undefined = (isAuthor || isChair || $session?.admin) && open && !proposal.locked && proposal.behind?.result === "rebased" && !parentBehind
+    const update: Action | undefined = (isAuthor || isChair || $session?.admin) && open && (!proposal.locked || (passedFirst && decidedLock)) && proposal.behind?.result === "rebased" && !parentBehind
       ? { label: "Update to the current text", zone: 2, run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) }
       : undefined;
     if (!inCommittee) return update ? [update] : [];
@@ -388,10 +390,11 @@
     if (mayUnsign) list.push({ label: "Withdraw my signature", zone: 2, run: () => void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" })) });
     if (proposing && declaredByMe) list.push({ label: "Withdraw the declaration", zone: 2, run: () => void act("Declaration withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" })) });
     if (proposing && open && rule?.allowed && !proposal.minorityReport && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
-    if (proposing && open && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+    if (proposing && open && !passedFirst && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+    if (proposing && open && passedFirst) list.push({ label: "Re-file as a new first-passage proposal", zone: 2, run: () => { fresh = { passages: docs.flatMap((d) => changedSeeds(set, proposal, d.def.id)), sources: { ids: [proposal.id], blanks: {} }, refiledFrom: proposal.number }; } });
     // Preview wording (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it. The chair's is a stage action.
-    if (proposing && open) list.push({ label: "Preview wording", zone: isChair && !decidedLock ? 1 : 2, run: () => startEdit("agree") });
-    if (isAuthor && open && !proposal.locked) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
+    if (proposing && open && !passedFirst) list.push({ label: "Preview wording", zone: isChair && !decidedLock ? 1 : 2, run: () => startEdit("agree") });
+    if (isAuthor && open && !proposal.locked && !passedFirst) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
     if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
@@ -993,6 +996,7 @@
         {/if}
       </p>
       {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
+      {#if proposal.passedFirst}<p class="meta">Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.</p>{/if}
       {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
       {#if answeredBy.length > 0}
         <p class="meta">{answeredBy.length === 1 ? "A minority report has been filed:" : "Minority reports have been filed:"}{#each answeredBy as r, i (r.id)}{i > 0 ? "," : ""} <a href={hashFor({ kind: "proposal", set: set.id, id: r.id })}>#{r.id}</a>{/each}</p>

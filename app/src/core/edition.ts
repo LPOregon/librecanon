@@ -96,10 +96,10 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
   ))]]));
   const applied = (p: SnapProposal) => appliedRationales(set, p);
   const proposals = entries.map(({ p, decision, placement, passages, procedure }): FrozenProposal => {
-    const { id, title, number, author, cycle, status, statusHistory, considerationHistory, placementHistory, reportNumber, origin, minorityReport, condition, revision, blanks, body, edits } = p;
+    const { id, title, number, author, cycle, status, statusHistory, considerationHistory, placementHistory, reportNumber, origin, passedFirst, minorityReport, condition, revision, blanks, body, edits } = p;
     return {
       id, title, number, author, cycle, status, statusHistory, considerationHistory, revision, blanks, body, edits,
-      ...(reportNumber !== undefined && { reportNumber }), ...(origin !== undefined && { origin }),
+      ...(reportNumber !== undefined && { reportNumber }), ...(origin !== undefined && { origin }), ...(passedFirst !== undefined && { passedFirst }),
       ...(rule.allowed && minorityReport !== undefined && { minorityReport }), ...(condition !== undefined && { condition }),
       alternatives: p.alternatives.filter(a => idSet.has(a)), statusLabel: set.config.statuses.find(s => s.id === status)?.label ?? status,
       ...(decision && { decisionId: decision.id }), ...(procedure && { procedure }), passages, locations: locations.get(id) ?? [],

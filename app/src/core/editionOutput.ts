@@ -2,6 +2,7 @@ import { countOf, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { formalStatement } from "./notice";
+import { packageParts } from "./report";
 import { fmtDate } from "./format";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
 
@@ -192,6 +193,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     lines.push(heading(`#${p.id} — ${p.title}${p.reportNumber ? ` (Report ${p.reportNumber})` : ""}`, 3));
     if (editionPlacementLabel(p)) lines.push(editionPlacementLabel(p));
     if (p.origin) lines.push(`Origin: ${p.origin}`);
+    if (p.passedFirst) lines.push(`Passed first in ${p.passedFirst}: up for ratification as it stands.`);
     if (p.locations?.length) lines.push(p.locations.join(" · "));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
     if (p.condition) lines.push(`Condition: ${p.condition}`);
@@ -221,7 +223,12 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     for (const passage of p.passages ?? []) addPassage(passage);
     lines.push(...editionBlankCandidates(p.blanks ?? {}));
   }
-  primary.forEach(addItem);
+  const parts = packageParts(primary, (p) => p.statusLabel ?? p.status);
+  primary.forEach((p, i) => {
+    const part = parts.get(i);
+    if (part) lines.push(heading(part, 2));
+    addItem(p);
+  });
   if (view !== "notice" && minority.length) {
     lines.push(heading("Minority reports", 2));
     minority.forEach(addItem);

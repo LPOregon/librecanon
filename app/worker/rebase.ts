@@ -12,7 +12,7 @@ import { MAY, adminOrChair, bump, commit, created, guard, holds, mayDo, readVers
 const ATTEMPTS = 5;
 
 type Row = {
-  id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number;
+  id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; passed_first: string | null;
   title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; changes_json: string;
 };
 
@@ -73,14 +73,15 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
   ];
   const check = async (): Promise<Response | { row: Row; bases: Bases; changes: Change[] }> => {
     const row = await db
-      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
     if (!canManage && row.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
     if (scope !== undefined && row.id !== expectedId) return refuse(409, "stale-revision");
     if (row.state !== "open") return refuse(409, "closed");
-    if (row.lock_state !== "draft") return refuse(409, "locked");
+    // A passed-first item is decided, yet brought onto the published text like any other (SPEC §5, R13): the same change, on the new base.
+    if (row.lock_state !== "draft" && !(row.passed_first !== null && row.lock_state === "decided")) return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
     if (scope === "package" && !(await holds(db, inPackage(row.id)))) return refuse(409, "out-of-package");
     const bases = await chainBases(db, set, row.parent_id, true);
@@ -119,7 +120,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
     const packageCheck = scope === "package" ? inPackage(row.id) : null;
     const done = await commit(db, [
       guard(db, permission, ...params),
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, Number(numberText), row.current_rev),
+      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND (lock_state = 'draft' OR (passed_first IS NOT NULL AND lock_state = 'decided')) AND state = 'open')", set, row.id, Number(numberText), row.current_rev),
       ...(packageCheck ? [guard(db, packageCheck[0], ...packageCheck[1])] : []),
       ...baseGuards(db, set, changes, bases, true),
       revisionRow(db, set, row.id, next, "rebase", ctx, draft, { origin: row.origin_text, report: row.report_number }),

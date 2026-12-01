@@ -2,17 +2,17 @@ import { countOf, mannerText, PLACEMENT_PHRASE, placementOf } from "./decision";
 import { markdownToDocx } from "./docx";
 import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
-import { appliedRationales, docTitle, packageEntries, proposalEntry, type PackageEntry } from "./report";
+import { appliedRationales, docTitle, packageEntries, packageParts, proposalEntry, type PackageEntry } from "./report";
 import { rationaleFor } from "./editionOutput";
-import { isWithdrawn } from "./select";
+import { cycleProposals, isWithdrawn } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
 
 // Snapshot prose stays literal so it cannot introduce headings, links, or HTML into the report.
-const inline = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, " ")
+export const inline = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, " ")
   .replace(/[\\`*_\[\]<>#&~|]/g, "\\$&")
   .replace(/^(\d+)?([-+.)])(?=\s)/, "$1\\$2");
-const block = (text: string): string => text.split(/\r\n|[\r\n]/).map((line) => `    ${line}`).join("\n");
+export const block = (text: string): string => text.split(/\r\n|[\r\n]/).map((line) => `    ${line}`).join("\n");
 const proposalTitle = (p: SnapProposal): string => `#${inline(p.id)} — ${inline(p.title)}`;
 const status = (set: SetSnapshot, id: string): string => inline(set.config.statuses.find((s) => s.id === id)?.label ?? id);
 const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
@@ -49,6 +49,7 @@ function age(generatedAt: Date, snapshotAt: string): string {
 function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passages, numberingProblems, citations }: PackageEntry, heading: string): string[] {
   const lines = [`Status: ${proposalStatus(set, p)}`, `Proposed by: ${inline(p.author)}`];
   if (p.origin) lines.push("Origin:\n\n" + block(p.origin));
+  if (p.passedFirst) lines.push(`Passed first: ${inline(p.passedFirst)}; up for ratification as it stands`);
   if (p.condition) lines.push("Condition:\n\n" + block(p.condition));
   if (decision) {
     const counted = countOf(decision); // the latest correction's count, when there is one; a roll's own count without a tally
@@ -130,14 +131,19 @@ function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt: Date)
   const included = new Set(entries.map(({ p }) => p.id));
   report.push("## Approved package", "Each change is shown against the current text on its own.");
   if (!entries.length) report.push("No proposals are in the approved package.");
-  for (const entry of entries) {
+  const parts = packageParts(entries.map(({ p }) => p), (p) => status(set, p.status));
+  for (const [i, entry] of entries.entries()) {
+    const part = parts.get(i);
+    if (part) report.push(`## ${part}`);
     report.push(`### ${proposalTitle(entry.p)}`, ...proposalDetails(set, entry, "####"));
     for (const minority of reportsAgainst(set, entry.p)) {
       if (included.has(minority.id)) report.push(`Minority report: ${proposalTitle(minority)} (in the approved package).`);
       else report.push(`#### Minority report: ${proposalTitle(minority)}`, ...proposalDetails(set, proposalEntry(set, minority), "#####"));
     }
   }
-  const others = set.proposals.filter((p) => !included.has(p.id)).sort((a, b) => a.number - b.number);
+  // This cycle's other proposals: earlier cycles' closed ones are in their own archives (SPEC §11).
+  const current = new Set(cycleProposals(set, set.config.cycle).map((p) => p.id));
+  const others = set.proposals.filter((p) => !included.has(p.id) && current.has(p.id)).sort((a, b) => a.number - b.number);
   report.push("## Other proposals and amendments", others.length ? others.map((p) => {
     const parent = p.parentId ? ` (amendment to #${inline(p.parentId)})` : "";
     return `- ${proposalTitle(p)}${parent} — ${proposalStatus(set, p)}`;

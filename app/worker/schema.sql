@@ -97,6 +97,8 @@ CREATE TABLE proposals (
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded')),
   lock_state TEXT NOT NULL DEFAULT 'draft' CHECK (lock_state IN ('draft', 'considering', 'decided')),
   current_rev INTEGER NOT NULL,
+  -- The cycle whose convention passed this wording the first time (SPEC §5, §19): set only by New term's carry. Its wording never changes.
+  passed_first TEXT CHECK (passed_first IS NULL OR (length(trim(passed_first)) > 0 AND parent_id IS NULL AND number IS NOT NULL)),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (set_id, id),

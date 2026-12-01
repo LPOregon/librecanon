@@ -172,13 +172,19 @@ export const revisionRow = (db: D1, set: string, id: string, rev: number, reason
 
 const bad = () => refuse(400, "bad-request");
 
-/** POST /api/propose {set, parent?, title, sections, blanks?, alternatives?, condition?, changes}: a member or the chair opens a proposal or an amendment. */
+/**
+ * POST /api/propose {set, parent?, refiledFrom?, title, sections, blanks?, alternatives?, condition?, changes}: a member or the chair opens a proposal
+ * or an amendment. `refiledFrom` names a passed-first proposal whose wording this re-files as a new first passage (SPEC §5): the Worker writes the
+ * origin "Re-filed from #N (id)" itself, so no origin text is taken from the request.
+ */
 export async function propose(ctx: Ctx): Promise<Response> {
   const { db, member, body, now } = ctx;
   const set = body["set"];
   const parentNumber = body["parent"];
+  const refiledFrom = body["refiledFrom"];
   const draft = parseDraft(body);
   if (typeof set !== "string" || !SET_ID.test(set) || !draft || (parentNumber !== undefined && (!Number.isSafeInteger(parentNumber) || (parentNumber as number) < 1))) return bad();
+  if (refiledFrom !== undefined && (!Number.isSafeInteger(refiledFrom) || (refiledFrom as number) < 1 || parentNumber !== undefined || body["suggestionOffer"] !== undefined)) return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
 
   // Each round of simultaneous proposers lets one take the next letter; the rest look again. A committee is small.
@@ -187,8 +193,13 @@ export async function propose(ctx: Ctx): Promise<Response> {
     if (offer instanceof Response) return offer;
     const setRow = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
     if (!setRow) return refuse(404, "not-found");
-    const parent = parentNumber === undefined ? null : await db.prepare("SELECT id, state FROM proposals WHERE set_id = ? AND number = ?").bind(set, parentNumber).first<{ id: string; state: string }>();
+    const parent = parentNumber === undefined ? null : await db.prepare("SELECT id, state, passed_first FROM proposals WHERE set_id = ? AND number = ?").bind(set, parentNumber).first<{ id: string; state: string; passed_first: string | null }>();
     if (parentNumber !== undefined && !parent) return refuse(404, "not-found");
+    // Wording a convention passed once is ratified as it is: an amendment would make it a new first passage (SPEC §5, R13).
+    if (parent && parent.passed_first !== null) return refuse(409, "passed-first");
+    const source = refiledFrom === undefined ? null : await db.prepare("SELECT id, passed_first FROM proposals WHERE set_id = ? AND number = ?").bind(set, refiledFrom).first<{ id: string; passed_first: string | null }>();
+    if (refiledFrom !== undefined && !source) return refuse(404, "not-found");
+    if (source && source.passed_first === null) return bad(); // only a passed-first proposal is re-filed
     const bases = await chainBases(db, set, parent?.id ?? null);
     // The app supports two levels of amendment (a product limit). The chain holds the parent and its ancestors, so a new amendment's degree is its length.
     // MAX_CHAIN stays as a data-size backstop behind it.
@@ -210,10 +221,12 @@ export async function propose(ctx: Ctx): Promise<Response> {
       roleGuard(db, member.fingerprint, set, MAY.propose),
       ...(offer?.guards ?? []),
       ...(offer ? [] : baseGuards(db, set, draft.changes, bases)),
+      ...(parent ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL)", set, parent.id)] : []),
+      ...(source ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NOT NULL)", set, source.id)] : []),
       db
         .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)")
         .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
-      revisionRow(db, set, id, 1, "create", ctx, draft, { origin: null, report: null }),
+      revisionRow(db, set, id, 1, "create", ctx, draft, { origin: source ? `Re-filed from #${refiledFrom as number} (${source.id})` : null, report: null }),
       ...(offer ? [offer.link(id)] : []),
       bump(db, now),
       db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
@@ -241,15 +254,16 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   if (typeof set !== "string" || !SET_ID.test(set) || !draft || !Number.isSafeInteger(expectedRev) || (expectedRev as number) < 1) return bad();
   if (!mayDo(member, set, "propose")) return refuse(403, "forbidden");
 
-  type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; origin_text: string | null; report_number: string | null };
+  type Row = { id: string; parent_id: string | null; proposer_fingerprint: string | null; state: string; lock_state: string; current_rev: number; passed_first: string | null; origin_text: string | null; report_number: string | null };
   const check = async (): Promise<Response | { row: Row; bases: Bases }> => {
     const row = await db
-      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, r.origin_text, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .prepare("SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.origin_text, r.report_number FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
     if (row.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
     if (row.state !== "open") return refuse(409, "closed");
+    if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
     const bases = await chainBases(db, set, row.parent_id);
@@ -264,7 +278,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const roles = MAY.propose;
   const done = await commit(db, [
     roleGuard(db, member.fingerprint, set, roles),
-    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open')", set, row.id, row.current_rev),
+    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL)", set, row.id, row.current_rev),
     ...baseGuards(db, set, draft.changes, bases),
     revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),

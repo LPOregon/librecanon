@@ -10,6 +10,8 @@
     suggestionOffer?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
     /** Preview wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
     agree?: { suggestion?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string } };
+    /** A new proposal re-filing this passed-first proposal's wording as a new first passage (SPEC §5): the Worker records where it came from. */
+    refiledFrom?: number;
   };
 </script>
 
@@ -796,6 +798,7 @@
       return send("/api/propose", {
             set: set.id,
             ...(parent && { parent: parent.number }),
+            ...(open.refiledFrom !== undefined && { refiledFrom: open.refiledFrom }),
             ...(open.suggestionOffer && { suggestionOffer: {
               suggestionId: open.suggestionOffer.suggestionId,
               expectedRev: open.suggestionOffer.expectedRev,

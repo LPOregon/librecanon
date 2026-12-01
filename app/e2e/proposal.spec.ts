@@ -1439,3 +1439,21 @@ test("an instance admin without a set role can update one proposal", async ({ pa
     ["/api/proposal/5/rebase", { set: "lpo", expectedRev: 1 }],
   ]);
 });
+
+// A proposal carried as passed first (SPEC §5, #15 R13): its wording cannot change, so the page offers no wording action, only re-filing it.
+test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-file opens a new proposal from its wording", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "chair" } });
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "2"), { status: "ratify", locked: true, passedFirst: "2025", origin: "Carried forward from #4 (D), 2025, passed-first 2025", statusHistory: [{ id: "9001", status: "ratify", date: "2025-04-15", by: "Ruth Root", note: "Passed first at Spring Convention", boundRev: 1 }] });
+  });
+  const sent = await mockWrites(page);
+  await page.goto("/#/lpo/p/2");
+  await expect(page.getByText("Passed first in 2025: up for ratification as it stands")).toBeVisible();
+  for (const name of ["Edit", "Amend", "Preview wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Re-file as a new first-passage proposal" }).click();
+  const dialog = page.getByRole("dialog", { name: "Propose a change" });
+  await dialog.getByLabel("Title").fill("Re-filed wording");
+  await dialog.getByLabel("Justification").fill("It needs another first passage.");
+  await dialog.getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.find((x) => x.path === "/api/propose")?.body).toMatchObject({ set: "lpo", refiledFrom: 5, title: "Re-filed wording" });
+});

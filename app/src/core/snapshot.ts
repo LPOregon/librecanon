@@ -157,6 +157,8 @@ export type SnapProposal = {
   rationales?: AcceptedRationale[];
   reportNumber?: string;
   origin?: string;
+  /** The cycle whose convention passed this wording the first time (SPEC §5, §19): carried to be ratified, its wording locked. */
+  passedFirst?: string;
   /** Declared the minority report for proposal `for` (SPEC §5); `declaredBy` absent for an import's declaration. */
   minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };
   /** `current_rev`: the revision readers see. */
@@ -183,7 +185,7 @@ export type SnapEdition = { slug: string; name: string; designation: "draft" | "
 /** What a frozen edition keeps of a proposal (SPEC §18): the package's text and its status record at publish time. */
 export type FrozenPassage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
 
-export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "placementHistory" | "rationales" | "reportNumber" | "origin" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
+export type FrozenProposal = Pick<SnapProposal, "id" | "title" | "number" | "author" | "cycle" | "status" | "statusHistory" | "considerationHistory" | "placementHistory" | "rationales" | "reportNumber" | "origin" | "passedFirst" | "minorityReport" | "condition" | "revision" | "blanks" | "body" | "edits"> & {
   alternatives?: string[];
   statusLabel?: string;
   decisionId?: string;

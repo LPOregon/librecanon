@@ -9,6 +9,7 @@ import { MAY, memberOf, commit, created, guard, bump, readVersion, roleGuard, ro
 import { importDocument, importSet, seed } from "./admin";
 import { exportArchive, MAX_BACKUP_BYTES, restore } from "./backup";
 import { committeeSettings } from "./committee";
+import { newTerm } from "./newTerm";
 import { members } from "./members";
 import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
@@ -96,7 +97,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/wording-suggestions$/, keys: ["set", "target", "suggestionId", "sourceRev", "range", "replacement"], maxBytes: 130_000, run: suggestWording },
   { path: /^\/api\/wording-suggestions\/([^/]+)\/review$/, keys: ["set", "expectedRev", "action", "reviewedRange"], maxBytes: 10_000, run: reviewSuggestion },
   { path: /^\/api\/comment$/, keys: ["set", "number", "quote", "body"], maxBytes: 100_000, run: comment },
-  { path: /^\/api\/propose$/, keys: [...DRAFT, "parent", "suggestionOffer"], maxBytes: 1_300_000, run: propose },
+  { path: /^\/api\/propose$/, keys: [...DRAFT, "parent", "suggestionOffer", "refiledFrom"], maxBytes: 1_300_000, run: propose },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: edit },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/agree$/, keys: ["set", "expectedRev", "note", "date", "changes", "blanks", "suggestionId"], maxBytes: 1_300_000, run: agree },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/placement$/, keys: ["set", "decision", "expectedRev", "expected", "question", "placement", "carried", "date", "ballot", "note", "tally", "roll", "withoutObjection", "consensus"], maxBytes: 50_000, run: placement },
@@ -111,6 +112,7 @@ const ROUTES: Route[] = [
   { path: /^\/api\/admin\/import-document$/, keys: ["set", "doc", "expectedSha", "text"], maxBytes: 1_100_000, admin: true, run: importDocument },
   { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
   { path: /^\/api\/admin\/committee-settings$/, keys: ["set", "expected", "cycle", "convention", "committee_rules"], maxBytes: 20_000, admin: true, run: committeeSettings },
+  { path: /^\/api\/admin\/new-term$/, keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows"], maxBytes: 200_000, admin: true, run: newTerm },
   { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
   { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm"], maxBytes: 10_000, run: members },

@@ -409,14 +409,14 @@ test("leaving Admin after a saved setting whose read failed, then retrying, show
   await page.goto("/#/lpo");
   await page.goto("/#/lpo/admin");
   await expect(save).toBeDisabled();
-  const cycle = await page.getByLabel("Cycle").inputValue();
-  await page.getByLabel("Cycle").fill("2099"); // the committee form, filled from a record that may predate the save, is refilled too
+  const cycle = await page.getByLabel("Cycle", { exact: true }).inputValue();
+  await page.getByLabel("Cycle", { exact: true }).fill("2099"); // the committee form, filled from a record that may predate the save, is refilled too
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(save).toBeEnabled();
   // A remount lost which section was saved: focus lands on the page heading.
   await expect(page.getByRole("heading", { name: "Admin", level: 1 })).toBeFocused();
   await expect(page.getByLabel("Organization name")).toHaveValue("");
-  await expect(page.getByLabel("Cycle")).toHaveValue(cycle);
+  await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue(cycle);
   expect(sent).toHaveLength(1);
 });
 
@@ -426,8 +426,8 @@ test("a chair sees Committee only, and the committee settings read-only with a l
   await expect(page.getByRole("heading", { name: "Committee", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toHaveCount(0);
   await expect(page.getByText("Only an admin can change these.")).toBeVisible();
-  await expect(page.getByLabel("Cycle")).not.toBeEditable();
-  await expect(page.getByLabel("Cycle")).toBeEnabled(); // read-only, not disabled: it stays readable and reachable by keyboard
+  await expect(page.getByLabel("Cycle", { exact: true })).not.toBeEditable();
+  await expect(page.getByLabel("Cycle", { exact: true })).toBeEnabled(); // read-only, not disabled: it stays readable and reachable by keyboard
   await expect(page.getByRole("button", { name: "Save committee settings" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Statuses" })).toBeVisible();
 });
@@ -528,13 +528,13 @@ test("a committee save over a config someone else changed is refused, and the ty
   await signIn(page, admin);
   await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 409, json: { error: "conflict" } }]);
   await page.goto("/#/lpo/admin");
-  await page.getByLabel("Cycle").fill("2099");
+  await page.getByLabel("Cycle", { exact: true }).fill("2099");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await expect(page.getByLabel("Cycle")).toHaveValue("2099");
+  await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue("2099");
   // The way back is to read the current settings, which replaces the typing only when the admin asks.
   await page.getByRole("button", { name: "Load the current settings" }).click();
-  await expect(page.getByLabel("Cycle")).not.toHaveValue("2099");
+  await expect(page.getByLabel("Cycle", { exact: true })).not.toHaveValue("2099");
   await expect(page.getByRole("button", { name: "Load the current settings" })).toHaveCount(0);
 });
 
@@ -542,16 +542,16 @@ test("a committee save whose read fails refills only the committee form on Retry
   await signIn(page, admin);
   await mockWrites(page);
   await page.goto("/#/lpo/admin");
-  const original = await page.getByLabel("Cycle").inputValue();
+  const original = await page.getByLabel("Cycle", { exact: true }).inputValue();
   await failSnapshot(page, 1);
   await page.getByLabel("Organization name").fill("Instance typing");
-  await page.getByLabel("Cycle").fill("2099");
+  await page.getByLabel("Cycle", { exact: true }).fill("2099");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
   await page.getByRole("button", { name: "Retry refresh" }).click();
   await expect(page.getByRole("button", { name: "Retry refresh" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee settings" })).toBeFocused();
-  await expect(page.getByLabel("Cycle")).toHaveValue(original);
+  await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue(original);
   await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
 });
 
@@ -560,14 +560,14 @@ test("saving one form keeps what was typed in the other", async ({ page }) => {
   await mockWrites(page);
   await page.goto("/#/lpo/admin");
   await page.getByLabel("Organization name").fill("Instance typing");
-  await page.getByLabel("Cycle").fill("2099");
+  await page.getByLabel("Cycle", { exact: true }).fill("2099");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("status")).toContainText("Committee settings saved.");
   await expect(page.getByLabel("Organization name")).toHaveValue("Instance typing");
-  await page.getByLabel("Cycle").fill("2098");
+  await page.getByLabel("Cycle", { exact: true }).fill("2098");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
-  await expect(page.getByLabel("Cycle")).toHaveValue("2098");
+  await expect(page.getByLabel("Cycle", { exact: true })).toHaveValue("2098");
 });
 
 test("typed settings survive a roster action: only a save or a recovery refills the forms", async ({ page }) => {
@@ -830,6 +830,9 @@ test.describe("New term (#15)", () => {
     await patch(page, (snapshot) => {
       const lpoSet = snapshot.sets.find((set: { id: string }) => set.id === "lpo");
       lpoSet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
+      // The fixture has no proposal in a package status (CLAUDE.md trap 6a): #5 (id 2) is recommended, so the close list has a Recommended group.
+      const two = lpoSet.proposals.find((p: { id: string }) => p.id === "2");
+      Object.assign(two, { status: "recommended", locked: true, statusHistory: [{ id: "9001", status: "recommended", tally: { yes: 5, no: 1, abstain: 0 }, date: "2027-03-01", by: "Chair", boundRev: two.revision }] });
       // From the read after `moveAfter`, the stored text is another one (an import by someone else).
       if (++reads > moveAfter) lpoSet.documents[0].base.sha = "f".repeat(64);
     });
@@ -899,6 +902,56 @@ test.describe("New term (#15)", () => {
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF.replace("preside", "preside today"));
     await expect(confirm).not.toBeChecked();
     await expect(page.getByRole("button", { name: `Import ${DOC}` })).toBeDisabled();
+  });
+
+  const closeReady = async (page: import("@playwright/test").Page) => {
+    await page.getByRole("button", { name: `Nothing changed, ${DOC}` }).click();
+    await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
+  };
+  const CLOSED = { ok: true, set: "lpo", cycle: "2029", carried: [{ from: 1, number: 19, id: "Z" }], closed: 18, dataVersion: null };
+
+  test("closes the cycle: every open proposal is sent with its choice, one carried to be ratified", async ({ page }) => {
+    const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
+    await expect(page.getByRole("button", { name: "Close the cycle…" })).toHaveCount(0);
+    await closeReady(page);
+    const close = page.getByRole("button", { name: "Close the cycle…" });
+    await expect(close).toBeDisabled();
+    await expect(newTerm(page).getByRole("heading", { name: "Recommended" })).toBeVisible();
+    await expect(newTerm(page).getByText("Recommended · 5–1–0 · 2027-03-01")).toBeVisible();
+    // A cycle name the set has used is refused before anything is sent.
+    await newTerm(page).getByLabel("New cycle").fill("2027");
+    await expect(newTerm(page).getByText("This set has used that cycle name before.")).toBeVisible();
+    await expect(close).toBeDisabled();
+    await newTerm(page).getByLabel("New cycle").fill("2029");
+    await newTerm(page).getByRole("group", { name: "Carry or close #1", exact: true }).getByText("Carry", { exact: true }).click();
+    await newTerm(page).getByLabel("Passed first: carry it to be ratified").check();
+    await expect(newTerm(page).getByLabel("Status to carry #1 in", { exact: true })).toHaveValue("ratify");
+    await newTerm(page).getByLabel("What became of #5", { exact: true }).fill("Not reached");
+    await close.click();
+    const dialog = page.getByRole("dialog", { name: "Close the cycle?" });
+    await expect(dialog).toContainText("18 open proposals will close with cycle 2027, and 1 proposal will be carried into 2029 as new ones.");
+    await dialog.getByRole("button", { name: "Close the cycle" }).click();
+    await expect(newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #19 (Z).")).toBeVisible();
+    const req = sent.find((x) => x.path === "/api/admin/new-term")!;
+    expect(req.body).toMatchObject({ set: "lpo", expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2027-04-17" } }, cycle: "2029", convention: null });
+    expect(typeof req.body["expectedDataVersion"]).toBe("number");
+    const rows = req.body["rows"] as Array<Record<string, unknown>>;
+    expect(rows).toHaveLength(18);
+    expect(rows.find((r) => r["number"] === 1)).toEqual({ number: 1, outcome: "carry", ratifyStatus: "ratify" });
+    expect(rows.find((r) => r["number"] === 5)).toEqual({ number: 5, outcome: "close", note: "Not reached" });
+    expect(rows.filter((r) => r["outcome"] === "close")).toHaveLength(17);
+  });
+
+  test("a refused close reads the record again and says why", async ({ page }) => {
+    await setUp(page, [{ path: "/api/admin/new-term", status: 409, json: { error: "rows-changed" } }]);
+    await closeReady(page);
+    await newTerm(page).getByLabel("New cycle").fill("2029");
+    await page.getByRole("button", { name: "Close the cycle…" }).click();
+    const reread = page.waitForRequest("**/data/snapshot.json");
+    await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
+    await reread;
+    await expect(newTerm(page).getByRole("alert")).toContainText("The open proposals changed since this list was read. Check the list again.");
+    await expect(page.getByRole("button", { name: "Close the cycle…" })).toBeEnabled();
   });
 
   test("the same text again is reported as nothing changed", async ({ page }) => {

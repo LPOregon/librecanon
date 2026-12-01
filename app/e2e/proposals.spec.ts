@@ -424,3 +424,26 @@ test("an admin can update a behind proposal hidden by the list filter", async ({
   await expect(page.getByRole("listitem").filter({ hasText: /#2.*Updated/ })).toBeVisible();
   expect(sent.map(({ path }) => path)).toEqual(["/api/proposal/5/rebase"]);
 });
+
+// After a new term (SPEC §11, #15): the list shows the current cycle; an earlier one is chosen to read its closed proposals.
+test("the cycle picker shows the current cycle and, when chosen, an earlier one's closed proposals", async ({ page }) => {
+  await page.route("**/data/snapshot.json", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    const set = json.sets.find((s: { id: string }) => s.id === "lpo");
+    set.config.cycle = "2029";
+    for (const p of set.proposals) Object.assign(p, { state: "closed", stateHistory: [{ event: "cycle-closed", by: "Ruth Root", date: "2029-01-05" }] });
+    set.proposals.push({ ...set.proposals[0], id: "Z", number: 19, cycle: "2029", state: "open", stateHistory: [], origin: "Carried forward from #1 (1), 2027" });
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto("/#/lpo");
+  const cycle = page.getByLabel("Cycle", { exact: true });
+  await expect(cycle).toHaveValue("2029");
+  await expect(rowOf(page, "Z")).toBeVisible();
+  await expect(rowOf(page, "1")).toHaveCount(0);
+  await expect(page.locator(".head .meta")).toHaveText(/^1 proposal\b/);
+  await cycle.selectOption("2027");
+  await expect(rowOf(page, "Z")).toHaveCount(0);
+  await expect(rowOf(page, "1")).toContainText("closed with the cycle");
+  await expect(page.locator(".head .meta")).toHaveText(/^18 proposals\b/);
+});

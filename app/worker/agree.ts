@@ -11,7 +11,7 @@ import { bump, commit, created, guard, isObj, oneLine, readVersion, roleGuard, r
 const bad = () => refuse(400, "bad-request");
 
 type Row = {
-  id: string; parent_id: string | null; status_id: string; state: string; lock_state: string; current_rev: number;
+  id: string; parent_id: string | null; status_id: string; state: string; lock_state: string; current_rev: number; passed_first: string | null;
   title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null;
   origin_text: string | null; report_number: string | null; changes_json: string;
 };
@@ -38,11 +38,12 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   let folding: string[] = [];
   const check = async (): Promise<Response | { row: Row; draft: Draft; bases: Bases; lastEvent: number }> => {
     const row = await db
-      .prepare("SELECT p.id, p.parent_id, p.status_id, p.state, p.lock_state, p.current_rev, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
+      .prepare("SELECT p.id, p.parent_id, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
       .bind(set, Number(numberText))
       .first<Row>();
     if (!row) return refuse(404, "not-found");
     if (row.state !== "open") return refuse(409, "closed");
+    if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state === "decided") return refuse(409, "decided");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
     // An amendment under consideration is written on the old wording and could not be brought along.
@@ -90,7 +91,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   const statements = [
     roleGuard(db, member.fingerprint, set, ["chair"]),
     // Nothing landed since the check: no decision, release, edit or second agreement, no amendment under consideration, no base that moved.
-    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = ? AND current_rev = ?)", set, row.id, row.lock_state, row.current_rev),
+    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = ? AND current_rev = ? AND passed_first IS NULL)", set, row.id, row.lock_state, row.current_rev),
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, lastEvent),
     guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id),
     ...(folding.length > 0 ? [guard(db, `NOT EXISTS (${adoptedChild(folding)})`, set, row.id, ...folding)] : []),

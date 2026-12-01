@@ -7,9 +7,13 @@ import { adminGuard, lost, problems } from "./admin";
 import { refuse } from "./read";
 import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
 
-const FIELDS = ["cycle", "convention", "committee_rules"] as const;
+export const FIELDS = ["cycle", "convention", "committee_rules"] as const;
 /** JSON with sorted keys, so the same value read back in another key order still matches. */
-const canon = (v: unknown): string | undefined => JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+export const canon = (v: unknown): string | undefined => JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
+/** `held` with `patch` applied. A null in the patch removes the field (a convention or a committee rule is optional); the validator then judges what is left, so a required field cannot be cleared. */
+export const mergeConfig = (held: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries({ ...held, ...patch }).filter(([k, v]) => !(v === null && k in patch)));
 
 /**
  * Changes some fields of one set's `config_json` and nothing else: the stored `fields` must equal `expected` (the values the caller read; an absent
@@ -23,8 +27,7 @@ export async function patchConfig({ db, now }: Ctx, set: string, fields: readonl
   const held = JSON.parse(read) as Record<string, unknown>;
   if (fields.some((k) => canon(held[k]) !== canon(expected[k]))) return refuse(409, "conflict");
 
-  // A null in the patch removes the field (a convention or a committee rule is optional); the validator then judges what is left, so a required field cannot be cleared.
-  const merged = Object.fromEntries(Object.entries({ ...held, ...patch }).filter(([k, v]) => !(v === null && k in patch)));
+  const merged = mergeConfig(held, patch);
   const checked = validateSetConfig(merged);
   if (!checked.config) return problems(400, "invalid-config", checked.errors);
 

@@ -570,7 +570,8 @@ statuses:
   or decisions.
   These actions record business conducted outside the app; they do not run a meeting or a ballot.
 - **After a decision** (`lock_state = 'decided'`), the text remains locked against ordinary author
-  Edit, Rebase and Withdraw (`409`). There is no generic Return to drafting: a change requires the
+  Edit, Rebase and Withdraw (`409`), except that Update may bring a passed-first item (below) onto the published text as a
+  rebase revision; its decision stays bound to the first-passage wording (decided 2026-11-30). There is no generic Return to drafting: a change requires the
   appropriate committee-authorized amendment or reconsideration process, retaining the earlier
   decision. **Reconsider** (decided 2026-11-21, replacing "returns the item to draft"; restated by #57):
   a `reconsiders` record (the chair's, with a note of how the committee agreed to reopen it) cancels
@@ -748,9 +749,10 @@ and badge the result:
 
 These rebased views are hypothetical. Formal-consideration and decision views instead resolve the
 recorded `bound_rev` wording (§5); a newer base never silently replaces it. A locked item may show
-what would change, but Update cannot write that change without the committee-authorized path.
+what would change, but Update cannot write that change without the committee-authorized path, except on a passed-first item
+(below), whose decision stays bound to the first-passage revision while Update places the same change on the published text.
 
-**Update** (`POST /api/proposal/<number>/rebase`, by the author, chair, or an instance admin when `lock_state === 'draft'`) commits
+**Update** (`POST /api/proposal/<number>/rebase`, by the author, chair, or an instance admin when `lock_state === 'draft'`, or the item passed first and is decided) commits
 our own three-way rebase (`rebase()` in `core/merge`) as a new `proposal_revisions` entry
 (`reason: 'rebase'`) with each document's current `baseSha` in one atomic D1 transaction, checked
 against `expectedRev` (`409` on mismatch). Git's own conflict rule for adjacent lines never applies;
@@ -764,10 +766,21 @@ the only conflicts are the ones our merge reports.
   Proposals updates all behind items in the set. Both update unlocked items in parent-first order
   and show the outcome of each attempted or skipped update. Bulk requests name their scope and
   expected proposal ID and revision. The Worker checks package membership in the update transaction.
-  Locked items (`lock_state !== 'draft'`) are skipped with an explanation; Update all never
+  Locked items (`lock_state !== 'draft'`) other than decided passed-first ones are skipped with an explanation; Update all never
   releases a lock.
 - **Saving to an unlocked proposal that is behind** writes the edited text directly on the current base SHA in one atomic edit revision (§9).
-- **Carry-forward** (§17, §19) is this rebase onto the new cycle's adopted `documents`.
+- **Carry-forward** (§17, §19) copies the wording as it is into a new proposal of the new cycle; Update then rebases it onto the
+  new cycle's adopted `documents`.
+- **Passed first** (decided 2026-11-30, #15). A proposal New term carried as passed first (`proposals.passed_first`, the cycle
+  whose convention passed it; §19) is up for ratification of exactly that wording: edited wording would be a new first passage.
+  The Worker refuses every wording change to it with `409 passed-first`, each re-checked inside its transaction: Edit, agreed
+  wording, a wording suggestion (none is taken on it, and one is never accepted; dismissing stays allowed), an amendment
+  naming it as parent, and a fold into it. Update stays allowed while it is decided (above; not while it is under consideration); a conflict is shown as for any proposal. Status
+  changes, including reconsideration, are not wording and stay as for any decided item. The page says it passed first, offers
+  none of those actions, and offers **Re-file as a new first-passage proposal** instead: the new-proposal editor started from its
+  current wording, and the Worker records the new one's origin as "Re-filed from #N (id)" (`propose` with `refiledFrom`, only for a
+  passed-first proposal of the set); the original stays as it is. In the package it comes first, in a part of its own (§18), and the chair's
+  report order keeps each part's order on its own.
 
 ## 6. Merge and redline
 
@@ -987,6 +1000,7 @@ type Snapshot = {
       rationales?: AcceptedRationale[];  // oldest first, only when there is one: report rationales accepted after the vote (§5, #65); never a pending one or a submitter
       reportNumber?: string;           // sorted naturally (§17)
       origin?: string;                 // §17
+      passedFirst?: string;            // §5, §19: carried to be ratified; its wording is locked
       minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };  // declared the minority report for proposal `for` (§5); declaredBy absent for an import
       revision: number;                // current_rev: the revision readers see (§5)
       revisedAt?: string;              // created_at of the newest revision whose reason is edit or fold (never rebase); absent if never revised
@@ -1122,7 +1136,8 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty 
    `proposer_fingerprint`, `proposer_name`, `status_id`, `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`
    (projected as `state: "closed"` for `'cycle-closed'` and `state: "closed", folded: true` for
    `'folded'` in `Snapshot`), `lock_state` (`'draft' | 'considering' | 'decided'`), `current_rev`,
-   `created_at`, `updated_at`. `(set_id, id, current_rev)` is a deferred foreign key to
+   `passed_first` (NULL, or the cycle whose convention passed a top-level filed proposal New term carried; `passedFirst`
+   in `Snapshot` and frozen editions; §5, §19), `created_at`, `updated_at`. `(set_id, id, current_rev)` is a deferred foreign key to
    `proposal_revisions`: a proposal and its revision are inserted in one batch, and the commit fails
    if `current_rev` names no revision. Preparatory rows have a reserved storage ID and null
    `number` and `filed_rev`. Filing assigns the usual identifiers and records the first formal revision
@@ -1857,7 +1872,7 @@ There is no second mode and no member path around the Worker.
   admin's import, seed, configuration, new-term, export and restore), each
   checking the caller's role for the set it touches, binding the exact revision it acts on, and
   executing atomically. It never forwards an arbitrary request. It changes adopted documents
-  only through an admin's import or new-term transaction, and replaces instance state only
+  only through an admin's import (`import-set`, or `import-document` at New term), and replaces instance state only
   through a validated admin restore.
 - **Requests.** Every write is a `POST` with a JSON body, a same-origin `Origin` header and only the
   listed fields; anything else is refused. A write names its set, and the Worker checks that the
@@ -2133,21 +2148,26 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
   set, and used in edition slugs. `convention: { name, date }` is shown to members
   and drives the reminders below; nothing expires on that date.
 - **During a term** the chair manages the committee's list (§10) and the committee works.
-- **New term** (Admin, after the convention; §19), in order, each step confirmed:
-  1. import the officially published text as the new adopted text, or confirm that nothing changed;
-  2. optionally mark outcomes with ordinary statuses;
-  3. carry forward the unfinished proposals, or close them (`proposals.state = 'cycle-closed'`,
-     recording a `'cycle-closed'` event); closed proposals are **not** marked `withdrawn`, so they
-     stay out of the `Withdrawn` filter and remain visible in the past cycle's view while all
-     revisions and editions stay intact in D1 (§5);
+- **New term** (Admin › New term, after the convention; §19), in order, each step opening when the one before it is done:
+  1. download a restore point (the Admin export, §7);
+  2. import the officially published text of each document as the new adopted text, or confirm that nothing changed;
+  3. close the cycle (`POST /api/admin/new-term`, one transaction): every open filed proposal of the set is closed
+     (`proposals.state = 'cycle-closed'`, recording a `'cycle-closed'` event whose note says what became of it, §19
+     step 2); closed proposals are **not** marked `withdrawn`, so they stay out of the `Withdrawn` filter and remain
+     visible in the past cycle's view (the Proposals list's **Cycle** picker) while all revisions, decisions, placement
+     and editions stay intact in D1 (§5). The proposals the admin chooses are carried forward as new ones (§19 step 3).
+     The same transaction sets the new cycle (its slug must be new to the set: `409 cycle-used`) and the next convention
+     through the Committee settings validator, clears the chair's report order and deletes the set's machine reviews.
+     It is bound to the `data_version` the list was read at, so any write landing after that (a status, a proposal, a
+     second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`);
   4. build the **cycle archive** (below) with the 1-click Admin export, and store the file
      outside Cloudflare;
   5. clear the set's roles in the D1 members tables, which also removes sign-in for anyone with no
      other role;
   6. confirm the engine is current (the Admin page reports the running release, §15);
-  7. set the new cycle and convention date, and re-confirm the organization's rules that may
-     have changed, each shown with its current value and basis: the minority-report minimum
-     (§5), committee recommendation/quorum guidance (`committee_rules`) and convention adoption
+  7. re-confirm, in Committee settings (`amendment_rules` by a config-only import), the organization's rules that may have
+     changed, each listed here read-only with its current value and basis (decided 2026-11-30: no second editor in New term):
+     the minority-report minimum (§5), committee recommendation/quorum guidance (`committee_rules`) and convention adoption
      thresholds (`amendment_rules` / `default_rule`, §15);
   8. assign the new chair, who adds the members; seed if there is an outside document (§12).
 
@@ -2393,14 +2413,17 @@ a chair cannot change another set, assign
   11. New term: the admin imports an amended text in which one proposal was adopted as written,
       one was adopted with a changed word, and one was not reached. The first shows "already in"
       and is closed, the second shows a conflict, and the third is carried forward into the new
-      cycle with `origin:` set. The documents hold exactly the imported text, with the adoption
+      cycle as a new proposal with `origin:` set, behind until Update. The closed ones keep their
+      decisions, placement and number, with the outcome noted. The documents hold exactly the imported text, with the adoption
       recorded in its front matter (`adopted:`, from the import form's Adopted line).
   12. The chair adds a member by email: the person can sign in and propose within a minute, Admin
       shows their name and role, no email address is stored anywhere, and removing them refuses
       their next write.
   13. Two committees in one instance: a member of one cannot write in the other, and can read it.
   14. LPO's two-convention rule: an item passed in 2027 is absent from the imported text and
-      appears as a proposal to ratify in the 2029 cycle.
+      appears as a proposal to ratify in the 2029 cycle, decided and in the package, its first passage recorded. It prints
+      in its own part of the Report and Notice before the new recommendations, Update brings it onto the 2029 text, and
+      every wording change to it is refused (`409 passed-first`).
   15. A person signed in but not on the list sees the "not on this committee's list" message and
       can change nothing.
   16. New term produces an archive whose contents match the list in §11.
@@ -3131,7 +3154,7 @@ v2:
 
 | Document | Reader | Contents |
 |---|---|---|
-| **Committee Report** | delegates, members | Front matter (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the recommendation decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section, each headed as the views of the named signers who do not concur, **not a report of the committee** (a committee report holds only what the committee agreed, RONR 51:2), opening "The undersigned, a minority of the committee…" (51:66) and noting that its presentation is by leave of the convention (51:65); the committee's own report is never called "the majority report" (51:64); **Interactions** appendix (§17); **Removed from the report** appendix: each open recommendation a carried placement vote removed (§5), with the recommendation decision it removed and that vote (each with its count, roll and corrections) and the amendments that left with it, frozen with the edition (`cut` in `snapshot_json`; not in the Notice; no wording, since a cut item is not noticed). Carried-over items appear in the package with their `origin` line; unconsidered and held proposals are identified at New term (§19, #15). |
+| **Committee Report** | delegates, members | Front matter (cover letter, committee members, process summary); formatting key; thresholds; the package in report order (§5), items to ratify first: when the package holds both, the passed-first items (§5, §19) come first under their status label (e.g. "To ratify") and the rest under "New proposals", each part in report order (decided 2026-11-30; the same parts in the Notice, the interim download and the Reports screen), each proposal with computed section tags, its `origin` line if it was carried over ("Proposal 10, 2024 report", §5), its `condition` line if any, template sections, proviso, three texts (current wording, proposed amendment, and how it will read if adopted; each proposal against the current text alone, with a standing note that it does not account for other proposals), marked text, committee vote (the recommendation decision as "Recommended 9–3–1 · date", "without objection" or "as amended", §5), and a pointer to its minority report if any; then the minority reports in their own section, each headed as the views of the named signers who do not concur, **not a report of the committee** (a committee report holds only what the committee agreed, RONR 51:2), opening "The undersigned, a minority of the committee…" (51:66) and noting that its presentation is by leave of the convention (51:65); the committee's own report is never called "the majority report" (51:64); **Interactions** appendix (§17); **Removed from the report** appendix: each open recommendation a carried placement vote removed (§5), with the recommendation decision it removed and that vote (each with its count, roll and corrections) and the amendments that left with it, frozen with the edition (`cut` in `snapshot_json`; not in the Notice; no wording, since a cut item is not noticed). Carried-over items appear in the package with their `origin` line; unconsidered and held proposals are identified at New term (§19, #15). |
 | **Notice** | the convention call | The package's formal text as §8 describes, with the scope-of-notice note. Each proposal opens with **the amendment stated formally**, one sentence of the kind RONR gives, "To amend Article IV, Section 2, by striking out 'March' and inserting 'April' after the words 'second Tuesday in'" (57:14); the current and proposed texts and the redline sit beneath it as parallel columns, which RONR accepts only when that exact statement is set out above them. It must fairly inform members of the changes contemplated (57:14). Built with the Reports shell (#26). Each statement is generated from the edit: insert, add, strike out, and strike out and insert are used for a single run of words (12:8, 12:26, 12:46, 12:56), with the place named when the words are ambiguous; when no words locate the change within its section, as in identical sentences, the sentence is also numbered within it ("in the second sentence"), and a whole sentence quoted for striking out or as the one an insertion follows is numbered when it repeats ("the third sentence"), so each statement names one occurrence. Wording for words or sentences that occur once is unchanged; anything else is struck out and inserted as whole sentences (12:47). Paragraph forms and "substitute" are not generated (Provisional). An amendment in the package with its parent also carries the parent's change (§5), so the two statements overlap; each is accurate against the current text. |
 | **Composite (optional)** | delegates | Each document as it would read under the illustrated selection: clean text, change badges in the margin, "Unofficial composite — not adopted text" on every page. No Composite is produced while that selection has a hard conflict. Where recommendations are alternatives, the publisher may choose an illustration and print those choices in its header, or omit the Composite. This never removes recommendations from the Report or Notice. |
 
@@ -3286,21 +3309,34 @@ steps, in the order of §11:
    `base_texts`, and the redline against it is the history. One person does this as one recorded Admin action; there is no
    certifier role and no second approval. If the convention adopted nothing, the admin confirms
    that and the adopted text stays.
-2. **Outcomes, if wanted.** The chair or admin may mark each proposal with an ordinary status
-   from the config ("adopted at convention", "failed", "not reached"). The minutes remain the
-   record of what happened on the floor. If a whole report went unheard, allow one confirmed
-   “not reached” entry for the selected recommendations. Preserve the committee vote, published
-   tier and order. The handover also identifies cut and held items and their recorded reasons.
-3. **Carry forward.** Each unfinished proposal is rebased onto the new text (§5, §17). One
-   adopted as written comes out `empty` ("already in") and is closed; one adopted with floor
-   changes, or colliding with something else that passed, shows as a conflict for a person to
-   close or rework; the rest continue into the new cycle with `origin:` set.
+2. **Outcomes.** Closing the cycle notes, per proposal, what became of it: a preset phrase ("Not reached", "Adopted at
+   convention", "Already in the published text", "Failed") or the admin's own words (at most 500 characters), as the
+   note on its `cycle-closed` event. An outcome is never a status (decided 2026-11-30): the committee's decision, its
+   placement (main report, if time permits, removed), the published order and the working id stay exactly as recorded,
+   so a whole report that went unheard is closed "Not reached" row by row without touching what the committee voted.
+   The minutes remain the record of what happened on the floor. The close list groups the rows as the handover does:
+   recommended, if time permits, removed from the report (with the recorded reason), held or undecided, amendments.
+3. **Carry forward.** Before closing, the list shows each proposal against the imported text (§5, behind): one adopted
+   as written comes out "already in" and is suggested for closing; one adopted with floor changes, or colliding with
+   something else that passed, shows as a conflict; the rest "will need Update". A top-level proposal whose status
+   carries forward (`carry_forward`) is suggested for carrying; any top-level one may be carried, an amendment never
+   (its wording is relative to an old revision of its parent). A carried proposal becomes a **new** proposal of the new
+   cycle, with the next number and working letter, the original proposer, the set's default status and a first revision
+   (`reason: 'seed'`, edited by the admin) that copies the old current wording as it is, on the base it was written on,
+   without its old report number or alternatives; its `origin` reads "Carried forward from #N (id), <cycle>[, report
+   R][, passed-first <cycle>][: outcome]", and the old proposal's close note names the new number. The old proposal is
+   closed, so each decision stays bound to the wording it decided; the new one is brought onto the new text with Update
+   (§5) like any proposal that is behind.
 
 **What the import means.** The imported text is the text in force as the organization published
 it. Two cases need a person's judgement, and the app models neither:
 
 - **Two-convention rules** (LPO Art. XVIII). An item passed once is not yet in the published
-  text. It is carried forward with the `ratify` status and `origin: passed-first <cycle>`.
+  text. It belongs in the succeeding committee's report, not a separate track, in a part of its own before the new
+  recommendations (§18): it changes the same text, so Combine, conflicts and renumbering see it with them, but the vote on it
+  is a second passage of wording already passed, so its wording is locked (§5, passed first). It is carried forward as "Passed first", in a status the admin picks from the set's decided package statuses
+  (`ratify` when the set has it), recorded as one status event dated the closing cycle's convention ("Passed first at
+  <convention>") by the admin, with `passed-first <cycle>` in its origin.
 - **Delayed effect** (a proviso, or LPO Art. XV's four-year delay). The secretary's published
   text decides whether the change appears yet; if it does not, the proposal is carried forward
   with a note of its effective date.
@@ -3325,7 +3361,7 @@ require operator verification.
 The 2026-11-29 source check confirmed that the set’s chair can publish a frozen edition (§18)
 and record agreed wording on any eligible item in the set (§5). Proposal history displays
 the wording bound to a decision when the revision and its source text are available.
-New-term rollover remains planned (§19, #15).
+New term (§19, #15): importing the published text and closing the cycle are built; the cycle archive and the role reset remain planned.
 
 **Pre-release status (for reviewers).** The following guidance assumes no instance holds real data or supports committee business.
 Operators must confirm both conditions for it to apply. Edit `schema.sql`, backup and
@@ -3379,7 +3415,7 @@ from the current `schema.sql`.
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. |
-| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). |
+| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). Closing the cycle (`new-term`, admin only) is one transaction bound to the `data_version` its list was read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes nothing if anything changed since; it never changes an adopted text or a recorded decision. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
 | Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
@@ -3451,7 +3487,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 - No ordinary member holds a credential beyond their Access session. The Worker checks the caller's role for the set, writes
   only where §10 allows, and never forwards an arbitrary request. It changes adopted documents
-  only through an admin's import or new-term transaction, and replaces instance state only
+  only through an admin's import (`import-set`, or `import-document` at New term), and replaces instance state only
   through a validated admin restore.
 - **Who can still change data directly:** whoever controls the Cloudflare account (dashboard,
   API tokens, `wrangler`) can read and write D1 and deploy Worker code. D1 keeps no
@@ -3608,6 +3644,13 @@ the documented bounds; it cannot retract downloaded records or previously public
   affiliates that ask, is a possible later "easy mode" and is not designed.
 - **No reconciliation, no certification** (§19). One person, not two, changes the adopted text in
   the instance, and floor changes are not traced in the tool.
+- **The next committee reads the last one's working record** (decided 2026-11-30, TP-02). After a new term, anyone with a
+  current role in the set reads the earlier cycle's unfiled ideas, pre-filing revisions, committee-only replies, wording
+  suggestions and pending or superseded report rationales, exactly as a role holder did before: these reads follow the
+  current role, never the cycle, so an outgoing member whose role is cleared loses them and an incoming one gains them.
+  They are committee-wide records, not one author's private notes, and the next committee is expected to pick up the
+  work (§17); scoping them by cycle would add a redaction boundary to four reads. The outgoing admin's archive keeps
+  all of it. The help is to say so (#14).
 - **The Worker holds a Cloudflare token for Access policies**, so that a chair can add and remove
   members. It reaches every Access policy in its Cloudflare account. Accepted because the account
   in use holds nothing but this project (the site and its dev instance); keep the account for

@@ -48,7 +48,7 @@ export const TABLES: Record<string, Table> = {
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
   members: { sql: "members", pk: ["fingerprint"], order: ["id"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t" } },
   memberRoles: { sql: "member_roles", pk: ["fingerprint", "set_id"], cols: { fingerprint: "t", set_id: "t", role: "t" } },
-  proposals: { sql: "proposals", pk: ["set_id", "id"], order: ["number"], cols: { set_id: "t", id: "t", number: "i?", filed_rev: "i?", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", created_at: "t", updated_at: "t" } },
+  proposals: { sql: "proposals", pk: ["set_id", "id"], order: ["number"], cols: { set_id: "t", id: "t", number: "i?", filed_rev: "i?", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", passed_first: "t?", created_at: "t", updated_at: "t" } },
   proposalRevisions: {
     sql: "proposal_revisions",
     pk: ["set_id", "proposal_id", "rev"],
@@ -265,6 +265,8 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
       if (p["filed_rev"] === null || Number(p["filed_rev"]) < 1 || Number(p["filed_rev"]) > Number(p["current_rev"])) bad(`proposals: ${key} has an invalid filing revision`);
     }
     named(`proposals: ${key} proposer_name`, p["proposer_name"]);
+    // Only New term's carry sets it, on a filed top-level proposal, to a cycle label (SPEC §5, §19).
+    if (p["passed_first"] !== null && (p["parent_id"] !== null || p["number"] === null || oneLine(p["passed_first"], 200) === undefined)) bad(`proposals: ${key} has a passed_first that only a filed top-level proposal can have, as one line`);
     depth.set(key, p["parent_id"] === null ? 0 : (depth.get(`${str(p, "set_id")}/${str(p, "parent_id")}`) ?? 0) + 1);
     if (depth.get(key)! > MAX_CHAIN) bad(`proposals: ${key} is an amendment more than ${MAX_CHAIN} deep`);
     if (p["parent_id"] !== null && byKey.get(`${str(p, "set_id")}/${str(p, "parent_id")}`)?.["number"] == null) bad(`proposals: ${key} has parent ${str(p, "parent_id")}, which is not an earlier proposal of the set`);

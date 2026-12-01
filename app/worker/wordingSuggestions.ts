@@ -59,6 +59,7 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
     && existing.source_rev === sourceRev && existing.replacement === replacement
     && JSON.stringify(suggestionRangeOf(existing)) === JSON.stringify(range) ? created({ suggestionId }) : refuse(409, "conflict");
   if (target.state !== "open" || target.lock_state === "decided") return refuse(409, "locked");
+  if (target.passed_first !== null) return refuse(409, "passed-first");
   if (target.rev !== sourceRev) return stale();
   const source = await wordingAt(ctx, set, target, range, replacement);
   if (source instanceof Response) return source;
@@ -93,6 +94,8 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
     .bind(member.name, now, revision, set, suggestionId);
   const sameTarget = targetGuard(db, set, target);
   if (action === "dismiss") return finishWrite(ctx, set, "propose", [sameTarget, unreviewed, resolve(null)], { suggestionId, revision: expectedRev });
+  // Accepting changes the wording, which a passed-first proposal keeps as the convention passed it (SPEC §5, R13); dismissing does not.
+  if (target.passed_first !== null) return refuse(409, "passed-first");
   if ((reviewedRange && reviewedRange.docId !== suggestion.doc_id) || (!reviewedRange && expectedRev !== suggestion.source_rev)) return stale();
   const range = reviewedRange ?? suggestionRangeOf(suggestion);
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);

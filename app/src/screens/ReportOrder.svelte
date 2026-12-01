@@ -31,6 +31,9 @@
     open = true;
   };
   const move = (id: string, by: -1 | 1) => (order = moveId(order, id, by));
+  // Items to ratify always come first (SPEC §5): each part is ordered on its own, so no move crosses from one part to the other.
+  const toRatify = $derived(new Set(current.filter((p) => p.passedFirst !== undefined).map((p) => p.id)));
+  const crosses = (i: number, j: number) => toRatify.has(order[i]!) !== toRatify.has(order[j]!);
 
   const save = async () => {
     error = null;
@@ -56,7 +59,7 @@
   <button type="button" class="btn" onclick={show}>Set report order</button>
 {/if}
 <Sheet bind:open title="Set report order" footer={footer}>
-  <p class="help">The order the committee considers and presents the package. Proposals you leave out follow, by number.</p>
+  <p class="help">The order the committee considers and presents the package. Proposals you leave out follow, by number.{#if toRatify.size} Items to ratify come first; each part keeps its own order.{/if}</p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   <ul class="order">
     {#each order as id, i (id)}
@@ -64,8 +67,8 @@
         <IdChip {id} />
         <span class="title">{titles.get(id) ?? "(no longer open)"}</span>
         <span class="moves">
-          <button type="button" class="btn is-plain is-icon" aria-label={`Move #${id} up`} disabled={i === 0} onclick={() => move(id, -1)}><Icon name="up" /></button>
-          <button type="button" class="btn is-plain is-icon" aria-label={`Move #${id} down`} disabled={i === order.length - 1} onclick={() => move(id, 1)}><Icon name="down" /></button>
+          <button type="button" class="btn is-plain is-icon" aria-label={`Move #${id} up`} disabled={i === 0 || crosses(i, i - 1)} onclick={() => move(id, -1)}><Icon name="up" /></button>
+          <button type="button" class="btn is-plain is-icon" aria-label={`Move #${id} down`} disabled={i === order.length - 1 || crosses(i, i + 1)} onclick={() => move(id, 1)}><Icon name="down" /></button>
         </span>
       </li>
     {/each}

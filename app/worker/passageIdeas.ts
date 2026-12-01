@@ -56,7 +56,7 @@ type RevisionRow = {
 };
 export type PassageTarget = RevisionRow & {
   id: string; number: number | null; current_rev: number; pending_event: number | null; filed_rev: number | null; parent_id: string | null;
-  proposer_name: string; proposer_fingerprint: string | null; state: string; lock_state: Lock;
+  proposer_name: string; proposer_fingerprint: string | null; state: string; lock_state: Lock; passed_first: string | null;
   idea_id: string | null; doc_id: string; base_sha: string; start_line: number; end_line: number;
   question: string; resolved_by: string | null; resolved_at: string | null;
 };
@@ -68,7 +68,7 @@ type SuggestionRow = {
 };
 type SummaryRow = Pick<PassageTarget, "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"> & { idea_id: string; earlier_text?: string | null };
 const PENDING_EVENT = "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
-const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
+const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
   FROM proposals p
   LEFT JOIN status_events pe ON p.lock_state = 'considering' AND pe.id = ${PENDING_EVENT}
   LEFT JOIN status_events prior ON prior.id = pe.reconsiders_event_id
@@ -180,9 +180,10 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     const result: PassageRecord = {
       dataVersion: auth.dataVersion, idea: ideaDetail, revision: row.rev, currentRevision: row.current_rev, lock: row.lock_state,
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
-      canEdit: canDraft && isAuthor && row.lock_state === "draft" && row.state === "open",
+      // A passed-first item's wording stays as the convention passed it (SPEC §5): no edit and no suggestion to accept or invite.
+      canEdit: canDraft && isAuthor && row.lock_state === "draft" && row.state === "open" && row.passed_first === null,
       canResolve: row.idea_id !== null && (isAuthor || auth.role === "chair"),
-      canSuggest: row.state === "open" && row.lock_state !== "decided",
+      canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null,
       replies: internalReplies?.results as unknown as IdeaReply[], suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
     };
     return json(result);
@@ -209,8 +210,8 @@ const docGuard = (db: D1, set: string, range: PassageRange) => guard(db,
   "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, range.docId, range.sha);
 
 export const targetGuard = (db: D1, set: string, row: PassageTarget) => guard(db,
-  `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND (p.lock_state <> 'considering' OR ${PENDING_EVENT} = ?))`,
-  set, row.id, row.current_rev, row.state, row.lock_state, row.proposer_fingerprint, row.pending_event);
+  `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND p.passed_first IS ? AND (p.lock_state <> 'considering' OR ${PENDING_EVENT} = ?))`,
+  set, row.id, row.current_rev, row.state, row.lock_state, row.proposer_fingerprint, row.passed_first, row.pending_event);
 
 export async function finishWrite(ctx: Ctx, set: string, may: keyof typeof MAY, statements: D1Statement[], data: Record<string, unknown>): Promise<Response> {
   const out = await commit(ctx.db, [

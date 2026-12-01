@@ -5,7 +5,7 @@ import { freezeEdition, type PublishEditionInput } from "./edition";
 import { editionOutput } from "./editionOutput";
 import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
-import { diffEditions, behindInPackage, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportBody, reportList, publicationFieldProblems } from "./report";
+import { diffEditions, behindInPackage, NEW_PART, packageParts, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportBody, reportList, publicationFieldProblems } from "./report";
 
 const lpo = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
@@ -279,6 +279,24 @@ it("states where a heading is inserted within a passage", () => {
   expect(text).not.toContain("before Article I, Section 2");
 });
 
+it("lists items to ratify first, each part in report order, and marks the parts only when both exist (R12)", () => {
+  const s = lpo();
+  const a = recommend(mk(s, "A", 1, "Alpha."));
+  const r = { ...recommend(mk(s, "R", 2, "Ratified."), "ratify"), passedFirst: "2025" };
+  const b = recommend(mk(s, "B", 3, "Beta."));
+  const both = packageList(withProposals(s, [a, r, b], ["B", "A", "R"]));
+  expect(both.map((p) => p.id)).toEqual(["R", "B", "A"]);
+  const label = (p: SnapProposal) => s.config.statuses.find((x) => x.id === p.status)!.label;
+  expect(packageParts(both, label)).toEqual(new Map([[0, "To ratify"], [1, NEW_PART]]));
+  expect(packageParts(packageList(withProposals(s, [a, b])), label).size).toBe(0);
+  expect(packageParts(packageList(withProposals(s, [r])), label).size).toBe(0);
+  // Two passed-first items in different statuses: the part names both.
+  const r2 = { ...recommend(mk(s, "S", 4, "Second."), "recommended"), passedFirst: "2025" };
+  expect(packageParts(packageList(withProposals(s, [a, r, r2])), label).get(0)).toBe("To ratify · Recommended");
+  // The chair's order cannot put a new item above one to ratify.
+  expect(reportList(withProposals(s, [a, r, b], ["A", "R", "B"])).map((p) => p.id)).toEqual(["R", "A", "B"]);
+});
+
 describe("published packets", () => {
   const s = lpo();
   const snap = (set: SetSnapshot): Snapshot => ({
@@ -319,6 +337,19 @@ describe("published packets", () => {
     expect(output).toContain("Illustrated selection: #4, #2");
     expect(output.indexOf("Second wording.")).toBeLessThan(output.indexOf("First wording."));
     expect(edition.v === 2 && edition.compositeBadges?.[doc(s)]?.flatMap(badge => badge.ids)).toEqual(expect.arrayContaining(["2", "4"]));
+  });
+
+  it("freezes a passed-first item and prints it first under its status label, the rest under New proposals, in Report and Notice", () => {
+    const r = { ...recommend(mk(s, "R", 2, "Ratified wording.", { considerationHistory: [], behind: undefined } as Partial<SnapProposal>), "ratify"), passedFirst: "2025" };
+    const e = published(withProposals(s, [recommended("4", 4, "New wording."), r]));
+    expect(e.package).toEqual(["R", "4"]);
+    expect(e.proposals.find((p) => p.id === "R")?.passedFirst).toBe("2025");
+    for (const kind of ["report", "notice"] as const) {
+      const out = editionOutput(e, kind, true);
+      expect(out, kind).toMatch(/## To ratify\n\n### #R [\s\S]*## New proposals\n\n### #4 /);
+    }
+    const one = published(withProposals(s, [recommended("4", 4, "New wording.")]));
+    expect(editionOutput(one, "report", true)).not.toContain("## New proposals");
   });
 
   it("retains both printable outputs when a Composite has an incompatible edit", () => {

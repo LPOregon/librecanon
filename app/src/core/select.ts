@@ -11,6 +11,30 @@ export function isWithdrawn(p: SnapProposal): boolean {
   return p.state === "withdrawn";
 }
 
+/** Labels of cycles New term closed: those with a proposal closed with its cycle (state "closed" and not folded). The current label never is. */
+const pastLabels = (set: SetSnapshot): Set<string> =>
+  new Set(set.proposals.filter((p) => p.state === "closed" && !p.folded && p.cycle !== set.config.cycle).map((p) => p.cycle));
+
+/**
+ * The proposals the Proposals list shows for `cycle` (SPEC §11, past-cycle view). An earlier cycle is one New term closed: it shows its
+ * proposals that are no longer open. The current cycle shows everything else, so a label the admin renamed mid-cycle in Committee
+ * settings (open, withdrawn or folded proposals still carrying it) stays current work.
+ */
+export function cycleProposals(set: SetSnapshot, cycle: string): SnapProposal[] {
+  const past = pastLabels(set);
+  return cycle === set.config.cycle || !past.has(cycle)
+    ? set.proposals.filter((p) => p.state === "open" || !past.has(p.cycle))
+    : set.proposals.filter((p) => p.cycle === cycle && p.state !== "open");
+}
+
+/** The cycles a set's list can show: the current one first, then each one New term closed, the most recent first (by its highest proposal number). */
+export function cyclesOf(set: SetSnapshot): string[] {
+  const past = pastLabels(set);
+  const last = new Map<string, number>();
+  for (const p of set.proposals) if (past.has(p.cycle)) last.set(p.cycle, Math.max(last.get(p.cycle) ?? 0, p.number));
+  return [set.config.cycle, ...[...last].sort((a, b) => b[1] - a[1]).map(([c]) => c)];
+}
+
 /** Proposals list filter: withdrawn appears only under Withdrawn. */
 export function visibleProposals(proposals: SnapProposal[], filter: string): SnapProposal[] {
   if (filter === "all") return proposals.filter((p) => !isWithdrawn(p));

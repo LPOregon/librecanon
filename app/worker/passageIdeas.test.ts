@@ -405,3 +405,17 @@ it("guards the reviewed base even when accepting removes the draft's only change
   expect((await call(`/api/wording-suggestions/${FIRST}/review`, { set: "lpo", expectedRev: 2, action: "accept" }, pat, d)).status).toBe(409);
   expect(await detail()).toMatchObject({ revision: 2, suggestions: [{ disposition: "open" }] });
 });
+
+// TP-02, ruling R1 (#15): the cycle closing does not hide the committee's earlier work from the next committee. Reads follow the current role only.
+it("after a new term an incoming member reads the old cycle's unfiled idea, and an outgoing member whose role was removed cannot", async () => {
+  expect((await capture()).status).toBe(201);
+  const v = (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
+  expect((await call("/api/admin/new-term", { set: "lpo", expectedDataVersion: v, expected: { cycle: "2027" }, cycle: "2029", rows: [] }, pat)).status).toBe(201);
+  await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(lee, KEY)).run();
+  const sam = "sam@example.org";
+  await addMember(t.db, { fingerprint: await fingerprint(sam, KEY), name: "Sam Successor", roles: { lpo: "member" } });
+  const incoming = await get(`idea=${IDEA}`, sam);
+  expect(incoming.status).toBe(200);
+  expect(await json(incoming)).toMatchObject({ idea: { ideaId: IDEA, author: "Pat Member" } });
+  expect((await get(`idea=${IDEA}`, lee)).status).toBe(403);
+});

@@ -421,6 +421,8 @@ or admissibility. Show this in all its reading views without adding a warning pa
 
 **Proposals `#/<set>`** — job: decide what to look at. Display title is the organization's
 name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”). A toolbar:
+once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
+counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
 status filter as chips you toggle (“All 15”, then one per status with its count; overflow
 scrolls horizontally inside the bar with a subtle trailing edge fade, never the page), a search
 field filtering title, id and proposer as you type, the section/plank filter (a `<select>`),
@@ -668,6 +670,12 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
 - **New term:** build the finished cycle's portable archive, import the organization's officially
   published amended text (or confirm unchanged) as the new canonical documents, carry forward or
   close proposals, and reset roles for the next cycle (`SPEC.md` §11, §19).
+  Built so far (#15): a numbered `<ol>` of steps, each opening when the one before is done, each with a “Done: …” line. The close step
+  has New cycle and Next convention fields, then the open proposals grouped under `h5`s (Recommended, If time permits, Removed from the
+  report, Held or undecided, Amendments); each row is one line of number, title, standing decision and where it stands against the new text,
+  a `Seg` Carry | Close (an amendment says it closes with its cycle instead), “What became of it” (an input with the outcome phrases as a
+  `datalist`) and, when carried, a “Passed first” checkbox with the status `<select>`; **Close the cycle…** is `.btn.is-danger` behind a
+  Sheet confirm naming the counts.
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
   backup and validated atomic restore (`SPEC.md` §10, §15).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
@@ -675,7 +683,11 @@ Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
 An `h1` “Reports”, then the quiet line “Live draft from the current record — not a published edition.” (it prints too).
 A toolbar holds a `Seg` “Document” (Report | Notice) and Print. The Report lists each package proposal with its status chip
-and vote, then current and proposed text. The Notice lists each with its procedure chip, **the amendment stated
+and vote, then current and proposed text. When the package holds items carried to be ratified (passed first, SPEC §5) as well as new ones,
+both views list it in two parts, each an `h2` before its first item: the passed-first items under their status label (“To ratify”), then
+“New proposals”; with only one kind, no part heading. A passed-first proposal's page says “Passed first in <cycle>: up for ratification as
+it stands, so its wording cannot change.” as a `.meta` line under its origin, and offers **Re-file as a new first-passage proposal** in
+place of Edit, Amend and Preview wording. The Notice lists each with its procedure chip, **the amendment stated
 formally first** (RONR 57:14), then current and proposed text, the redline with raw `[[blanks]]`, and every candidate.
 With nothing in the package an `.empty` block says why and offers Go to proposals; with a behind package member a
 section “Behind the current text” links each one (no button: Update is on the proposal’s page). Later, identify each frozen edition by

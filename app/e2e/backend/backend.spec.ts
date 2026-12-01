@@ -1289,3 +1289,61 @@ statuses:
   await page.goto(`/#/${set}/p/${id}`);
   await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Under consideration");
 });
+
+// #15: New term against the real Worker, on its own set so the rest of this file is untouched. The published text changes another line, so the
+// item carried to be ratified is behind; Update all brings it onto the new text (a passed-first item is decided yet updated) and the Report prints.
+test("New term imports the published text, closes the cycle carrying one item to ratify, and Update all lets the Report print it", async ({ page, request }) => {
+  const TEXT = "# NT Bylaws\n\n## Article I – Name\n\nOne.\nTwo.\nThree.\nFour.\nFive.\n";
+  const config = `v: 2
+id: nt
+name: New Term Committee
+short: NT
+cycle: "2027"
+convention: { name: "Spring Convention", date: "2027-04-15" }
+documents:
+  - { id: bylaws, file: bylaws.md, title: NT Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: ratify, label: To ratify, applies_to: [proposal], decided: true, in_package: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+`;
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": TEXT } })).status()).toBe(201);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'nt', 'chair')`);
+  const baseSha = createHash("sha256").update(TEXT).digest("hex");
+  const filed = await post(request, ADMIN_EMAIL, "/api/propose", { set: "nt", title: "Spanish one", sections: [], changes: [{ doc: "bylaws", baseSha, text: TEXT.replace("One.", "Uno.") }] });
+  expect(filed.status()).toBe(201);
+  const { number } = (await filed.json()) as { number: number };
+
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/nt/admin");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download a backup" }).click();
+  await download;
+  await page.getByLabel("Published text, NT Bylaws").fill(TEXT.replace("Four.", "Vier."));
+  const confirm = page.getByLabel("I checked the difference; import this text.");
+  if (await confirm.isVisible()) await confirm.check();
+  await page.getByRole("button", { name: "Import NT Bylaws" }).click();
+  await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
+
+  await page.getByLabel("New cycle").fill("2029");
+  await page.getByRole("group", { name: `Carry or close #${number}`, exact: true }).getByText("Carry", { exact: true }).click();
+  await page.getByLabel("Passed first: carry it to be ratified").check();
+  await page.getByRole("button", { name: "Close the cycle…" }).click();
+  await page.getByRole("dialog", { name: "Close the cycle?" }).getByRole("button", { name: "Close the cycle" }).click();
+  const done = page.getByText(/^Done: 1 proposal closed; the cycle is now 2029\. Carried forward: #\d+ as #\d+ \(\w+\)\.$/);
+  await expect(done).toBeVisible();
+  const id = /\((\w+)\)\.$/.exec((await done.textContent()) ?? "")![1]!;
+
+  await page.goto(`/#/nt/p/${id}`);
+  await expect(page.getByText(`origin: Carried forward from #${number} (A), 2027, passed-first 2027`)).toBeVisible();
+  await expect(page.getByText("Passed first in 2027: up for ratification as it stands")).toBeVisible();
+  for (const name of ["Edit", "Amend", "Preview wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+
+  await page.goto("/#/nt/reports");
+  await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
+  await page.getByRole("button", { name: "Update all in package" }).click();
+  await expect(page.getByRole("heading", { name: "Behind the current text" })).toHaveCount(0);
+  const report = page.locator("article", { has: page.getByRole("heading", { name: `#${id} — Spanish one` }) });
+  await expect(report).toContainText("Uno.");
+  await expect(page.getByRole("button", { name: "Print" })).toBeVisible();
+});

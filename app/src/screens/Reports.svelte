@@ -8,7 +8,7 @@
   import { fmtDate } from "../core/format";
   import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
-  import { behindInPackage, docTitle as docTitleOf, packageEntries, publicationFieldProblems, illustratedReport } from "../core/report";
+  import { behindInPackage, docTitle as docTitleOf, packageEntries, packageParts, publicationFieldProblems, illustratedReport } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
   import { numberedSegments } from "../core/structuralNumbering";
@@ -45,6 +45,8 @@
   const behind = $derived(behindInPackage(set));
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
+  // Items to ratify come first under their own heading when the package also has new ones (SPEC §5, R12).
+  const parts = $derived(packageParts(entries.map(({ p }) => p), (p) => statusDef.get(p.status)?.label ?? p.status));
   const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
   const docTitle = (id: string) => docTitleOf(set, id);
   const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
@@ -204,9 +206,11 @@
           </section>
         {/if}
         {#each entries as { p, decision, placement, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
+          {#if parts.has(position)}<h2>{parts.get(position)}</h2>{/if}
           <article>
             <h3>#{p.id} — {p.title}</h3>
             {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
+            {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
             {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
             <CitationWarnings {set} warnings={citations ?? []} />
             <p>Report position {position + 1} ·
@@ -237,11 +241,13 @@
         {:else}
           <p>No package item has verified wording for notice.</p>
         {/if}
-        {#each entries as { p, placement, procedure, wordingProblem, passages, numberingProblems, citations } (p.id)}
+        {#each entries as { p, placement, procedure, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
+          {#if parts.has(position)}<h2>{parts.get(position)}</h2>{/if}
           {@const single = wordingProblem ? undefined : combineSet(set, [p.id])}
           <article>
             <h3>#{p.id} — {p.title}</h3>
             {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
+            {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
             {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
             {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
             <CitationWarnings {set} warnings={citations ?? []} />

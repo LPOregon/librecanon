@@ -18,7 +18,9 @@ export function reportList(set: SetSnapshot): SnapProposal[] {
   const byId = new Map(open.map((p) => [p.id, p]));
   const first = listed.flatMap((id) => byId.get(id) ?? []);
   const seen = new Set(first.map((p) => p.id));
-  return [...first, ...open.filter((p) => !seen.has(p.id)).sort((a, b) => a.number - b.number)];
+  const ordered = [...first, ...open.filter((p) => !seen.has(p.id)).sort((a, b) => a.number - b.number)];
+  // Items to ratify (passed first at the last convention) come first, each part in the committee's order (SPEC §5, R12).
+  return [...ordered.filter((p) => p.passedFirst !== undefined), ...ordered.filter((p) => p.passedFirst === undefined)];
 }
 
 /** A copy of `order` with `id` swapped with its neighbour; unchanged at either end or when absent. */
@@ -75,6 +77,19 @@ export function packageList(set: SetSnapshot): SnapProposal[] {
   const under = (t: SnapProposal) => kids.filter((k) => top(k).id === t.id);
   const placed = new Set(tops.flatMap((t) => under(t).map((k) => k.id)));
   return [...tops.flatMap((t) => [t, ...under(t)]), ...kids.filter((k) => !placed.has(k.id))];
+}
+
+/** The second part's heading when a package holds items to ratify as well as new ones (SPEC §5, R12). */
+export const NEW_PART = "New proposals";
+
+/**
+ * Where each part of a package starts, by index into `items` (already in package order, passed-first ones first): the passed-first part under
+ * its items' status labels (each once), then the rest under `NEW_PART`. Empty when the package has only one kind, so it gets no extra heading.
+ */
+export function packageParts<T extends { passedFirst?: string }>(items: readonly T[], labelOf: (item: T) => string): Map<number, string> {
+  const rest = items.findIndex((p) => p.passedFirst === undefined);
+  if (items[0]?.passedFirst === undefined || rest < 0) return new Map();
+  return new Map([[0, [...new Set(items.slice(0, rest).map(labelOf))].join(" · ")], [rest, NEW_PART]]);
 }
 
 /** Missing report fields in the order the committee configured them. */
