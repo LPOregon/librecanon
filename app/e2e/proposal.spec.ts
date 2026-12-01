@@ -14,6 +14,30 @@ test("open one, see the proposed wording", async ({ page }) => {
   await expect(page.locator(".doc").getByRole("heading", { name: /^Article I – Name/ })).toHaveCount(0);
 });
 
+test("suggest wording opens the affected proposal passage", async ({ page }) => {
+  await signIn(page, { roles: { lpo: "member" } });
+  await page.route("**/api/passage-ideas?*", route => route.fulfill({ json: {
+    dataVersion: 1, idea: null, revision: 1, currentRevision: 1, lock: "draft",
+    canEdit: false, canResolve: false, canSuggest: true, replies: [], suggestions: [],
+  } }));
+  await page.goto("/#/lpo/p/4.2");
+  await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Suggest wording" });
+  await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/forty-five days prior to.*forty-five days before/s, { timeout: 3_000 });
+  await expect(sheet.getByText("Proposal #4.2 · Voting members seasoning requirement")).toBeVisible();
+  await expect(sheet.getByText(/Article XI.*Revision 1/)).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+  await sheet.getByRole("button", { name: "Change target" }).click();
+  await sheet.getByRole("searchbox", { name: "Find a passage" }).fill("regular members");
+  await sheet.getByRole("button", { name: /regular members/ }).first().click();
+  await sheet.getByRole("button", { name: "Use selected wording" }).click();
+  await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/^regular members$/i);
+  await expect(sheet.getByText("Previous target", { exact: false })).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Suggest wording", exact: true })).toBeFocused();
+});
+
 test("wording comparison offers retry on a connection failure and reports an Access refusal", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("librecanon:activity:public:lpo:1", JSON.stringify({ wording: 1 })));
   await patch(page, snapshot => Object.assign(proposal(snapshot, "1"), { wordingRevision: 2 }));

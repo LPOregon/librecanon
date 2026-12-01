@@ -3,6 +3,7 @@ import type { SuggestionRange } from "../passageIdeas";
 import { buildFileText } from "./draft";
 import { spliceRange } from "./split";
 
+export const MAX_SUGGESTION_CHARS = 20_000;
 const lineBreak = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/g;
 
 export function applySuggestion(source: string, range: SuggestionRange, replacement: string) {

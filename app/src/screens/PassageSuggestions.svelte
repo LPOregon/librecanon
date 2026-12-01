@@ -3,7 +3,7 @@
   import { splitlines } from "../core/merge/merge";
   import { tick } from "svelte";
   import { diffWordsWithSpace } from "diff";
-  import { applySuggestion } from "../core/edit/suggestionTarget";
+  import { applySuggestion, MAX_SUGGESTION_CHARS } from "../core/edit/suggestionTarget";
   import { readSuggestionDrafts, storeSuggestionDraft } from "../core/edit/suggestionDraft";
   import { placesOf } from "../core/edit/sections";
   import { refusalText, saveWrite, send } from "../core/client";
@@ -19,13 +19,14 @@
 
   type Bounds = { start: number; end: number; startColumn?: number; endColumn?: number };
   type Highlight = { query?: string; docId: string; revision: number; source: string; origin: HTMLElement; bounds?: Bounds };
-  let { set, target, record, read, textOf, defaultSpan, unseen = 0, updating = false, returnToRange, onOffer, onPreview }: {
+  let { set, target, record, read, textOf, defaultSpan, proposalLabel, unseen = 0, updating = false, returnToRange, onOffer, onPreview }: {
     set: SetSnapshot;
     target: IdeaSelector;
     record: PassageRecord;
     read: () => Promise<unknown>;
     textOf: (docId: string) => string;
     defaultSpan?: { docId: string; start: number; end: number };
+    proposalLabel?: string;
     updating?: boolean;
     returnToRange?: (range: SuggestionRange) => boolean;
     unseen?: number;
@@ -66,7 +67,8 @@
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
   const canSave = $derived(!!selected && !!excerpt.trim() && !choosing && !needsReview && !updating && !stale && !$writeRecovery
     && (!!form?.suggestion || (replacement !== excerpt && (replacement !== "" || removal))));
-  const draft = $derived(!!form && !form.suggestion && (!!selected || !!replacement));
+  const draft = $derived(!!form && !form.suggestion
+    && (removal || needsReview || restoredStale || replacement !== (selected ? excerpt : earlier)));
 
   $effect(() => {
     const account = $session;
@@ -125,7 +127,7 @@
     if (!draftKey || !form || form.suggestion) return;
     const range = selected ?? previousTarget;
     if (!range) return;
-    if (!removal && !needsReview && !restoredStale && selected && replacement === excerpt) {
+    if (!draft) {
       storeSuggestionDraft(draftKey);
       return;
     }
@@ -193,7 +195,7 @@
     const range: SuggestionRange = bounds.startColumn !== undefined && bounds.endColumn !== undefined
       ? { ...span, startColumn: bounds.startColumn, endColumn: bounds.endColumn } : span;
     const edit = applySuggestion(wording, range, "");
-    if (!edit?.excerpt.trim() || edit.excerpt.length > 20_000) {
+    if (!edit?.excerpt.trim() || edit.excerpt.length > MAX_SUGGESTION_CHARS) {
       message = "Choose a shorter passage containing wording.";
       return;
     }
@@ -257,6 +259,7 @@
 
   function find(differentDoc?: string) {
     if (!form) return;
+    retargeting = !!form.suggestion || draft;
     earlier = restoredStale ? earlier : excerpt || earlier;
     if (selected) {
       previousTarget = selected;
@@ -265,7 +268,6 @@
       previousStale = restoredStale;
       previousNeedsReview = needsReview;
     }
-    retargeting = !!selected || !!replacement || !!form.suggestion;
     form = { ...form, docId: differentDoc ?? form.docId, revision: record.revision };
     source = textOf(form.docId);
     restoredStale = false;
@@ -393,11 +395,12 @@
 
 <Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"} wide beforeClose={() => { if ($writeRecovery !== "pending") close(); return false; }}>
   {#if form}
+    {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
     <p class="help">Visible to members of {set.config.name}.{#if !form.suggestion} Saving a suggestion does not file a proposal or amendment.{/if}</p>
     {#if form.suggestion}
       <h3>Original suggestion · revision {form.suggestion.sourceRev}</h3>
       {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}
-    {:else if earlier}
+    {:else if earlier && draft}
       <h3>Previous target · revision {previousRevision || form.revision}</h3>
       <blockquote>{earlier}</blockquote>
     {/if}
@@ -418,7 +421,7 @@
       <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
       <form onsubmit={(event) => { event.preventDefault(); void saveSuggestion(); }}>
         {#if !form.suggestion}
-          <label class="field">Replacement wording<textarea maxlength={20000} rows={4} disabled={!!$writeRecovery} bind:this={field} value={replacement}
+          <label class="field">Replacement wording<textarea maxlength={MAX_SUGGESTION_CHARS} rows={4} disabled={!!$writeRecovery} bind:this={field} value={replacement}
             oninput={(event) => { replacement = event.currentTarget.value; removal = false; persist(); }}></textarea></label>
           {#if replacement === ""}
             <label><input type="checkbox" disabled={!!$writeRecovery} checked={removal} onchange={(event) => { removal = event.currentTarget.checked; persist(); }} /> Remove the selected wording</label>

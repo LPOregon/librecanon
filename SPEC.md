@@ -1719,7 +1719,9 @@ attributed replies and suggestions remain available to the committee. Only filed
 reach the ordinary snapshot and the formal proposal workflow.
 
 **Suggestions (#59).** Comment-capable members start from a highlight in proposed wording or
-from a searchable passage finder grouped by article and section. The finder supports keyboard
+the **Suggest wording** button. On a proposal, the button identifies the proposal and starts
+with the first affected passage that fits in a suggestion. **Change target** opens the passage
+finder, which opens directly when there is no suitable passage to preselect. The finder supports keyboard
 selection of a phrase and an explicit whole-passage choice. Search matches show their surrounding
 words. When the rendered highlight cannot be mapped to its exact source, ask the member to select
 the exact target or explicitly choose the whole passage. The composer shows document, passage,

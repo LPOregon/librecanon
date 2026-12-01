@@ -915,6 +915,8 @@ test("exact wording suggestion and proposal activity across two sessions", async
 
     await peer.reload();
     await peer.getByRole("button", { name: "Suggest wording", exact: true }).click();
+    await expect(composer.getByLabel("Replacement wording")).toHaveValue(/Preserve the quorum/);
+    await composer.getByRole("button", { name: "Change target" }).click();
     await composer.getByRole("searchbox", { name: "Find a passage" }).fill("quorum");
     await composer.getByRole("button", { name: /Preserve the quorum/ }).click();
     await composer.getByRole("button", { name: "Use selected wording" }).click();

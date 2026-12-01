@@ -17,8 +17,9 @@
   import { boundWording, countOf, droppedByReopening, guidanceOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
   import Seg from "../Seg.svelte";
-  import { effectiveText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
+  import { effectiveText, newBaseText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
   import { changedSeeds, type Seed } from "../core/edit/selection";
+  import { MAX_SUGGESTION_CHARS } from "../core/edit/suggestionTarget";
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
@@ -26,6 +27,7 @@
   import { fmtDate, fmtDateTime, fmtRelative } from "../core/format";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import { editsOf } from "../core/merge/difflib";
+  import { textBlocks } from "../core/outline";
   import Redline from "../Redline.svelte";
   import { isWithdrawn } from "../core/select";
   import { hashFor } from "../core/route";
@@ -749,6 +751,27 @@
     return saved?.text ?? (parent ? effectiveText(set, parent, docId) : set.documents.find((doc) => doc.id === docId)?.base.text ?? "");
   }
 
+  function suggestionSpan(proposal: SnapProposal): Seed | undefined {
+    const parent = ownParent(set, proposal);
+    if (proposal.parentId !== undefined && !parent) return;
+    for (const { id: docId } of set.documents) {
+      const lines = splitlines(suggestionText(proposal, docId));
+      let shift = 0;
+      const changes = editsOf(splitlines(newBaseText(set, parent, docId)), lines).flatMap(([from, to, replacement]) => {
+        const start = from + shift;
+        shift += replacement.length - (to - from);
+        return replacement.length ? [{ start, end: start + replacement.length }] : [];
+      });
+      if (!changes.length) continue;
+      for (const block of textBlocks(lines)) {
+        const start = block.kind === "para" ? block.start : block.line;
+        const end = start + (block.kind === "para" ? block.lines.length : 1);
+        if (changes.some((range) => range.start < end && start < range.end)
+          && lines.slice(start, end).join("\n").length <= MAX_SUGGESTION_CHARS) return { docId, start, end };
+      }
+    }
+  }
+
   function suggestFromRange(proposal: SnapProposal, docId: string, selection: Range) {
     if (!privateDiscussion?.canSuggest || privateDiscussion.currentRevision !== proposal.revision || !suggestionPanel?.ready()) return;
     const revision = privateDiscussion.revision;
@@ -1099,6 +1122,8 @@
         {#if privateDiscussion}
           {#if newSuggestions.length}<button type="button" class="btn is-plain no-print" onclick={() => markSection("suggestions")}>Mark wording suggestions read</button>{/if}
           <PassageSuggestions unseen={newSuggestions.length} bind:this={suggestionPanel} {set} target={{ number: proposal.number }} record={privateDiscussion}
+            proposalLabel={`#${proposal.id} · ${proposal.title}`}
+            defaultSpan={privateDiscussion.canSuggest ? suggestionSpan(proposal) : undefined}
             read={async () => { await readDiscussion(); await tick(); }}
             returnToRange={(range) => {
               const section = document.querySelector<HTMLElement>(`[data-doc-id="${CSS.escape(range.docId)}"]`);
