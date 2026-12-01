@@ -1,4 +1,4 @@
-// The assembler against the Python reference (tools/check_seed.py, SPEC §7 "Parity check"): D1 in, the rebase results out.
+// The assembler against the Python reference (tools/check_seed.py, SPEC §13 "Snapshot parity"): D1 in, the rebase results out.
 // The edits of both seed sets are checked where they are imported, in admin.test.ts.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";

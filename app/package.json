@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck && vite build",
-    "typecheck": "svelte-check-native --workspace . --tsconfig tsconfig.json && tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "typecheck": "svelte-check-native --workspace . --tsconfig tsconfig.json && tsc --noEmit -p tsconfig.json --noUnusedLocals --noUnusedParameters && tsc --noEmit -p tsconfig.node.json",
+    "knip": "knip",
     "add-member": "vite build -c vite.member.config.ts -l silent && node dist-scripts/member/add-member.js",
     "snapshot": "vitest run --config vitest.fixture.config.ts",
     "test": "npm run snapshot && vitest run",
@@ -29,6 +30,7 @@
     "@types/js-yaml": "^4.0.9",
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.2",
+    "knip": "6.50.0",
     "svelte-check-native": "^1.12.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",

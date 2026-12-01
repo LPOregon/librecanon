@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { splitlines } from "../merge/merge";
-import { isShortItem, linesOfWording, newBranchFor, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
+import { isShortItem, linesOfWording, normalizeBody, spliceRange, splitSentences, wordingOf } from "./split";
 describe("splitSentences", () => {
   it("keeps an initial lowercase list marker with its sentence", () => {
     expect(splitSentences("a. Each delegate votes. The chair counts.")).toEqual(["a. Each delegate votes.", "The chair counts."]);
@@ -78,12 +78,6 @@ describe("wordingOf", () => {
 describe("normalizeBody", () => {
   it("collapses double blanks and drops a leading blank", () => {
     expect(normalizeBody(["", "a", "", "", "b", ""])).toEqual(["a", "", "b"]);
-  });
-});
-
-describe("newBranchFor", () => {
-  it("builds the SPEC §5 branch name", () => {
-    expect(newBranchFor("lpo", "lpo/", "4.2", "x")).toBe("lpo/p/4.2-x");
   });
 });
 

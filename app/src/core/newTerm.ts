@@ -10,7 +10,7 @@ import { splitlines } from "./merge/merge";
 import { storeZip } from "./zip";
 import type { EditionDoc, SetSnapshot, SnapProposal } from "./snapshot";
 
-export type Outcome = { kind: "carry"; ratifyStatus?: string } | { kind: "close" };
+type Outcome = { kind: "carry"; ratifyStatus?: string } | { kind: "close" };
 export type Group = "recommended" | "reserve" | "cut" | "held" | "amendment";
 export type Row = { number: number; id: string; title: string; status: string; /** The standing decision in words, or the status and "undecided". */ decision: string; behind?: "rebased" | "conflict" | "empty"; group: Group; suggested: Outcome; reason?: string };
 export type Chosen = { outcome: Outcome; note: string };
@@ -313,14 +313,11 @@ export async function buildCycleArchive(backupJson: string, setId: string, editi
   for (const e of editions) {
     if (e.set !== setId || !e.slug || cycleSlug(e.slug) !== e.slug) throw new Error("An edition could not be archived.");
     const views: EditionView[] = ["report", "notice"];
-    if (e.composite.included) {
-      if (e.v === 2 && e.compositeTexts) views.push("composite");
-      else files[`editions/${e.slug}-composite.md`] = "The edition records a composite, but its saved format contains no composite text.\n";
-    }
-    if (e.v === 2 && e.supplement) views.push("supplement");
+    if (e.composite.included && e.compositeTexts) views.push("composite");
+    if (e.supplement) views.push("supplement");
     for (const view of views) {
       let output = editionOutput(e, view, true);
-      if (view === "supplement" && e.v === 2 && e.supplement) {
+      if (view === "supplement" && e.supplement) {
         if (editionSlugs.has(e.supplement.final)) output += `\n[Final report](./${e.supplement.final}-report.md)\n`;
         output += `\n[Complete report](./${e.slug}-report.md)\n`;
       }

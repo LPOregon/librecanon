@@ -27,7 +27,7 @@ const cancel = async (res: Response) => {
 const errorName = (e: unknown) => (typeof e === "object" && e !== null && typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "");
 
 /** One non-streaming chat completion. Never follows a redirect, never reads a refusal's body, and reads at most MAX_REPLY_BYTES of a success. */
-export async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[], timeoutMs: number, maxTokens?: number): Promise<Outcome> {
+async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[], timeoutMs: number, maxTokens?: number): Promise<Outcome> {
   const review = deps.review;
   if (!review) return { ok: false, reason: "unreachable" };
   let res: Response;
@@ -107,7 +107,7 @@ async function ancestorTexts(db: WriteDeps["db"], set: string, bases: Bases): Pr
  * the finished review it replaces in `kept_json`, in the same batch, and puts it back if it fails or is abandoned.
  * (A whole-set review was dropped on 2026-11-29: at a national committee's size it exceeds the prompt cap and Workers Free's CPU limit.)
  */
-export async function executeReview(deps: WriteDeps, member: Member, set: string, number: number, expectedRev: number, timeoutMs: number, auto = false): Promise<Response> {
+async function executeReview(deps: WriteDeps, member: Member, set: string, number: number, expectedRev: number, timeoutMs: number, auto = false): Promise<Response> {
   const db = deps.db;
   const clock = () => iso(deps.now?.() ?? new Date().toISOString());
   const host = endpointHost(deps);

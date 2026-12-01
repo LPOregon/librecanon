@@ -12,7 +12,7 @@ import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
 import { refuse } from "./read";
 import { clearDrift, markDrift, markDriftStatement, withLease, type DriftStep } from "./signInState";
-import { SET_ID, adminOrChair, bump, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
+import { SET_ID, adminOrChair, bump, commit, created, guard, holds, readVersion, type Ctx } from "./writeKit";
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;

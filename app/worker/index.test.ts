@@ -199,7 +199,7 @@ describe("open instances", () => {
     }
   });
 
-  it("route editions to the read path, not the legacy broker", async () => {
+  it("route editions to the read path, not a removed route", async () => {
     await setVisibility("public");
     const res = await worker.fetch(request("/api/editions/lpo/nope"), env());
     expect(res.status).toBe(404);

@@ -29,7 +29,7 @@ def build(redact):
         gen.build_set(os.path.join(REPO, seed), os.path.join(REPO, d), redact)
         for seed, d in SETS
     ]
-    return {"v": 1, "sets": sets}
+    return {"v": 2, "sets": sets}
 
 
 def test_default_keeps_names():

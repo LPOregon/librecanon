@@ -26,8 +26,9 @@ const snapshot = (): Snapshot => ({
 });
 
 const edition = (): EditionDoc => ({
-  v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
-  package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }],
+  v: 2, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
+  publishedAt: "2026-11-15T00:00:00Z", organization: "Org", committee: "Committee", cycle: "2027", baseTexts: {},
+  package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x", title: "Bylaws" }],
   proposals: [{ id: "A", title: "Move the seat", number: 1, author: "S-frozen-author", cycle: "2027", status: "recommended", revision: 2, blanks: { fee: { label: "Fee", candidates: ["$5"] } }, body: [{ heading: "Justification", text: "Because." }], edits: {},
     statusHistory: [{ id: "6", status: "recommended", by: "S-frozen-status-by", tally: { yes: 1, no: 0, abstain: 0 }, roll: [{ member: "S-frozen-roll", vote: "yes" }] }],
     considerationHistory: [{ action: "begin", boundRev: 1, by: "S-frozen-consider-by", date: "2026-11-11" }],
@@ -159,7 +160,7 @@ describe("redactSnapshot, consensus and agreed wording", () => {
   });
 });
 
-/** A version 2 edition, which can carry the frozen appendix of cut items. */
+/** An edition with the metadata and base texts that can carry the frozen appendix of cut items. */
 const edition2 = (): EditionDoc => ({ ...edition(), v: 2, publishedAt: "2026-11-15T00:00:00Z", organization: "Org", committee: "Bylaws", cycle: "2027",
   documents: [{ id: "bylaws", sha: "x", title: "Bylaws" }], baseTexts: {} } as EditionDoc);
 
@@ -194,7 +195,7 @@ describe("redactSnapshot, placement votes and corrections", () => {
     const e = edition2();
     e.proposals[0]!.placementHistory = p.placementHistory;
     e.proposals[0]!.statusHistory[0]!.corrections = p.statusHistory[0]!.corrections;
-    if (e.v === 2) e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: { ...p.statusHistory[0]!, sneaky: "S-recorder" } as StatusEntry, vote: p.placementHistory![0]! }];
+    e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: { ...p.statusHistory[0]!, sneaky: "S-recorder" } as StatusEntry, vote: p.placementHistory![0]! }];
     expect(JSON.stringify(redactEdition(e))).not.toContain("sneaky");
   });
   it("keeps a roll-only vote's count once the roll goes, and prints no name or roll from a redacted edition", async () => {
@@ -217,13 +218,13 @@ describe("redactSnapshot, placement votes and corrections", () => {
     p.placementHistory = sentinel().sets[0]!.proposals[0]!.placementHistory;
     const recommended: StatusEntry = { id: "5", status: "recommended", by: "S-recorder", roll: [{ member: "S-voter", vote: "yes" }], tally: { yes: 7, no: 2, abstain: 0 },
       corrections: sentinel().sets[0]!.proposals[0]!.statusHistory[0]!.corrections };
-    if (e.v === 2) e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: recommended, vote: sentinel().sets[0]!.proposals[0]!.placementHistory![0]!, amendments: [{ id: "C.1", title: "Amend" }] }];
+    e.cut = [{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", decision: recommended, vote: sentinel().sets[0]!.proposals[0]!.placementHistory![0]!, amendments: [{ id: "C.1", title: "Amend" }] }];
     const out = redactEdition(e);
     const text = JSON.stringify(out);
     expect(text).not.toContain("S-recorder");
     expect(text).not.toContain("S-voter");
     expect(out.proposals[0]!.placementHistory![0]).toMatchObject({ placement: "cut", carried: true, by: ANONYMOUS });
-    expect(out.v === 2 && out.cut).toEqual([{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", amendments: [{ id: "C.1", title: "Amend" }],
+    expect(out.cut).toEqual([{ id: "C", title: "Cut", number: 3, statusLabel: "Recommended", amendments: [{ id: "C.1", title: "Amend" }],
       decision: expect.objectContaining({ id: "5", tally: { yes: 7, no: 2, abstain: 0 }, by: ANONYMOUS }), vote: expect.objectContaining({ placement: "cut", carried: true, by: ANONYMOUS }) }]);
     expect(out.proposals[0]!.statusHistory[0]!.corrections![0]).toMatchObject({ reason: "Michigan miscopied", by: ANONYMOUS });
   });
@@ -258,7 +259,7 @@ describe("redactEdition", () => {
   });
   it("keeps the frozen record: package, composite decision, documents, notes, tally", () => {
     const e = redactEdition(edition());
-    expect(e).toMatchObject({ v: 1, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: ANONYMOUS, notes: "Notes (prose stays)", package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }] });
+    expect(e).toMatchObject({ v: 2, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: ANONYMOUS, notes: "Notes (prose stays)", package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }] });
     expect(e.proposals[0]?.statusHistory[0]).toMatchObject({ by: ANONYMOUS, tally: { yes: 1, no: 0, abstain: 0 } });
     expect(e.proposals[0]?.statusHistory[0]?.roll).toBeUndefined();
     expect(e.proposals[0]?.minorityReport).toEqual({ for: "B", declaredBy: ANONYMOUS, declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: ANONYMOUS, note: "Frozen note (prose stays)" }] });

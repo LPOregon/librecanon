@@ -27,8 +27,8 @@
   let main: HTMLElement | undefined = $state();
   const live = $derived(hashFor({ kind: "reports", set: set.id }));
   const comparison = $derived(current && older ? diffEditions(older, current) : undefined);
-  const canShowComposite = $derived(current?.v === 2 && current.composite.included && !!current.compositeTexts);
-  const supplement = $derived(current?.v === 2 ? current.supplement : undefined);
+  const canShowComposite = $derived(!!current?.composite.included && !!current.compositeTexts);
+  const supplement = $derived(current?.supplement);
   const items = $derived(current ? editionItems(current, view) : []);
   const cutItems = $derived(current ? editionCutItems(current, view) : []);
   const explained = $derived(current ? editionCutIds(current) : new Set<string>());
@@ -46,7 +46,7 @@
     if (response.status === 401 || response.status === 403 || response.type === "opaqueredirect") throw new Error("Sign in with access to this edition.");
     if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t load the edition. Try again.");
     const doc: EditionDoc = await response.json();
-    if ((doc.v !== 1 && doc.v !== 2) || doc.set !== setId || doc.slug !== slug) throw new Error("This edition could not be read.");
+    if (doc.v !== 2 || doc.set !== setId || doc.slug !== slug) throw new Error("This edition could not be read.");
     return doc;
   }
 
@@ -79,7 +79,7 @@
           current = doc;
           if (changedRoute) {
             loadedSelection = selection;
-            view = !showComplete && doc.v === 2 && doc.supplement ? "supplement" : "report";
+            view = !showComplete && doc.supplement ? "supplement" : "report";
             await tick();
             if (!controller.signal.aborted) main?.focus();
           }
@@ -243,7 +243,6 @@
     {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}
     <p class="no-print">Published by {current.publishedBy} · <a href={link(current.slug)}>Permanent link</a></p>
     {#if current.notes}<div class="edition-prose"><Markdown text={current.notes} /></div>{/if}
-    {#if current.v === 1}<p class="notice">Historical base text is unavailable for this edition.</p>{/if}
     {#if supplement}
       {@const links = editionLinks(current, window.location.href)}
       <p><a href={links.final}>Final edition</a> · <a href={links.complete}>Complete package</a></p>
@@ -265,7 +264,7 @@
         <p><a href={compareLink(older.slug, current.slug)}>Compare editions</a></p>
       </details>
     {/if}
-    {#if view === "composite" && current.v === 2 && current.composite.included && current.compositeTexts}
+    {#if view === "composite" && current.composite.included && current.compositeTexts}
       <h2>Unofficial composite — not adopted text</h2>
       <p>{editionIllustrationText(current.composite)}</p>
       {#each current.documents as d (d.id)}
@@ -294,7 +293,7 @@
           {#if removed.length}<p>Removed from the package: {removed.map(id => "#" + id).join(", ")}</p>{/if}
           {#if !supplement.changed.length}<p>No recommendations changed since the preceding edition.</p>{/if}
         {/if}
-        {#if current.v === 2 && current.interactions?.length}
+        {#if current.interactions?.length}
           <h2>Interactions</h2>
           <ul>{#each current.interactions as text}<li>{text}</li>{/each}</ul>
         {/if}

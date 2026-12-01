@@ -25,7 +25,7 @@ export function editionBaseShas(documents: EditionDoc["documents"], proposals: F
   return shas;
 }
 
-export type StoredEdition = Omit<Extract<EditionDoc, { v: 2 }>, "set" | "slug" | "name" | "designation" | "publishedBy" | "publishedAt">;
+export type StoredEdition = Omit<EditionDoc, "set" | "slug" | "name" | "designation" | "publishedBy" | "publishedAt">;
 export type PublishEditionInput = {
   set: string;
   expectedRevision: number;

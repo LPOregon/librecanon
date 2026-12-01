@@ -26,7 +26,7 @@ function accept(next: Route): void {
  *  (ui.css disables view-transition animation), so no JS check is needed.
  *  No tick() here: core never imports Svelte; the transition captures the
  *  microtask-flushed DOM update on its next frame. */
-export function setRoute(next: Route): void {
+function setRoute(next: Route): void {
   type Doc = Document & { startViewTransition?: (cb: () => void) => void };
   const d = globalThis.document as Doc | undefined;
   if (typeof d?.startViewTransition === "function") d.startViewTransition(() => accept(next));

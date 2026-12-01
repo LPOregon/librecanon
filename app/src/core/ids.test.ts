@@ -1,6 +1,6 @@
 // Working letters and amendment ids (SPEC §5): permanent, never reused, never renumbered.
 import { describe, expect, it } from "vitest";
-import { nextAmendment, nextLetter, slugify } from "./ids";
+import { nextAmendment, nextLetter } from "./ids";
 
 describe("nextLetter", () => {
   it("starts at A and takes the letter after the highest used", () => {
@@ -40,13 +40,3 @@ describe("nextAmendment", () => {
   });
 });
 
-describe("slugify", () => {
-  it("makes a lower-case hyphenated name", () => {
-    expect(slugify("Draft 1")).toBe("draft-1");
-    expect(slugify("  --Hello, World!--  ")).toBe("hello-world");
-  });
-  it("never returns an empty or over-long name", () => {
-    expect(slugify("!!!")).toBe("proposal");
-    expect(slugify("x".repeat(100)).length).toBe(60);
-  });
-});

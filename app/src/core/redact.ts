@@ -191,7 +191,7 @@ export function redactSnapshot(s: Snapshot): Snapshot {
 }
 
 export function redactEdition(e: EditionDoc): EditionDoc {
-  const common: Omit<Extract<EditionDoc, { v: 1 }>, "v" | "documents"> = {
+  return {
     set: e.set,
     slug: e.slug,
     name: e.name,
@@ -207,10 +207,7 @@ export function redactEdition(e: EditionDoc): EditionDoc {
       ...(e.composite.blanks !== undefined && { blanks: Object.fromEntries(Object.entries(e.composite.blanks).map(([id, picks]) => [id, { ...picks }])) }),
     } : { included: false, reason: e.composite.reason },
     proposals: e.proposals.map(frozen),
-  };
-  if (e.v === 1) return { ...common, v: 1, documents: e.documents.map((d) => ({ id: d.id, sha: d.sha })) };
-  return {
-    ...common, v: 2, publishedAt: e.publishedAt, organization: e.organization, committee: e.committee, cycle: e.cycle,
+    v: 2, publishedAt: e.publishedAt, organization: e.organization, committee: e.committee, cycle: e.cycle,
     documents: e.documents.map((d) => ({
       id: d.id, sha: d.sha, title: d.title,
       ...(d.structure !== undefined && { structure: typeof d.structure === "string" ? d.structure : {

@@ -5,7 +5,7 @@ import { placedInPackage, placementOf } from "./decision";
 import type { Placement, SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
-export type OrderSwap = { doc: string; a: string; b: string; swappable: boolean };
+type OrderSwap = { doc: string; a: string; b: string; swappable: boolean };
 
 /** Plain wording for a soft conflict; `a` comes first. */
 export const softText = (title: string, a: string, b: string): string =>
@@ -189,7 +189,7 @@ export function isSwappable(set: SetSnapshot, docId: string, ids: readonly strin
 }
 
 /** One warning per pair of declared alternatives that are both in `ids` (Combined and the Editor, SPEC §5). */
-export function alternativeWarnings(set: SetSnapshot, ids: readonly string[]): string[] {
+function alternativeWarnings(set: SetSnapshot, ids: readonly string[]): string[] {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   const out: string[] = [];
   const seen = new Set<string>();

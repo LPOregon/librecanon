@@ -8,7 +8,7 @@ import { refuse } from "./read";
 import { commit, created, guard, type Ctx } from "./writeKit";
 
 /** Least to most open. Opening can be undone, the exposure cannot: what was public may already be mirrored or cached (SPEC §15). */
-export const VISIBILITY = ["private", "redacted", "public"] as const;
+const VISIBILITY = ["private", "redacted", "public"] as const;
 const rank = (v: unknown) => VISIBILITY.indexOf(v as (typeof VISIBILITY)[number]);
 const parse = (text: unknown, fallback: unknown) => {
   try {

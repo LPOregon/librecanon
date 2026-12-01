@@ -251,7 +251,7 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
 
 test("export posts and downloads the backup file and says where to keep it", async ({ page }) => {
   await signIn(page, admin);
-  await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup-v1", v: 2 } }));
+  await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup", v: 2 } }));
   await page.goto("/#/lpo/admin");
   const download = page.waitForEvent("download");
   const requested = page.waitForRequest("**/api/admin/export");
@@ -287,7 +287,7 @@ test("a backup still pending when another tab signs out is discarded", async ({ 
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/api/admin/export", async route => {
     await pending;
-    await route.fulfill({ json: { format: "librecanon-backup-v1", v: 2 } });
+    await route.fulfill({ json: { format: "librecanon-backup", v: 2 } });
   });
   await page.goto("/#/lpo/admin");
   const requested = page.waitForRequest("**/api/admin/export");
@@ -837,7 +837,7 @@ test.describe("New term (#15)", () => {
       if (++reads > moveAfter) lpoSet.documents[0].base.sha = "f".repeat(64);
     });
     const sent = await mockWrites(page, answers);
-    await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup-v1", v: 2 } }));
+    await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup", v: 2 } }));
     await page.goto("/#/lpo/admin");
     await expect(page.getByLabel(`Published text, ${DOC}`)).toHaveCount(0);
     const download = page.waitForEvent("download");

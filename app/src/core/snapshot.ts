@@ -2,8 +2,6 @@
 import type { Edit } from "./merge/difflib";
 import { SnapshotRefused } from "./snapshotRefused";
 
-export type EditTuple = Edit;
-
 export type Visibility = "private" | "public" | "redacted";
 
 // Injected from the checkout revision by both Vite builds (the Worker bundle needs it defined too, see issue #1).
@@ -35,9 +33,9 @@ export type TemplateEntry = {
   required?: boolean;
 };
 
-export type AmendmentRule = { articles?: string[]; label: string; detail?: string };
+type AmendmentRule = { articles?: string[]; label: string; detail?: string };
 
-export type DocStructure = { level1: string; level2: string; numbering: "roman" | "arabic" | "decimal"; level2_marker: string; item_markers: string[] };
+type DocStructure = { level1: string; level2: string; numbering: "roman" | "arabic" | "decimal"; level2_marker: string; item_markers: string[] };
 
 export type DocDef = {
   id: string;
@@ -214,29 +212,26 @@ type EditionFields = {
   proposals: FrozenProposal[];
 };
 
-export type EditionDocument = { id: string; sha: string; title: string; structure?: DocStructure | string };
+type EditionDocument = { id: string; sha: string; title: string; structure?: DocStructure | string };
 
-export type EditionDoc = EditionFields & (
-  | { v: 1; documents: Array<{ id: string; sha: string }> }
-  | {
-      v: 2;
-      publishedAt: string;
-      organization: string;
-      committee: string;
-      cycle: string;
-      documents: EditionDocument[];
-      baseTexts: Record<string, string>;
-      compositeTexts?: Record<string, string>;
-      compositeBadges?: Record<string, Array<{ line: number; ids: string[] }>>;
-      interactions?: string[];
-      /**
-       * The frozen appendix (#13, #63 decision 8): each open recommendation a carried placement vote removed from the report, with the
-       * recommendation it removed (without bound wording: a cut item is not noticed), that vote, and the in-package amendments that left with it.
-       */
-      cut?: CutItem[];
-      supplement?: { final: string; previous: string; changed: string[] };
-    }
-);
+export type EditionDoc = EditionFields & {
+  v: 2;
+  publishedAt: string;
+  organization: string;
+  committee: string;
+  cycle: string;
+  documents: EditionDocument[];
+  baseTexts: Record<string, string>;
+  compositeTexts?: Record<string, string>;
+  compositeBadges?: Record<string, Array<{ line: number; ids: string[] }>>;
+  interactions?: string[];
+  /**
+   * The frozen appendix (#13, #63 decision 8): each open recommendation a carried placement vote removed from the report, with the
+   * recommendation it removed (without bound wording: a cut item is not noticed), that vote, and the in-package amendments that left with it.
+   */
+  cut?: CutItem[];
+  supplement?: { final: string; previous: string; changed: string[] };
+};
 
 export type SetSnapshot = {
   id: string;
@@ -263,9 +258,9 @@ export type Snapshot = {
   sets: SetSnapshot[];
 };
 
-/** A snapshot at or below our format version reads (older ones just work). */
+/** True only for the snapshot format this build writes (SPEC §15, Format versions). */
 export function isSupported(snap: Snapshot): boolean {
-  return Number.isInteger(snap.v) && snap.v >= 1 && snap.v <= SNAPSHOT_FORMAT_V;
+  return snap.v === SNAPSHOT_FORMAT_V;
 }
 
 /**

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { countOf } from "./core/decision";
   import type { Placement, StatusDef, StatusEntry } from "./core/snapshot";
-  import { snapshot } from "./core/state";
 
   let { def, id, entry = null, withdrawn = false, placement = null }: { def: StatusDef | null; id: string; entry?: StatusEntry | null; withdrawn?: boolean; placement?: Placement | null } = $props();
 
@@ -9,7 +8,7 @@
   const vote = $derived(counted?.tally ? `${counted.tally.yes}–${counted.tally.no}–${counted.tally.abstain}${counted.corrected ? " · corrected" : ""}` : null);
   // Gold means in the committee's report (DESIGN §3): a recommendation removed from the report by a placement vote is decided but quiet.
   const cls = $derived(
-    withdrawn ? "chip is-off" : !def || $snapshot?.v !== 2 || !def.decided ? "chip" : def.enables_fold || (def.in_package && placement !== "cut") ? "chip is-gold" : "chip is-decided",
+    withdrawn ? "chip is-off" : !def || !def.decided ? "chip" : def.enables_fold || (def.in_package && placement !== "cut") ? "chip is-gold" : "chip is-decided",
   );
   const label = $derived(withdrawn ? "Withdrawn" : (def?.label ?? id));
   // Counts and the manner only, never names (DESIGN §3).

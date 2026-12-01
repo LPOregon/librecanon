@@ -19,7 +19,7 @@ import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
 import { byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
 
-export const BACKUP_FORMAT = "librecanon-backup-v1";
+const BACKUP_FORMAT = "librecanon-backup";
 export const MAX_BACKUP_BYTES = 10_000_000;
 // Admin adds this field when a restore would open the destination to a wider audience.
 export function fitsRestoreRequest(archiveBytes: number, visibility: unknown): boolean {
@@ -276,10 +276,8 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     named(`editions[${i}]: published_by_name`, e["published_by_name"]);
     try {
       const edition = editionDoc(e, str(e, "set_id"), str(e, "slug"));
-      if (edition.v === 2) {
-        for (const [sha, text] of Object.entries(edition.baseTexts)) {
-          if (await sha256Hex(text) !== sha) throw new Error("edition base does not match its hash");
-        }
+      for (const [sha, text] of Object.entries(edition.baseTexts)) {
+        if (await sha256Hex(text) !== sha) throw new Error("edition base does not match its hash");
       }
     } catch {
       bad(`editions[${i}]: snapshot_json is not a frozen edition the reader can open`);

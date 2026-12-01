@@ -39,7 +39,7 @@ const PRIVATE = { "content-type": "application/json", "cache-control": "private,
 export const refuse = (status: number, error: string, extra: Record<string, string> = {}): Response => new Response(JSON.stringify({ error }), { status, headers: { ...PRIVATE, ...extra } });
 
 /** The same response, marked uncacheable everywhere: private data must never be stored and replayed. */
-export function uncacheable(response: Response): Response {
+function uncacheable(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("cache-control", "private, no-store");
   for (const name of ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control", "expires"]) headers.delete(name);
@@ -137,7 +137,7 @@ const accepted = (list: unknown): boolean => list === undefined || (Array.isArra
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
-  if (typeof f !== "object" || f === null || (f["v"] !== 1 && f["v"] !== EDITION_FORMAT_V) || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
+  if (typeof f !== "object" || f === null || f["v"] !== EDITION_FORMAT_V || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
       || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field))
       || !recorded(p["statusHistory"]) || !recorded(p["placementHistory"]) || !accepted(p["rationales"]) || (p["placement"] !== undefined && p["placement"] !== "reserve"))) throw new Error("edition has unsupported proposal fields");
@@ -153,8 +153,6 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     composite: f["composite"] as EditionDoc["composite"],
     proposals: f["proposals"] as EditionDoc["proposals"],
   };
-  if (f["v"] === 1) return { ...common, v: 1, documents: f["documents"] as Extract<EditionDoc, { v: 1 }>["documents"] };
-
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
   const proposalIds = new Set(common.proposals.map(p => p.id));
   if (!strings(f["package"]) || new Set(f["package"]).size !== f["package"].length ||
@@ -171,7 +169,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
   if (typeof date !== "string" || typeof organization !== "string" || typeof committee !== "string" || typeof cycle !== "string" || !isObj(baseTexts)) throw new Error("edition metadata unreadable");
   const documents = (f["documents"] as unknown[]).map((d) => {
     if (!isObj(d) || typeof d["id"] !== "string" || typeof d["sha"] !== "string" || typeof d["title"] !== "string") throw new Error("edition document unreadable");
-    return { id: d["id"], sha: d["sha"], title: d["title"], ...(d["structure"] !== undefined && { structure: d["structure"] as NonNullable<Extract<EditionDoc, { v: 2 }>["documents"][number]["structure"]> }) };
+    return { id: d["id"], sha: d["sha"], title: d["title"], ...(d["structure"] !== undefined && { structure: d["structure"] as NonNullable<EditionDoc["documents"][number]["structure"]> }) };
   });
   const hashes = editionBaseShas(documents, common.proposals);
   if (Object.keys(baseTexts).length !== hashes.size || [...hashes].some((sha) => !/^[a-f0-9]{64}$/.test(sha) || typeof baseTexts[sha] !== "string")) throw new Error("edition bases unreadable");
@@ -211,9 +209,9 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     ...common, v: 2, publishedAt: common.date, date, organization, committee, cycle, documents,
     baseTexts: baseTexts as Record<string, string>,
     ...(compositeTexts !== undefined && { compositeTexts: compositeTexts as Record<string, string> }),
-    ...(compositeBadges !== undefined && { compositeBadges: compositeBadges as NonNullable<Extract<EditionDoc, { v: 2 }>["compositeBadges"]> }),
+    ...(compositeBadges !== undefined && { compositeBadges: compositeBadges as NonNullable<EditionDoc["compositeBadges"]> }),
     ...(interactions !== undefined && { interactions }),
-    ...(cut !== undefined && { cut: cut as NonNullable<Extract<EditionDoc, { v: 2 }>["cut"]> }),
+    ...(cut !== undefined && { cut: cut as NonNullable<EditionDoc["cut"]> }),
     ...(supplement !== undefined && { supplement: { final: supplement["final"] as string, previous: supplement["previous"] as string, changed: supplement["changed"] as string[] } }),
   };
 }

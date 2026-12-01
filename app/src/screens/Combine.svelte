@@ -9,7 +9,7 @@
   import Redline from "../Redline.svelte";
   import { fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../core/redline";
   import { closeSelection, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
-  import { mayPropose, pendingResume, session } from "../core/session";
+  import { session } from "../core/session";
   import { selectionActions } from "../popoverActions";
   import { navigate, snapshot } from "../core/state";
   import { hashFor } from "../core/route";
@@ -41,13 +41,6 @@
   let mode = $state<RedlineMode>("redline");
   let withdrawnNote = $state<string[]>([]);
   let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
-  // Back from the sign-in trip with a selection: reopen the editor on it.
-  $effect(() => {
-    const r = $pendingResume;
-    if (!r?.seed || r.set !== set.id || !$session) return;
-    pendingResume.set(null);
-    if (mayPropose($session, set.id)) edit = { passages: [r.seed], sources: localSources() };
-  });
   let sheetOpen = $state(false);
   let railQuery = $state("");
   let current = $state(-1); // index of the change the reader is at; -1 before the first
@@ -61,7 +54,7 @@
 
   const write = (next: Selection) => navigate({ kind: "combine", set: set.id, sel: next }, "replace");
 
-  // Withdrawn PRs cannot be selected (SPEC.md §5): a shared link naming one drops it, cleans the URL
+  // Withdrawn proposals cannot be selected (SPEC.md §5): a shared link naming one drops it, cleans the URL
   // in place and keeps a "#x was withdrawn" notice until the reader moves to any other selection.
   let cleanedTo = "";
   $effect(() => {

@@ -7,7 +7,7 @@ export type SuggestionRange = PassageRange & (
   | { startColumn?: never; endColumn?: never }
 );
 export type IdeaSelector = { ideaId: string } | { number: number };
-export type PassageDraft = {
+type PassageDraft = {
   title: string;
   sections: { heading: string; text: string }[];
   blanks: Record<string, { label: string; candidates: string[] }>;
@@ -24,7 +24,7 @@ export type IdeaSummary = {
   earlierExcerpt?: string;
   filed: { id: string; number: number } | null;
 };
-export type IdeaRevision = { revision: number; editor: string; reason: string; at: string; draft: PassageDraft };
+type IdeaRevision = { revision: number; editor: string; reason: string; at: string; draft: PassageDraft };
 export type IdeaDetail = IdeaSummary & {
   question: string;
   excerpt: string;

@@ -7,7 +7,7 @@ import { fmtDate } from "./format";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
 
 /** Who accepted a report explanation after the vote, and when (SPEC §5, #65): printed under the heading it fills. */
-export const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
+const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
 /** The note for the body section `heading`, if an acceptance filled it. */
 export const rationaleFor = (rationales: AcceptedRationale[] | undefined, heading: string): string | undefined => {
   const r = rationales?.find(x => x.heading === heading);
@@ -26,11 +26,11 @@ export const editionIllustrationText = (composite: Extract<EditionDoc["composite
   return [`Illustrated selection: ${ids.map(id => "#" + id).join(", ")}`, ...picks].join(" · ");
 };
 export const editionMasthead = (e: EditionDoc) =>
-  [e.v === 2 && e.organization, e.v === 2 && [e.committee, "Report", e.cycle].join(" "), editionDesignation(e), e.date].filter(Boolean).join(" · ");
+  [e.organization, [e.committee, "Report", e.cycle].join(" "), editionDesignation(e), e.date].filter(Boolean).join(" · ");
 export const editionItems = (e: EditionDoc, view: EditionView) => {
   const byId = new Map(e.proposals.map(p => [p.id, p]));
   const all = [...new Set([...e.package, ...e.proposals.filter(p => p.minorityReport).map(p => p.id)])];
-  const ids = view === "notice" ? e.package : view === "supplement" && e.v === 2 ? e.supplement?.changed ?? [] : all;
+  const ids = view === "notice" ? e.package : view === "supplement" ? e.supplement?.changed ?? [] : all;
   return ids.flatMap(id => byId.get(id) ?? []);
 };
 /** The decisions an edition prints: those that bound wording, the standing one, and any a placement vote targeted (its label names it). */
@@ -110,10 +110,10 @@ export const editionDecisionLines = (p: DecisionOwner, e: Status) => voteLines(e
 /** A placement vote's lines in an edition, labelled by whether it applies to the standing recommendation. */
 export const editionPlacementLines = (vote: PlacementVote, label: string) => voteLines(vote, manner => editionPlacementText(vote, label, manner));
 /** Ids the edition's appendix explains: each cut item and the amendments that left with it. */
-export const editionCutIds = (e: EditionDoc) => new Set(e.v === 2 ? (e.cut ?? []).flatMap(c => [c.id, ...(c.amendments ?? []).map(a => a.id)]) : []);
+export const editionCutIds = (e: EditionDoc) => new Set((e.cut ?? []).flatMap(c => [c.id, ...(c.amendments ?? []).map(a => a.id)]));
 /** The appendix entries a view shows: all of them, or in a supplement only those its changed list names. */
 export const editionCutItems = (e: EditionDoc, view: EditionView): CutItem[] =>
-  e.v !== 2 || view === "notice" ? [] : (e.cut ?? []).filter(c => view !== "supplement" || e.supplement?.changed.includes(c.id));
+  view === "notice" ? [] : (e.cut ?? []).filter(c => view !== "supplement" || e.supplement?.changed.includes(c.id));
 /** An appendix entry (#13): the recommendation it removed, the placement vote that removed it, each with its roll and corrections, and the amendments that left with it. */
 export function editionCutLines(item: CutItem): string[] {
   const { decision, vote } = item;
@@ -129,11 +129,11 @@ export const editionPlacementLabel = (p: FrozenProposal) => (p.placement === "re
 
 export const editionBlankCandidates = (blanks: FrozenProposal["blanks"]) =>
   Object.entries(blanks).map(([key, blank]) => `[[${key}]] ${blank.label}: ${blank.candidates.join(", ")}`);
-export const editionDocumentTitle = (e: EditionDoc, id: string) => e.v === 2 ? e.documents.find(d => d.id === id)?.title ?? id : id;
+export const editionDocumentTitle = (e: EditionDoc, id: string) => e.documents.find(d => d.id === id)?.title ?? id;
 
 export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: FrozenProposal["statusHistory"][number]): FrozenPassage[] | undefined {
   const binding = event.wording;
-  if (!binding || binding.edits === null || e.v !== 2) return undefined;
+  if (!binding || binding.edits === null) return undefined;
   const edits = binding.edits === "current" ? Object.fromEntries(e.documents.map(d => [d.id, { baseSha: d.sha, edits: p.edits[d.id] ?? [] }])) : binding.edits;
   return Object.entries(edits).flatMap(([doc, bound]) => {
     const text = e.baseTexts[bound.baseSha];
@@ -147,7 +147,7 @@ export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: Fr
 }
 
 export const editionLinks = (e: EditionDoc, browserUrl: string) => {
-  const final = e.v === 2 ? e.supplement?.final : undefined;
+  const final = e.supplement?.final;
   const url = (edition: string, complete = false) =>
     new URL(hashFor({ kind: "reports", set: e.set, edition, complete }), browserUrl).href;
   return { ...(final && { final: url(final) }), complete: url(e.slug, true) };
@@ -160,7 +160,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   if (warn) lines.push(warn);
   if (e.notes) lines.push(e.notes);
   if (view === "composite") {
-    if (!e.composite.included || e.v !== 2 || !e.compositeTexts) throw new Error("Composite unavailable");
+    if (!e.composite.included || !e.compositeTexts) throw new Error("Composite unavailable");
     lines.push(editionIllustrationText(e.composite));
     for (const doc of e.documents) {
       lines.push(heading(doc.title, 2), e.compositeTexts[doc.id] ?? "");
@@ -177,7 +177,6 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     if (links.final) lines.push(`Final: ${links.final}`);
     lines.push(`Complete package: ${links.complete}`);
   }
-  if (e.v === 1) lines.push("Historical base text is unavailable for this edition.");
   const items = editionItems(e, view);
   const primary = items.filter(p => !p.minorityReport);
   const minority = items.filter(p => p.minorityReport);
@@ -233,12 +232,12 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     lines.push(heading("Minority reports", 2));
     minority.forEach(addItem);
   }
-  if (view === "supplement" && e.v === 2) {
+  if (view === "supplement") {
     const explained = editionCutIds(e);
     const removed = e.supplement?.changed.filter(id => !e.proposals.some(p => p.id === id) && !explained.has(id)) ?? [];
     if (removed.length) lines.push(`Removed from the package: ${removed.map(id => "#" + id).join(", ")}`);
   }
-  if (view !== "notice" && e.v === 2 && e.interactions?.length) lines.push(heading("Interactions", 2), ...e.interactions);
+  if (view !== "notice" && e.interactions?.length) lines.push(heading("Interactions", 2), ...e.interactions);
   const cut = editionCutItems(e, view);
   if (cut.length) {
     lines.push(heading("Removed from the report", 2));

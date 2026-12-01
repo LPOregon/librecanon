@@ -75,7 +75,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
   expect(other).toMatch(/#3\.a1 .*Draft/i);
 });
 
-it("keeps the legacy tally in the interim report and withholds its unrecorded wording", async () => {
+it("keeps the tally of an unbound decision in the interim report and withholds its unrecorded wording", async () => {
   const snapshot = fixture();
   const first = snapshot.sets.find((s) => s.id === "lpo")!.proposals.find((p) => p.id === "1")!;
   delete first.statusHistory[0]!.boundRev;
@@ -168,16 +168,6 @@ it("renders punctuation and carriage returns in names as literal text", async ()
     type: "paragraph",
     children: [expect.objectContaining({ type: "text", value: "Comment by # Chair ## Second &copy; — 2026-11-20" })],
   }));
-});
-
-it("exports an older minority report with no declaration metadata and string signers", async () => {
-  const snapshot = fixture();
-  const minority = snapshot.sets.find((s) => s.id === "lpo")!.proposals[2]!;
-  Object.assign(minority, { minorityReport: { for: "1", signers: ["Early Signer"] } });
-  const files = extract(await buildInterimRecord(snapshot, "lpo", origin, generatedAt));
-  expect(files["report.md"]).toContain("Minority report on #1.");
-  expect(files["report.md"]).toContain("- Early Signer");
-  expect(JSON.parse(files["snapshot.json"]!)).toEqual(snapshot);
 });
 
 it("the Word report is a well-formed document with real headings and no raw Markdown marks", async () => {

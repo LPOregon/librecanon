@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyStart, diffWithBlanks, fillBlanks, fillMergedBlanks, groupHunks, headingContext, passageBlocks, proposedHeadingContext, proposedPassage, proposedHunks, type DiffPart } from "./redline";
+import { bodyStart, diffWithBlanks, fillMergedBlanks, groupHunks, headingContext, passageBlocks, proposedHeadingContext, proposedPassage, proposedHunks, type DiffPart } from "./redline";
 import type { Segment } from "./merge/merge";
 
 it("finds the article and section governing a passage without carrying sections across articles", () => {
@@ -30,20 +30,6 @@ it("uses revised headings for later proposed passages", () => {
   const base = ["## Article", "### Old", "First.", "", "Second."];
   const segments: Segment[] = [{ kind: "edit", base: [1, 2], lines: ["### New"], from: ["1"] }];
   expect(proposedHeadingContext(base, segments, 4)).toEqual(["## Article", "### New"]);
-});
-
-describe("fillBlanks", () => {
-  it("fills a picked blank", () => {
-    expect(fillBlanks(["quorum shall be no fewer than [[X]] registered members."], { X: "10" })).toEqual([
-      "quorum shall be no fewer than 10 registered members.",
-    ]);
-  });
-
-  it("leaves unpicked blanks alone", () => {
-    expect(fillBlanks(["dues are [[AMOUNT]] per [[PERIOD]]."], { PERIOD: "year" })).toEqual([
-      "dues are [[AMOUNT]] per year.",
-    ]);
-  });
 });
 
 describe("groupHunks", () => {
@@ -198,8 +184,11 @@ describe("passageBlocks", () => {
   });
 });
 
-it("ignores inherited picks", () => {
-  expect(fillBlanks(["[[toString]]", "[[constructor]]"], {})).toEqual(["[[toString]]", "[[constructor]]"]);
+it("ignores inherited picks when filling merged blanks", () => {
+  const segments: Segment[] = [{ kind: "edit", base: [0, 0], lines: ["[[toString]]", "[[constructor]]"], from: ["a"] }];
+  expect(fillMergedBlanks([], segments, {}, {})).toEqual(["[[toString]]", "[[constructor]]"]);
+  const defs = { a: { toString: { label: "T", candidates: [] } } };
+  expect(fillMergedBlanks([], segments, {}, defs)).toEqual(["[[toString]]", "[[constructor]]"]);
 });
 
 it("resolves markers by edit ownership", () => {

@@ -25,7 +25,7 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
 });
 
-test("the live report retains the legacy vote and withholds its unrecorded wording", async ({ page }) => {
+test("the live report retains a vote with no bound wording and withholds its unrecorded wording", async ({ page }) => {
   await signIn(page, { roles: { lpo: "chair" } });
   await patch(page, (json) => {
     pack(json);

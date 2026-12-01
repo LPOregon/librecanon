@@ -145,7 +145,7 @@ export const behindInPackage = (set: SetSnapshot): SnapProposal[] => packageList
 /** The title the set's configuration gives a document; its id when it gives none. */
 export const docTitle = (set: SetSnapshot, id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
 
-export type Passage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
+type Passage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
 export type PackageEntry = {
   p: SnapProposal;
   decision: StatusEntry | null;
@@ -279,7 +279,7 @@ export function diffEditions(older: EditionDoc, newer: EditionDoc) {
     if (before.reportNumber !== after.reportNumber) reasons.push("renumbered");
     if (before.status !== after.status || before.statusLabel !== after.statusLabel || before.condition !== after.condition) reasons.push("status or condition changed");
     const wording = (p: typeof before, edition: EditionDoc) => p.passages
-      ? p.passages.map(passage => [passage, edition.v === 2 ? edition.documents.find(d => d.id === passage.doc)?.title : passage.doc])
+      ? p.passages.map(passage => [passage, edition.documents.find(d => d.id === passage.doc)?.title])
       : { edits: p.edits, bases: edition.documents.filter(d => Object.hasOwn(p.edits, d.id)).map(d => d.sha) };
     if (stableJson(wording(before, older)) !== stableJson(wording(after, newer)) || stableJson(before.blanks) !== stableJson(after.blanks)) reasons.push("wording revised");
     if (stableJson(before.statusHistory) !== stableJson(after.statusHistory) || before.decisionId !== after.decisionId || stableJson(before.placementHistory ?? []) !== stableJson(after.placementHistory ?? [])) reasons.push("decision record changed");
@@ -291,9 +291,9 @@ export function diffEditions(older: EditionDoc, newer: EditionDoc) {
   });
   const previousOrder = older.package.filter(id => newer.package.includes(id));
   const reordered = newer.package.filter(id => older.package.includes(id)).some((id, index) => id !== previousOrder[index]);
-  const front = (e: EditionDoc) => [e.name, e.date, e.notes, ...(e.v === 2 ? [e.organization, e.committee, e.cycle] : [])];
+  const front = (e: EditionDoc) => [e.name, e.date, e.notes, e.organization, e.committee, e.cycle];
   const frontMatterChanged = stableJson(front(older)) !== stableJson(front(newer));
-  const appendix = (e: EditionDoc) => (e.v === 2 ? e.cut ?? [] : []);
+  const appendix = (e: EditionDoc) => (e.cut ?? []);
   // Removed ids the newer appendix explains, each with the cut item it left with (itself for the item); appendix entries that are new
   // since the older edition, changed in it, or no longer listed (the item was withdrawn after its cut).
   const cut = Object.fromEntries(removed.flatMap(id => {

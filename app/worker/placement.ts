@@ -1,4 +1,4 @@
-// POST /api/proposal/<n>/placement and /api/proposal/<n>/correction (SPEC.md §5 Report placement and corrected counts; §9): the set's chair
+// POST /api/proposal/<n>/placement and /api/proposal/<n>/correction (SPEC.md §5, Status and committee decisions: placement votes and clerical corrections; §8): the set's chair
 // records a vote that moves a standing recommendation within the report (main report, if time permits, or removed), or corrects a miscopied
 // count. Neither is a decision: status and lock stay where they are, and the original row is never touched. A placement names the decision
 // it moves, a correction the event whose count it fixes. Both are judged against what the chair saw and fail whole when something landed since.

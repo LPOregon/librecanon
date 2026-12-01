@@ -2,7 +2,6 @@
 // REVIEW_API_KEY): sending committee text to a new provider takes Cloudflare-account access, never an admin sign-in alone. D1 holds only
 // on/off, the host the admin confirmed, the model, instructions, mode and the hourly limits. No read or answer here ever holds the key.
 import { MAX_INSTRUCTIONS, type ReviewConfig } from "../src/core/review";
-import type { D1 } from "./d1";
 import { adminGuard, lost, problems } from "./admin";
 import { privately, refuse, type ReadDeps } from "./read";
 import { commit, created, guard, memberOf, type Ctx, type Member } from "./writeKit";
@@ -45,10 +44,6 @@ const configOf = (r: Record<string, unknown> | undefined, deps: ReadDeps): Revie
     personHourlyLimit: Number(r["person_hourly_limit"]),
   };
 };
-
-export async function readReviewConfig(db: D1, deps: ReadDeps): Promise<ReviewConfig> {
-  return configOf((await db.prepare(SELECT).first<Record<string, unknown>>()) ?? undefined, deps);
-}
 
 /** GET /api/admin/review: the review settings and the instance's visibility, for an admin only. A read: private, uncached, and never spends the write limit. */
 export async function adminReviewRead(request: Request, deps: ReadDeps): Promise<Response> {

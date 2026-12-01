@@ -1,6 +1,5 @@
 // Route helpers: hash <-> Route mapping.
-// Framework-neutral (step 1 of the Svelte migration): screens import this,
-// never React.
+// Framework-neutral: no Svelte or CSS imports (CLAUDE.md core rule).
 import type { ActivitySection } from "./proposalActivity";
 import { IDEA_ID } from "./passageIdeas";
 import type { Selection } from "./select";

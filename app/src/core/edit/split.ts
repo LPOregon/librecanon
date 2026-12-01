@@ -14,7 +14,7 @@ export function isShortItem(line: string): boolean {
 }
 
 /** Lines that are never joined into a flowing paragraph nor re-split: headings and short list items. */
-export const isStandalone = (line: string): boolean => HEADING_LINE.test(line) || isShortItem(line);
+const isStandalone = (line: string): boolean => HEADING_LINE.test(line) || isShortItem(line);
 
 /** Split a paragraph into one-sentence-per-line lines (SPEC §4). */
 export function splitSentences(par: string): string[] {
@@ -42,11 +42,6 @@ export function normalizeBody(lines: string[]): string[] {
   }
   while (out.length > 0 && out[out.length - 1] === "") out.pop();
   return out;
-}
-
-/** SPEC §5 branch name: `<prefix>p/<id>-<slug>`. */
-export function newBranchFor(_setId: string, prefix: string, id: string, slug: string): string {
-  return `${prefix}p/${id}-${slug}`;
 }
 
 /**

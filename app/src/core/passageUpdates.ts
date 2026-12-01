@@ -8,9 +8,9 @@ export type WatchEnv = {
   listen: (fn: () => void) => () => void;
 };
 
-export const POLL_MS = 10_000;
+const POLL_MS = 10_000;
 
-export const browserEnv = (): WatchEnv => ({
+const browserEnv = (): WatchEnv => ({
   visible: () => document.visibilityState === "visible",
   online: () => navigator.onLine,
   listen: (fn) => {

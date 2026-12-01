@@ -758,7 +758,7 @@
         throw new Error(`#${behindId} conflicts with ${behindTarget.onto === "adopted" ? "the adopted text" : `#${behindTarget.onto}`}: update it first, then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
       }
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
-      const behindParent = blockingParent(set, proposal ? ownParent(set, proposal) : parent);
+      const behindParent = blockingParent(proposal ? ownParent(set, proposal) : parent);
       if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an instance admin can), then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
@@ -906,7 +906,6 @@
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
   const heading = $derived(agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change");
   // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
-  let inPlaceEl: HTMLElement | undefined = $state();
   onMount(() => {
     if (!inPlace) return;
     const first = ordered[0];
@@ -1197,7 +1196,7 @@
 {#if inPlace}
   {#if sheetOpen}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions: Escape closes the in-place editor as it closes the sheet -->
-  <section class="editor-in-place no-print" aria-labelledby={`${uid}-title`} bind:this={inPlaceEl} onkeydown={(e) => { if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || (e.target as Element).closest("dialog")) return; e.preventDefault(); if (beforeClose()) sheetOpen = false; }}>
+  <section class="editor-in-place no-print" aria-labelledby={`${uid}-title`} onkeydown={(e) => { if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || (e.target as Element).closest("dialog")) return; e.preventDefault(); if (beforeClose()) sheetOpen = false; }}>
     <header class="editor-in-place-head">
       <h3 class="label" id={`${uid}-title`}>{heading}</h3>
       <Help page="editor" />

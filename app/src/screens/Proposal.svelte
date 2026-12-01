@@ -420,7 +420,7 @@
     }
     return list;
   });
-  // One gold button per layer (DESIGN §6): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
+  // One gold button per layer (DESIGN §3): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
   const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || considerOpen || declareOpen || signOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);

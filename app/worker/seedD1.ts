@@ -90,11 +90,16 @@ export const addStatusEvent = (db: D1, e: { set?: string; proposal: string; stat
     .bind(e.set ?? "lpo", e.proposal, e.status, e.kind ?? "status", e.boundRev ?? null, e.fromRev ?? null, e.consensus ? 1 : 0, e.by ?? "Chair Person", e.date ?? "2026-11-16", e.note ?? null, e.ballot ?? null, e.tally ? JSON.stringify(e.tally) : null, e.roll ? JSON.stringify(e.roll) : null, e.target ?? null, e.placement ?? null, e.carried === undefined ? null : e.carried ? 1 : 0, e.question ?? null, NOW)
     .run();
 
+/** The sha256 of the text "x": the base every minimal frozen edition below names. */
+const X_SHA = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+/** The metadata and base texts every frozen v2 edition needs; spread it first and add the rest of the record. */
+export const frozenV2 = (over: Record<string, unknown> = {}) => ({ v: 2, date: "2026-11-15", organization: "Org", committee: "Committee", cycle: "2027", baseTexts: { [X_SHA]: "x" }, documents: [{ id: "bylaws", sha: X_SHA, title: "Bylaws" }], ...over });
+
 /** Insert a published edition: the columns, and the frozen record as the Worker's publish endpoint will write it (SPEC §18). */
 export const addEdition = (db: D1, e: { set?: string; slug?: string; designation?: string; by?: string; frozen?: unknown; raw?: string }) =>
   db
     .prepare("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(e.set ?? "lpo", e.slug ?? "draft-1", "Draft 1", e.designation ?? "draft", e.by ?? "Chair Person", "2026-11-15", e.raw ?? JSON.stringify(e.frozen ?? { v: 1, package: [], composite: { included: false, reason: "None" }, documents: [], proposals: [] }))
+    .bind(e.set ?? "lpo", e.slug ?? "draft-1", "Draft 1", e.designation ?? "draft", e.by ?? "Chair Person", "2026-11-15", e.raw ?? JSON.stringify(e.frozen ?? { v: 2, date: "2026-11-15", organization: "Org", committee: "Committee", cycle: "2027", package: [], composite: { included: false, reason: "None" }, documents: [], baseTexts: {}, proposals: [] }))
     .run();
 
 /** A member and their roles; `fingerprint` is the already-computed HMAC of their email. */

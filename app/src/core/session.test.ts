@@ -93,7 +93,7 @@ it("a selection survives the Access trip: stashed with the route, read back once
   const store = { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => void kept.delete(k), setItem: (k: string, v: string) => void kept.set(k, v) };
   vi.stubGlobal("sessionStorage", store);
   vi.stubGlobal("window", { location: { hash: "#/lpo/text/bylaws" } });
-  const resume = { set: "lpo", seed: { docId: "bylaws", start: 3, end: 5, baseSha: "abc" } };
+  const resume = { set: "lpo" };
   await ensureWorkerSession((async () => new Response("{}", { status: 401 })) as typeof fetch, () => {}, resume);
   vi.unstubAllGlobals();
   expect(takeReturn(store)).toEqual({ hash: "#/lpo/text/bylaws", resume });
@@ -103,11 +103,8 @@ it("a selection survives the Access trip: stashed with the route, read back once
 it("a stash that is not ours is ignored, not trusted", () => {
   const store = (raw: string) => ({ getItem: () => raw, removeItem: () => {} });
   expect(takeReturn(store("#/lpo/p/1"))).toBeNull();
-  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: 1 } } })))).toEqual({ hash: "#/x" });
   expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo" } })))).toEqual({ hash: "#/x", resume: { set: "lpo" } });
-  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: -1, end: 2 } } })))).toEqual({ hash: "#/x" });
-  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 3, end: 2 } } })))).toEqual({ hash: "#/x" });
-  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 1, end: 2, baseSha: 5 } } })))).toEqual({ hash: "#/x" });
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 1, end: 2 } } })))).toEqual({ hash: "#/x" });
 });
 
 it("reads a passage intent once and discards invalid coordinates", () => {
@@ -129,7 +126,7 @@ it("already signed in at Access: the selection is handed on in place", async () 
   session.set(null);
   pendingResume.set(null);
   const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "a@example.org" })) : new Response(JSON.stringify({ name: "A", admin: false, roles: { lpo: "member" } })))) as typeof fetch;
-  const resume = { set: "lpo", seed: { docId: "bylaws", start: 1, end: 2 } };
+  const resume = { set: "lpo" };
   await ensureWorkerSession(fetchImpl, () => {}, resume);
   expect(pendingResume.get()).toEqual(resume);
   pendingResume.set(null);
@@ -148,7 +145,7 @@ it("keeps the sign-in intent when a newer session check overlaps it", async () =
     checkStarted();
     return signInResponse;
   };
-  const resume = { set: "lpo", seed: { docId: "bylaws", start: 1, end: 2 } };
+  const resume = { set: "lpo" };
   const signIn = ensureWorkerSession(fetchImpl, () => {}, resume);
   await checking;
   const focus = loadSession(() => focusResponse);

@@ -1,12 +1,11 @@
 # Per-document-set configuration. One folder per organization under texts/.
-v: 2                       # format version (SPEC.md §15); absent means 1
+v: 2                       # format version (SPEC.md §15)
 id: lpo
 name: Libertarian Party of Oregon
 short: LPO
 source: https://lporegon.org/bylaws/
-branch_prefix: lpo/        # proposal branches: lpo/p/<id>-<slug>
 cycle: "2027"              # current committee cycle (SPEC.md §11)
-# convention: { name: <name>, date: YYYY-MM-DD }   # set when known: sets the access-token expiry (SPEC.md §10)
+# convention: { name: <name>, date: YYYY-MM-DD }   # set when known (SPEC.md §11)
 
 # The documents a proposal may amend (SPEC.md §4). A set with one document lists one.
 documents:

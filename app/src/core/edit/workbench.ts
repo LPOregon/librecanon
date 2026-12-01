@@ -121,7 +121,7 @@ export function offersFor(set: SetSnapshot, target: SnapProposal | undefined, ra
 
 /** A conflict's resolution: the id of the side whose wording is used, or `"current"` for the target's own wording of the passage. */
 export type Choice = string;
-export type PassageConflict = {
+type PassageConflict = {
   /** Stable while the same proposals conflict over the same lines: a choice is kept under it, and a reshaped conflict starts open. */
   key: string;
   base: [number, number];

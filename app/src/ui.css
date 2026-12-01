@@ -76,7 +76,7 @@ ins::before {
 .wordmark i {
   font-weight: 400;
 }
-/* Touch: app-bar links reach 44 px by stretching to the bar's height (DESIGN §6), not by a clipped pseudo-element.
+/* Touch: app-bar links reach 44 px by stretching to the bar's height (DESIGN §2), not by a clipped pseudo-element.
    The plain-text set name stretches too, so its divider matches the link's. */
 @media (pointer: coarse) {
   .wordmark,
@@ -1659,7 +1659,7 @@ dialog.sheet > .body {
 .editor-in-place-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .editor-in-place-head > h3 { margin: 0; }
 @media (width < 48rem) { dialog.sheet:has(.editor) { height: 100dvh; max-height: 100dvh; } }
-/* Anchored to the selection at every width (placed by EditPopover); phones no longer use the bottom-centre menu position for it. */
+/* Anchored to the selection at every width (placed by EditPopover); unlike other popovers, phones do not use the bottom-centre position for it. */
 [popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); translate: none; }
 @media (width < 48rem) {
   .selection-menu > button { min-height: 44px; }

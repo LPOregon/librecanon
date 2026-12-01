@@ -3,7 +3,7 @@ import { getCommentForm, navigate, patchCommentForm } from "./core/state";
 import type { SetSnapshot, SnapProposal } from "./core/snapshot";
 
 /** The comment body for a quoted passage: each line quoted, then a blank line for the person's own words. */
-export const quotedBody = (existing: string, quote: string): string => {
+const quotedBody = (existing: string, quote: string): string => {
   const quoted = quote.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
   return `${existing.trim() ? `${existing.trimEnd()}\n\n` : ""}${quoted}\n\n`;
 };

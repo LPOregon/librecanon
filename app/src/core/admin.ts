@@ -1,6 +1,6 @@
 // Admin pure logic: the configuration check the Admin screen shows beside a set (SPEC.md §§11/15). The Worker validates every upload itself. No Svelte.
 import { INVISIBLE, ODD_SPACE } from "./edit/paste";
-import { ITEM, isShortItem, splitSentences } from "./edit/split";
+import { ITEM, splitSentences } from "./edit/split";
 import { inputProblems } from "./merge/blank-lines";
 import { bodyStart } from "./redline";
 

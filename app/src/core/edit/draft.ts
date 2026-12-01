@@ -70,7 +70,7 @@ export const buildFileText = (sourceText: string, lines: string[]): string => li
  * one, but the Worker hashes what is stored, so a change written on it is always refused (`stale-base`); the parent's author or the
  * chair brings it current first (SPEC §5). `under` is the parent being amended, or, when editing, the edited proposal's own parent.
  */
-export function blockingParent(set: SetSnapshot, under: SnapProposal | undefined): SnapProposal | undefined {
+export function blockingParent(under: SnapProposal | undefined): SnapProposal | undefined {
   return under?.behind ? under : undefined;
 }
 export const ownParent = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined => (p.parentId === undefined ? undefined : set.proposals.find((q) => q.id === p.parentId));

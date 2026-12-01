@@ -43,12 +43,6 @@ export function proposedHeadingContext(base: string[], segments: Segment[], at: 
 
 export { BLANK_SRC };
 
-/** Substitute picked blank values; unpicked `[[name]]` markers pass through. */
-export function fillBlanks(lines: string[], picks: Record<string, string>): string[] {
-  const re = new RegExp(BLANK_SRC, "g");
-  return lines.map((line) => line.replace(re, (m, name: string) => (Object.hasOwn(picks, name) ? picks[name]! : m)));
-}
-
 /** Resolve a marker only when every owner declaring it has the same pick. */
 export function mergedBlankValue(name: string, owners: string[], picks: Selection["blanks"], blanks: Record<string, Record<string, BlankDef>>): string | undefined {
   const declaring = owners.filter((id) => Object.hasOwn(blanks, id) && Object.hasOwn(blanks[id]!, name));

@@ -336,7 +336,7 @@ describe("published packets", () => {
     const output = editionOutput(edition, "composite", false);
     expect(output).toContain("Illustrated selection: #4, #2");
     expect(output.indexOf("Second wording.")).toBeLessThan(output.indexOf("First wording."));
-    expect(edition.v === 2 && edition.compositeBadges?.[doc(s)]?.flatMap(badge => badge.ids)).toEqual(expect.arrayContaining(["2", "4"]));
+    expect(edition.compositeBadges?.[doc(s)]?.flatMap(badge => badge.ids)).toEqual(expect.arrayContaining(["2", "4"]));
   });
 
   it("freezes a passed-first item and prints it first under its status label, the rest under New proposals, in Report and Notice", () => {

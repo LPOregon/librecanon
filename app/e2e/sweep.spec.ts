@@ -1,4 +1,4 @@
-// #44: the DESIGN §11 states the #11 sweep could not cover: error screens, the loading skeleton under Slow 4G,
+// #44: the DESIGN §12 states the #11 sweep could not cover: error screens, the loading skeleton under Slow 4G,
 // long-content stress, and controls covered by the nav, tray, scrim, sheets or popovers.
 import { expect, test, type Page } from "@playwright/test";
 import { lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";

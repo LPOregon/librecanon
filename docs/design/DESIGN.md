@@ -109,9 +109,6 @@ Rules:
   gold is a fill with `--on-gold` text on it, an underline, or a 3–4 px marker bar. On dark,
   gold may be text.
 - **One primary (gold) button per active layer** (the page, or an open modal `<dialog>` whose backdrop dims the page), at most. Everything else is a quiet button or a link.
-- Old tokens (`--bg`, `--fg`, `--muted`, `--border`, `--accent`, `--space-1..3`, `--text-s..xl`)
-  remain as aliases so unconverted screens keep working. New and converted code uses the new
-  names only. Remove the aliases in the last slice.
 - No gradients, no glows, no coloured shadows, no translucent "glass". One shadow token, for
   things that float over the page (popover, sheet, toast).
 - Conflicts use the brand itself as hazard tape: a 4 px edge of diagonal gold/black stripes
@@ -352,8 +349,8 @@ when the first item is selected. This is the screen's one gold button.
 600; article headings get `--s-7` above and a hairline. Section numbers remain inline (section 4).
 Source keeps one sentence per line, and consecutive non-blank, non-heading, non-list-item source
 lines flow together as one `<p>` paragraph in every reading view (`Text`, `Redline`, `Clean`),
-carrying `data-line` spans for selection (SPEC §4, §9). Shareable section links are deferred to
-a route-backed slice (§8), not a requirement of the current document component.
+carrying `data-line` spans for selection (SPEC §4, §9). A copy-link control for a section is deferred
+(§8); the route `#/<set>/text/<doc>?line=N` already opens one.
 
 **Redline** (inside `.doc`):
 - **One inline text, not two blocks** (decided 2026-11-12). A changed passage is drawn once,
@@ -528,7 +525,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   decision is shown at the top of the aside as a block: the chip with its vote, then
   “Recorded by M. Chen, chair · 9 Nov 2026”, and “Show the roll call” when there is one.
   Each substantive decision also offers “View decided wording”, resolving its preserved revision
-  and blank data, not the current revision. Older unbound records say “Exact wording not recorded”.
+  and blank data, not the current revision. A decision with no bound revision (history imported or restored without it, SPEC §5) says “Exact wording not recorded”.
   As built (#10 slice 2): the button sits on each history entry that has a binding and on the stage card
   (the standing decision; “View wording under consideration” while the wording is under consideration). It opens a wide
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
@@ -608,7 +605,7 @@ Find works. Consecutive source sentences flow as normal `<p>` paragraphs with `d
 so highlight-to-edit resolves exact source-line ranges across sentence and paragraph boundaries
 (SPEC §4, §9; slice 10c). On `< 48rem`, main content pads below to clear the floating `Contents`
 `.sel-btn` above `--nav-h`. Hanging section numbers are not drawn (each organization numbers differently). A shareable link
-to one section is wanted and is a later small slice (it needs a route form).
+to one section is wanted: the route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
 
 **Editor** (sheet/dialog) — job: change words safely. Title “Propose a change to Art. V §2”.
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
@@ -656,7 +653,7 @@ headed “Preview of this motion”. An Edit shows the target sentence only: it 
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and
 **Instance** (the rest), each shown only to those whose role allows it, with sections
 separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
-§10); there is no separate Join or token-entry screen. Sections cover:
+§10). Sections cover:
 - **Members & sign-in list check:** rows with name, a plain-worded role label and what it permits (never the
   bare `chair` / `member` / `alternate` / `nonvoting` tokens; instance admin named separately), and plain action buttons
   on the row (change role, rename, remove behind a confirmation; an email is typed only to add a person), synchronized with the Cloudflare Access sign-in list;
@@ -668,7 +665,7 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
 - **Visibility:** three radios under “Who can read”, each with a line saying what it does; `redacted` states what is hidden and what remains.
 - **Adopted document & config import:** upload or update the set's `config.yml` and canonical
   `texts/*.md` documents (`SPEC.md` §4, §15). The config alone is accepted when the documents are unchanged (#24).
-- **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §17) with inline validation
+- **Seed YAML import:** atomic batch import of a seed file (`SPEC.md` §12) with inline validation
   errors before anything is written.
 - **New term** (`SPEC.md` §11, §19): a numbered `<ol>`, each step opening after the preceding step's “Done: …” line.
   1. Download a restore-point backup.
@@ -682,7 +679,7 @@ separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/a
   6. Show the running engine version and acknowledge the engine check.
   7. List the current rules and their bases as read-only text, link to Committee settings, and link to People to add the chair.
 - **Backup export & restore (`.json`):** 1-click download of a complete versioned `.json` instance
-  backup and validated atomic restore (`SPEC.md` §10, §15).
+  backup and validated atomic restore (`SPEC.md` §7, §11).
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 
 **Reports** (`#/<set>/reports`, SPEC §8 item 6, built in #26; editions and compare are #13). Always in the navigation.
@@ -695,7 +692,7 @@ it stands, so its wording cannot change.” as a `.meta` line under its origin, 
 place of Edit, Amend and Preview wording. The Notice lists each with its procedure chip, **the amendment stated
 formally first** (RONR 57:14), then current and proposed text, the redline with raw `[[blanks]]`, and every candidate.
 With nothing in the package an `.empty` block says why and offers Go to proposals; with a behind package member a
-section “Behind the current text” links each one (no button: Update is on the proposal’s page). Later, identify each frozen edition by
+section “Behind the current text” links each one (no button: Update is on the proposal’s page). Identify each frozen edition by
 designation and date. Readers can open the Report and Notice, compare editions, and open
 the optional Composite. Label the Composite as an illustration and show its choices.
 When omitted, show the recorded reason in place of its download. The Notice shows committed
@@ -731,7 +728,6 @@ Motion explains a change of state; it never entertains. All durations and curves
 | `--d-2` | 200 ms | Selected row wash sweeping in from the left, popover, toast, tray. |
 | `--d-3` | 320 ms | Sheet/dialog, route transition, expand/collapse. |
 | `--ease` | `cubic-bezier(.2, 0, 0, 1)` | Everything entering or moving. |
-| `--ease-out` | `cubic-bezier(.4, 0, 1, 1)` | Things leaving (and 30% shorter). |
 
 - **Route changes** use same-document view transitions: wrap the route store update in
   `document.startViewTransition` when it exists (one helper beside the `hashchange` listener
@@ -778,7 +774,7 @@ A reviewer rejects any of these on sight:
 
 ## 12. How to work (for the builder)
 
-Work one slice at a time, in this order, and stop after each for review. GitHub Issues track active
+The slices below were built in this order, one at a time with a stop after each for review (all have landed; a new screen follows the same method). GitHub Issues track active
 slices and remaining work.
 
 0. Foundations: fonts, `tokens.css`/`ui.css` wired in `main.ts`, fallback metrics tuned.
@@ -788,7 +784,7 @@ slices and remaining work.
 3. Proposals. 4. `Redline.svelte`. 5. Combined. 6. Proposal. 7. Text.
 8. Editor and the highlight popover. 9. Admin and sign-in.
 10a–10c. UI/UX remediation slices (tracked in GitHub Issues).
-10. Print, remove the old token aliases, final pass over every screen against section 11.
+10. Print, final pass over every screen against section 12.
 
 For every slice:
 

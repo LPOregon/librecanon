@@ -1,6 +1,10 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "types": ["node"] },
+  "compilerOptions": {
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "types": ["node"]
+  },
   "include": ["src/**/*.test.ts", "src/core/merge/*.ts", "vite.config.ts", "vite.member.config.ts", "scripts/*.ts", "worker/*.ts", "src/core/accessJwt.ts"],
   "exclude": ["src/Markdown.test.ts"]
 }

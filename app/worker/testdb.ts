@@ -5,7 +5,7 @@ import { getPlatformProxy } from "wrangler";
 import type { D1 } from "./d1";
 
 const app = resolve(import.meta.dirname, "..");
-export const SCHEMA = resolve(app, "worker/schema.sql");
+const SCHEMA = resolve(app, "worker/schema.sql");
 
 /** Statements of a schema file. D1's exec() runs one statement per line, so split here and use batch(). */
 // shortcut: splits on ";" at a line end, fine while schema.sql has no ";" inside a string or trigger body; use a real splitter then.

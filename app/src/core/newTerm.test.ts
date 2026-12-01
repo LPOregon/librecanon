@@ -71,7 +71,7 @@ describe("origin and notes", () => {
 
 describe("handoverMarkdown", () => {
   it("lists every group under its heading with the standing decision, reason and outcome, and escapes titles", () => {
-    const { set, a, c, e } = fixture();
+    const { set, a, c } = fixture();
     const rows = closeRows(set);
     const outcomes = new Map([
       [a.number, { outcome: { kind: "close" as const }, note: "Not reached" }],
@@ -136,7 +136,7 @@ it("packages the backup and readable records with the rendered edition views", a
   const id = "11111111-1111-4111-8111-111111111111";
   const archive: CycleArchive = { id, cycle: "2029", previous: "2027", closed: 1, cleared: false, carried: [], name: "Committee", cutoff: 2, included: [1, 2], statuses: [], report: "Frozen report",
     rows: [{ number: 1, id: "A", title: "Amend this", status: "keep", group: "cut", decision: "Recommended", suggested: { kind: "close" } }] };
-  const edition: EditionDoc = { v: 1, set: setId, slug: "final-1", name: "Final", designation: "final", date: "2026-05-01", publishedBy: "Chair", package: [], composite: { included: true }, proposals: [], documents: [] };
+  const edition: EditionDoc = { v: 2, publishedAt: "2026-05-01T00:00:00Z", organization: "Org", committee: "Committee", cycle: "2029", baseTexts: {}, set: setId, slug: "final-1", name: "Final", designation: "final", date: "2026-05-01", publishedBy: "Chair", package: [], composite: { included: false, reason: "None" }, proposals: [], documents: [] };
   const json = JSON.stringify({ ...backup, sets: [{ id: setId, new_term_json: JSON.stringify(archive) }] });
   const zip = Buffer.from(await buildCycleArchive(json, setId, [edition], id));
   const entries: Record<string, string> = {};
@@ -146,10 +146,9 @@ it("packages the backup and readable records with the rendered edition views", a
     entries[zip.toString("utf8", at + 30, start)] = zip.toString("utf8", start, start + size);
     at = start + size;
   }
-  expect(Object.keys(entries)).toEqual(["backup.json", "handover.md", "report.md", "proposals.md", "editions/final-1-composite.md", "editions/final-1-report.md", "editions/final-1-notice.md"]);
+  expect(Object.keys(entries)).toEqual(["backup.json", "handover.md", "report.md", "proposals.md", "editions/final-1-report.md", "editions/final-1-notice.md"]);
   expect(entries["backup.json"]).toBe(json);
   expect(entries["handover.md"]).toContain("Outcome: Not reached");
   expect(entries["report.md"]).toBe("Frozen report");
-  expect(entries["editions/final-1-composite.md"]).toContain("no composite text");
   expect(entries["proposals.md"]).toContain("Withdrawn item");
 });

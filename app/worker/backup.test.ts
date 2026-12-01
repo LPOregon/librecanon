@@ -6,7 +6,7 @@ import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
 import { assembleSnapshot } from "./snapshot";
 import { fitsRestoreRequest, MAX_BACKUP_BYTES, TABLES } from "./backup";
-import { addComment, addEdition, addMember } from "./seedD1";
+import { addComment, addEdition, addMember, frozenV2 } from "./seedD1";
 import { KEY, NOW, ORIGIN, afterBatch, json, writeKit } from "./testkit";
 import { readDrift } from "./signInState";
 import { openTestDb, type TestDb } from "./testdb";
@@ -147,7 +147,7 @@ describe("export", () => {
     expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
     const a = JSON.parse(await res.text()) as Archive;
     expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "reportRationales", "sets", "statusEvents", "v"]);
-    expect(a["format"]).toBe("librecanon-backup-v1");
+    expect(a["format"]).toBe("librecanon-backup");
     expect(a["exportedAt"]).toBe(NOW);
     expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
     expect(rowsOf(a, "baseTexts")).toHaveLength(2); // the old text stays, so the proposals can be rebased after a restore
@@ -171,16 +171,16 @@ describe("export", () => {
     await build();
     const res = await exportResponse(as);
     expect(res.status).toBe(403);
-    expect(await res.text()).not.toContain("librecanon-backup-v1");
+    expect(await res.text()).not.toContain("librecanon-backup\"");
   });
 
   it("exports only to a same-origin authenticated POST", async () => {
     await build();
     const url = `${ORIGIN}${exportPath}`;
-    const legacy = (await handleWrite(new Request(url, { headers: { "x-email": ROOT } }), deps()))!;
-    expect(legacy.status).toBe(405);
-    expect(legacy.headers.get("allow")).toBe("POST");
-    expect(legacy.headers.get("content-disposition")).toBeNull();
+    const get = (await handleWrite(new Request(url, { headers: { "x-email": ROOT } }), deps()))!;
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("POST");
+    expect(get.headers.get("content-disposition")).toBeNull();
     const refusedHeaders: Record<string, string>[] = [
       {},
       { origin: "null" },
@@ -391,7 +391,7 @@ describe("restore", () => {
     });
 
     it("must name its format and version", async () => {
-      await refused(tampered(a, (c) => void (c["format"] = "librecanon-backup-v2")), /format/);
+      await refused(tampered(a, (c) => void (c["format"] = "librecanon-backup-v1")), /format/);
       await refused(tampered(a, (c) => void (c["v"] = 1)), /format/);
     });
     it("must hold every table, as a list", async () => {
@@ -643,8 +643,8 @@ describe("restore", () => {
         expect(rowsOf(await exported(), "statusEvents")).toEqual(rowsOf(archive, "statusEvents"));
       });
       it("restores an edition that froze a placement vote and a corrected count", async () => {
-        const frozen = { v: 1, package: ["A"], composite: { included: false, reason: "None" }, documents: [{ id: "bylaws", sha: "x" }], proposals: [{
-          id: "A", title: "T", number: 1, author: "Pat Member", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, placement: "reserve",
+        const frozen = { ...frozenV2(), package: ["A"], composite: { included: false, reason: "None" }, proposals: [{
+          id: "A", title: "T", number: 1, author: "Pat Member", cycle: "2027", status: "recommended", revision: 1, body: [], edits: {}, blanks: {}, passages: [], placement: "reserve",
           statusHistory: [{ id: "3", status: "recommended", tally: { yes: 9, no: 2, abstain: 1 }, corrections: [{ id: "5", tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes", by: "Chris Chair", date: "2026-11-17", recordedAt: "2026-11-17T00:00:00Z" }] }],
           considerationHistory: [], placementHistory: [{ id: "4", decision: "3", question: "Q?", placement: "reserve", carried: true, boundRev: 1, by: "Chris Chair", tally: { yes: 7, no: 2, abstain: 0 } }],
         }] };
@@ -652,6 +652,19 @@ describe("restore", () => {
         const archive = await exported();
         expect((await restore(archive)).status).toBe(201);
         expect(rowsOf(await exported(), "editions")).toEqual(rowsOf(archive, "editions"));
+      });
+      it("refuses an edition whose base text does not match its hash, and one in another format", async () => {
+        await addEdition(t.db, { set: "mini", slug: "draft-2", frozen: { ...frozenV2(), package: [], composite: { included: false, reason: "None" }, proposals: [] } });
+        const archive = await exported();
+        const edit = (change: (frozen: Record<string, any>) => void) => tampered(archive, (c) => {
+          const row = find(c, "editions", { slug: "draft-2" });
+          const frozen = JSON.parse(String(row["snapshot_json"]));
+          change(frozen);
+          row["snapshot_json"] = JSON.stringify(frozen);
+        });
+        for (const change of [(f: Record<string, any>) => { f["baseTexts"][Object.keys(f["baseTexts"])[0]!] = "changed"; }, (f: Record<string, any>) => { f["v"] = 1; }, (f: Record<string, any>) => { f["v"] = 3; }]) {
+          await refused(edit(change), /snapshot_json is not a frozen edition the reader can open/);
+        }
       });
       it.each([
         ["a correction that names a later event", (c: Archive) => (decided(c), correction({ id: 4, target_event_id: 5 })(c), placement({ id: 5 })(c)), /target_event_id 5 is no earlier event of the proposal/],

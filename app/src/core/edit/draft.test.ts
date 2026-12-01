@@ -95,9 +95,9 @@ describe("a parent that is behind", () => {
   const behind = { ...prop("A", {}), behind: { onto: "adopted", result: "rebased" } } as unknown as SnapProposal;
   const child = prop("A.a1", {}, "A");
   it("blocks writing under it, and is found as the edited proposal's own parent", () => {
-    expect(blockingParent(set([behind]), behind)).toBe(behind);
-    expect(blockingParent(set([prop("A", {})]), prop("A", {}))).toBeUndefined();
-    expect(blockingParent(set([]), undefined)).toBeUndefined();
+    expect(blockingParent(behind)).toBe(behind);
+    expect(blockingParent(prop("A", {}))).toBeUndefined();
+    expect(blockingParent(undefined)).toBeUndefined();
     expect(ownParent(set([behind, child]), child)).toBe(behind);
     expect(ownParent(set([behind]), behind)).toBeUndefined();
   });

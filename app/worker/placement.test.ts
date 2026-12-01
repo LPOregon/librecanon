@@ -1,4 +1,4 @@
-// POST /api/proposal/<n>/placement and /correction (SPEC §5, Report placement and corrected counts): the chair records a vote that moves a
+// POST /api/proposal/<n>/placement and /correction (SPEC §5, Status and committee decisions: placement votes and clerical corrections): the chair records a vote that moves a
 // standing recommendation within the report, or corrects a miscopied count. Neither changes status or lock; both append, never update.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";

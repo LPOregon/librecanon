@@ -5,7 +5,7 @@
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
-  import { mayComment, mayPropose, pendingResume, session } from "../core/session";
+  import { mayComment, mayPropose, session } from "../core/session";
   import { selectionActions } from "../popoverActions";
   import type { Seed } from "../core/edit/selection";
   import type { IdeaSummary } from "../core/passageIdeas";
@@ -25,13 +25,6 @@
   const porcupineVisit = Math.random() < 0.25;
 
   let edit = $state<EditOpen | null>(null);
-  // Back from the sign-in trip with a selection: reopen the editor on it.
-  $effect(() => {
-    const r = $pendingResume;
-    if (!r?.seed || r.set !== set.id || !$session) return;
-    pendingResume.set(null);
-    if (mayPropose($session, set.id)) edit = { passages: [r.seed] };
-  });
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;

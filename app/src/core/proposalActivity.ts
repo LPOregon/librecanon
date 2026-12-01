@@ -3,7 +3,7 @@ import { clearSuggestionDrafts, storeSuggestionDraft } from "./edit/suggestionDr
 import { sha256Hex } from "./hash";
 import { session, whoami, type Session } from "./session";
 
-export const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
+const ACTIVITY_SECTIONS = ["wording", "comments", "suggestions", "amendments"] as const;
 export type ActivitySection = typeof ACTIVITY_SECTIONS[number];
 type Item = string | number;
 type Seen = { wording?: number; comments?: Item[]; suggestions?: Item[]; amendments?: Item[] };

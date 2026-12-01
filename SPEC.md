@@ -107,8 +107,8 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
 | Hosting | Cloudflare (one Worker serving static assets and `/api/*` against D1) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | On `public` or `redacted` instances, no sign-in needed; `GET /api/snapshot` is served from Cloudflare's edge cache (`caches.default`) with one D1 row read between writes (§7). A `private` instance requires Cloudflare Access sign-in and current D1 membership (`Cache-Control: private, no-store`, §7, §10, §15). |
-| Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). Zero GitHub tokens in the browser or Worker. |
-| Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup-v1`) through `Admin` (§10, §11, §15). |
+| Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). |
+| Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup`) through `Admin` (§10, §11, §15). |
 | Discussion | In the app: comments are stored in D1 `comments` with the member's attested roster name and optional verbatim quote (§9, §10). |
 | Committee lifetime | One committee per convention cycle. The organization sets its dates. A term can span 18 months and ends through New term (§11). |
 | Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules defaults shown as optional background where the organization configured none (§5). |
@@ -127,13 +127,13 @@ instance on Cloudflare.
 
 ```
 SPEC.md                         this file
-CLAUDE.md                       working notes for coding sessions
+CLAUDE.md                       working notes for coding sessions (local, gitignored)
 texts/<set>/<file>.md           reference adopted text (base) of each document in the set, one file
                                 per `documents:` entry of config.yml
 texts/<set>/config.yml          set metadata, current cycle, `documents:` with each one's rules
-docs/                           end-user docs; docs/videos/*.spec.ts record the clips (§18);
+docs/                           end-user docs; docs/videos/*.spec.ts will record the clips (§18; planned, #16);
                                 docs/design/DESIGN.md governs visual design (§8);
-                                docs/superpowers/ holds working specs and plans
+                                docs/superpowers/ holds working specs and plans (local, gitignored)
 seed/lpo-2027.yml               the LPO committee's existing proposals as exact edits
 seed/lp-national-2026-test.yml  LP national multi-document test seed (§17)
 fixtures/<set>/                 <doc>/<id>.md (each proposal's full text of each document)
@@ -145,13 +145,12 @@ tools/build_snapshot_local.py   Python reference build of the seed sets (the ora
 app/worker/fixture.gen.ts       writes the static data/snapshot.json fixture through the real Worker (offline/demo/tests)
 tools/test_config.py            self-check of set configuration validation
 tools/test_redact.py            self-check of authorship redaction (§15, Visibility)
-tools/verify_import.py          (to build) word-sequence check of an import against its PDF text
-app/                            the Vite + Svelte 5 app; `src/core/` is framework-free (CLAUDE.md)
+app/                            the Vite + Svelte 5 app; `src/core/` is framework-free
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
 app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty STRICT tables, §7, §10)
-.github/workflows/deploy.yml    build + test + deploy workflow (§15)
+.github/workflows/deploy.yml    build (with typecheck) + deploy workflow (§15)
 ```
 
 In a deployed instance, the D1 `documents` table holds the **currently adopted** text of each
@@ -216,10 +215,9 @@ Special Meetings of the Executive Committee may be called ...
 sentence lines with the same splitter (§9).
 
 **Importing another document set:** `pdftotext -layout file.pdf raw.txt`, then
-`tools/bylaws2md.py raw.txt --title ... --source ... --adopted ...`, then
-`tools/verify_import.py` (word-sequence comparison against the raw text; the LPO import was
-3,646 words, 0 differences). Expect to tune the importer's regexes per organization; never
-hand-edit without re-running the comparison.
+`tools/bylaws2md.py raw.txt --title ... --source ... --adopted ...`, then compare word counts
+against the raw text (`wc -w`, or Admin's import, which reports source and built word counts, §15; the LPO import matched at 3,646 words). Expect to tune the
+importer's regexes per organization; never hand-edit without re-running the comparison.
 
 ## 5. Proposals and amendments
 
@@ -374,14 +372,7 @@ statuses:
   wording binding, outcome presentation and decision lock follow `decided`, regardless of whether
   `roles` restricts its recorder. LPO keeps all seven names and its existing chair reservations.
   An ordinary status change cannot clear a decision lock or replace its outcome; use the authorized
-  reconsideration path. Implementing this change migrates all set configurations and readers
-  together; there is no fallback that infers decision meaning from `roles`. It raises the format
-  version of `config.yml` and of the snapshot (§15, Format versions; decided 2026-11-14). A newer
-  app accepts a v1 snapshot for reading but its decision meaning is unknown, never inferred from
-  roles or other flags, and it cannot authorize writes. New snapshot builds and writes require
-  migrated v2 configuration; an older engine refuses v2 with the "upgrade the engine" message.
-  Each existing status is classified explicitly when its configuration is migrated. This release
-  takes the 14-day waiting period for a data-format step before an operator deploys it (§15).
+  reconsideration path. There is no fallback that infers decision meaning from `roles`.
 - Recording a status or procedural event appends a row to the D1 `status_events` table (`event_kind`:
   `'status'`, `'consider'`, `'return_to_drafting'`, `'agree'`, `'withdraw'`, `'restore'`, `'fold'`,
   `'cycle-closed'`, `'placement'` or `'correction'`), holding the `recorder_fingerprint` (server-side), attested `recorder_name`,
@@ -514,7 +505,7 @@ statuses:
   A later revision never transfers an earlier vote to new wording. The page distinguishes the
   wording attached to a decision from the proposal's current wording and lets members open it;
   a later committee-approved amendment has its own `bound_rev` decision, without rewriting
-  the original vote. Existing records without a `bound_rev` remain in history, explicitly labelled
+  the original vote. A decision without a `bound_rev` (history imported or restored without one) is labelled
   "Exact wording not recorded"; the reader never guesses their wording from today's revision.
   This binding does not change when an author may edit or withdraw (§5 below).
 - **Three kinds of status, by what they do,** which is also how they are drawn (§8, DESIGN.md §3):
@@ -908,7 +899,7 @@ Expected results from the current proposals (in `fixtures/lpo-2027/combos.json`)
 - Attribution (`#id` link and title) and blank candidate pickers sit in the hunk's margin note
   at wide container widths and inline above the hunk when narrower (DESIGN.md §7). Blank definitions
   and interactive URL choices are keyed by `(proposalId, blankName)` through provenance and
-  `fillBlanks` (using `Object.hasOwn` lookups on null-prototype maps), never by bare `blankName`
+  `fillMergedBlanks` / `mergedBlankValue` (using `Object.hasOwn` lookups on null-prototype maps), never by bare `blankName`
   across proposals. In the committed **Notice** view (§8, §18), proposals render their committed
   text with raw `[[blank]]` placeholders and full candidate lists only, ignoring interactive
   Combined URL picks (`cur.blanks`).
@@ -964,7 +955,7 @@ including when one proposal holds most of the comments or events.
   `ETag` (a revalidating `If-None-Match` answers `304`), so a write is never hidden behind a browser
   copy; only the copy stored in the edge cache carries a long `s-maxage`.
 - `GET /api/editions/<set>/<slug>` serves a frozen published edition (`editions.snapshot_json`, §18)
-  under the exact same visibility, `redacted` stripping and `(visibility, data_version)` edge-cache
+  under the exact same visibility, `redacted` stripping and edge-cache
   rules as `GET /api/snapshot`.
 - `GET /api/version` returns the running engine version and format versions (`v` for snapshot, set
   config, backup archive and edition records; §15, Format versions) with `Cache-Control: no-store`
@@ -1036,7 +1027,7 @@ type Snapshot = {
 
 ```ts
 type SetConfig = {
-  v: number;                       // absent in the file means 1; writes require v2 (§5, §15)
+  v: number;                       // format version; must equal the engine's (§15, Format versions)
   id: string; name: string; short: string;
   cycle: string;                   // display text; cycle_slug is derived from it (§11)
   convention?: { name: string; date: string };   // shown to members; drives reminders (§11)
@@ -1115,7 +1106,7 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty 
    bumped on every write to key `/api/snapshot` and `/api/editions/*` edge caching and
    `Snapshot.revision`), `updated_at`. The schema inserts the `id = 1` row (private, `data_version` 1),
    so it always exists.
-2. **`sets`**: `id TEXT PRIMARY KEY`, `sort_order`, `config_json` (validated v2 `SetConfig`), `updated_at`.
+2. **`sets`**: `id TEXT PRIMARY KEY`, `sort_order`, `config_json` (validated `SetConfig`, §15 Format versions), `updated_at`.
 3. **`documents`**: `PRIMARY KEY (set_id, id)`, `sort_order`, `title`, `kind`, `source`, `adopted`,
    `amendment_rules_json`, `default_rule_json`, `text` (adopted canonical Markdown, one sentence per
    line), `sha` (SHA-256 hex of `text`, used for edit and rebase base checks). `sets.config_json` is
@@ -1223,8 +1214,7 @@ Every write endpoint (`/api/propose`, `/api/proposal/<number>/{edit,agree,placem
 `/api/comment`, `/api/passage-ideas`, `/api/wording-suggestions` and their action routes,
 `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, and the admin mutations) executes as a single
 atomic `db.batch(...)` transaction in D1, increments `instance_settings.data_version`, and returns
-the updated state immediately. There is no background snapshot Action, no rebuild delay, no receipt
-or read-back overlay reconciliation, and no GitHub API rate-limit budget to track.
+the updated state immediately.
 
 Initial load and refresh publish through the same revision check. Within one instance,
 a response older than the displayed snapshot leaves that snapshot in place. Callers that
@@ -1248,10 +1238,10 @@ retries the read only. Each screen owns its draft, focus and feedback.
   by the unique keys; a collision looks again.
 - **No committee text in browser storage:** Confirmed changes come directly from the Worker's D1
   response; nothing confirmed is written to `localStorage` (§20).
-- **1-click portable backups (`librecanon-backup-v1`):** `POST /api/admin/export` takes an empty JSON object,
+- **1-click portable backups (`librecanon-backup`):** `POST /api/admin/export` takes an empty JSON object,
   requires a same-origin `Origin` and a current instance admin, and applies the per-person limit. It accepts
   a supplied `Sec-Fetch-Site` only if it is `same-origin` or `none`. It returns a complete,
-  self-contained versioned JSON archive (`{ format: "librecanon-backup-v1", v, exportedAt,
+  self-contained versioned JSON archive (`{ format: "librecanon-backup", v, exportedAt,
   instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
   minorityReports, minoritySigners, comments, statusEvents, reportRationales, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
   `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
@@ -1259,7 +1249,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   the same in-memory archive validation. Admin shows any integrity problems. For missing decision history,
   preserve a private copy and verify the outcome against committee records or explicit operator confirmation.
   Reconcile a copy, leave unknown wording unbound, and verify restore on an isolated instance before
-  replacing live data. Format version 2 includes the
+  replacing live data. The archive includes the
   private passage record and the first filed revision. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
@@ -1319,7 +1309,7 @@ and each screen's content; where the two disagree on appearance, DESIGN.md wins.
 
 Decisions of 2026-11-12:
 
-- **Design quality comes first** (§2); the earlier "cost goes in CSS, never bytes" rule is relaxed accordingly.
+- **Design quality comes first** (§2).
 - **Character:** the document is the hero and the interface is its margin. Rule text is set in a serif at
   reading size; everything the software says is set in a sans. Attribution of each change sits in the margin
   beside the text at wide widths.
@@ -1420,9 +1410,9 @@ may remember a selection in memory for the same ruleset only.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
-   Highlight-to-edit starts new proposals here. Shareable section links remain wanted, but are
-   deferred beyond UI slice 7 to a small route-backed slice (decided 2026-11-14; DESIGN §8).
-5. **Sign-in** (in place, no separate Join screen) — **Sign in** checks `/api/whoami` and
+   Highlight-to-edit starts new proposals here. The route `#/<set>/text/<doc>?line=N` opens a section
+   (citations link with it); a visible copy-link control is deferred (decided 2026-11-14; DESIGN §8).
+5. **Sign-in** (in place) — **Sign in** checks `/api/whoami` and
    `/api/session` (backed by D1 `members` / `member_roles`); when not yet authenticated through
    Cloudflare Access (including on `public` or `redacted` instances where `/` is open), it navigates
    top-level to Access-gated `GET /api/login` (`303` back to `/`, restoring the route hash) rather
@@ -1438,15 +1428,15 @@ may remember a selection in memory for the same ruleset only.
    unsaved wording (`librecanon/draft/*`) and the stored return route, then navigates top-level to
    Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Verified 2026-11-20 on the sandbox (Access covering the whole hostname, emailed-code
    sign-in): after Sign out, opening the site asks for an address again, so no team-domain logout redirect is needed. Not yet
-   verified: a passkey sign-in, and an instance where Access covers only `/api/*` (whether `/cdn-cgi/access/logout` is then honoured).
+   verified (#30, #72): a passkey sign-in, and an instance where Access covers only `/api/*` (whether `/cdn-cgi/access/logout` is then honoured).
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with
    history and comparison (§18). `#/<set>/reports/<slug>` shows one edition;
    `#/<set>/reports/latest` the newest. Reports is the **official-package hub** and is always in
    the navigation, including before the first edition (decided 2026-11-19; #26 built, then #13): with no edition
    it shows the live draft preview of the Report and Notice for the effective package (§5) (a **Report** / **Notice** switch under a
    "Live draft from the current record — not a published edition." line, with Print), the interim record
-   download (#12) and, once editions can be published (#13), the chair's **Publish edition…**; the
-   Report preview is minimal until #13 adds the Interactions appendix. With nothing in the package it says why
+   download (#12) and the chair's **Publish edition…**; the live
+   preview omits the Interactions appendix that a published edition carries. With nothing in the package it says why
    (naming the statuses that put a proposal there, or that none does) and links to Proposals. While a package proposal
    is behind it shows **Behind the current text** with a link to each, instead of either document. The Notice view lives here, not in
    Combined's Export. The screen makes no request of its own: it renders the snapshot the reader already holds (§20).
@@ -1888,7 +1878,7 @@ There is no second mode and no member path around the Worker.
   key that fingerprints emails (Members and roles); the Access JWT settings; and a Cloudflare
   API token limited to **Access: Policies**. The Access team domain and audience tag
   (`TEAM_DOMAIN`, `POLICY_AUD`) are identifiers, not
-  secrets. There are no GitHub secrets, no PEM keys and no installation tokens.
+  secrets.
 
 Costs accepted with this design (§20): the Worker is security-critical server code; whoever
 controls the Cloudflare account controls every write and every record. An instance keeps
@@ -2088,9 +2078,9 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
 - **Roster.** The roster for roll calls and minority-report signers (§5) is the set's `member`
   and `chair` rows.
 
-### Joining
+### Signing in
 
-There is no Join screen and no token to paste: a signed-in person
+A signed-in person
 listed in the D1 members tables acts within their role, and **Sign in** / write entry checks
 `/api/whoami` through Cloudflare Access and returns in place. Write surfaces display the
 permanent-record notice inline (acknowledged on the session's first write, or shown directly
@@ -2174,7 +2164,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
      remove the incoming committee's roles (`409 term-advanced`). If the record changed before the first clear, download the archive
      again (`409 archive-changed`).
      The usual large-removal confirmation and policy-failure reporting apply (§10); the D1 changes stay in effect.
-  6. confirm the engine is current (the Admin page reports the running release, §15);
+  6. confirm the engine is current (New term shows the running release, §15);
   7. re-confirm, in Committee settings (`amendment_rules` by a config-only import), the organization's rules that may have
      changed, each listed here read-only with its current value and basis (decided 2026-11-30: no second editor in New term):
      the minority-report minimum (§5), committee recommendation/quorum guidance (`committee_rules`) and convention adoption
@@ -2183,7 +2173,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
 
   An admin can do step 5 alone at any time to stop writing, for example at adjournment.
 - **Cycle archive:** one `<set>-<cycle-slug>-archive.zip` per cycle. It contains `backup.json` (the whole Admin export
-  in `librecanon-backup-v1` format, including the outgoing roster and the text in force after import), `handover.md` (where
+  in `librecanon-backup` format, including the outgoing roster and the text in force after import), `handover.md` (where
   each closed proposal stood, its outcome and any carried proposal), `report.md` (the live report at close),
   `proposals.md` (each proposal of the cycle, with final text, metadata, revisions, decision history and discussion as Markdown),
   and `editions/<slug>-<view>.md` (each edition's Report, Notice, and any included Composite or Supplement).
@@ -2234,8 +2224,7 @@ or a status a proposal or recorded decision uses, or changes what a status in us
 decides, which kind it applies to, the default of its kind): each proposal's recorded events must
 still give the status and lock it holds (§5). Both endpoints are for admins only and refuse anyone
 else before reading the body.
-`tools/check_seed.py` remains the reference merge and fixture validator (§6); there is no
-separate repo-seeding script.
+`tools/check_seed.py` remains the reference merge and fixture validator (§6).
 
 `seed/lpo-2027.yml` encodes the 2026-11-22 committee doc. Where the doc restated a whole
 section, only the sentences it changed are encoded. Discrepancies found while encoding are in
@@ -2325,7 +2314,7 @@ with `texts/lpo` at 1.0 (#16).
 
 - `uv run tools/check_seed.py <seed> <set folder> --fixtures <dir>` regenerates fixtures; run it once
   per set (`seed/lpo-2027.yml` → `fixtures/lpo-2027`, `seed/lp-national-2026-test.yml` →
-  `fixtures/lp-national-2026`; exact commands in CLAUDE.md). Vitest loads them and asserts,
+  `fixtures/lp-national-2026`; exact commands in `app/package.json`). Vitest loads them and asserts,
   for every combo and each of its documents: same status (a combo's own status is the worst
   across its documents); the same segment list (base ranges, applied edits with their
   `from` ids, and each conflict's range with every side's lines, which is what the conflict
@@ -2355,7 +2344,7 @@ with `texts/lpo` at 1.0 (#16).
   as redundant), depth/third-degree warning,
   working-letter assignment (next unused, never reused, `Z` then `AA`), roll call (tally computed from the roll, a disagreeing stored tally ignored,
   `absent` uncounted), minority-report threshold (below, at and above `min_signers`, and the default of 1 when unset; a signer who has since
-  left the roster still counted, §5), format-version handling (absent `v` = 1, a newer `v` refused,
+  left the roster still counted, §5), format-version handling (a missing, older or newer `v` refused,
   an unreadable revision shown as unrecorded without failing the response), status-config validation (id
   charset, unique ids, one default per kind), attribution (every name comes from the verified
   members tables; a fingerprint missing from the roster shows its stored name flagged), `cycle_slug` derivation and uniqueness within a set.
@@ -2379,7 +2368,7 @@ a chair cannot change another set, assign
   of more than half the addresses for an admin's confirmation.
 - Snapshot builder (§7, §10): visibility gating (private requires Access JWT plus current D1
   membership with `private, no-store`; public open; redacted strips structured names server-side
-  including roll calls); the edge cache keyed by `(visibility, data_version)` serving repeats
+  including roll calls); the edge cache keyed as in §7, serving repeats
   with one D1 row read; atomic writes with `409` on stale `expectedRev`; `bound_rev` locks
   surviving edits, folds and rebases.
 - Interim record (§18): the zip's manifest hashes match its files and its revision matches the snapshot revision;
@@ -2440,7 +2429,7 @@ a chair cannot change another set, assign
   16. Before clearing roles, New term downloads the §11 ZIP, including the outgoing roster, the readable proposal record and rendered editions.
   17. The docs clips re-record from a reset dev instance without manual steps.
 
-**Added 2026-11-19, to build with their issues:** the roster read's gating by role, set and
+**Added 2026-11-19 (landed with their issues):** the roster read's gating by role, set and
 visibility, with no fingerprint or email in any response; id-addressed role, admin, rename and
 remove actions under every existing authority rule, the chair's cross-set rename refusal, ids
 never reused, and the tidy hold on a removal by id (#22); roster entries with no sign-in address
@@ -2465,28 +2454,25 @@ itself; narrated (voice-over) videos — clips are captioned only.
 | Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + Worker script) and its SHA-256 | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | rows in D1, as §5 |
 
-GitHub hosts only the open-source engine. No organization needs a GitHub account, a repo, or
-an App: committee members, chairs and admins sign in with Cloudflare Access emailed codes, and
-the Worker writes to D1 for them (§10). Surviving work is tracked in GitHub Issues on the engine
+GitHub hosts only the open-source engine. Committee members, chairs and admins sign in with
+Cloudflare Access emailed codes, and the Worker writes to D1 for them (§10). Surviving work is tracked in GitHub Issues on the engine
 repo, grouped by milestone; there is no planning backlog file.
 
 An instance runs a released engine build: the operator verifies the release SHA-256 before
 deploying it, and `wrangler deploy` of the release's Worker plus static assets is the last setup
 step. An instance runs only the release it deployed.
 
-**Engine updates** (decided 2026-11-14; replaces "a PR the instance's admin
-reviews"): administration stays within reach of a non-technical admin, and nothing any member
+**Engine updates** (decided 2026-11-14): administration stays within reach of a non-technical admin, and nothing any member
 writes chooses the engine version.
-- The operator redeploys from a newer engine release when one is announced. The deploy runs any
-  D1 schema migration before serving traffic; a failed migration keeps the old code and the old
-  data in place.
+- The operator redeploys from a newer engine release when one is announced. The deploy does not touch the D1 schema; a
+  release that changes `app/worker/schema.sql` says so, and before 1.0 the operator recreates the database from it (§20, Pre-release status).
 - **Waiting period:** take a release 7 days after it was published; one that carries a
   data-format step (Format versions, below), 14 days; one the engine marks as a security fix,
   at once. The wait is the control that matters: it is the time in which a bad release can be
   withdrawn, and a withdrawn release is never taken.
 - No person approves an update inside the app, and there is no "upgrade" button: an admin has
-  nothing to judge it by. The Admin page reports the running engine version, and a plain notice
-  when the deployed engine is behind the latest release.
+  nothing to judge it by. New term's engine step shows the running engine version. A notice when the
+  deployed engine is behind the latest release is planned (#16).
 - What this rests on: trust in whoever can publish a release in the engine repository. The hash
   shows only that the download was not altered on the way; it is published with the release, so
   it is no defence against a release that is itself bad. That is the waiting period's job.
@@ -2505,10 +2491,9 @@ writes chooses the engine version.
   In this repository a `push` to `main` deploys the **dev instance** (the `sandbox` wrangler
   environment, Dev/test instance below) and the production Worker deploys only from a manual
   `workflow_dispatch` run with `target: production`.
-- There is no cron worker, no dispatch trigger, and no PR-event or comment-event GitHub Actions
-  workflow: reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
+- Reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
   in-app (§18), and backups are 1-click Admin downloads (§11). The only GitHub Actions workflow is
-  `.github/workflows/deploy.yml` (`push` to `main` and `workflow_dispatch` to run checks and deploy
+  `.github/workflows/deploy.yml` (`push` to `main` and `workflow_dispatch` to typecheck, build and deploy
   a Worker; the `target` input picks `sandbox` (the default) or `production`).
 
 Provisioning (all in the Cloudflare dashboard, none in git): a Cloudflare account used for
@@ -2708,7 +2693,7 @@ one-time jobs of setup: the account, the Access application and the secrets.
   not dropped), keeps the new text in `base_texts` beside the old, and answers `409 conflict` when the stored text is no longer
   the one at `expectedSha` (the page then reads the record again, keeps what was pasted, and says when the stored text changed);
   the same text again writes nothing (`changed: false`). Footers such as "Page 3 of 12" are not recognised and stay in the text
-  (listed when they repeat). PDF import in the browser (pdf.js) is v2; `tools/bylaws2md.py` remains for CLI `pdftotext`
+  (listed when they repeat). PDF import in the browser (pdf.js) is a later version (§17 "v2"); `tools/bylaws2md.py` remains for CLI `pdftotext`
   imports (§4).
 - **Seeding in the browser:** Admin › Seed accepts a seed YAML (§12) and writes the
   proposals to D1 for an admin — one atomic transaction per seed, with `parent:` amendments
@@ -2717,46 +2702,36 @@ one-time jobs of setup: the account, the Access application and the secrets.
   records each carry a `v` (see Format versions below).
 
 ### Format versions
-These formats carry an integer `v`, starting at 1: the snapshot, a set's config JSON, the
+These formats carry an integer `v` (each is 2 today; `app/src/core/snapshot.ts`): the snapshot, a set's config JSON, the
 backup archive format, and the edition records (§18). The app reports the engine version and the `v` each format has in that release.
 
-- **Reading.** A reader accepts any `v` up to the highest it knows (an older one goes through
-  an upgrade step, once one exists) and refuses a higher one. An absent `v` means 1 where an
-  admin edits by hand: the set config JSON. The snapshot, backups and edition rows are always written with `v`.
+- **Reading.** A reader accepts only the `v` it knows and refuses any other. The set config
+  JSON, the snapshot, backups and edition rows must all carry `v`.
 - **Bump only for a breaking change:** a field's meaning changes, a field becomes required, or
   a field is removed. Adding an optional field is not a bump. Readers ignore unknown keys, and
   the Admin page lists them as warnings so typos get noticed (set import does this for the top level
   of a config: an unknown key there is dropped and listed; one inside a status, document or template
   entry is refused, because those entries are stored and acted on). Otherwise every new option would
   force an engine upgrade.
-- **A snapshot newer than the app** means a stale tab met a newly deployed engine (the same
+- **A snapshot in another format** means a stale tab met a newly deployed engine (the same
   release builds the site and serves its snapshot), so the admin has nothing to fix. The message is
-  "A newer version of this site is available — reload." A newer app reading an older snapshot
-  just accepts it.
-- **Legacy data and writes.** Accepting an older format for reading does not imply it is safe to
-  write when meaning cannot be upgraded automatically. Such data remains read-only until explicitly
-  migrated; explain that migration is required rather than asking the member to reload indefinitely.
-  For the decision-meaning migration, writes require every set's config to be v2 and fail with
-  migration guidance for legacy or mixed configs; the deployed data remains available.
+  "A newer version of this site is available — reload."
 - **Stale tabs do not write.** The app fetches `GET /api/version` (`Cache-Control: no-store`, with
   `data/version.json` as the static demo fallback; §7) when the tab regains focus and before every
-  write. If the deployed engine version or any `v` differs from what the tab was built with, it
+  write. If the deployed engine version, or its snapshot or config `v`, differs from what the tab was built with, it
   shows the reload banner and blocks saving until the user reloads. Every write also carries its
   `expectedRev`, so a tab that missed a newer revision gets a `409` that preserves its draft (§7,
   §9).
 - **Revisions are append-only.** A writer never rewrites a past revision; a new revision or event
   row supersedes, never edits. A stale `expectedRev` refuses with `409` ("Reload to edit this proposal"),
   never by silently dropping the other tab's fields.
-- **Data ahead of the engine.** If `GET /api/version` is unchanged and a config's `v` is still higher
-  than the app knows, the data was written for a newer engine than the one deployed.
-  The message names the config, both versions and the fix: deploy the newer engine.
 - **One unreadable proposal must not break the site.** A proposal whose latest revision fails
   validation is shown as "Exact wording not recorded" with the reason, and is excluded from
   Combine until fixed. The rest of the site works.
 - **Config validation is a save-time check.** A set config failing
-  validation (including a `v` too new for the deployed engine) refuses the Admin save with the
-  reason. The previous config stays in force, and the message names the setting or table,
-  both versions and the fix.
+  validation (including a `v` that is not the engine's) refuses the Admin save with the
+  reason. The previous config stays in force, and the message names the setting or table
+  and the fix.
 ### Several sets in one instance
 
 An instance may hold several sets (`lpo-bylaws`, `lpo-platform`), for example a bylaws
@@ -2809,7 +2784,7 @@ The steps:
    Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN.
    A passkey sign-in carries no identity-provider groups, so the policy stays an email rule. A lost passkey is
    recovered by signing in with the emailed code; a stolen device is dealt with by an admin removing the passkey in Zero Trust › Users.
-   Sign out was verified to end a code session on the sandbox (§8); whether it also ends a passkey session is still unchecked.
+   Sign out was verified to end a code session on the sandbox (§8); whether it also ends a passkey session is still unchecked (#30).
 4. The admin signs in on the site and, in Admin: imports the document(s) and set config; sets
    the cycle and convention date; sets the minority-report minimum (§5): the page searches the
    imported documents for "minority report" and shows each passage beside the field, so the
@@ -2841,8 +2816,7 @@ execute` and the first admin row is inserted from `add-member` output made with 
 
 **Dev-only allowances.**
 
-- **Unpinned engine.** A dev instance may run any engine build freely and the site shows a DEV
-  banner. Production instances deploy a pinned release with a verified hash.
+- **Unpinned engine.** A dev instance may run any engine build freely. Production instances deploy a pinned release with a verified hash.
 - **Local loop.** `npm run dev` against a local D1, with no deploy in the loop.
 - **Seeding and scenarios.** Admin › Seed with the seed YAML (§12); `tools/check_seed.py`
   validates the fixtures the dev database loads.
@@ -2905,11 +2879,9 @@ overlapping pair, show what passes together, change a phrase, and retrieve the e
 from the report. Use two sessions to check shared updates and a stale suggestion. Record the result
 on #39 before inviting volunteers.
 
-Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch filing (#46), full contextual
-help (#14), rollover (#15), optional passkeys (#30), roster re-addressing (#31), remaining #29
+Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch filing (#46), optional passkeys (#30), roster re-addressing (#31), remaining #29
 follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
-release preparation, self-service installation and videos. Bring #13 and #33 forward
-together if an official edition is due. Structural numbering and citation review (#54, #51) gate first use.
+release preparation, self-service installation and videos. Structural numbering and citation review (#54, #51) have landed.
 The committee-flexibility assessment’s remaining proposals have these dispositions for first use:
 
 - A passage question and its replies serve both as a margin thread and a placeholder (#48).
@@ -2939,27 +2911,27 @@ The committee-flexibility assessment’s remaining proposals have these disposit
 - In #52, follow one actual handoff from email or the meeting agenda to the exact motion and back
   to the recorded decision. Try the link as its intended reader. Check who supplies the tally and
   rationale, how the package is ordered and what must be distributed next. On #39, bring forward
-  #62–#66 or the relevant part of #13 when that committee’s next task depends on it. An existing
+  #62–#66 when that committee’s next task depends on it. An existing
   worksheet, external ballot or printable packet can satisfy the rehearsal if it preserves the
-  exact wording, attribution, audience and outcome. Archive and rollover stay with #15.
+  exact wording, attribution, audience and outcome. Archive and rollover landed in #15.
 
-The milestones below still describe the broader rollout.
+The milestones of the broader rollout; only M5 remains.
 
-1. **M1, read-only.** Snapshot served from D1 (`GET /api/snapshot`); Proposals, Combined,
+1. **M1, read-only (landed).** Snapshot served from D1 (`GET /api/snapshot`); Proposals, Combined,
    Proposal, Text and Present screens; both test sets; the D1 schema and a dev instance on
    local D1. Open defects and verification limits are tracked in GitHub Issues.
-2. **M2, committee work.** The `/api/*` editor, comments, statuses with tallies, fold-in,
+2. **M2, committee work (landed).** The `/api/*` editor, comments, statuses with tallies, fold-in,
    rebase/Update, import and seed; end-to-end working-letter/location support (§5), coordinated
    changes (§9), decision/consideration records and locks, roll calls and minority reports (§5).
-   This milestone list is scope, not a claim those workflows all passed.
+   "Landed" means built; it does not claim each workflow passed first committee use.
    Acceptance 3–6, 12, 13 and 15.
-3. **Interim record** (§18): needs only the snapshot, so it comes before editions. It is offered
+3. **Interim record** (§18; landed with the Reports shell, #26, in M2): needs only the snapshot, so it comes before editions. It is offered
    from the Reports shell (#26), which lands in M2 with the live Report and Notice preview so the
    Combined / Reports split ships whole (decided 2026-11-19); editions, compare and publishing
    stay in M3.
-4. **M3, publishing.** Editions frozen in D1; Report and Notice with an optional Composite;
+4. **M3, publishing (landed).** Editions frozen in D1; Report and Notice with an optional Composite;
    history and compare. Acceptance 9 and 10.
-5. **M4, a new term** (§19). Import the official text as the new adopted text; outcomes; carry
+5. **M4, a new term (landed)** (§19). Import the official text as the new adopted text; outcomes; carry
    forward; archive. Acceptance 11, 14 and 16.
 6. **M5, 1.0.** `SETUP.md` with the scripted setup, docs and
    videos (acceptance 17), and seeding LPO's private Cloudflare D1 instance (+ exported `.json`
@@ -2968,14 +2940,12 @@ The milestones below still describe the broader rollout.
    and only then make `LPOregon/librecanon` public. Before inviting a second
    organization: cut release 1.0.0 and check the setup steps by creating a second test instance.
 
-A threat-model pass (§20) and a UI redesign (§8) come before M3.
 
 ## 16. Open questions
 
 - Who holds the instance admin flag at handover; document it in the handover page (§11).
 - Whether a D1-backed snapshot + write request fits Cloudflare's free plan (10 ms of compute,
-  50 subrequests, 5M row reads / 100K row writes per day): to measure on the dev instance
-  once the first write endpoints exist (§7).
+  50 subrequests, 5M row reads / 100K row writes per day): not yet measured on the dev instance (§7).
 - Whether Cloudflare's rate-limiting binding is available on the free plan (§10, per-person limit).
 - How many Worker requests a private committee's day of use makes: expected to be far below the
   free plan's 100,000 reads/day; to count on the dev instance, where public/redacted snapshot
@@ -3223,7 +3193,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   (`redacted` strips their recorders and rolls); accepted rationales are frozen the same way (`redacted` strips the acceptor).
 - **Frozen output (`GET /api/editions/<set>/<slug>`):** the Worker serves the frozen edition JSON
   from `editions.snapshot_json` under the same visibility, `redacted` name-stripping and
-  `(visibility, data_version)` edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
+  edge-cache rules as `GET /api/snapshot` (§7). The Report, Notice and
   any included Composite render in-app from that frozen edition, with a print stylesheet for browser
   print-to-PDF and Markdown / plain-text downloads built from the same frozen text. Editions are
   included in the portable Admin export archives (§11), so the record does not depend on one
@@ -3302,7 +3272,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   `recordVideo`; every step declares caption text, and the runner writes timestamps into a
   WebVTT file as it goes. ffmpeg encodes H.264 MP4 plus a poster frame. The same runs capture
   the docs' screenshots.
-- Engine CI re-records all clips and screenshots on each release and attaches them to the
+- Planned (#16): engine CI re-records all clips and screenshots on each release and attaches them to the
   release (not committed: size). Docs reference them by release URL, so documentation always
   shows the released screens. A clip whose script fails fails the release: the scripts are
   also end-to-end tests.
@@ -3366,9 +3336,9 @@ not claims that controls are implemented or deployed. §5, §7, §10, §11, §15
 the detailed behavior; GitHub Issues track implementation progress.
 
 The dated files under `threat-model/` are historical, local-only analysis, not the current
-contract or a release approval. The broker-era report is
-`threat-model/2026-11-11-deep-web-2/report.md`; the earlier run predates the broker.
-That report is partial; its selected STRIDE per element and LINDDUN PRO methods did not run.
+contract or a release approval. The last report from before the D1 pivot (the GitHub broker) is
+`threat-model/2026-11-11-deep-web-2/report.md`; it is partial, and its selected STRIDE per element and LINDDUN PRO
+methods did not run. The latest dated run is `threat-model/2026-11-29-quick-web/`.
 This source review covers the checked-in controls. Live Access coverage, account ownership,
 credential scopes and expiry, MFA, deployed bindings, and independently retained backups
 require operator verification.

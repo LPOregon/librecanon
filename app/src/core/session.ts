@@ -3,7 +3,7 @@ import { atom } from "nanostores";
 import { DRAFT_PREFIX } from "./edit/draft";
 import { ACTIVITY_PREFIX } from "./proposalActivity";
 import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
-import type { Seed, SelectionHit } from "./edit/selection";
+import type { SelectionHit } from "./edit/selection";
 import { hashFor, parseHash } from "./route";
 import { ROLES } from "./members";
 
@@ -64,8 +64,8 @@ export type PassageResume = {
   source: string;
   comparison?: "parent" | "current";
 };
-/** The passage intent, a legacy editor seed, or the New proposal chooser. */
-export type Resume = { set: string; seed?: Seed; passage?: PassageResume };
+/** The passage intent, or the New proposal chooser. */
+export type Resume = { set: string; passage?: PassageResume };
 export const pendingResume = atom<Resume | null>(null);
 
 export const RETURN_KEY = "librecanon/return";
@@ -99,12 +99,9 @@ export function takeReturn(store: Pick<Storage, "getItem" | "removeItem"> | unde
     const v: unknown = JSON.parse(raw);
     if (!v || typeof v !== "object" || typeof (v as ReturnStash).hash !== "string") return null;
     const { hash, resume } = v as ReturnStash;
-    if (!resume || typeof resume.set !== "string") return { hash };
+    if (!resume || typeof resume.set !== "string" || Object.keys(resume).some((k) => k !== "set" && k !== "passage")) return { hash };
     if (resume.passage !== undefined) return { hash, ...(validPassage(resume.passage, hash, resume.set) && { resume: { set: resume.set, passage: resume.passage } }) };
-    const seed = resume.seed;
-    if (seed === undefined) return { hash, resume: { set: resume.set } };
-    if (!seed || typeof seed.docId !== "string" || !span(seed.start, seed.end) || (seed.baseSha !== undefined && typeof seed.baseSha !== "string")) return { hash };
-    return { hash, resume: { set: resume.set, seed: { docId: seed.docId, start: seed.start, end: seed.end, ...(seed.baseSha !== undefined && { baseSha: seed.baseSha }), ...((seed.section === true || seed.section === "article") && { section: seed.section }) } } };
+    return { hash, resume: { set: resume.set } };
   } catch {
     return null;
   }

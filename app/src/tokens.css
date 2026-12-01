@@ -126,7 +126,6 @@
   --d-2: 200ms;
   --d-3: 320ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0.4, 0, 1, 1);
 
   --bar-h: 3.5rem;
   --tools-h: 10rem; /* sticky toolbar + summary line: where a jump lands a hunk below them */

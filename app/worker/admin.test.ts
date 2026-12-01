@@ -93,10 +93,11 @@ describe("import-set", () => {
 
   it("reports an unknown top-level key instead of storing it, and bumps data_version", async () => {
     const before = await version();
-    const res = await importSet(files("lpo"));
-    expect(await json(res)).toMatchObject({ ok: true, set: "lpo", ignored: ["branch_prefix"], documents: [{ id: "bylaws", changed: true }] });
+    const lpo = files("lpo");
+    const res = await importSet({ ...lpo, config: `${lpo.config}\ntypo_key: x\n` });
+    expect(await json(res)).toMatchObject({ ok: true, set: "lpo", ignored: ["typo_key"], documents: [{ id: "bylaws", changed: true }] });
     expect(await version()).toBe(before + 1);
-    expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json)).not.toHaveProperty("branch_prefix");
+    expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json)).not.toHaveProperty("typo_key");
   });
 
   it.each([

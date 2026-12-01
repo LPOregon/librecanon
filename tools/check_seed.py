@@ -633,15 +633,16 @@ CONFIG_FORMAT_V = 2
 def validate_set_config_version(config, path):
     if not isinstance(config, dict):
         raise ValueError(f"{path}: invalid config mapping")
-    v = config.get("v", 1)
+    v = config.get("v")
     if type(v) is not int or v < 1:
         raise ValueError(f"{path}: invalid version")
     if v > CONFIG_FORMAT_V:
         raise ValueError(f"{path} v{v} is newer than this engine reads (v{CONFIG_FORMAT_V}): upgrade the engine")
-    if v == 2:
-        for status in config.get("statuses", []):
-            if isinstance(status, dict) and "decided" in status and type(status["decided"]) is not bool:
-                raise ValueError(f"{path}: decided must be true or false")
+    if v != CONFIG_FORMAT_V:
+        raise ValueError(f"{path}: v must be {CONFIG_FORMAT_V}")
+    for status in config.get("statuses", []):
+        if isinstance(status, dict) and "decided" in status and type(status["decided"]) is not bool:
+            raise ValueError(f"{path}: decided must be true or false")
 
 
 def load_set(set_dir):

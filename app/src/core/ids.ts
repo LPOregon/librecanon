@@ -1,13 +1,5 @@
-// Working-letter and amendment ids, and name slugs (SPEC.md §5). Plain TypeScript, usable in the Worker and the app.
+// Working-letter and amendment ids (SPEC.md §5). Plain TypeScript, usable in the Worker and the app.
 // Ids are permanent: the caller passes every id ever used in the set, withdrawn ones included, so none is reused.
-
-export function slugify(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60) || "proposal";
-}
 
 const LETTER_ID = /^[A-Z]+$/;
 

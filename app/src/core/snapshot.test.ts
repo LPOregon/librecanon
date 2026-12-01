@@ -16,10 +16,9 @@ describe("format compatibility", () => {
   it("uses the checked-out revision as the engine version", () => {
     expect(ENGINE_VERSION).toBe(execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim());
   });
-  it("allows older snapshots for reading", () => {
-    expect(isSupported({ v: 1 } as Snapshot)).toBe(true);
+  it("reads only the current snapshot format", () => {
     expect(isSupported({ v: 2 } as Snapshot)).toBe(true);
-    for (const v of [0, -1, 1.5, null, "1", undefined, 3]) {
+    for (const v of [0, 1, -1, 1.5, null, "2", undefined, 3]) {
       expect(isSupported({ v } as Snapshot)).toBe(false);
     }
   });

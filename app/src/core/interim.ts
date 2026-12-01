@@ -103,11 +103,9 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
     lines.push(block(c.body));
   }
   if (p.minorityReport) {
-    const { for: target, declaredBy, declaredAt } = p.minorityReport;
-    // Earlier snapshots carried only signer names and the proposal the report answered.
-    const signers = p.minorityReport.signers.map((s) => typeof s === "string" ? { name: s, note: undefined } : s);
+    const { for: target, declaredBy, declaredAt, signers } = p.minorityReport;
     lines.push(`Minority report on #${inline(target)}.`);
-    if (declaredAt) lines.push(`Declared ${inline(declaredAt)}${declaredBy ? ` by ${inline(declaredBy)}` : ""}.`);
+    lines.push(`Declared ${inline(declaredAt)}${declaredBy ? ` by ${inline(declaredBy)}` : ""}.`);
     lines.push(signers.length ? "Signers:\n\n" + signers.map((s) => `- ${inline(s.name)}`).join("\n") : "No signers recorded.");
     for (const s of signers) if (s.note) lines.push(`Note from ${inline(s.name)}:\n\n${block(s.note)}`);
   }

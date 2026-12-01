@@ -12,7 +12,7 @@ export const AUTO_TIMEOUT_MS = 25_000;
 export const TEST_TIMEOUT_MS = 15_000;
 export const MAX_REPLY_BYTES = 1_000_000;
 /** Lines × lines of a changed span past which `changeHunks` shows one replacement instead of diffing it. */
-export const MAX_DIFF_CELLS = 250_000;
+const MAX_DIFF_CELLS = 250_000;
 export type ReviewFailure = "unreachable" | "timeout" | "refused-key" | "not-found" | "rate-limited" | "endpoint-error" | "bad-reply";
 export const REVIEW_FAILURE: Record<ReviewFailure, string> = {
   unreachable: "The review service could not be reached.",
@@ -33,7 +33,7 @@ export type ReviewView = { state: "running" | "done" | "failed"; model: string; 
 
 export type ChatMessage = { role: "system" | "user"; content: string };
 /** One document a proposal changes: `base` is the text its change was made against (the adopted text, or the parent revision's for an amendment). */
-export type ReviewDoc = { id: string; title: string; base: string; text: string };
+type ReviewDoc = { id: string; title: string; base: string; text: string };
 export type ReviewItem = {
   id: string;
   number: number;

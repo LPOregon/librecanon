@@ -1,4 +1,4 @@
-// #11: the print stylesheet and the 390/820/1440 x light/dark overflow sweep (DESIGN §11).
+// #11: the print stylesheet and the 390/820/1440 x light/dark overflow sweep (DESIGN §12).
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
 
@@ -85,7 +85,7 @@ test("printing an empty Reports screen leaves no button on the page", async ({ p
   await expect(page.locator(".empty > .btn")).toBeHidden();
 });
 
-// #11 sweep C4: app-bar chrome meets the 44 px touch rule without growing the bar (DESIGN §6).
+// #11 sweep C4: app-bar chrome meets the 44 px touch rule without growing the bar (DESIGN §2).
 for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
   test.describe(`touch at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });

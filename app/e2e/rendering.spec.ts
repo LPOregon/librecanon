@@ -56,7 +56,7 @@ for (const view of ["Redline", "Changes only"]) {
   });
 }
 
-// A PR body carrying raw HTML and a dangerous-scheme link must render as
+// A proposal body carrying raw HTML and a dangerous-scheme link must render as
 // inert text: no elements, no href, nothing executed (§10, §20).
 test("untrusted markup renders as text", async ({ page }) => {
   await page.route("**/data/snapshot.json", async (route) => {

@@ -61,7 +61,7 @@ it("publishes one immutable readable edition for simultaneous confirmations", as
   expect((await publish({ expectedRevision: 2 })).status).toBe(409);
 });
 
-it("refuses to publish the wording of a legacy unbound recommendation", async () => {
+it("refuses to publish the wording of an unbound recommendation", async () => {
   await t.db.prepare("UPDATE status_events SET bound_rev = NULL, tally_json = ? WHERE proposal_id = '2'")
     .bind(JSON.stringify({ yes: 7, no: 1, abstain: 0 })).run();
   for (const composite of [draft.composite, { included: false, reason: "Separate consideration." }]) {
@@ -119,7 +119,7 @@ it("archives the exact historical bases and refuses a corrupt base without repla
   const url = `${ORIGIN}/api/editions/lpo/draft-1`;
   const load = async (d = deps()) => (await handleRead(new Request(url), d))!.json() as Promise<EditionDoc>;
   const original = await load();
-  expect(original.v === 2 && original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
+  expect(original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
   expect(editionOutput(original, "report", true)).toContain("Earlier recommendation.");
   const archive = await (await call("/api/admin/export", {}, chair)).json() as Record<string, unknown>;
   const destination = await openTestDb();
@@ -150,7 +150,7 @@ it("archives the exact historical bases and refuses a corrupt base without repla
     expect(await load(other)).toEqual(original);
 
     // The cut appendix must hold placement votes that removed the item, with readable corrections.
-    payload.compositeTexts = (original as Extract<EditionDoc, { v: 2 }>).compositeTexts;
+    payload.compositeTexts = original.compositeTexts;
     const entry = (vote: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ id: "9", title: "T", number: 9, statusLabel: "Recommended",
       decision: { id: "7", status: "recommended" }, vote: { id: "8", decision: "7", question: "Remove #9?", carried: true, boundRev: 1, placement: "cut", ...vote }, ...more });
     const appendix = (vote: Record<string, unknown>, more?: Record<string, unknown>) => [entry(vote, more)];
@@ -314,11 +314,11 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   expect(d1.package).toEqual(["2", "3"]);
   expect(d3.package).toEqual(["3"]);
   // The frozen appendix (#13, #63 decision 8): the cut item and the vote that removed it; earlier editions have none.
-  expect(d1.v === 2 && d1.cut).toBeUndefined();
-  expect(d3.v === 2 && d3.cut).toEqual([{ id: "2", title: expect.any(String), number: 2, statusLabel: expect.any(String), amendments: [{ id: "2.1", title: expect.any(String) }],
+  expect(d1.cut).toBeUndefined();
+  expect(d3.cut).toEqual([{ id: "2", title: expect.any(String), number: 2, statusLabel: expect.any(String), amendments: [{ id: "2.1", title: expect.any(String) }],
     decision: expect.objectContaining({ status: "recommended", tally: { yes: 4, no: 1, abstain: 0 }, by: "Chair Person" }),
     vote: expect.objectContaining({ question: "Move #2?", placement: "cut", carried: true }) }]);
-  expect(d3.v === 2 && d3.cut![0]!.decision).not.toHaveProperty("wording");
+  expect(d3.cut![0]!.decision).not.toHaveProperty("wording");
   const report = editionOutput(d3, "report", true);
   expect(report).toMatch(/## Removed from the report\n\n### #2 — [^\n]+\n\nStanding decision · [^\n]*4–1–0[^\n]*\n\nRoll call: Roll Voter: yes\n\nPlacement vote in effect · Move #2\? · removed from the report · carried · 3–2–0[^\n]*\n\nWith its amendments #2\.1 /);
   const diff = diffEditions(await read("draft-2"), d3);
@@ -328,14 +328,14 @@ it("leaves a carried cut out of the next edition's package, which an earlier edi
   await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = '2'").run();
   expect((await publish({ slug: "draft-4", expectedRevision: 6, composite: { included: false, reason: "Alternatives" } })).status).toBe(201);
   const d4 = await read("draft-4");
-  expect(d4.v === 2 && d4.cut).toBeUndefined();
+  expect(d4.cut).toBeUndefined();
   expect(diffEditions(d3, d4)).toMatchObject({ cutNew: [], cutChanged: [], cutDropped: ["2"] });
   expect(editionOutput(d3, "notice", true)).not.toContain("Removed from the report");
   await t.db.prepare("UPDATE instance_settings SET visibility = 'redacted'").run();
   const redacted = await read("draft-3");
-  expect(redacted.v === 2 && redacted.cut?.[0]?.vote.by).toBe(ANONYMOUS);
-  expect(redacted.v === 2 && redacted.cut?.[0]?.decision.by).toBe(ANONYMOUS);
-  expect(JSON.stringify(redacted.v === 2 && redacted.cut)).not.toMatch(/Roll Voter|Chair Person/);
+  expect(redacted.cut?.[0]?.vote.by).toBe(ANONYMOUS);
+  expect(redacted.cut?.[0]?.decision.by).toBe(ANONYMOUS);
+  expect(JSON.stringify(redacted.cut)).not.toMatch(/Roll Voter|Chair Person/);
 });
 
 it("a supplement lists an appendix entry whose removal vote was corrected since the preceding edition, and only that one", async () => {
@@ -347,13 +347,13 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   expect((await publish({ designation: "final", slug: "final", expectedRevision: 2, ...omit })).status).toBe(201);
   expect((await publish({ designation: "supplement", slug: "supplement-1", expectedRevision: 3, ...omit })).status).toBe(201);
   const unchanged = await read("supplement-1");
-  expect(unchanged.v === 2 && unchanged.supplement?.changed).toEqual([]);
+  expect(unchanged.supplement?.changed).toEqual([]);
   expect(editionOutput(unchanged, "supplement", true)).not.toContain("Removed from the report");
   expect(editionOutput(unchanged, "report", true)).toContain("Removed from the report");
   expect((await call("/api/proposal/2/correction", { set: "lpo", corrects: vote, expected: 0, tally: { yes: 3, no: 1, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 3" }, chair)).status).toBe(201);
   expect((await publish({ designation: "supplement", slug: "supplement-2", expectedRevision: 5, ...omit })).status).toBe(201);
   const corrected = await read("supplement-2");
-  expect(corrected.v === 2 && corrected.supplement?.changed).toEqual(["2"]);
+  expect(corrected.supplement?.changed).toEqual(["2"]);
   expect(editionOutput(corrected, "supplement", true)).toMatch(/## Removed from the report\n\n### #2 [^\n]*[\s\S]*Count corrected from 3–2–0 to 3–1–1/);
   expect(editionOutput(corrected, "supplement", true)).not.toContain("Removed from the package");
 });

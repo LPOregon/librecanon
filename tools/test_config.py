@@ -41,17 +41,18 @@ class ConfigVersionTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, "decided"):
                 check_seed.validate_set_config_version({"v": 2, "statuses": [{"decided": value}]}, "config.yml")
 
-    def test_local_builder_rejects_legacy_config(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with open(os.path.join(directory, "config.yml"), "w") as f:
-                f.write("v: 1\n")
-            seed = os.path.join(directory, "seed.yml")
-            with open(seed, "w") as f:
-                f.write("proposals: []\n")
-            with self.assertRaisesRegex(ValueError, "migrate config"):
-                build_snapshot_local.build_set(seed, directory)
+    def test_local_builder_rejects_a_config_that_is_not_the_current_version(self):
+        for config in ("v: 1\n", "id: x\n"):
+            with self.subTest(config=config), tempfile.TemporaryDirectory() as directory:
+                with open(os.path.join(directory, "config.yml"), "w") as f:
+                    f.write(config)
+                seed = os.path.join(directory, "seed.yml")
+                with open(seed, "w") as f:
+                    f.write("proposals: []\n")
+                with self.assertRaisesRegex(ValueError, "invalid version|v must be"):
+                    build_snapshot_local.build_set(seed, directory)
 
-    def test_mixed_configs_do_not_publish_snapshot(self):
+    def test_a_refused_config_publishes_no_snapshot(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with tempfile.TemporaryDirectory() as directory:
             with open(os.path.join(directory, "config.yml"), "w") as f:
@@ -62,13 +63,14 @@ class ConfigVersionTests(unittest.TestCase):
             output = os.path.join(directory, "snapshot.json")
             result = subprocess.run([sys.executable, build_snapshot_local.__file__, os.path.join(root, "seed/lpo-2027.yml"), os.path.join(root, "texts/lpo"), seed, directory, "--out", output], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("migrate config", result.stderr)
+            self.assertIn("v must be", result.stderr)
             self.assertFalse(os.path.exists(output))
-            self.assertFalse(os.path.exists(os.path.join(directory, "version.json")))
 
     def test_versions_and_disclosure(self):
+        check_seed.validate_set_config_version({"v": 2}, "texts/test/config.yml")
         for config in ({}, {"v": 1}):
-            check_seed.validate_set_config_version(config, "texts/test/config.yml")
+            with self.assertRaises(ValueError):
+                check_seed.validate_set_config_version(config, "texts/test/config.yml")
         for value in (0, -1, 1.5, "secret-value", None, True, {"secret": "secret-value"}):
             with self.subTest(value=value), self.assertRaises(ValueError) as error:
                 check_seed.validate_set_config_version({"v": value}, "texts/test/config.yml")

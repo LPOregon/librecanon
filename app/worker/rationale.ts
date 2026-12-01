@@ -24,7 +24,7 @@ type Row = {
 };
 const COLUMNS = "id, decision_id, bound_rev, heading, text, submitter_name, submitted_at, previous_accepted_id, acceptor_name, accepted_at";
 
-export const rationaleHeadings = (template: readonly TemplateEntry[]): string[] => template.filter((t) => t.role === "rationale").map((t) => t.heading);
+const rationaleHeadings = (template: readonly TemplateEntry[]): string[] => template.filter((t) => t.role === "rationale").map((t) => t.heading);
 
 /** The latest acceptance for each decision and heading (`decision/heading` → id). Each acceptance names the one before it, so the latest is the highest id. */
 function currentAccepted(rows: readonly Pick<Row, "id" | "decision_id" | "heading" | "accepted_at">[]): Map<string, number> {

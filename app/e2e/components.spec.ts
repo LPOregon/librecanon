@@ -112,16 +112,6 @@ test("an offline load says so", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
-test("older data formats on the current engine ask for a migration, not a reload", async ({ page }) => {
-  const real = await (await page.request.get("/data/version.json")).json();
-  const old = { engine: real.engine, formats: { snapshot: 1, config: 1, backup: 1, edition: 1 } };
-  await page.route(/\/(data\/version\.json|api\/version)$/, (route) => route.fulfill({ json: old }));
-  await page.goto("/#/lpo");
-  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText("This data requires migration before saving.")).toBeVisible();
-});
-
 test("the Access return trip restores where the person was", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem("librecanon/return", JSON.stringify({ hash: "#/lpo/p/1" })));
   await page.goto("/");

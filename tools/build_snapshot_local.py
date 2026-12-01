@@ -3,18 +3,14 @@
 # requires-python = ">=3.10"
 # dependencies = ["pyyaml"]
 # ///
-"""Build a local snapshot.json for the M1 read-only app.
+"""Python oracle for the Worker's seed import (worker/admin.test.ts builds this fresh and compares).
 
 Reuses tools/check_seed.py (load_set, apply_proposal, edits_of, input_problems);
 the TypeScript merge must still match fixtures/lpo-2027/combos.json exactly.
 
-Local-only defaults (a later GitHub-API reader fills the rest behind the same
-TS type): `number` = seed order (1-based, no PRs exist); `url` = ""; `state` =
-"open"; `merged` = false; `author` = {name: "seed import", verified: false};
-`status` = the proposal kind's `default` from config; `statusHistory` = [];
-`comments` = []; no `behind`; `baseRef` = "main"; `headRef` =
-`branch_prefix` + "p/<id>" (no slug exists locally); `headSha` = sha1 of the
-proposal's full text (docs concatenated); `body` = seed
+Seed defaults: `number` = seed order (1-based); `author` = {name: "seed import",
+verified: false}; `status` = the proposal kind's `default` from config;
+`statusHistory` = []; `comments` = []; no `behind`; `body` = seed
 justification/problems/notes (or problem/solution/benefit/proviso) mapped
 through the set template headings, only non-empty sections emitted;
 `alternatives`/`blanks`/`proposer`/`report_number`/`origin`/`minority_report`
@@ -29,7 +25,6 @@ import hashlib
 import json
 import os
 import sys
-import subprocess
 
 import yaml
 
@@ -39,15 +34,6 @@ import check_seed as ref
 
 def sha1(text):
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
-
-
-def engine_version():
-    try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=os.path.dirname(__file__), text=True, stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        if os.environ.get("CI"):
-            raise ValueError("Cannot determine engine revision for the build") from None
-        return "0.0.0-local"
 
 
 def body_of(proposal, template):
@@ -84,8 +70,6 @@ def build_set(seed_path, set_dir, redact_authors=False):
     except yaml.YAMLError:
         raise ValueError(f"{path}: unreadable") from None
     ref.validate_set_config_version(config, path)
-    if config.get("v", 1) != ref.CONFIG_FORMAT_V:
-        raise ValueError(f"{path}: migrate config to v{ref.CONFIG_FORMAT_V} before building")
     docs = ref.load_set(set_dir)
     base = {d["id"]: d["text"] for d in docs}
     base_lines = {d["id"]: d["text"].splitlines() for d in docs}
@@ -101,16 +85,11 @@ def build_set(seed_path, set_dir, redact_authors=False):
             sys.exit(f"FAIL #{p['id']}: {bad}")
         edits = {d["id"]: ref.edits_of(base_lines[d["id"]], full_lines[d["id"]])
                  for d in docs if full_lines[d["id"]] != base_lines[d["id"]]}
-        head_sha = sha1("".join(full[d] for d in sorted(full)))
-        prefix = config.get("branch_prefix", "")
         prop = {
-            "id": str(p["id"]), "title": p["title"], "number": n, "url": "",
-            "state": "open", "merged": False,
+            "id": str(p["id"]), "title": p["title"], "number": n,
             "author": {"name": "Committee member" if redact_authors else "seed import", "verified": False},
             "cycle": str(config.get("cycle", "")),
-            "labels": [],
             "status": status, "statusHistory": [],
-            "baseRef": "main", "headRef": f"{prefix}p/{p['id']}", "headSha": head_sha,
             "depth": 0, "alternatives": [str(a) for a in p.get("alternatives", [])],
             "blanks": p.get("blanks", {}),
             "body": body_of(p, config.get("template", [])),
@@ -166,15 +145,10 @@ def main():
     for s in sets:
         for prop in s["proposals"]:
             prop["updatedAt"] = generated_at
-    snap = {"v": 2, "generatedAt": generated_at,
-            "repo": {"owner": "local", "name": "librecanon"},
-            "access": "personal-token", "sets": sets}
+    snap = {"v": 2, "generatedAt": generated_at, "sets": sets}
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump(snap, f, indent=1, ensure_ascii=False)
-        f.write("\n")
-    with open(os.path.join(os.path.dirname(a.out), "version.json"), "w", encoding="utf-8") as f:
-        json.dump({"engine": engine_version(), "formats": {"snapshot": 2, "config": ref.CONFIG_FORMAT_V}}, f, indent=1)
         f.write("\n")
     print(f"snapshot written to {a.out}")
 
