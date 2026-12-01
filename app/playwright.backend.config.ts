@@ -5,6 +5,7 @@ export default defineConfig({
   testDir: "./e2e/backend",
   workers: 1,
   fullyParallel: false,
+  forbidOnly: !!process.env.CI, // a committed .only must fail CI, not run one spec
   reporter: "list",
   use: { baseURL: "http://127.0.0.1:8788", trace: "retain-on-failure" },
   webServer: [

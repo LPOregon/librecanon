@@ -6,6 +6,7 @@ export default defineConfig({
   testDir: "./e2e",
   testIgnore: "**/backend/**", // the real-Worker suite has its own config: `npm run e2e:backend`
   fullyParallel: true,
+  forbidOnly: !!process.env.CI, // a committed .only must fail CI, not run one spec
   reporter: "list",
   use: { baseURL: "http://127.0.0.1:4173", trace: "retain-on-failure" },
   webServer: {
