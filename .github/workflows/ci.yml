@@ -1,6 +1,6 @@
 name: CI
 
-# The repository's test suites, on every pull request and every push to main. Make the `test` job a required check in the
+# The repository's test suites, on every pull request and every push to main. Make `static`, `unit`, `e2e` and `e2e-backend` required checks in the
 # default-branch ruleset (#16): Dependabot auto-merge is only safe with it gating the merge.
 on:
   pull_request:
@@ -12,9 +12,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }} # every commit on main keeps a verdict
 
 jobs:
-  test:
+  # The jobs run in parallel on separate runners (a private repository's runner has 2 vCPUs, so one serial job took ~14 minutes).
+  static:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -35,28 +36,98 @@ jobs:
       - run: uv run python -m unittest discover -s tools -p 'test_bylaws2md.py'
       - run: uv run tools/test_config.py
       - run: uv run tools/test_redact.py
-      # `test` regenerates the static fixture first (the built app refuses writes against a stale one); `build` runs typecheck.
-      - run: npm --prefix app test
       - run: npm --prefix app run knip
+      # `build` runs typecheck.
+      - run: npm --prefix app run build
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 # worker/admin.test.ts runs uv
+      - run: npm --prefix app ci
+      # `test` regenerates the static fixture first (the built app refuses writes against a stale one).
+      - run: npm --prefix app test -- --shard=${{ matrix.shard }}/2
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci
+      - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
       - run: npm --prefix app exec playwright install --with-deps chromium
-      # Both suites write app/test-results and Playwright clears it at the start of a run: the second only starts if the first passed.
-      - run: npm --prefix app run e2e
+      - run: npm --prefix app run e2e -- --shard=${{ matrix.shard }}/3
+      - name: Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-e2e-${{ matrix.shard }}
+          path: app/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci
+      - run: npm --prefix app run snapshot
+      - run: npm --prefix app run build
+      - run: npm --prefix app exec playwright install --with-deps chromium
       - run: npm --prefix app run e2e:backend
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces
+          name: playwright-traces-e2e-backend
           path: app/test-results
           retention-days: 7
           if-no-files-found: ignore
 
-  # Dependabot's pull requests merge themselves once `test` has passed. The gate is the job dependency: GitHub rulesets are
+  # Dependabot's pull requests merge themselves once every job above has passed. The gate is the job dependency: GitHub rulesets are
   # unavailable on a private free repository, so a required check cannot do this yet; keep `test` required when it can (#16).
   # Merges made with GITHUB_TOKEN do not start deploy.yml: the sandbox picks the update up on the next push.
   automerge:
-    needs: test
+    needs: [static, unit, e2e, e2e-backend]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
