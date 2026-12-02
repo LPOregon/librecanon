@@ -8,6 +8,7 @@ Run it from an unpacked release folder (never from the engine source), one step 
 
   setup_instance.py database --org <slug>                    create the D1 database, apply schema.sql, write wrangler.toml
   setup_instance.py secrets  --org <slug> --admin-name NAME  deploy, set FINGERPRINT_KEY, add the first admin
+                                                              (--restore-key BACKUP.json: install a stored key, to restore a backup)
   setup_instance.py access   --org <slug> [--visibility private|public|redacted] [--hostname HOST]
                                                               Access application(s) + sign-in policy, then redeploy
                                                               (without --visibility it keeps the recorded one, else private)
@@ -18,7 +19,7 @@ Needs Node (it runs wrangler through npx) and network access.
 Environment: CLOUDFLARE_API_TOKEN (wrangler and the Access API; account permissions D1 Edit, Workers Scripts Edit,
 Access: Apps and Policies Edit, Access: Organizations, Identity Providers, and Groups Edit), CLOUDFLARE_ACCOUNT_ID (optional if the token
 sees one account), CF_ACCESS_TOKEN (a second token with only Access: Policies Edit, which the Worker keeps the sign-in list with),
-MEMBER_EMAIL (else asked), FINGERPRINT_KEY (only when the Worker already has one).
+MEMBER_EMAIL (else asked), FINGERPRINT_KEY (only when the Worker already has one, or with --restore-key).
 Nothing here prints, logs or passes on a command line: a key, a token or an address. Instance ids (no secrets) live in instance.json.
 """
 from __future__ import annotations
@@ -226,39 +227,53 @@ def add_member(run: Runner, key: str, email: str, *args: str) -> str:
     return run(["node", str(HERE / "add-member.js"), *args], None, {"FINGERPRINT_KEY": key, "MEMBER_EMAIL": email})
 
 
-def cmd_secrets(org: str, admin_name: str, run: Runner, env: Mapping[str, str], new_admin: bool = False) -> str | None:
-    """Deploys, sets FINGERPRINT_KEY once, adds the first admin. Returns the new key to show once, or None when one already exists."""
+def cmd_secrets(org: str, admin_name: str, run: Runner, env: Mapping[str, str], new_admin: bool = False, restore_from: str | None = None) -> str | None:
+    """Deploys, sets FINGERPRINT_KEY once, adds the first admin. Returns the new key to show once, or None when the operator already holds it."""
     cmd_deploy(org, run)
     config = HERE / f"wrangler.{org}.toml"
     existing = "FINGERPRINT_KEY" in secret_names(run, config)
-    if existing:
+    if existing or restore_from:
         key = env.get("FINGERPRINT_KEY", "")
         if not key:
-            raise SetupError("this instance already has a FINGERPRINT_KEY (never rotated here: it would orphan every member); set FINGERPRINT_KEY to your stored copy to add the admin")
+            raise SetupError("this instance already has a FINGERPRINT_KEY (never rotated here: it would orphan every member); set FINGERPRINT_KEY to your stored copy to add the admin"
+                             if existing else "--restore-key installs your stored key: set FINGERPRINT_KEY to it")
         if not KEY.fullmatch(key):
             raise SetupError("FINGERPRINT_KEY must be at least 16 characters with no spaces: check your stored copy")
+    elif env.get("FINGERPRINT_KEY"):
+        # Neither used silently (two instances must not share a key by accident) nor ignored (a backup would not restore).
+        raise SetupError("FINGERPRINT_KEY is set but this instance has none: to restore a backup here, add --restore-key BACKUP.json; for a new instance, unset it")
     else:
         key = secrets.token_hex(32)
     email = env.get("MEMBER_EMAIL") or getpass.getpass("First admin's email address: ").strip()
     if not email:
         raise SetupError("an email address is needed for the first admin")
+    if restore_from:
+        # The check restore itself applies (the caller is an admin in the archive), made while a typo can still be corrected.
+        members = json.loads(Path(restore_from).read_text())["members"]
+        if add_member(run, key, email, "--print-fingerprint").strip() not in {m["fingerprint"] for m in members if m["admin"] == 1}:
+            raise SetupError("this FINGERPRINT_KEY and address match no admin in that backup: wrong key, address or file?")
     if existing and not new_admin:
         # The Worker's key cannot be read back, so a wrong stored copy is only visible against the roster it already made.
         known = {r.get("fingerprint") for r in query(run, org, config, "SELECT fingerprint FROM members")}
         if known and add_member(run, key, email, "--print-fingerprint").strip() not in known:
             raise SetupError("this FINGERPRINT_KEY and address match no member: wrong key or address? (add --new-admin only if this person really is not on the roster and the key is right)")
     sql = add_member(run, key, email, "--name", admin_name, "--admin")
-    if not existing:
+    def put_key() -> None:
         wrangler(run, "secret", "put", "FINGERPRINT_KEY", "--config", str(config), stdin=key)
+
+    if not existing and not restore_from:
+        put_key()
         # Shown as soon as it exists: if a later command fails there is no other copy.
         print("Your FINGERPRINT_KEY (shown once; store it where the organization controls it, apart from every backup):\n" + key, flush=True)
     with tempfile.TemporaryDirectory() as d:
         f = Path(d) / "admin.sql"
         f.write_text(sql)
         wrangler(run, "d1", "execute", f"librecanon-{org}", "--remote", "--config", str(config), "--file", str(f))
+    if not existing and restore_from:
+        put_key()  # last: the operator already holds it, and a failed admin insert then leaves a new instance
     if env.get("CF_ACCESS_TOKEN"):
         wrangler(run, "secret", "put", "CF_ACCESS_TOKEN", "--config", str(config), stdin=env["CF_ACCESS_TOKEN"])
-    return None if existing else key
+    return None if existing or restore_from else key
 
 
 def app_names(org: str) -> tuple[str, str, str]:
@@ -442,6 +457,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--visibility", help="access only; default: the recorded one, else private")
     ap.add_argument("--hostname")
     ap.add_argument("--new-admin", action="store_true", help="secrets only: add an admin who is not yet on an existing instance's roster")
+    ap.add_argument("--restore-key", metavar="BACKUP.json", help="secrets only: install the stored FINGERPRINT_KEY that this backup was made with, so it restores")
     a = ap.parse_args(argv)
     if not SLUG.match(a.org):
         print("--org must be 2-31 characters: lowercase letters, digits and hyphens", file=sys.stderr)
@@ -453,7 +469,7 @@ def main(argv: list[str]) -> int:
         elif a.step == "secrets":
             if not a.admin_name:
                 raise SetupError("give --admin-name")
-            cmd_secrets(a.org, a.admin_name, run_real, os.environ, a.new_admin)
+            cmd_secrets(a.org, a.admin_name, run_real, os.environ, a.new_admin, a.restore_key)
             print("Admin added. Next: access")
         elif a.step == "access":
             if a.visibility not in (None, "private"):

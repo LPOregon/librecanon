@@ -458,8 +458,11 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   const sourcesOf = (page: Page) => dialogOf(page).getByRole("group", { name: "Proposed changes to this passage" });
   const resultOf = (page: Page) => dialogOf(page).getByRole("region", { name: "With selected proposals" });
   const fieldOf = (page: Page) => dialogOf(page).getByRole("textbox", { name: /^Your wording/ }).first();
+  // The menu is built when the selection is made: made before /api/session answers, it only ever offers "Sign in to propose".
+  const signedIn = (page: Page) => expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
   const openRun = async (page: Page, doc: string, first: string, last: string) => {
     await page.goto(`/#/lp-national/text/${doc}`);
+    await signedIn(page);
     await selectRun(page, first, last);
     await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
     await expect(dialogOf(page)).toBeVisible();
@@ -467,6 +470,7 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
 
   // A: Article 15, where #4 and #8 make the same change.
   await a.page.goto("/#/lp-national/text/bylaws");
+  await signedIn(a.page);
   await selectSentence(a.page, ARTICLE);
   await a.page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
   await tick(sourcesOf(a.page), "4").check();

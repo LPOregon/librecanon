@@ -10,10 +10,11 @@ This guide is shipped inside the release archive you downloaded (`librecanon-<ve
 - **Two operators.** Give the account a second administrator. If the only person with access leaves, the Worker, the database and its secrets go with the account. A **solo operator** (one personal account) has no second pair of eyes and no succession: export the backup (below) at every edition, not only at a new term, and keep it outside Cloudflare.
 - **Node.js** (the current LTS; for `wrangler`, which the script installs into the unpacked folder) and **[uv](https://docs.astral.sh/uv/)**.
 - **A workers.dev subdomain.** On a new account, open Workers & Pages in the dashboard once and choose one; the script cannot.
-- **An API token** (Cloudflare dashboard › My Profile › API Tokens › custom token) with these **account** permissions: *D1: Edit*, *Workers Scripts: Edit*, *Access: Apps and Policies: Edit*, *Access: Organizations, Identity Providers, and Groups: Edit*. Export it: `export CLOUDFLARE_API_TOKEN=...`, and `export CLOUDFLARE_ACCOUNT_ID=...` (shown on the account's overview page). Set an expiry and delete the token when setup is done.
+- **Keep secrets out of your shell history:** wherever this guide says to export a token, key or address, `read -rs NAME; export NAME` does it without writing the value down.
+- **An API token** (Cloudflare dashboard › My Profile › API Tokens › custom token) with these **account** permissions: *D1: Edit*, *Workers Scripts: Edit*, *Access: Apps and Policies: Edit*, *Access: Organizations, Identity Providers, and Groups: Edit*. Export it as `CLOUDFLARE_API_TOKEN`, and `export CLOUDFLARE_ACCOUNT_ID=...` (shown on the account's overview page). Set an expiry and delete the token when setup is done.
 - **A second, narrower token** with only the account permission *Access: Policies: Edit* (not *Apps and Policies*: this one cannot change the applications). The Worker uses it to keep the sign-in list in step with the roster. Export it as `CF_ACCESS_TOKEN` before step 2 (without it the Worker cannot change who may sign in, and roster changes are refused).
 - A short lowercase name for the instance (`--org`), for example `mycommittee`.
-- The first admin's email address. Steps 2 and 3 ask for it; `export MEMBER_EMAIL=...` answers both (unset it afterwards).
+- The first admin's email address. Steps 2 and 3 ask for it; exporting `MEMBER_EMAIL` answers both (unset it afterwards).
 
 ## The three steps
 
@@ -30,7 +31,7 @@ uv run setup_instance.py check    --org mycommittee
 2. **secrets** deploys the site, sets `FINGERPRINT_KEY` and adds the first admin (the email address is turned into a fingerprint and is never stored there). The key is shown **once**:
    - store it where the organization controls it, **apart from every backup archive**;
    - the archive never contains it, and without it every member's address must be entered again;
-   - the script never replaces a key that already exists. To run this step again, `export FINGERPRINT_KEY=...` from your stored copy; the script checks it and the address against the roster and refuses if they match nobody (`--new-admin` adds a person who is not on it yet).
+   - the script never replaces a key that already exists. To run this step again, enter your stored copy with `read -rs FINGERPRINT_KEY; export FINGERPRINT_KEY`; the script checks it and the address against the roster and refuses if they match nobody (`--new-admin` adds a person who is not on it yet).
 3. **access** creates the Cloudflare Access application with emailed one-time codes (turning One-time PIN on for the account if needed), and one sign-in policy for this instance only. Then it redeploys.
 
 `check` lists what is set and what is missing, then the instance's address. Fix every `MISSING`, then sign in there with the admin's email.
@@ -72,6 +73,7 @@ Everything else is in Admin:
 
 - **Export:** Admin › Backup downloads the whole instance as one `.json` file. **Restore** loads one into an empty or existing instance.
 - Keep exports **encrypted, outside Cloudflare**, and restore-test one now and then (restore into a throwaway instance).
+- **Restoring into a new instance** (disaster recovery, or a restore test): an archive loads only under the `FINGERPRINT_KEY` it was made with. Run the three steps, but enter your stored copy with `read -rs FINGERPRINT_KEY; export FINGERPRINT_KEY` and run `secrets` with `--restore-key <archive>.json`; give it the address of someone who is an admin **in the archive** (the step checks the key and address against it). Then sign in, restore, and use Admin › **Find people who cannot sign in**: the archive holds no addresses, so only the one given to `access` is on the new sign-in list. A restore test is a second copy of the real record: keep it private and delete it afterwards.
 - After each convention: Admin › New term, and download the cycle archive before clearing roles.
 - Keep `FINGERPRINT_KEY` in a different place from the archives, with a second person who knows where.
 

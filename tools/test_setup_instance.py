@@ -3,6 +3,7 @@
 # requires-python = ">=3.11"
 # ///
 """Self-check for setup_instance.py: a fake wrangler and a fake Cloudflare API, in a throwaway release folder."""
+import contextlib
 import io
 import json
 import os
@@ -349,6 +350,36 @@ def test_errors_are_plain_and_safe():
     assert "ada@" not in e and "abab" not in e
     release_dir()
     refused(lambda: s.query(lambda *a: "not json", "acme", "c", "SELECT 1"), "unexpected output")
+
+
+def test_a_new_instance_takes_a_stored_key_only_with_its_backup():
+    d = release_dir()
+    key = "ab" * 32
+    backup = d / "backup.json"
+    backup.write_text(json.dumps({"members": [{"fingerprint": f"fp-abab-{KEY_SENTINEL}", "admin": 1}, {"fingerprint": "fp-abab-bea@example.org", "admin": 0}]}))
+    cloud = FakeCloud(dbs={"librecanon-acme"}, schema=True)
+    puts = lambda: [c for c in cloud.calls if c[0][3:6] == ["secret", "put", "FINGERPRINT_KEY"]]
+    writes = lambda: [c for c in cloud.calls if c[0][-2:-1] == ["--file"]]
+    go = lambda env, **kw: s.cmd_secrets("acme", "Ada", cloud.run, env, **kw)
+    good = {"MEMBER_EMAIL": KEY_SENTINEL, "FINGERPRINT_KEY": key}
+    refused(lambda: go(good), "--restore-key")
+    refused(lambda: go({"MEMBER_EMAIL": KEY_SENTINEL}, restore_from=str(backup)), "set FINGERPRINT_KEY")
+    refused(lambda: go({**good, "FINGERPRINT_KEY": "short"}, restore_from=str(backup)), "16 characters")
+    for wrong in ({**good, "FINGERPRINT_KEY": "cd" * 32}, {**good, "MEMBER_EMAIL": "typo@example.org"}, {**good, "MEMBER_EMAIL": "bea@example.org"}):
+        refused(lambda: go(wrong, restore_from=str(backup)), "no admin in that backup")
+    assert not puts() and not writes(), "a refused run installs and writes nothing"
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert go(good, restore_from=str(backup)) is None
+    assert [stdin for _, stdin, _ in puts()] == [key], "the stored key is installed, not a new one"
+    assert key not in out.getvalue(), "a stored key is not printed again"
+    order = [c for c in cloud.calls if c in puts() or c in writes()]
+    assert order[-1] in puts(), "the key goes in last, so a failed admin insert leaves a new instance that reruns cleanly"
+    # Now the Worker holds a key: the backup check and the roster check both still apply.
+    cloud.members = {f"fp-abab-{KEY_SENTINEL}"}
+    refused(lambda: go({**good, "FINGERPRINT_KEY": "cd" * 32}, restore_from=str(backup)), "no admin in that backup")
+    assert go(good, restore_from=str(backup)) is None and len(puts()) == 1
+    never_leaks(cloud, key, KEY_SENTINEL)
 
 
 def test_check_reports_every_item():

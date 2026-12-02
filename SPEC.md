@@ -2775,7 +2775,8 @@ source, no GitHub): `database`, `secrets`, `access`, then `check` (verifies the 
 sign-in policy belongs to this instance's application only, that emailed codes are enabled, that the Bypass application matches the
 visibility, and that an anonymous request is turned away). Each is safe to repeat. None prints a token or address; `FINGERPRINT_KEY`
 is generated once, shown once as soon as it is set, and never replaced by the script, and a stored copy supplied later must match
-a member on the roster. The archive locks the wrangler it deploys with, and reports the release tag as its engine version.
+a member on the roster. A new instance takes a stored key only with `secrets --restore-key BACKUP.json`, so that the backup restores there (§7): the key and the
+address must match an admin in that backup before anything is installed, and on a new instance a `FINGERPRINT_KEY` set without the flag is refused. The archive locks the wrangler it deploys with, and reports the release tag as its engine version.
 
 1. Cloudflare: an account used for nothing else (§20). `database` creates the database
    (`librecanon-<org>`), applies the schema (`schema.sql`) and writes the instance's wrangler config, which declares `WRITE_LIMIT` (§20).
