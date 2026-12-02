@@ -2033,8 +2033,8 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     read-only ones (so a setting the Worker has never heard of is kept, never dropped, which would loosen the policy); a policy
     with no rule is never written; a call that does not answer in 10 seconds fails. The read-modify-write is not atomic at
     Cloudflare, so the Worker holds its own lease around it (above); a change made in the dashboard at the same moment can still be
-    lost, and a lost add is put back by the add's own check afterwards or by repeating the add. Not yet verified against a live policy: whether a PUT accepts everything a GET returns
-    (a refusal is a safe `502`, and the field belongs in the client's read-only list).
+    lost, and a lost add is put back by the add's own check afterwards or by repeating the add. Verified against a live policy (2026-12-02): a PUT of what a GET
+    returns, less the read-only ones, is accepted (a refusal would be a safe `502`, and the field would belong in the client's read-only list).
   - An address is accepted as lower-cased text without a space, quote, bracket or control or invisible character. Whether
     Access compares non-ASCII addresses the way `toLowerCase` does is not verified. A chair's `add` shows (`signIn.added`) whether an
     address already belongs to anyone on the instance; accepted, since the chair is trusted with the roster of their set.
