@@ -31,7 +31,7 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^24.19.2",
     "knip": "6.50.0",
-    "svelte-check-native": "^1.12.1",
+    "svelte-check-native": "^1.12.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.0",
