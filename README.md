@@ -1,6 +1,6 @@
 # LibreCanon
 
-A bylaws and platform amendment workbench for committees: proposals, revisions, comments, decisions and published editions, on one Cloudflare Worker with D1 and Cloudflare Access. See `SPEC.md`.
+A bylaws and platform amendment workbench for committees: proposals, revisions, comments, decisions and published editions, on one Cloudflare Worker with D1 and Cloudflare Access. See `SPEC.md`. To run your own instance, follow `SETUP.md` (shipped in each release archive).
 
 ## License
 

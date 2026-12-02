@@ -1,5 +1,5 @@
 // Prints the SQL that adds or updates one member (SPEC.md §10). Run from app/:
-//   FINGERPRINT_KEY=... npm run --silent add-member -- --name "Pat Member" --email pat@example.org --admin --role lpo=chair > member.sql
+//   FINGERPRINT_KEY=... npm run --silent add-member -- --name "Pat Member" --email pat@example.org --admin --role main=chair > member.sql
 //   npx wrangler d1 execute librecanon --remote --file member.sql
 // A --role needs its set to exist already (member_roles points at sets), so on a new instance add the first admin with --admin alone;
 // an admin with no role can sign in and read, and gets committee rights when given a role later.
@@ -24,7 +24,7 @@ const roles: Record<string, string> = {};
 args.forEach((a, i) => {
   if (a !== "--role") return;
   const [set, role, ...rest] = (args[i + 1] ?? "").split("=");
-  if (!set || !role || rest.length) fail("--role takes set=role, for example --role lpo=chair");
+  if (!set || !role || rest.length) fail("--role takes set=role, for example --role main=chair");
   roles[set as string] = role as string;
 });
 

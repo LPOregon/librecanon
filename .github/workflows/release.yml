@@ -1,0 +1,64 @@
+name: Release
+
+# A version tag publishes the archive an organization downloads and deploys to its own Cloudflare account with tools/setup_instance.py
+# (SETUP.md). Nothing else in the repository is needed by an instance, and no instance depends on this repository's settings.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  # A tag publishes only what passes the same checks as main.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    # A called workflow may not ask for more than its caller grants, even in a job it skips (ci.yml's automerge, pull requests only).
+    permissions:
+      contents: write
+      pull-requests: write
+
+  build:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - run: npm --prefix app ci
+      - run: npm --prefix app run build
+      - run: npm --prefix app run release -- "$RUNNER_TEMP/release" "librecanon-$GITHUB_REF_NAME"
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+      - run: uv run tools/check_release.py "$RUNNER_TEMP/release/librecanon-$GITHUB_REF_NAME.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/release/*.tar.gz
+            ${{ runner.temp }}/release/SHA256SUMS
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Publish the release
+        run: gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

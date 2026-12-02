@@ -1,17 +1,11 @@
-name: Build and deploy
+name: Deploy sandbox
 
-# Deploys main: every push goes to the sandbox, a manual run may choose production. Nothing here reads or writes proposals: the
-# records live in D1 behind the Worker (SPEC §10), so no pull-request or comment event starts a run.
+# Every push to main builds the release archive and deploys it to the dev/test instance the way an organization would
+# (tools/setup_instance.py, SETUP.md): the sandbox is an ordinary instance, set up once with the three steps. Its ids (no secrets) are the
+# repository variable SANDBOX_INSTANCE_JSON (the contents of its instance.sandbox.json). Nothing here reads or writes proposals.
 on:
   push:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      target:
-        description: Where to deploy main (pushes always deploy the sandbox)
-        type: choice
-        options: [sandbox, production]
-        default: sandbox
 
 concurrency:
   group: deploy
@@ -26,22 +20,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       - run: npm --prefix app ci
       - run: npm --prefix app run build
-      - name: Deploy site to Cloudflare
-        working-directory: app
-        # The Worker bundle is built by wrangler, not Vite, so the engine version is defined here (SPEC §15): it keys the edge cache and /api/version.
+      - run: npm --prefix app run release -- "$RUNNER_TEMP/release" librecanon-sandbox
+      - run: uv run tools/check_release.py "$RUNNER_TEMP/release/librecanon-sandbox.tar.gz"
+      - name: Deploy the release to the sandbox instance
+        if: ${{ vars.SANDBOX_INSTANCE_JSON != '' }}
+        working-directory: ${{ runner.temp }}/release/librecanon-sandbox
         run: |
-          # Only a manual run that chose production deploys it; every push (empty TARGET) goes to the sandbox.
-          args=(--env sandbox)
-          [ "$TARGET" = production ] && args=(--env="")
-          npx wrangler deploy "${args[@]}" --define "__ENGINE_VERSION__:\"$(git rev-parse HEAD)\""
+          printf '%s' "$INSTANCE_JSON" > instance.sandbox.json
+          uv run setup_instance.py deploy --org sandbox
         env:
-          TARGET: ${{ inputs.target }}
+          INSTANCE_JSON: ${{ vars.SANDBOX_INSTANCE_JSON }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Sandbox instance not set up yet
+        if: ${{ vars.SANDBOX_INSTANCE_JSON == '' }}
+        run: echo "::error::Set the repository variable SANDBOX_INSTANCE_JSON (the sandbox's instance.sandbox.json, ids only) after running setup_instance.py for slug sandbox"; exit 1

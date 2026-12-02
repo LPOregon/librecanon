@@ -376,6 +376,15 @@ describe("remove", () => {
     expect(await dump()).toEqual(before);
   });
 
+  it("keeps the D1 role change when Access is not set up and says the sign-in list was skipped (not tidied)", async () => {
+    await act({ action: "add", email: PAT, name: "Pat Member", set: "other", role: "member" }, OTHER_CHAIR);
+    const res = await act({ action: "remove", email: PAT, set: "mini" }, CHAIR, deps());
+    expect([res.status, await json(res)]).toMatchObject([201, { signIn: { skipped: true, removed: false } }]);
+    expect(await rolesOf(PAT)).toEqual({ other: "member" });
+    const ok = await act({ action: "remove", email: PAT, set: "other" }, OTHER_CHAIR);
+    expect((await json(ok))).not.toMatchObject({ signIn: { skipped: true } });
+  });
+
   it("refuses a person who is not on the list (404)", async () => {
     expect((await act({ action: "remove", email: "nobody@example.org", set: "mini" }, CHAIR)).status).toBe(404);
     expect(access.log).toEqual([]);

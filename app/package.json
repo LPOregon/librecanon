@@ -10,6 +10,7 @@
     "knip": "knip",
     "add-member": "vite build -c vite.member.config.ts -l silent && node dist-scripts/member/add-member.js",
     "snapshot": "vitest run --config vitest.fixture.config.ts",
+    "release": "node scripts/release.mjs",
     "test": "npm run snapshot && vitest run",
     "preview": "vite preview",
     "e2e": "playwright test",

@@ -214,9 +214,10 @@
   const missingNote = (n: number | undefined): string => (n ? ` ${n} ${n === 1 ? "person" : "people"} on the list cannot sign in: choose Find people who cannot sign in.` : "");
   /** The sign-in list's part of an answer: a failed step is told, a held tidy is counted and waits for an admin (SPEC §10). */
   const signInNote = (data: Record<string, unknown> | null): string => {
-    const s = data?.["signIn"] as { failed?: string; held?: number; missing?: number } | undefined;
+    const s = data?.["signIn"] as { failed?: string; held?: number; missing?: number; skipped?: boolean } | undefined;
     held = s?.held ?? 0;
     if (!held) confirmTidy = false; // the box is only shown while something is held: a tick left behind must not travel on
+    if (s?.skipped) return " The sign-in list was not checked: access is not set up.";
     if (s?.failed) return ` The sign-in list could not be updated (${s.failed}); run "Check sign-in list".`;
     if (s?.held) return isAdmin ? ` ${s.held} sign-in address(es) are held: tick "Confirm a large removal" and check the list again to remove them.` : ` ${s.held} sign-in address(es) are held until an admin confirms the removal.`;
     return missingNote(s?.missing);

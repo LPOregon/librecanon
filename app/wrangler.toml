@@ -1,5 +1,6 @@
-# The site: a Worker serving the built static app (SPEC §15). `wrangler deploy` creates it on first run.
-# The app uses hash routing, so no single-page-app fallback is needed.
+# Engine config for local development, tests and building the release (SPEC §15). It deploys nothing and holds no instance's ids:
+# an organization deploys a release archive with tools/setup_instance.py, which writes that instance's own config (name, D1 database,
+# rate limit, Access ids). The deployed sandbox is set up the same way (.github/workflows/deploy.yml).
 name = "librecanon"
 main = "worker/index.ts"   # runs for /api/* and refuses /data/* (SPEC §10)
 compatibility_date = "2026-11-01"
@@ -11,33 +12,7 @@ directory = "./dist"
 binding = "ASSETS"
 run_worker_first = ["/api/*", "/data/*"]   # the static site is open; every record is behind /api/*; /data/* is answered 404 so a stray fixture in dist/ is never served (SPEC §10)
 
-# The instance's only database (SPEC §7, §10). No ids: `wrangler deploy` provisions it on first run, and the
-# scripted setup (M5) applies worker/schema.sql with `wrangler d1 execute`, which needs the name (not a secret).
+# The instance's only database (SPEC §7, §10); local runs and tests use this name.
 [[d1_databases]]
 binding = "DB"
 database_name = "librecanon"
-
-# Identifiers, not secrets: the Zero Trust team domain and this site's Access application audience tag.
-# Another instance deploys with its own (`wrangler deploy --var POLICY_AUD:<tag>`); unset means every
-# /api request is refused.
-[vars]
-TEAM_DOMAIN = "https://librecanon.cloudflareaccess.com"
-POLICY_AUD = "cea11d64bbdc5e5da260688406a7f040244dcce78d9511caa7793fce32544bb1"
-# Member sign-in list (SPEC §10): the one reusable Access policy the Worker rewrites; the token is the secret CF_ACCESS_TOKEN.
-CF_ACCOUNT_ID = "ed2b40978e2357a760ec47d73b6d6037"
-CF_ACCESS_POLICY_ID = "a206e06d-b3a6-4fc8-904b-cc22ebbdcc03"
-
-# Dev/test deployment: Worker `librecanon-sandbox` (wrangler appends the env name) with its own D1 database,
-# Access application and FINGERPRINT_KEY. Every push to main deploys it (`wrangler deploy --env sandbox`); the top-level
-# Worker above is production and deploys only from a manual workflow run with target `production`.
-# First bring-up: the first deploy creates the D1 database; then apply worker/schema.sql
-# (`wrangler d1 execute librecanon-sandbox --remote --env sandbox --file worker/schema.sql`) and insert the first admin row.
-# vars and d1_databases are not inherited, so they are repeated; POLICY_AUD is the sandbox Access application's own tag.
-[env.sandbox]
-[[env.sandbox.d1_databases]]
-binding = "DB"
-database_name = "librecanon-sandbox"
-
-[env.sandbox.vars]
-TEAM_DOMAIN = "https://librecanon.cloudflareaccess.com"
-POLICY_AUD = "a19e4d99139de75c2b7100384ec81a66f19352b7c2c0dcec712df398cd2601bb"

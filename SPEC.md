@@ -2023,7 +2023,8 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     them instead), and `set-admin` to the value already held writes nothing. `tidy` on tables with no member or no admin is
     `409 tables-invalid`. The write is one `db.batch`
     that re-asserts the caller's authority and what was read (`409`, or `403` if the authority is gone). Responses report
-    `signIn: { added, removed, tidied, held, missing, failed? }`: counts only, `failed` names the step (`remove`, `tidy`) that left the
+    `signIn: { added, removed, tidied, held, missing, skipped?, failed? }`: counts only, `skipped` says the tables changed and there was no
+    policy to tidy because Access is not set up, `failed` names the step (`remove`, `tidy`) that left the
     policy as it was; a failed policy step before an add writes anything is `502 sign-in-list-failed`; any failure after the tables
     changed (including one that is not Cloudflare's) is a `201` with `failed` set, never a failed request. A request that needs the policy when the settings are not there is `503 access-not-configured`; one that overlaps another policy edit is `409 sign-in-busy` and writes nothing.
   - **The policy** is one reusable Access policy (Worker settings `CF_ACCOUNT_ID`, `CF_ACCESS_POLICY_ID`, secret `CF_ACCESS_TOKEN`,
@@ -2486,24 +2487,25 @@ writes chooses the engine version.
   that reaches the Worker: `workers.dev`, any custom domain, and preview URLs (which
   `wrangler.toml` turns off). The Worker also checks the sign-in itself before serving the
   snapshot or any API response (§7, §10), so a hostname Access misses exposes the app's code but
-  not the committee's records. The operator deploys a verified engine release build (`wrangler deploy`
-  from the terminal, or `.github/workflows/deploy.yml` using a scoped `CLOUDFLARE_API_TOKEN`; §20).
-  In this repository a `push` to `main` deploys the **dev instance** (the `sandbox` wrangler
-  environment, Dev/test instance below) and the production Worker deploys only from a manual
-  `workflow_dispatch` run with `target: production`.
+  not the committee's records. An organization deploys a verified engine **release archive** (a tag
+  publishes `librecanon-<version>.tar.gz` and its checksum, built by `.github/workflows/release.yml`) with
+  `tools/setup_instance.py` from its own terminal and its own Cloudflare account: no GitHub account,
+  repository or secret of the engine's is involved, and nobody approves it (§20).
+  In this repository a `push` to `main` deploys the **dev instance** the same way (Dev/test instance
+  below); there is no production deployment of the engine itself.
 - Reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
-  in-app (§18), and backups are 1-click Admin downloads (§11). The only GitHub Actions workflow is
-  `.github/workflows/deploy.yml` (`push` to `main` and `workflow_dispatch` to typecheck, build and deploy
-  a Worker; the `target` input picks `sandbox` (the default) or `production`).
+  in-app (§18), and backups are 1-click Admin downloads (§11). The engine repository's workflows are
+  `ci.yml` (tests), `release.yml` (a `v*` tag builds and publishes the release archive) and
+  `deploy.yml` (a `push` to `main` builds the archive and deploys the dev instance); an instance runs none of them.
 
-Provisioning (all in the Cloudflare dashboard, none in git): a Cloudflare account used for
-nothing else (§20); the D1 database (`wrangler d1 create` plus `app/worker/schema.sql`); the
+Provisioning (none of it in git): the account, Zero Trust, its workers.dev subdomain and the API tokens are made in the Cloudflare
+dashboard; `tools/setup_instance.py` makes the rest from the release archive. That is: a Cloudflare account used for
+nothing else (§20); the D1 database (`wrangler d1 create` plus the archive's `schema.sql`); the
 site Worker's secrets (§10: `FINGERPRINT_KEY`, Access JWT settings); one Cloudflare Access
 application and committee policy per instance, which the Worker keeps in step with the D1 members
 tables (the Worker rewrites the whole email list of its policy, so a policy belongs to exactly one
 instance that has the Access settings: two instances syncing one policy overwrite each other's
-lists); and a deploy credential (`CLOUDFLARE_API_TOKEN` for `wrangler deploy` / `deploy.yml` on
-`push` to `main`).
+lists); and the organization's own deploy credential (`CLOUDFLARE_API_TOKEN`, held by whoever runs `tools/setup_instance.py`).
 There is no template repository: `SETUP.md` plus a release build give an organization everything
 (Instance setup, below).
 
@@ -2767,20 +2769,26 @@ An instance never needs engine source: it deploys a release build (Split, above)
 
 The aim is a short setup: three scripted steps, then everything else happens in the Admin web
 UI — importing texts, seeding, member management, new terms, and 1-click backup and restore.
-The steps:
 
-1. Cloudflare: an account used for nothing else (§20). Create the database
-   (`wrangler d1 create librecanon-<org>`) and apply the schema (`app/worker/schema.sql`).
-2. Set the Worker secrets (§10: `FINGERPRINT_KEY`, Access JWT settings) and record the first
-   admin's fingerprint; then `wrangler deploy`. A database with no admin refuses all writes;
+The steps are the subcommands of `tools/setup_instance.py`, run from an unpacked release archive (no engine
+source, no GitHub): `database`, `secrets`, `access`, then `check` (verifies the secrets, the `WRITE_LIMIT` binding, that the
+sign-in policy belongs to this instance's application only, that emailed codes are enabled, that the Bypass application matches the
+visibility, and that an anonymous request is turned away). Each is safe to repeat. None prints a token or address; `FINGERPRINT_KEY`
+is generated once, shown once as soon as it is set, and never replaced by the script, and a stored copy supplied later must match
+a member on the roster. The archive locks the wrangler it deploys with, and reports the release tag as its engine version.
+
+1. Cloudflare: an account used for nothing else (§20). `database` creates the database
+   (`librecanon-<org>`), applies the schema (`schema.sql`) and writes the instance's wrangler config, which declares `WRITE_LIMIT` (§20).
+2. `secrets` deploys, sets the Worker secret `FINGERPRINT_KEY` (§10) and records the first
+   admin's fingerprint (the Access JWT settings follow in step 3). A database with no admin refuses all writes;
    keep a copy of the fingerprint key where the organization controls it, since losing it means
    re-entering every member's email. Optional: to allow machine review (§15 Instance configuration, §20), set the
    `REVIEW_BASE_URL` secret (an OpenAI-compatible `https://…/v1` base: `wrangler secret put REVIEW_BASE_URL`, so a deploy keeps
    it) and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
-3. Create the Access application for the site with emailed codes as the sign-in method, and the
-   committee policy the Worker keeps in step with the members tables. On a `public` or `redacted` instance,
+3. `access` creates the Access application for the site with emailed codes as the sign-in method (enabling One-time PIN if the account lacks it; the session length and methods set on an existing application by hand are kept), and the
+   committee policy the Worker keeps in step with the members tables (one policy per instance; it refuses a policy another application uses). On a `public` or `redacted` instance,
    scope it to `/api/*` and add an application with a Bypass policy for the four open read routes (§15 Visibility;
-   changing visibility later means changing this too). Passkeys are optional: in Zero Trust,
+   changing visibility later means running it again, and going back to `private` removes the Bypass application). A custom domain turns the `workers.dev` address off. Passkeys are optional: in Zero Trust,
    Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN.
    A passkey sign-in carries no identity-provider groups, so the policy stays an email rule. A lost passkey is
    recovered by signing in with the emailed code; a stolen device is dealt with by an admin removing the passkey in Zero Trust › Users.
@@ -2804,15 +2812,13 @@ shared dev site): the seeds hold unpublished committee work, and the site sits b
 Access. Data: an `lpo` set seeded from `seed/lpo-2027.yml` and an `lp-national` set from the
 national fixture. A dev database holds fixture data only, never a real committee's proposals.
 
-**Deployment.** The shared dev site is the `sandbox` environment in `app/wrangler.toml`: Worker
-`librecanon-sandbox`, with its own D1 database, Access application (its own audience tag in
-`POLICY_AUD`) and `FINGERPRINT_KEY`. Every push to `main` deploys it; production is a separate
-Worker that deploys only from a manual run (Hosting, above). The two never share a fingerprint key
-or a D1 database. While the dev site shares an Access policy with another instance,
-its Worker is left without `CF_ACCOUNT_ID`, `CF_ACCESS_POLICY_ID` and `CF_ACCESS_TOKEN`, so member
-changes there answer `503 access-not-configured` instead of rewriting that policy. First bring-up:
-the first deploy creates the database, then `worker/schema.sql` is applied with `wrangler d1
-execute` and the first admin row is inserted from `add-member` output made with the dev key.
+**Deployment.** The shared dev site is an ordinary instance (slug `sandbox`: Worker
+`librecanon-sandbox`, its own D1 database, Access application, sign-in policy and `FINGERPRINT_KEY`),
+set up once with the three steps of `tools/setup_instance.py` from a release archive, exactly as an
+organization would. `app/wrangler.toml` holds no instance's ids. Every push to `main` builds the
+archive, checks it (`tools/check_release.py`) and runs `setup_instance.py deploy` against it; the
+instance's ids (no secrets) are the repository variable `SANDBOX_INSTANCE_JSON`, and the deploy
+token serves this deployment alone. A push therefore exercises the path an organization follows.
 
 **Dev-only allowances.**
 
@@ -3514,8 +3520,8 @@ the documented bounds; it cannot retract downloaded records or previously public
 - Unpublished committee fixtures also live in the private development repository. Worker
   access checks cannot protect Git history, build artifacts or copies already downloaded.
   Before public release, replace the fixtures, remove their history and verify the release
-  artifacts as required by §15. A push to main deploys the sandbox; the checked-in workflow
-  selects production only on manual dispatch.
+  artifacts as required by §15. A push to main deploys the sandbox; no workflow deploys anything
+  else, and an organization's instance is deployed from its own account, never by the engine repository.
 - Public and redacted visibility open the snapshot, version and edition read routes.
   Session, writes, roster administration and full export retain their own gates. Redaction
   projects allowed fields server-side for both snapshots and editions; documents and prose
@@ -3570,9 +3576,10 @@ the documented bounds; it cannot retract downloaded records or previously public
   snapshot. Measure assembly, payload and refresh cost (§15).
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
   `WRITE_LIMIT` binding applies per fingerprint to writes and admin export; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
-  gives 429; limiter failure gives 503. The checked-in Wrangler config declares no such
-  binding. Without it, request-size and authorization checks still apply, but there is no
-  application per-person rate limit. Reads consume a separate workload.
+  gives 429; limiter failure gives 503. The Wrangler config that `tools/setup_instance.py` writes binds it
+  (20 writes a minute per fingerprint) and `setup_instance.py check` reports it; the engine's own `app/wrangler.toml` (local development)
+  does not. Where it is absent, request-size and authorization checks still apply, but there is no
+  application per-person rate limit: the release owner records that exposure and the accepted control (SETUP.md handover). Reads consume a separate workload.
 - The decision-history view (§5) shows “Exact wording not recorded” when the decision has no
   bound revision and “Exact wording unavailable” when the bound wording cannot be reconstructed.
   A snapshot assembly failure returns an unavailable

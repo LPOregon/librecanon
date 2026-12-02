@@ -19,7 +19,7 @@ const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"'
 const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], "clear-set": ["set", "expectedDataVersion", "transition"], unmatched: ["set"] };
 
 type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
-type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; missing: number; failed?: "remove" | "tidy" };
+type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; missing: number; failed?: "remove" | "tidy"; skipped?: true };
 
 function parse(b: Record<string, unknown>): Req | undefined {
   const action = b["action"];
@@ -353,7 +353,7 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (result.conflict) return lost(set, needsAdmin);
     // The tables are changed, so writes by this person are already refused; now the policy. A failure is reported, never retried.
     // The removed person's entry is named by fingerprint, so it goes whether they were named by email or by id, and never counts toward the hold.
-    return done(access ? await sign(() => tidy(ctx, access, gone ? print : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0, missing: 0 }, result.results);
+    return done(access ? await sign(() => tidy(ctx, access, gone ? print : null, false), gone ? "remove" : "tidy") : { added: false, removed: false, tidied: 0, held: 0, missing: 0, skipped: true }, result.results); // no policy to tidy: said, not passed off as a clean tidy
   };
   return access ? leased(ctx, removal) : removal();
 }
