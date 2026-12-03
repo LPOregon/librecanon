@@ -28,7 +28,8 @@ sh("npx", ["vite", "build", "--outDir", join(dir, "dist"), "--emptyOutDir", "-l"
 rmSync(join(dir, "dist", "data"), { recursive: true, force: true }); // the demo and test fixture is never part of a site (SPEC §10)
 
 const bundle = mkdtempSync(join(tmpdir(), "librecanon-worker-"));
-sh("npx", ["wrangler", "deploy", "--dry-run", "--outdir", bundle, "--define", `__ENGINE_VERSION__:${JSON.stringify(version)}`]);
+// --assets: wrangler.toml names app/dist, which a clean checkout does not have
+sh("npx", ["wrangler", "deploy", "--dry-run", "--assets", join(dir, "dist"), "--outdir", bundle, "--define", `__ENGINE_VERSION__:${JSON.stringify(version)}`]);
 cpSync(join(bundle, "index.js"), join(dir, "worker", "index.js"));
 rmSync(bundle, { recursive: true, force: true });
 
