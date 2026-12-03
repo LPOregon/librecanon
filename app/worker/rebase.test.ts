@@ -27,32 +27,32 @@ const STATUSES = [
 ];
 
 const seed = async () => {
-  await addSet(t.db, "lpo", { cycle: "2027", statuses: STATUSES });
-  await setDocument(t.db, "lpo", "bylaws", BASE);
-  await setDocument(t.db, "lpo", "rules", RULES);
+  await addSet(t.db, "birthday-party", { cycle: "2027", statuses: STATUSES });
+  await setDocument(t.db, "birthday-party", "bylaws", BASE);
+  await setDocument(t.db, "birthday-party", "rules", RULES);
   for (const [email, name, role] of [[PAT, "Pat Member", "member"], [LEE, "Lee Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
-    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: role } });
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { "birthday-party": role } });
   }
 };
 const change = async (doc: string, text: string, base: string) => ({ doc, baseSha: await sha(base), text });
 const propose = async (changes: Array<{ doc: string; baseSha: string; text: string }>, over: Record<string, unknown> = {}, as = PAT) =>
-  call("/api/propose", { set: "lpo", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes, ...over }, as);
-const rebase = (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) => call(`/api/proposal/${n}/rebase`, { set: "lpo", expectedRev: 1, ...over }, as, d);
+  call("/api/propose", { set: "birthday-party", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes, ...over }, as);
+const rebase = (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) => call(`/api/proposal/${n}/rebase`, { set: "birthday-party", expectedRev: 1, ...over }, as, d);
 const edit = async (n: number, changes: Array<{ doc: string; baseSha: string; text: string }>, expectedRev = 1) =>
-  call(`/api/proposal/${n}/edit`, { set: "lpo", expectedRev, title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes });
+  call(`/api/proposal/${n}/edit`, { set: "birthday-party", expectedRev, title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes });
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
 const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
-const rev = (id: string, r: number) => one<Record<string, string>>("SELECT * FROM proposal_revisions WHERE set_id = 'lpo' AND proposal_id = ? AND rev = ?", id, r);
+const rev = (id: string, r: number) => one<Record<string, string>>("SELECT * FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = ? AND rev = ?", id, r);
 const changesOf = async (id: string, r: number) => JSON.parse((await rev(id, r))["changes_json"]!) as Array<{ docId: string; baseSha: string; text: string }>;
-const setState = (id: string, col: string, v: string) => t.db.prepare(`UPDATE proposals SET ${col} = ? WHERE set_id = 'lpo' AND id = ?`).bind(v, id).run();
+const setState = (id: string, col: string, v: string) => t.db.prepare(`UPDATE proposals SET ${col} = ? WHERE set_id = 'birthday-party' AND id = ?`).bind(v, id).run();
 
 const UNO = BASE.replace("One.", "Uno.");
 /** A proposal by Pat that changes One. to Uno., and then the adopted text moves on: Three. becomes Drei. */
 const behindProposal = async () => {
   await seed();
   expect((await propose([await change("bylaws", UNO, BASE)])).status).toBe(201);
-  return setDocument(t.db, "lpo", "bylaws", BASE.replace("Three.", "Drei."));
+  return setDocument(t.db, "birthday-party", "bylaws", BASE.replace("Three.", "Drei."));
 };
 const NEW_BASE = BASE.replace("Three.", "Drei.");
 
@@ -74,7 +74,7 @@ describe("POST /api/proposal/<n>/rebase", () => {
     await seed();
     const rulesNew = RULES.replace("Alpha.", "Uno.");
     await propose([await change("bylaws", UNO, BASE), await change("rules", rulesNew, RULES)]);
-    const newSha = await setDocument(t.db, "lpo", "bylaws", NEW_BASE);
+    const newSha = await setDocument(t.db, "birthday-party", "bylaws", NEW_BASE);
     expect((await rebase(1)).status).toBe(201);
     expect(await changesOf("A", 2)).toEqual([
       { docId: "bylaws", baseSha: newSha, text: UNO.replace("Three.", "Drei.") },
@@ -93,7 +93,7 @@ describe("POST /api/proposal/<n>/rebase", () => {
   it("refuses with 409 already-in-base when every edit is already in the adopted text: nothing is left to update", async () => {
     await seed();
     await propose([await change("bylaws", UNO, BASE)]);
-    await setDocument(t.db, "lpo", "bylaws", UNO);
+    await setDocument(t.db, "birthday-party", "bylaws", UNO);
     expect(await json(await rebase(1))).toEqual({ error: "already-in-base" });
     expect(await count("proposal_revisions")).toBe(1);
   });
@@ -101,7 +101,7 @@ describe("POST /api/proposal/<n>/rebase", () => {
   it("refuses with 409 rebase-conflict, writing nothing, when the adopted change overlaps the proposal's", async () => {
     await seed();
     await propose([await change("bylaws", UNO, BASE)]);
-    await setDocument(t.db, "lpo", "bylaws", BASE.replace("One.", "Eins."));
+    await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("One.", "Eins."));
     expect(await json(await rebase(1))).toEqual({ error: "rebase-conflict" });
     expect(await count("proposal_revisions")).toBe(1);
   });
@@ -109,8 +109,8 @@ describe("POST /api/proposal/<n>/rebase", () => {
   it("refuses rather than guess when the text it was written on cannot be found", async () => {
     await seed();
     await propose([await change("bylaws", UNO, BASE)]);
-    await t.db.prepare("DELETE FROM base_texts WHERE set_id = 'lpo' AND doc_id = 'bylaws' AND sha = ?").bind(await sha(BASE)).run();
-    await setDocument(t.db, "lpo", "bylaws", NEW_BASE);
+    await t.db.prepare("DELETE FROM base_texts WHERE set_id = 'birthday-party' AND doc_id = 'bylaws' AND sha = ?").bind(await sha(BASE)).run();
+    await setDocument(t.db, "birthday-party", "bylaws", NEW_BASE);
     await t.db.prepare("DELETE FROM base_texts WHERE sha = ?").bind(await sha(BASE)).run();
     expect(await json(await rebase(1))).toEqual({ error: "base-unavailable" });
     expect(await count("proposal_revisions")).toBe(1);
@@ -158,7 +158,7 @@ describe("POST /api/proposal/<n>/rebase", () => {
     await behindProposal();
     const racing = afterRead("FROM base_texts", async () => {
       if (part === "status") await setState("A", "status_id", "pending");
-      else await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.statuses[0].in_package', json('false')) WHERE id = 'lpo'").run();
+      else await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.statuses[0].in_package', json('false')) WHERE id = 'birthday-party'").run();
     });
     expect(await json(await rebase(1, { scope: "package", expectedId: "A" }, CHAIR, deps({ db: racing })))).toEqual({ error: "out-of-package" });
     expect(await count("proposal_revisions")).toBe(1);
@@ -173,7 +173,7 @@ describe("POST /api/proposal/<n>/rebase", () => {
     expect((await rebase(1, { set: "other" }, "elsewhere@example.org")).status).toBe(404);
   });
 
-  it.each([["no expectedRev", { expectedRev: undefined }], ["a zero revision", { expectedRev: 0 }], ["a bad set", { set: "LPO" }], ["an unknown field", { text: "x" }]])("refuses %s with 400", async (_l, over) => {
+  it.each([["no expectedRev", { expectedRev: undefined }], ["a zero revision", { expectedRev: 0 }], ["a bad set", { set: "BIRTHDAY-PARTY" }], ["an unknown field", { text: "x" }]])("refuses %s with 400", async (_l, over) => {
     await behindProposal();
     expect((await rebase(1, over as Record<string, unknown>)).status).toBe(400);
     expect(await count("proposal_revisions")).toBe(1);
@@ -205,7 +205,7 @@ describe("rebase of an amendment", () => {
     await stack();
     const parentChild = await edit(1, [await change("bylaws", PARENT2, BASE)]);
     expect(parentChild.status).toBe(201);
-    await setDocument(t.db, "lpo", "bylaws", NEW_BASE); // the parent (and so the child) is now behind the adopted text too
+    await setDocument(t.db, "birthday-party", "bylaws", NEW_BASE); // the parent (and so the child) is now behind the adopted text too
     expect(await json(await rebase(2, {}, LEE))).toEqual({ error: "parent-behind" });
     expect(await count("proposal_revisions")).toBe(3);
     expect((await rebase(1, { expectedRev: 2 })).status).toBe(201);
@@ -227,7 +227,7 @@ describe("rebase of an amendment", () => {
   it("refuses when adopted text puts the parent behind during a child update", async () => {
     await stack();
     expect((await edit(1, [await change("bylaws", PARENT2, BASE)])).status).toBe(201);
-    const racing = afterRead("FROM base_texts", () => setDocument(t.db, "lpo", "bylaws", NEW_BASE));
+    const racing = afterRead("FROM base_texts", () => setDocument(t.db, "birthday-party", "bylaws", NEW_BASE));
     expect(await json(await rebase(2, {}, LEE, deps({ db: racing })))).toEqual({ error: "parent-behind" });
     expect(await count("proposal_revisions")).toBe(3);
   });
@@ -264,7 +264,7 @@ describe("rebase races", () => {
     await behindProposal();
     const author = await fingerprint(PAT, KEY);
     const setRole = (role: string) =>
-      t.db.prepare("UPDATE member_roles SET role = ? WHERE set_id = 'lpo' AND fingerprint = ?").bind(role, author).run();
+      t.db.prepare("UPDATE member_roles SET role = ? WHERE set_id = 'birthday-party' AND fingerprint = ?").bind(role, author).run();
     await setRole("chair");
     const racing = afterRead(LAST_READ, () => setRole("member"));
     expect((await rebase(1, { scope: "all", expectedId: "A" }, PAT, deps({ db: racing }))).status).toBe(403);
@@ -288,7 +288,7 @@ describe("rebase races", () => {
   it("looks again, and rebases onto the newest text, when the adopted text moved between the check and the commit", async () => {
     await behindProposal();
     let newest = "";
-    const racing = afterRead(LAST_READ, async () => void (newest = await setDocument(t.db, "lpo", "bylaws", NEW_BASE.replace("Two.", "Zwei."))));
+    const racing = afterRead(LAST_READ, async () => void (newest = await setDocument(t.db, "birthday-party", "bylaws", NEW_BASE.replace("Two.", "Zwei."))));
     const res = await rebase(1, {}, PAT, deps({ db: racing }));
     expect(res.status).toBe(201);
     expect(await changesOf("A", 2)).toEqual([{ docId: "bylaws", baseSha: newest, text: UNO.replace("Three.", "Drei.").replace("Two.", "Zwei.") }]);

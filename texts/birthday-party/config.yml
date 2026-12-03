@@ -1,0 +1,43 @@
+# TEST FIXTURE, not a working instance: a fictional party in the fictional state of Pellmont (SPEC.md §17). One folder per organization under texts/.
+v: 2                       # format version (SPEC.md §15)
+id: birthday-party
+name: The Birthday Party
+short: TBP
+source: https://example.org/birthday-party/bylaws
+cycle: "2027"              # current committee cycle (SPEC.md §11)
+# convention: { name: <name>, date: YYYY-MM-DD }   # set when known (SPEC.md §11)
+
+# The documents a proposal may amend (SPEC.md §4). A set with one document lists one.
+documents:
+  - id: bylaws
+    file: bylaws.md        # current adopted text; edited only by merging adopted packages
+    title: The Birthday Party Bylaws
+    kind: Bylaws
+    # Badges shown on proposals whose diff touches these articles (computed from the diff,
+    # not from proposal metadata). Text paraphrases Article XVIII of the fixture bylaws.
+    amendment_rules:
+      - articles: [II, III, IX, XII, XIII, XVIII]
+        label: Exceptional procedure
+        detail: Three-fourths vote at two successive annual conventions (Art. XVIII Sec. 2).
+      - articles: [XV]
+        label: Delayed effect
+        detail: Takes effect two years after final adoption (Art. XVIII Sec. 1).
+    default_rule:
+      label: Ordinary procedure
+      detail: Two-thirds vote at two successive annual conventions (Art. XVIII Sec. 1).
+
+# Status vocabulary (SPEC.md §5).
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
+  - { id: not-recommended, label: Not recommended, applies_to: [proposal], decided: true, roles: [chair] }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: adopted, label: Adopted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true, roles: [chair] }
+  - { id: ratify, label: To ratify, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
+
+# Sections of a proposal's body, in order (SPEC.md §5).
+template:
+  - { heading: Justification, role: rationale, required: true }
+  - { heading: Problems }
+  - { heading: Notes, role: notes }

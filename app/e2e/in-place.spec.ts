@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
 // Text's Propose a change opens where the passage sat (#25).
-const MEMBER = { name: "Member", roles: { lpo: "member" } };
-const QUORUM = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
+const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
+const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
 const menu = (page: Page) => page.locator(".selection-menu");
 const region = (page: Page) => page.getByRole("region", { name: "Propose a change" });
 const field = (page: Page) => region(page).getByLabel("Your wording").first();
@@ -13,7 +13,7 @@ const drafts = (page: Page) => page.evaluate(() => Object.keys(localStorage).fil
 
 /** Open Propose a change on the quorum sentence; returns the hidden paragraph's `data-para`. */
 async function openOnQuorum(page: Page): Promise<string> {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   const para = (await page.locator(".doc p[data-para]").filter({ hasText: QUORUM }).getAttribute("data-para"))!;
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
@@ -32,8 +32,8 @@ test("Propose a change opens over the passage, focused, with the preview under i
   const next = (await page.locator("article.doc").nth(1).locator(":scope > *").first().boundingBox())!;
   expect(box.y).toBeGreaterThanOrEqual(prev.y + prev.height);
   expect(box.y + box.height).toBeLessThanOrEqual(next.y);
-  await field(page).fill((await field(page).inputValue()).replace("One-fifth", "One-quarter"));
-  await expect(region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins")).toContainText(["quarter"]);
+  await field(page).fill((await field(page).inputValue()).replace("one-fourth", "one-half"));
+  await expect(region(page).getByRole("region", { name: "Preview of this motion" }).locator("ins")).toContainText(["half"]);
 });
 
 test("Escape with nothing typed closes and focuses the passage", async ({ page }) => {
@@ -59,7 +59,7 @@ test("Escape on typed wording asks; Discard focuses the passage and clears the d
 
 test("multi-paragraph cut", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   let paras: string[] = [];
   await expect(async () => {
     paras = await page.evaluate(() => {
@@ -88,7 +88,7 @@ test("no second editor while one is open", async ({ page }) => {
   await openOnQuorum(page);
   await expect(page.getByRole("button", { name: "New proposal" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(0);
-  await selectSentence(page, "Quorum shall be a majority of the registered members registered in attendance.");
+  await selectSentence(page, "A majority of the registered members signed in at the convention is a quorum.");
   await page.waitForTimeout(300);
   await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
   await region(page).getByRole("region", { name: "Preview of this motion" }).evaluate((el) => {
@@ -127,14 +127,14 @@ test("a link out asks before dropping typed wording", async ({ page }) => {
   await expect(region(page).getByLabel("Title")).toHaveValue("My title");
   await region(page).getByRole("button", { name: "Discard wording" }).click();
   await proposals.click();
-  await expect(page).toHaveURL(/#\/lpo(\?|$)/);
+  await expect(page).toHaveURL(/#\/birthday-party(\?|$)/);
 });
 
 test("back button keeps the wording draft", async ({ page }) => {
   await signIn(page, MEMBER);
   await openOnQuorum(page);
   await field(page).fill("Kept as the draft.");
-  await page.goto("/#/lpo/proposals");
+  await page.goto("/#/birthday-party/proposals");
   await page.goBack();
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
@@ -142,13 +142,13 @@ test("back button keeps the wording draft", async ({ page }) => {
 });
 
 // 4.2 changes bylaws lines 245–248; ADOPTED is line 245 as adopted.
-const ADOPTED = "All registered members who are registered in attendance shall be eligible to vote for offices representing districts in which they are registered to vote.";
+const ADOPTED = "Every registered member who signs in at the convention may vote on nominations for offices whose districts include the member's home address.";
 for (const [label, state] of [["considering", { locked: true }], ["decided", { locked: true, status: "recommended" }]] as const) {
   test(`${label} wording is never edited directly; selecting it offers Amend`, async ({ page }) => {
     await patch(page, (json) => Object.assign(proposal(json, "4.2"), state));
     const sent = await mockWrites(page);
     await signIn(page, MEMBER);
-    await page.goto("/#/lpo/p/4.2");
+    await page.goto("/#/birthday-party/p/4.2");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
     const more = page.getByRole("button", { name: "More actions" });
@@ -173,10 +173,10 @@ for (const [label, state] of [["considering", { locked: true }], ["decided", { l
     await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
     await expect(region(page)).toHaveCount(0);
 
-    await page.goto("/#/lpo/text");
+    await page.goto("/#/birthday-party/text");
     await selectSentence(page, ADOPTED);
     await menu(page).getByRole("button", { name: "Propose a change" }).click();
-    await field(page).fill(ADOPTED.replace("All registered", "Every registered"));
+    await field(page).fill(ADOPTED.replace("Every registered", "Each registered"));
     await region(page).getByRole("button", { name: "Propose" }).click();
     await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
     expect(sent.find((s) => s.path === "/api/propose")!.body.parent).toBeUndefined();
@@ -245,7 +245,7 @@ test("pasted double brackets are named on Save, single brackets go through", asy
 // and the sign-in trip brings that selection back as the open edit.
 test("a cut across a heading hides every block it covers; Cancel restores them and focuses the first", async ({ page }) => {
   await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   let ids = { first: "", heading: "", last: "" };
   await expect(async () => {
     ids = await page.evaluate(() => {

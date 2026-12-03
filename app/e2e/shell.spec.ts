@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signIn, signInUnlisted } from "./helpers";
 
 test("shell has skip link, wordmark and nav with current page marked", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const skip = page.getByRole("link", { name: "Skip to content" });
   await skip.focus();
   await expect(skip).toBeFocused();
@@ -14,7 +14,7 @@ test("shell has skip link, wordmark and nav with current page marked", async ({ 
 });
 
 test("combined nav carries the selection and badges its count", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=2,3");
+  await page.goto("/#/birthday-party/combine?sel=2,3");
   const nav = page.getByRole("navigation", { name: "Main" });
   const combined = nav.getByRole("link", { name: /Combined 2/ });
   await expect(combined).toBeVisible();
@@ -53,7 +53,7 @@ test("on the set picker a signed-in person has no Sign in, and the Theme menu ho
 test("set picker lists every set with counts", async ({ page }) => {
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "Choose a body of rules" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Libertarian Party of Oregon.*proposals/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /The Birthday Party.*proposals/ })).toBeVisible();
 });
 
 test("unknown route shows the Nolan Chart", async ({ page }) => {
@@ -78,15 +78,15 @@ test("unknown route is plain with easter eggs off", async ({ page }) => {
 });
 
 test("skip link focuses content without changing the route", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.locator("#content")).toBeFocused();
-  await expect(page).toHaveURL(/#\/lpo$/);
+  await expect(page).toHaveURL(/#\/birthday-party$/);
 });
 
 test("theme: Dark and System switch the attribute, persist, and survive a reload", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("button", { name: "Theme" }).click();
   await page.locator("label", { hasText: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -100,9 +100,9 @@ test("theme: Dark and System switch the attribute, persist, and survive a reload
 });
 
 test("a theme chosen in another tab applies here", async ({ page, context }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const other = await context.newPage();
-  await other.goto("/#/lpo");
+  await other.goto("/#/birthday-party");
   await other.getByRole("button", { name: "Theme" }).click();
   await other.locator("label", { hasText: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -111,12 +111,12 @@ test("a theme chosen in another tab applies here", async ({ page, context }) => 
 test("the document title follows the route", async ({ page }) => {
   await page.goto("/#/");
   await expect(page).toHaveTitle("LibreCanon");
-  await page.goto("/#/lpo");
-  await expect(page).toHaveTitle("Proposals · Libertarian Party of Oregon — LibreCanon");
-  await page.goto("/#/lpo/combine");
+  await page.goto("/#/birthday-party");
+  await expect(page).toHaveTitle("Proposals · The Birthday Party — LibreCanon");
+  await page.goto("/#/birthday-party/combine");
   await expect(page).toHaveTitle(/^Combined · /);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(page).toHaveTitle(/^Bylaws · /);
-  await page.goto("/#/lpo/p/4.2");
-  await expect(page).toHaveTitle(/^#4\.2 .+ · Libertarian Party of Oregon — LibreCanon$/);
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page).toHaveTitle(/^#4\.2 .+ · The Birthday Party — LibreCanon$/);
 });

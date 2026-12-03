@@ -17,7 +17,7 @@ const read = (p: string) => readFileSync(root(p), "utf-8");
 type RebaseFixture = { id: string; result: string; documents: Record<string, { result: string; edits: Edit[] | null }> };
 
 describe("rebaseProposal", () => {
-  const fixtures = "fixtures/lpo-2027";
+  const fixtures = "fixtures/birthday-party-2027";
   const scenarios: RebaseFixture[] = JSON.parse(read(`${fixtures}/rebase.json`));
 
   it("has scenarios covering every result", () => {

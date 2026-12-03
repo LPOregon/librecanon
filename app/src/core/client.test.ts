@@ -23,14 +23,14 @@ const accessRedirect: typeof fetch = async (_url, init) => {
 describe("send", () => {
   it("posts JSON and returns what a 2xx says", async () => {
     let seen: RequestInit | undefined;
-    const out = await send("/api/comment", { set: "lpo", number: 7, body: "hi" }, (async (_u, init) => {
+    const out = await send("/api/comment", { set: "birthday-party", number: 7, body: "hi" }, (async (_u, init) => {
       seen = init;
       return new Response(JSON.stringify({ ok: true, dataVersion: 4 }), { status: 201, headers: { "content-type": "application/json" } });
     }) as typeof fetch);
     expect(out).toEqual({ ok: true, status: 201, data: { ok: true, dataVersion: 4 } });
     expect(seen?.method).toBe("POST");
     expect(seen?.redirect).toBe("manual");
-    expect(JSON.parse(String(seen?.body))).toEqual({ set: "lpo", number: 7, body: "hi" });
+    expect(JSON.parse(String(seen?.body))).toEqual({ set: "birthday-party", number: 7, body: "hi" });
   });
   it("returns a 4xx as a refusal with its code and problems, never as an error", async () => {
     const out = await send("/api/x", {}, answer(409, { error: "stale-revision" }));
@@ -85,12 +85,12 @@ describe("report rationales (#65)", () => {
   const view = { dataVersion: 3, decision: "7", revision: 2, headings: ["Justification"], current: { Justification: "4" }, canSubmit: true, canAccept: false, rationales: [] };
   it("reads the committee view, and treats signed out, no role and gone as nothing to show", async () => {
     let seen = "";
-    expect(await loadRationales("lpo", 12, (async (u) => ((seen = String(u)), new Response(JSON.stringify(view), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(view);
-    expect(seen).toBe("/api/report-rationales?set=lpo&number=12");
-    for (const status of [401, 403, 404]) expect(await loadRationales("lpo", 12, answer(status, { error: "x" }))).toBeNull();
-    expect(await loadRationales("lpo", 12, accessRedirect)).toBeNull();
-    await expect(loadRationales("lpo", 12, answer(503, { error: "unavailable" }))).rejects.toThrow();
-    await expect(loadRationales("lpo", 12, answer(200, { nope: 1 }))).rejects.toThrow();
+    expect(await loadRationales("birthday-party", 12, (async (u) => ((seen = String(u)), new Response(JSON.stringify(view), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(view);
+    expect(seen).toBe("/api/report-rationales?set=birthday-party&number=12");
+    for (const status of [401, 403, 404]) expect(await loadRationales("birthday-party", 12, answer(status, { error: "x" }))).toBeNull();
+    expect(await loadRationales("birthday-party", 12, accessRedirect)).toBeNull();
+    await expect(loadRationales("birthday-party", 12, answer(503, { error: "unavailable" }))).rejects.toThrow();
+    await expect(loadRationales("birthday-party", 12, answer(200, { nope: 1 }))).rejects.toThrow();
   });
   it("binds a submission to the decision, revision and acceptance it was written against, and an acceptance to what was reviewed", async () => {
     const bodies: unknown[] = [];
@@ -98,12 +98,12 @@ describe("report rationales (#65)", () => {
     const real = globalThis.fetch;
     globalThis.fetch = capture;
     try {
-      await submitRationale("lpo", 12, view, "Justification", "Because.");
-      await acceptRationale("lpo", 12, { id: "9", heading: "Justification", text: "Because.", decision: "7", revision: 2, submittedBy: "Sam", submittedAt: "t", state: "pending" });
+      await submitRationale("birthday-party", 12, view, "Justification", "Because.");
+      await acceptRationale("birthday-party", 12, { id: "9", heading: "Justification", text: "Because.", decision: "7", revision: 2, submittedBy: "Sam", submittedAt: "t", state: "pending" });
     } finally {
       globalThis.fetch = real;
     }
-    expect(bodies).toEqual([{ set: "lpo", decision: 7, revision: 2, heading: "Justification", expected: 4, text: "Because." }, { set: "lpo", id: 9, decision: 7, revision: 2 }]);
+    expect(bodies).toEqual([{ set: "birthday-party", decision: 7, revision: 2, heading: "Justification", expected: 4, text: "Because." }, { set: "birthday-party", id: 9, decision: 7, revision: 2 }]);
   });
 });
 
@@ -112,21 +112,21 @@ describe("machine review (#70)", () => {
   it("reads a review, and treats signed out, no role, gone and an Access redirect as nothing to show", async () => {
     let seen = "";
     const read = { enabled: true, runnable: true, review: view, stale: false };
-    expect(await loadReview("lpo", 3, (async (u) => ((seen = String(u)), new Response(JSON.stringify(read), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(read);
-    expect(seen).toBe("/api/review?set=lpo&number=3");
-    for (const status of [401, 403, 404]) expect(await loadReview("lpo", 3, answer(status, { error: "x" }))).toBeNull();
-    expect(await loadReview("lpo", 3, accessRedirect)).toBeNull();
-    await expect(loadReview("lpo", 3, answer(200, "<html>", { type: "text/html" }))).rejects.toThrow();
+    expect(await loadReview("birthday-party", 3, (async (u) => ((seen = String(u)), new Response(JSON.stringify(read), { headers: { "content-type": "application/json" } }))) as typeof fetch)).toEqual(read);
+    expect(seen).toBe("/api/review?set=birthday-party&number=3");
+    for (const status of [401, 403, 404]) expect(await loadReview("birthday-party", 3, answer(status, { error: "x" }))).toBeNull();
+    expect(await loadReview("birthday-party", 3, accessRedirect)).toBeNull();
+    await expect(loadReview("birthday-party", 3, answer(200, "<html>", { type: "text/html" }))).rejects.toThrow();
   });
   it("runs a review with the revisions seen, and says plainly what refused it", async () => {
     let body: unknown;
     const ok = (async (_u: unknown, init?: RequestInit) => ((body = JSON.parse(String(init?.body))), new Response(JSON.stringify({ ok: true, review: view }), { status: 201, headers: { "content-type": "application/json" } }))) as typeof fetch;
-    expect(await requestReview("lpo", 1, 2, ok)).toEqual({ ok: true, review: view });
-    expect(body).toEqual({ set: "lpo", number: 1, expectedRev: 2 });
-    expect(await requestReview("lpo", 1, 2, accessRedirect)).toEqual({ ok: false, message: "You are signed out. Sign in again." });
-    expect(await requestReview("lpo", 1, 2, answer(429, { error: "review-person-limit" }))).toEqual({ ok: false, message: "You have reached your hourly review limit." });
-    expect(await requestReview("lpo", 1, 2, answer(413, { error: "review-too-large", chars: 212345, max: 200000 }))).toEqual({ ok: false, message: "Too much text to review at once (212,345 of 200,000 characters)." });
-    expect(await requestReview("lpo", 1, 2, answer(503, { error: "unavailable" }))).toMatchObject({ ok: false, reread: true });
+    expect(await requestReview("birthday-party", 1, 2, ok)).toEqual({ ok: true, review: view });
+    expect(body).toEqual({ set: "birthday-party", number: 1, expectedRev: 2 });
+    expect(await requestReview("birthday-party", 1, 2, accessRedirect)).toEqual({ ok: false, message: "You are signed out. Sign in again." });
+    expect(await requestReview("birthday-party", 1, 2, answer(429, { error: "review-person-limit" }))).toEqual({ ok: false, message: "You have reached your hourly review limit." });
+    expect(await requestReview("birthday-party", 1, 2, answer(413, { error: "review-too-large", chars: 212345, max: 200000 }))).toEqual({ ok: false, message: "Too much text to review at once (212,345 of 200,000 characters)." });
+    expect(await requestReview("birthday-party", 1, 2, answer(503, { error: "unavailable" }))).toMatchObject({ ok: false, reread: true });
   });
   it("tests the connection outside the write path, and reads an Access redirect as signed out", async () => {
     expect(await testReviewConnection("m", answer(201, { ok: true, connected: false, reason: "refused-key", status: 401 }))).toEqual({ ok: true, connected: false, reason: "refused-key", status: 401 });

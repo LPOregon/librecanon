@@ -61,7 +61,7 @@ class ConfigVersionTests(unittest.TestCase):
             with open(seed, "w") as f:
                 f.write("proposals: []\n")
             output = os.path.join(directory, "snapshot.json")
-            result = subprocess.run([sys.executable, build_snapshot_local.__file__, os.path.join(root, "seed/lpo-2027.yml"), os.path.join(root, "texts/lpo"), seed, directory, "--out", output], capture_output=True, text=True)
+            result = subprocess.run([sys.executable, build_snapshot_local.__file__, os.path.join(root, "seed/birthday-party-2027.yml"), os.path.join(root, "texts/birthday-party"), seed, directory, "--out", output], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("v must be", result.stderr)
             self.assertFalse(os.path.exists(output))

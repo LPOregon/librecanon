@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { failSnapshot, lpo, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
+import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Seed import";
 
 test("open one, see the proposed wording", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.2");
-  await expect(page.getByRole("heading", { level: 1, name: "Voting members seasoning requirement" })).toBeVisible();
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.getByRole("heading", { level: 1, name: "Waiting period for voting members" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Proposed wording" })).toBeVisible();
   await expect(page.locator(".doc .hunk").first()).toContainText("forty-five days");
   await expect(page.locator(".doc .hunk").first()).toBeVisible();
@@ -15,23 +15,23 @@ test("open one, see the proposed wording", async ({ page }) => {
 });
 
 test("suggest wording opens the affected proposal passage", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "member" } });
+  await signIn(page, { roles: { "birthday-party": "member" } });
   await page.route("**/api/passage-ideas?*", route => route.fulfill({ json: {
     dataVersion: 1, idea: null, revision: 1, currentRevision: 1, lock: "draft",
     canEdit: false, canResolve: false, canSuggest: true, replies: [], suggestions: [],
   } }));
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Suggest wording", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Suggest wording" });
   await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/forty-five days prior to.*forty-five days before/s, { timeout: 3_000 });
-  await expect(sheet.getByText("Proposal #4.2 · Voting members seasoning requirement")).toBeVisible();
+  await expect(sheet.getByText("Proposal #4.2 · Waiting period for voting members")).toBeVisible();
   await expect(sheet.getByText(/Article XI.*Revision 1/)).toBeVisible();
   await expect(sheet.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
   await sheet.getByRole("button", { name: "Change target" }).click();
-  await sheet.getByRole("searchbox", { name: "Find a passage" }).fill("regular members");
-  await sheet.getByRole("button", { name: /regular members/ }).first().click();
+  await sheet.getByRole("searchbox", { name: "Find a passage" }).fill("sustaining members");
+  await sheet.getByRole("button", { name: /sustaining members/ }).first().click();
   await sheet.getByRole("button", { name: "Use selected wording" }).click();
-  await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/^regular members$/i);
+  await expect(sheet.getByLabel("Replacement wording")).toHaveValue(/^sustaining members$/i);
   await expect(sheet.getByText("Previous target", { exact: false })).toHaveCount(0);
   await expect(sheet.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
@@ -39,13 +39,13 @@ test("suggest wording opens the affected proposal passage", async ({ page }) => 
 });
 
 test("wording comparison offers retry on a connection failure and reports an Access refusal", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("librecanon:activity:public:lpo:1", JSON.stringify({ wording: 1 })));
+  await page.addInitScript(() => localStorage.setItem("librecanon:activity:public:birthday-party:1", JSON.stringify({ wording: 1 })));
   await patch(page, snapshot => Object.assign(proposal(snapshot, "1"), { wordingRevision: 2 }));
   let expired = false;
   await page.route("**/api/proposal-wording?*", route => expired
     ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
     : route.abort());
-  await page.goto("/#/lpo/p/1?activity=wording");
+  await page.goto("/#/birthday-party/p/1?activity=wording");
   const sheet = page.getByRole("dialog", { name: "Wording changes · revisions 1 to 2" });
   await expect(sheet.getByText("Couldn’t compare the two revisions.")).toBeVisible();
   expired = true;
@@ -56,7 +56,7 @@ test("wording comparison offers retry on a connection failure and reports an Acc
 
 test("sign-out closes an open wording comparison before a pending response arrives", async ({ page }) => {
   const owner = createHash("sha256").update("e2e@example.org").digest("hex");
-  await page.addInitScript(owner => localStorage.setItem(`librecanon:activity:${owner}:lpo:1`, JSON.stringify({ wording: 1 })), owner);
+  await page.addInitScript(owner => localStorage.setItem(`librecanon:activity:${owner}:birthday-party:1`, JSON.stringify({ wording: 1 })), owner);
   await signIn(page);
   await patch(page, snapshot => Object.assign(proposal(snapshot, "1"), { wordingRevision: 2 }));
   let release!: () => void;
@@ -66,7 +66,7 @@ test("sign-out closes an open wording comparison before a pending response arriv
     await route.fulfill({ json: [{ changes: [], blanks: {} }, { changes: [], blanks: {} }] });
   });
   const requested = page.waitForRequest("**/api/proposal-wording?*");
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await page.getByRole("link", { name: "Wording changed · rev 2" }).click();
   const sheet = page.getByRole("dialog", { name: "Wording changes · revisions 1 to 2" });
   await requested;
@@ -84,10 +84,10 @@ test("sign-out closes an open wording comparison before a pending response arriv
 });
 
 test("changed passage is one paragraph, struck before added", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByText("Redline", { exact: true }).click();
   const para = page.locator(".doc .hunk p", { has: page.locator("del") }).first();
-  await expect(para.locator("del", { hasText: "attendance" })).toHaveCount(1);
+  await expect(para.locator("del", { hasText: "registered" })).toHaveCount(1);
   await expect(para.locator("ins", { hasText: "forty-five" })).toHaveCount(1);
   // Where struck and added text meet, the struck text comes first.
   const meet = await para.evaluate((p) => {
@@ -106,14 +106,14 @@ test("changed passage is one paragraph, struck before added", async ({ page }) =
 });
 
 test("hunk note omits the proposal's own attribution", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const note = page.locator(".doc .hunk > .note").first();
   await expect(note.getByRole("link", { name: "#4.2" })).toHaveCount(0);
   await expect(note).toHaveCount(0);
 });
 
 test("blank is a slot; the picker lives in the note", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.1");
+  await page.goto("/#/birthday-party/p/4.1");
   const hunk = page.locator(".doc .hunk", { has: page.locator(".blank") }).first();
   await expect(hunk.locator(".blank.is-empty")).toContainText("X");
   await hunk.locator(".note select").selectOption("10");
@@ -122,12 +122,12 @@ test("blank is a slot; the picker lives in the note", async ({ page }) => {
 
 test("amendment redline can compare with parent or current text", async ({ page }) => {
   await patch(page, (json) => {
-    lpo(json).documents[0].base.text = "# Rules\n## Article\nOld wording.\n";
+    birthdayParty(json).documents[0].base.text = "# Rules\n## Article\nOld wording.\n";
     proposal(json, "4.0").edits = { bylaws: [[2, 3, ["Parent wording."]]] };
     proposal(json, "4.2").parentId = "4.0";
     proposal(json, "4.2").edits = { bylaws: [[2, 3, ["Child wording."]]] };
   });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByText("Redline", { exact: true }).click();
   await expect(page.getByRole("group", { name: "Compare against" })).toBeVisible();
   await expect(page.locator(".doc del")).toContainText("Parent");
@@ -141,9 +141,9 @@ for (const [passage, label, hunkWording] of [
   ["Selected passage.", "Amend #4.2", "New last."],
 ] as const) {
   test(`expanded parent-relative text opens "${passage}" with "${label}"`, async ({ page }) => {
-    await signIn(page, { name: "Member", roles: { lpo: "member" } });
+    await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
     await patch(page, (json) => {
-      lpo(json).documents[0].base.text = "# Rules\n## Article\nFirst.\n\nSelected passage.\n\nLast.\n";
+      birthdayParty(json).documents[0].base.text = "# Rules\n## Article\nFirst.\n\nSelected passage.\n\nLast.\n";
       const insertion = [4, 4, ["Parent insertion.", ""]];
       proposal(json, "4.0").edits = { bylaws: [insertion] };
       Object.assign(proposal(json, "4.2"), {
@@ -151,7 +151,7 @@ for (const [passage, label, hunkWording] of [
         edits: { bylaws: [[2, 3, ["New first."]], insertion, [6, 7, ["New last."]]] },
       });
     });
-    await page.goto("/#/lpo/p/4.2");
+    await page.goto("/#/birthday-party/p/4.2");
     await page.getByText("Redline", { exact: true }).click();
     await page.locator(".doc .gap").click();
     const line = page.locator(".doc .line").filter({ hasText: passage });
@@ -176,45 +176,45 @@ for (const [passage, label, hunkWording] of [
 
 test("a deleted passage is identified in proposed wording", async ({ page }) => {
   await patch(page, (json) => { proposal(json, "4.2").edits = { bylaws: [[300, 301, []]] }; });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(page.getByText("Passage removed.")).toBeVisible();
 });
 
 const aside = (page: Page) => page.getByRole("complementary", { name: "Actions and history" });
 
 test("header: back link, id beside the title, meta line", async ({ page }) => {
-  await page.goto("/#/lpo/p/8");
-  await expect(page.getByRole("link", { name: "← Proposals" })).toHaveAttribute("href", "#/lpo");
+  await page.goto("/#/birthday-party/p/8");
+  await expect(page.getByRole("link", { name: "← Proposals" })).toHaveAttribute("href", "#/birthday-party");
   await expect(page.getByRole("heading", { level: 1 })).not.toContainText("#8");
   await expect(page.getByRole("main").getByText("#8", { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("main").getByText("Morey Straus")).toBeVisible();
+  await expect(page.getByRole("main").getByText("Rowan Tull")).toBeVisible();
   await expect(page.getByText("Proposer:")).toHaveCount(0);
 });
 
 test("relations: alternatives in the meta line and as rows", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.0");
+  await page.goto("/#/birthday-party/p/4.0");
   await expect(page.getByText(/alternative:/)).toBeVisible();
   const rows = page.locator("section", { has: page.getByRole("heading", { name: "Alternatives" }) }).locator("ul.rows > li");
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole("link", { name: /Heightened non-Libertarian/ })).toHaveAttribute("href", "#/lpo/p/4.1");
+  await expect(rows.getByRole("link", { name: /Raised quorum for other-party/ })).toHaveAttribute("href", "#/birthday-party/p/4.1");
 });
 
 test("amendments are rows on the parent; the amendment names its parent", async ({ page }) => {
   await patch(page, (json) => {
     Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, status: "pending" });
   });
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   const rows = page.locator("section", { has: page.getByRole("heading", { name: "Amendments" }) }).locator("ul.rows > li");
   await expect(rows).toHaveCount(1);
-  await expect(rows.getByRole("link")).toHaveAttribute("href", "#/lpo/p/1a");
+  await expect(rows.getByRole("link")).toHaveAttribute("href", "#/birthday-party/p/1a");
   await expect(rows).toContainText("Pending");
-  await page.goto("/#/lpo/p/1a");
+  await page.goto("/#/birthday-party/p/1a");
   await expect(page.getByText(/amends/)).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link", { name: "#1", exact: true })).toHaveAttribute("href", "#/lpo/p/1");
+  await expect(page.getByRole("main").getByRole("link", { name: "#1", exact: true })).toHaveAttribute("href", "#/birthday-party/p/1");
 });
 
 test("sections with nothing in them are absent", async ({ page }) => {
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(page.getByRole("heading", { name: "Amendments" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Alternatives" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Blanks" })).toHaveCount(0);
@@ -223,7 +223,7 @@ test("sections with nothing in them are absent", async ({ page }) => {
 });
 
 test("not joined: no actions, one way in", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw", "Post comment"]) {
     await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
@@ -234,7 +234,7 @@ test("not joined: no actions, one way in", async ({ page }) => {
 test("joined actions: one gold button, Comment focuses the field", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   for (const name of ["Comment", "Amend", "Edit", "Set status", "Withdraw"]) {
     await expect(aside(page).getByRole("button", { name, exact: true })).toBeVisible();
   }
@@ -247,17 +247,17 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
 test("Edit opens the editor on this proposal", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Edit", exact: true }).click();
   const editor = page.getByRole("dialog", { name: "Edit #4.2" });
   await expect(editor.getByRole("button", { name: "Save edit" })).toBeVisible();
-  await expect(editor.getByLabel("Title")).toHaveValue("Voting members seasoning requirement");
+  await expect(editor.getByLabel("Title")).toHaveValue("Waiting period for voting members");
 });
 
 test("posting a comment clears the field and says so", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const post = page.getByRole("button", { name: "Post comment" });
   await expect(post).toBeDisabled();
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
@@ -265,13 +265,13 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await expect(page.getByLabel("Add a comment")).toHaveValue("");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/comment");
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, body: "Thirty is workable." });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, body: "Thirty is workable." });
 });
 
 test("withdraw asks first", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Withdraw #4.2?" });
   await expect(dlg).toContainText("It stays in the record, marked withdrawn");
@@ -285,13 +285,13 @@ test("withdraw asks first", async ({ page }) => {
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/proposal/9/withdraw");
   // The revision the person was looking at, so a change that landed meanwhile is a 409, not a silent withdrawal.
-  expect(sent[0]!.body).toEqual({ set: "lpo", action: "withdraw", expectedRev: 1 });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", action: "withdraw", expectedRev: 1 });
 });
 
 test("record the committee's decision from the sheet", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
   await expect(dlg).not.toHaveClass(/is-wide/);
@@ -305,13 +305,13 @@ test("record the committee's decision from the sheet", async ({ page }) => {
   await expect(dlg).toBeHidden();
   await expect(page.getByRole("status").filter({ hasText: "Decision recorded." })).toContainText("Decision recorded.");
   expect(sent[0]!.path).toBe("/api/status");
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), note: "After discussion.", tally: { yes: 7, no: 2, abstain: 0 } });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), note: "After discussion.", tally: { yes: 7, no: 2, abstain: 0 } });
 });
 
 test("a decision is by consensus unless the chair says otherwise: no count, roll or consent is sent", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
   await expect(dlg.getByRole("group", { name: "How it was decided" }).getByRole("radio", { name: "By consensus" })).toBeChecked();
@@ -319,7 +319,7 @@ test("a decision is by consensus unless the chair says otherwise: no count, roll
   await dlg.getByRole("button", { name: "Record decision" }).click();
   await expect(dlg).toBeHidden();
   expect(sent[0]!.path).toBe("/api/status");
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), consensus: true });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), consensus: true });
 });
 
 test("the history says a decision was by consensus, and the Wording timeline shows agreed wording with both revisions", async ({ page }) => {
@@ -337,7 +337,7 @@ test("the history says a decision was by consensus, and the Wording timeline sho
     });
   });
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   // The chip on the status, and the history line that carries the manner.
   await expect(page.locator(".chip", { hasText: "by consensus" }).first()).toBeVisible();
   await expect(aside(page).getByRole("list").filter({ hasText: "Recommended · by consensus" })).toBeVisible();
@@ -354,7 +354,7 @@ test("the history says a decision was by consensus, and the Wording timeline sho
 test("the status sheet starts from the current status each time it opens", async ({ page }) => {
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const open = () => aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
   const fields = [/^Note \(optional\)/, /^Ballot reference \(optional\)/, /^Yes\b/, /^No\b/, /^Abstain\b/] as const;
@@ -388,7 +388,7 @@ test("the status sheet starts from the current status each time it opens", async
 test("a refused status keeps what was typed for the next open", async ({ page }) => {
   await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const dlg = page.getByRole("dialog", { name: "Set status" });
   await aside(page).getByRole("button", { name: "Set status", exact: true }).click();
   await dlg.getByLabel("Note").fill("Still here.");
@@ -400,14 +400,14 @@ test("a refused status keeps what was typed for the next open", async ({ page })
 
 test("the last of 40 configured statuses is searchable in the list and status form", async ({ page }) => {
   await patch(page, (json) => {
-    const set = lpo(json);
+    const set = birthdayParty(json);
     for (let n = set.config.statuses.length + 1; n <= 40; n++) {
       set.config.statuses.push({ id: `review-${n}`, label: `Review stage ${n}`, applies_to: ["proposal"] });
     }
   });
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const filter = page.getByRole("button", { name: /^Filter by status/ });
   await filter.press("Enter");
   const listSearch = page.getByRole("searchbox", { name: "Find a status" });
@@ -417,7 +417,7 @@ test("the last of 40 configured statuses is searchable in the list and status fo
   await expect(filter).toHaveText(/Review stage 40/);
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
 
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Set status", exact: true }).press("Enter");
   const form = page.getByRole("dialog", { name: "Set status" });
   await form.getByLabel("Note").fill("Keep this status note.");
@@ -443,7 +443,7 @@ test("the busy guard refuses a second write while one is in flight", async ({ pa
     return route.fulfill({ status: 201, json: { ok: true, id: "A", number: 99, revision: 1, dataVersion: 2 } });
   });
   await signIn(page); // a chair
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const mark = aside(page).getByRole("button", { name: "Mark under consideration", exact: true });
   await mark.click();
   await expect(mark).toBeDisabled();
@@ -462,17 +462,17 @@ test("the busy guard refuses a second write while one is in flight", async ({ pa
 test("Mark under consideration with nothing decided above sends at once, with no sheet and no note", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), reopens: [] });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), reopens: [] });
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("Mark under consideration refused for another reason shows that reason and opens no sheet", async ({ page }) => {
   await signIn(page);
   await page.route("**/api/status", (route) => (route.request().method() === "POST" ? route.fulfill({ status: 409, json: { error: "stale-revision" } }) : route.fallback()));
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -493,7 +493,7 @@ test("Mark under consideration refused because a decision above landed meanwhile
   await pair(page, now);
   const sent = await refuseOnce(page, "parent-decided");
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toBeVisible(); // the record is read
   now.parent = true; // landed in another tab
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
@@ -511,7 +511,7 @@ test("Mark under consideration refused because the decisions above changed, and 
   await pair(page, now);
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
@@ -526,7 +526,7 @@ test("Mark under consideration refused as changed because another chair took it 
   await pair(page, now);
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
@@ -540,7 +540,7 @@ test("a reopening refused as changed says so when the record cannot be read agai
   await pair(page, { parent: true, own: false });
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
@@ -555,7 +555,7 @@ test("Reconsider refused because a decision above appeared shows the sheet again
   await pair(page, now);
   const sent = await refuseOnce(page, "reopen-changed");
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Reconsider #2?" });
   await expect(dlg).not.toContainText("also reopens");
@@ -576,7 +576,7 @@ test("Reconsider refused as changed when its own decision no longer stands says 
   await pair(page, now);
   await refuseOnce(page, "reopen-changed");
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Reconsider #2?" });
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
@@ -589,7 +589,7 @@ test("Reconsider refused as changed when its own decision no longer stands says 
 test("a write whose result cannot be known says so and is not repeated", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Withdraw #4.2?" });
   await dlg.getByRole("button", { name: "Withdraw #4.2" }).click();
@@ -601,7 +601,7 @@ test("a write whose result cannot be known says so and is not repeated", async (
 test("a refused write says why in plain words", async ({ page }) => {
   await mockWrites(page, [{ path: /withdraw$/, status: 409, json: { error: "stale-revision" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
@@ -609,12 +609,12 @@ test("a refused write says why in plain words", async ({ page }) => {
 
 test("fold appears for a foldable amendment", async ({ page }) => {
   await patch(page, (json) => {
-    lpo(json).config.statuses.find((s: { id: string }) => s.id === "adopted").enables_fold = true;
+    birthdayParty(json).config.statuses.find((s: { id: string }) => s.id === "adopted").enables_fold = true;
     Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, status: "adopted" });
   });
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/1a");
+  await page.goto("/#/birthday-party/p/1a");
   await expect(aside(page).getByRole("button", { name: "Fold into #1" })).toBeVisible();
 });
 
@@ -625,7 +625,7 @@ test("history is a timeline", async ({ page }) => {
       { status: "recommended", date: "2026-11-09", by: "Maya Chen", note: "After discussion.", tally: { yes: 5, no: 2, abstain: 1 }, ballot: "B-7" },
     ];
   });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const items = aside(page).locator(".timeline > li");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText("Discussing");
@@ -644,7 +644,7 @@ test("a decision shows without objection, as amended and its roll call", async (
       { id: "2", status: "recommended", date: "2026-11-10", by: "Maya Chen", tally: { yes: 1, no: 1, abstain: 0 }, asAmended: true, roll: [{ member: "Ada Reyes", vote: "yes" }, { member: "Ben Ito", vote: "no" }] },
     ];
   });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const items = aside(page).locator(".timeline > li");
   await expect(items.nth(0)).toContainText("without objection");
   await expect(items.nth(1)).toContainText("as amended");
@@ -665,17 +665,17 @@ test("the stage card reads the lock state", async ({ page }) => {
     d.status = "recommended";
     d.statusHistory = [{ id: "1", status: "recommended", tally: { yes: 7, no: 2, abstain: 0 } }];
   });
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(stageZone(page)).toContainText("Draft: the author may still revise");
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page)).toContainText("Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment");
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await expect(stageZone(page)).toContainText("Recommended 7–2–0");
 });
 
 test("lifecycle steps live only in Stage and decision, for a role that may record them", async ({ page }) => {
   await signIn(page); // a chair
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toBeVisible();
   await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
   await expect(partZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toHaveCount(0);
@@ -684,18 +684,18 @@ test("lifecycle steps live only in Stage and decision, for a role that may recor
 });
 
 test("a member sees no chair-only step in Stage and decision", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "member" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true })).toHaveCount(0);
   await expect(stageZone(page).getByRole("button", { name: "Return to drafting", exact: true })).toHaveCount(0);
   await expect(stageZone(page).getByRole("button", { name: "Set status", exact: true })).toBeVisible();
 });
 
 test("Read in context opens Combined with this proposal, or adds it to a selection", async ({ page }) => {
-  await page.goto("/#/lpo/p/4.2");
-  await expect(partZone(page).getByRole("link", { name: "Read in context" })).toHaveAttribute("href", "#/lpo/combine?sel=4.2");
-  await page.goto("/#/lpo?sel=1");
-  await page.getByRole("link", { name: /Voting members seasoning requirement/ }).first().click();
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(partZone(page).getByRole("link", { name: "Read in context" })).toHaveAttribute("href", "#/birthday-party/combine?sel=4.2");
+  await page.goto("/#/birthday-party?sel=1");
+  await page.getByRole("link", { name: /Waiting period for voting members/ }).first().click();
   await expect(partZone(page).getByRole("link", { name: "Add to combination" })).toHaveAttribute("href", /combine\?sel=1(,|%2C)4\.2/);
 });
 
@@ -706,7 +706,7 @@ test("the header shows when it was revised, its condition and its origin", async
     p.condition = "If the budget passes";
     p.origin = "2024 report, p. 3";
   });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const head = page.locator(".head");
   await expect(head).toContainText("Revised 12 Nov 2026");
   await expect(head).toContainText("condition: If the budget passes");
@@ -718,7 +718,7 @@ const decisionDialog = (page: Page) => page.getByRole("dialog", { name: "Record 
 
 test("the decision sheet shows the committee's guidance, or the Robert's Rules default labelled as such, and never judges", async ({ page }) => {
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await expect(dlg).toContainText("Committee recommendation: A majority of the votes cast");
@@ -730,10 +730,10 @@ test("the decision sheet shows the committee's guidance, or the Robert's Rules d
 
 test("the decision sheet shows a configured rule with its basis", async ({ page }) => {
   await patch(page, (json) => {
-    lpo(json).config.committee_rules = { quorum: { label: "A majority of members", detail: "Of those on the roster", basis: "Bylaws Art. IV" } };
+    birthdayParty(json).config.committee_rules = { quorum: { label: "A majority of members", detail: "Of those on the roster", basis: "Bylaws Art. IV" } };
   });
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   await expect(decisionDialog(page)).toContainText("Committee quorum: A majority of members. Of those on the roster (Bylaws Art. IV)");
   await expect(decisionDialog(page)).toContainText("Committee recommendation: A majority of the votes cast");
@@ -742,7 +742,7 @@ test("the decision sheet shows a configured rule with its basis", async ({ page 
 test("a decision without objection sends no count", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await dlg.getByText("Without objection", { exact: true }).click();
@@ -757,7 +757,7 @@ test("a chair's roll call is counted from the roll and sent as the roll", async 
   const sent = await mockWrites(page);
   await signIn(page);
   await mockRoster(page, [{ id: 1, name: "Ada Reyes", role: "member" }, { id: 2, name: "Ben Ito", role: "chair" }, { id: 3, name: "Cy Lund", role: "alternate" }]);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await dlg.getByText("Roll call", { exact: true }).click();
@@ -774,17 +774,17 @@ test("a chair's roll call is counted from the roll and sent as the roll", async 
 
 test("a member cannot choose a roll call, and sees no Reconsider", async ({ page }) => {
   await patch(page, (json) => {
-    for (const st of lpo(json).config.statuses) delete st.roles; // a decision a member may record
+    for (const st of birthdayParty(json).config.statuses) delete st.roles; // a decision a member may record
     const d = proposal(json, "1");
     d.locked = true;
     d.status = "recommended";
     d.statusHistory = [{ id: "1", status: "recommended" }];
   });
-  await signIn(page, { roles: { lpo: "member" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   await expect(decisionDialog(page).getByText("Roll call", { exact: true })).toHaveCount(0);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await expect(stageZone(page).getByRole("button", { name: "Reconsider", exact: true })).toHaveCount(0);
 });
 
@@ -796,7 +796,7 @@ test("As amended is ticked when an amendment was folded in, and can be cleared",
   });
   const sent = await mockWrites(page);
   await signIn(page);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await expect(dlg.getByLabel("As amended")).toBeChecked();
@@ -816,14 +816,14 @@ test("the chair reconsiders the standing decision with a note, and only then", a
   });
   const sent = await mockWrites(page);
   await signIn(page);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Reconsider #1?" });
   await expect(dlg.getByRole("button", { name: "Reconsider" })).toBeDisabled();
   await dlg.getByLabel("Note").fill("Motion to reconsider carried.");
   await dlg.getByRole("button", { name: "Reconsider" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "status", reconsidersEventId: 41, note: "Motion to reconsider carried.", reopens: [] });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: expect.any(Number), event: "status", reconsidersEventId: 41, note: "Motion to reconsider carried.", reopens: [] });
 });
 
 test("reconsidering an amendment says it reopens the decided proposal above it too", async ({ page }) => {
@@ -841,11 +841,11 @@ test("reconsidering an amendment says it reopens the decided proposal above it t
     amendment.statusHistory = [{ id: "40", status: "adopted", tally: { yes: 4, no: 0, abstain: 0 } }];
   });
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Reconsider #2?" })).toContainText("This also reopens the decision on #1");
   await expect(page.getByRole("dialog", { name: "Reconsider #2?" })).toContainText("Reopening #1 drops its placement vote (to the if-time-permits list). Record what still applies again after the new decision.");
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await stageZone(page).getByRole("button", { name: "Reconsider", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Reconsider #1?" })).not.toContainText("also reopens");
 });
@@ -865,7 +865,7 @@ test("marking a new amendment under consideration below a decided proposal asks 
   });
   const sent = await mockWrites(page);
   await signIn(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await stageZone(page).getByRole("button", { name: "Mark under consideration", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Mark #2 under consideration?" });
   await expect(dlg).toContainText("This also reopens the decision on #1");
@@ -873,14 +873,14 @@ test("marking a new amendment under consideration below a decided proposal asks 
   await dlg.getByLabel("Note").fill("Agreed to take it up.");
   await dlg.getByRole("button", { name: "Mark under consideration", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).toEqual({ set: "lpo", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), note: "Agreed to take it up.", reopens: [41] });
+  expect(sent[0]!.body).toEqual({ set: "birthday-party", number: expect.any(Number), event: "consider", expectedRev: expect.any(Number), note: "Agreed to take it up.", reopens: [41] });
 });
 
 test("a second roll call starts from the roll the screen shows, not from nothing", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page);
   await mockRoster(page, [{ id: 1, name: "Ada Reyes", role: "member" }]);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   let dlg = decisionDialog(page);
   await dlg.getByText("Roll call", { exact: true }).click();
@@ -902,7 +902,7 @@ test("a second roll call starts from the roll the screen shows, not from nothing
 test("a roster that cannot be read says so on every open, and clears when it can", async ({ page }) => {
   await signIn(page);
   await page.route(/\/api\/members\?/, (route) => route.fulfill({ status: 500, json: { error: "unavailable" } }));
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   await decisionDialog(page).getByText("Roll call", { exact: true }).click();
   await expect(decisionDialog(page).getByRole("alert")).toBeVisible();
@@ -912,15 +912,15 @@ test("a roster that cannot be read says so on every open, and clears when it can
 });
 
 test("Read in context keeps the whole selection when this proposal is already in it", async ({ page }) => {
-  await page.goto("/#/lpo?sel=1,4.2");
-  await page.getByRole("link", { name: /Voting members seasoning requirement/ }).first().click();
+  await page.goto("/#/birthday-party?sel=1,4.2");
+  await page.getByRole("link", { name: /Waiting period for voting members/ }).first().click();
   await expect(partZone(page).getByRole("link", { name: "Read in context" })).toHaveAttribute("href", /combine\?sel=1(,|%2C)4\.2/);
 });
 
 test("a refused decision's draft does not leak into Set status, or the reverse", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: "/api/status", status: 409, json: { error: "stale-revision" } }]);
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   await decisionDialog(page).getByLabel("Status").selectOption("not-recommended");
   await decisionDialog(page).getByRole("group", { name: "How it was decided" }).getByText("Count").click();
@@ -939,7 +939,7 @@ test("a refused decision's draft does not leak into Set status, or the reverse",
 
 test("a count that is not a whole number is refused before it is sent, and says which field", async ({ page }) => {
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
@@ -957,7 +957,7 @@ test("a count that is not a whole number is refused before it is sent, and says 
 test("a decision says how it was decided: a count needs yes and no, abstain is 0, or choose Without objection (#37)", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
@@ -981,7 +981,7 @@ test("a decision says how it was decided: a count needs yes and no, abstain is 0
 
 test("a count in which nobody voted is not a decision; only abstentions are (#37)", async ({ page }) => {
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
@@ -997,7 +997,7 @@ test("a count in which nobody voted is not a decision; only abstentions are (#37
 
 test("the decision sheet says what Date, Note, Ballot and As amended mean (#37)", async ({ page }) => {
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await expect(dlg.getByLabel("Date decided")).toHaveAttribute("type", "date");
@@ -1014,7 +1014,7 @@ test("a decided proposal with no standing entry offers no way to record another 
     d.statusHistory = [];
   });
   await signIn(page);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   for (const name of ["Set status", "Record the committee's decision", "Reconsider"]) await expect(stageZone(page).getByRole("button", { name, exact: true })).toHaveCount(0);
 });
 
@@ -1022,7 +1022,7 @@ test("a withdrawn proposal does not say its author may still revise it", async (
   await patch(page, (json) => {
     proposal(json, "4.2").state = "withdrawn";
   });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page)).toContainText("Withdrawn");
   await expect(stageZone(page)).not.toContainText("author may still revise");
 });
@@ -1030,18 +1030,18 @@ test("a withdrawn proposal does not say its author may still revise it", async (
 test("discussion shows who, when, the quote and the body", async ({ page }) => {
   await patch(page, (json) => {
     proposal(json, "4.2").comments = [
-      { by: "Maya Chen", createdAt: "2026-11-09T14:02:00Z", quote: "registered in attendance", body: "Thirty is workable for us." },
+      { by: "Maya Chen", createdAt: "2026-11-09T14:02:00Z", quote: "signs in at the convention", body: "Thirty is workable for us." },
     ];
   });
   await page.clock.setFixedTime("2026-11-09T16:02:00Z");
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const c = page.locator(".comment");
   await expect(c).toHaveCount(1);
   await expect(c).toContainText("Maya Chen");
   // Relative text on the page, the full date and time on hover (DESIGN §7).
   await expect(c.locator("time")).toHaveText("2 hours ago");
   await expect(c.locator("time")).toHaveAttribute("title", "9 Nov 2026, 14:02 UTC");
-  await expect(c.locator("blockquote")).toContainText("registered in attendance");
+  await expect(c.locator("blockquote")).toContainText("signs in at the convention");
   await expect(c).toContainText("Thirty is workable for us.");
   await expect(page.getByText("No comments yet.")).toHaveCount(0);
 });
@@ -1052,7 +1052,7 @@ test("withdrawn: says so and offers no Withdraw", async ({ page }) => {
   });
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByText("Withdrawn.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Withdraw", exact: true })).toHaveCount(0);
   // The author may take it back.
@@ -1060,9 +1060,9 @@ test("withdrawn: says so and offers no Withdraw", async ({ page }) => {
 });
 
 test("unknown proposal is an empty state", async ({ page }) => {
-  await page.goto("/#/lpo/p/999");
+  await page.goto("/#/birthday-party/p/999");
   await expect(page.getByText("No such proposal.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Go to proposals" })).toHaveAttribute("href", "#/lpo");
+  await expect(page.getByRole("link", { name: "Go to proposals" })).toHaveAttribute("href", "#/birthday-party");
 });
 
 test.describe("phone", () => {
@@ -1070,7 +1070,7 @@ test.describe("phone", () => {
   test("actions collapse into a bar with one gold button and a More menu", async ({ page }) => {
     await mockWrites(page);
     await signIn(page, { name: AUTHOR });
-    await page.goto("/#/lpo/p/4.2");
+    await page.goto("/#/birthday-party/p/4.2");
     await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeHidden();
     await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
     await page.getByRole("button", { name: "More actions" }).click();
@@ -1088,7 +1088,7 @@ test.describe("tablet", () => {
   test("the More menu opens inside the viewport at 820", async ({ page }) => {
     await mockWrites(page);
     await signIn(page, { name: AUTHOR });
-    await page.goto("/#/lpo/p/4.2");
+    await page.goto("/#/birthday-party/p/4.2");
     await page.getByRole("button", { name: "More actions" }).click();
     await expect(page.getByRole("button", { name: "Withdraw", exact: true }).filter({ visible: true })).toBeInViewport({ ratio: 1 });
   });
@@ -1098,7 +1098,7 @@ test.describe("tablet", () => {
 test("a 401 posting a comment signs the person out at once and keeps their words", async ({ page }) => {
   await mockWrites(page, [{ path: "/api/comment", status: 401, json: { error: "expired" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByLabel("Add a comment").fill("A retained comment");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByRole("alert")).toContainText("signed out");
@@ -1111,16 +1111,16 @@ test("a 401 posting a comment signs the person out at once and keeps their words
 
 test("Edit is the author's alone: a chair who is not the author may withdraw but not rewrite", async ({ page }) => {
   await mockWrites(page);
-  await signIn(page, { name: "Someone Else", roles: { lpo: "chair" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { name: "Someone Else", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toHaveCount(0);
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
 });
 
 test("an alternate may comment but not amend, edit, set a status or withdraw", async ({ page }) => {
   await mockWrites(page);
-  await signIn(page, { name: "Alt Person", roles: { lpo: "alternate" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { name: "Alt Person", roles: { "birthday-party": "alternate" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   for (const name of ["Amend", "Edit", "Set status", "Withdraw"]) await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
 });
@@ -1129,7 +1129,7 @@ test("a decision binds the revision on screen; an ordinary status carries none",
   await patch(page, (json) => { proposal(json, "4.2").revision = 3; });
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   for (const [i, [status, bound]] of ([["recommended", true], ["discussing", false]] as const).entries()) {
     const verb = bound ? "Record the committee's decision" : "Set status";
     await aside(page).getByRole("button", { name: verb, exact: true }).click();
@@ -1152,7 +1152,7 @@ test("a decision binds the revision on screen; an ordinary status carries none",
 test("the Worker's refusal of a decision with no manner is said in words (#37)", async ({ page }) => {
   await mockWrites(page, [{ path: "/api/status", status: 400, json: { error: "manner-required" } }]);
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Without objection").click();
@@ -1162,7 +1162,7 @@ test("the Worker's refusal of a decision with no manner is said in words (#37)",
 
 test("the Set status sheet marks a count that is not a whole number on its field, as the decision sheet does", async ({ page }) => {
   await signIn(page);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await stageZone(page).getByRole("button", { name: "Set status", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Set status" });
   await dlg.getByLabel(/^Yes\b/).fill("x");
@@ -1178,16 +1178,16 @@ test("on a redacted instance every author is 'Committee member', so anyone who m
     proposal(json, "4.2").author = "Committee member";
   });
   await mockWrites(page);
-  await signIn(page, { name: "Real Author", roles: { lpo: "member" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { name: "Real Author", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Edit", exact: true })).toBeVisible();
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
 });
 
 test("an author who has since become an alternate is offered no Edit, Withdraw or Update", async ({ page }) => {
   await mockWrites(page);
-  await signIn(page, { name: AUTHOR, roles: { lpo: "alternate" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { name: AUTHOR, roles: { "birthday-party": "alternate" } });
+  await page.goto("/#/birthday-party/p/4.2");
   for (const name of ["Edit", "Withdraw", "Update to the current text"]) await expect(aside(page).getByRole("button", { name, exact: true })).toHaveCount(0);
 });
 
@@ -1198,16 +1198,16 @@ test("a child behind only because its parent is behind is not offered Update; th
   });
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/1a");
+  await page.goto("/#/birthday-party/p/1a");
   await expect(aside(page).getByRole("button", { name: "Update to the current text" })).toHaveCount(0);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await expect(aside(page).getByRole("button", { name: "Update to the current text" })).toBeVisible();
 });
 
 test("after a result that cannot be known every action is off until the record is checked", async ({ page }) => {
   await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("alert")).toContainText("could not be confirmed");
@@ -1219,7 +1219,7 @@ test("after a result that cannot be known every action is off until the record i
 test("an uncertain action is written once: a failed check keeps it off until a read succeeds", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
   await failSnapshot(page, 1);
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
@@ -1236,7 +1236,7 @@ test("an uncertain action is written once: a failed check keeps it off until a r
 test("a confirmed action whose refresh fails keeps actions off and offers only Retry refresh", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeVisible();
   await failSnapshot(page, 2);
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
@@ -1255,12 +1255,12 @@ test("a confirmed action whose refresh fails keeps actions off and offers only R
 test("leaving the proposal and coming back never re-enables actions before the record is read", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: /withdraw$/, status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Withdraw", exact: true }).click();
   await page.getByRole("dialog", { name: "Withdraw #4.2?" }).getByRole("button", { name: "Withdraw #4.2" }).click();
   await expect(page.getByRole("button", { name: "Check the record" })).toBeFocused();
-  await page.goto("/#/lpo/p/1");
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/1");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Check the record" }).click();
   await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeEnabled();
@@ -1270,12 +1270,12 @@ test("leaving the proposal and coming back never re-enables actions before the r
 test("an uncertain comment keeps its draft across navigation until the record is checked, and is posted once", async ({ page }) => {
   const sent = await mockWrites(page, [{ path: "/api/comment", status: 503, json: { error: "unavailable" } }]);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByLabel("Add a comment").fill("Maybe saved.");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.getByRole("alert")).toContainText("could not be confirmed");
-  await page.goto("/#/lpo/p/1");
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/1");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(page.getByLabel("Add a comment")).toHaveValue("Maybe saved.");
   await expect(page.getByRole("button", { name: "Post comment" })).toBeDisabled();
   await failSnapshot(page, 1);
@@ -1291,7 +1291,7 @@ test("an uncertain comment keeps its draft across navigation until the record is
 test("a confirmed comment whose refresh fails is cleared, reported saved, and offers Retry refresh", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByLabel("Add a comment").fill("Saved comment.");
   await failSnapshot(page, 2);
   await page.getByRole("button", { name: "Post comment" }).click();
@@ -1313,23 +1313,23 @@ test("a chair's gold button is the decision while a proposal is under considerat
   });
   await signIn(page);
   const gold = page.locator(".btn.is-primary").filter({ visible: true });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(gold).toHaveCount(1);
   await expect(gold).toHaveText("Record the committee's decision");
   await page.getByLabel("Add a comment").fill("A thought.");
   await expect(gold).toHaveText("Post comment");
   await page.getByLabel("Add a comment").fill("");
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(gold).toHaveText("Comment");
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await expect(page.locator(".action-bar .btn.is-primary")).toHaveText("Record the committee's decision");
 });
 
 test("one gold button per layer: Comment, then Post comment, then the dialog's submit", async ({ page }) => {
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   const gold = page.locator(".btn.is-primary").filter({ visible: true });
   await expect(gold).toHaveCount(1);
   await expect(gold).toHaveText("Comment");
@@ -1359,13 +1359,13 @@ const bound = (json: any, over: Record<string, unknown> = {}) => {
   d.locked = true;
   d.status = "recommended";
   d.edits = { bylaws: [[0, 1, ["Today's wording sentence."]]] };
-  const sha = lpo(json).documents[0].base.sha;
+  const sha = birthdayParty(json).documents[0].base.sha;
   d.statusHistory = [{ id: "1", status: "recommended", date: "2026-11-10", boundRev: 1, tally: { yes: 3, no: 1, abstain: 0 }, wording: { boundRev: 1, baseShas: { bylaws: sha }, blanks: {}, edits: { bylaws: { baseSha: sha, edits: [[0, 1, [BOUND]]] } }, ...over } }];
 };
 
 test("a decided entry opens the wording it bound, not today's", async ({ page }) => {
   await patch(page, (json) => bound(json));
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await aside(page).getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
   const dlg = page.getByRole("dialog", { name: /^Wording decided/ });
   await expect(dlg).toContainText(BOUND);
@@ -1374,7 +1374,7 @@ test("a decided entry opens the wording it bound, not today's", async ({ page })
 
 test("the history entry opens the same wording", async ({ page }) => {
   await patch(page, (json) => bound(json));
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
   await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText(BOUND);
 });
@@ -1385,14 +1385,14 @@ test("a decision with no binding says the wording was not recorded", async ({ pa
     delete proposal(json, "1").statusHistory[0].boundRev;
     delete proposal(json, "1").statusHistory[0].wording;
   });
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await expect(aside(page).getByText("Exact wording not recorded").first()).toBeVisible();
   await expect(aside(page).getByRole("button", { name: /^View (wording decided|decided wording)/ })).toHaveCount(0);
 });
 
 test("a binding that cannot be resolved shows no text", async ({ page }) => {
   await patch(page, (json) => bound(json, { edits: null }));
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
   const dlg = page.getByRole("dialog", { name: /^Wording decided/ });
   await expect(dlg).toContainText("Exact wording unavailable");
@@ -1402,7 +1402,7 @@ test("a binding that cannot be resolved shows no text", async ({ page }) => {
 
 test("the bound blanks stay unfilled whatever the reader picked", async ({ page }) => {
   await patch(page, (json) => bound(json, { blanks: { amt: { label: "Amount", candidates: ["$5", "$10"] } } }));
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
   await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText("Amount: $5, $10");
 });
@@ -1411,10 +1411,10 @@ test("a proposal under consideration links the wording that was frozen", async (
   await patch(page, (json) => {
     const d = proposal(json, "4.2");
     d.locked = true;
-    const sha = lpo(json).documents[0].base.sha;
+    const sha = birthdayParty(json).documents[0].base.sha;
     d.considerationHistory = [{ action: "begin", boundRev: 1, by: "Chair", date: "2026-11-10", wording: { boundRev: 1, baseShas: { bylaws: sha }, blanks: {}, edits: { bylaws: { baseSha: sha, edits: [[0, 1, [BOUND]]] } } } }];
   });
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "View wording under consideration" }).click();
   await expect(page.getByRole("dialog", { name: "Wording under consideration" })).toContainText(BOUND);
 });
@@ -1424,7 +1424,7 @@ test("a signed-out reader of a redacted instance can open the wording", async ({
     json.visibility = "redacted";
     bound(json);
   });
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await aside(page).locator(".timeline").getByRole("button", { name: /^View (wording decided|decided wording)/ }).click();
   await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText(BOUND);
 });
@@ -1434,17 +1434,17 @@ test("a reconsideration is not a decision: it never says its wording was not rec
     const d = proposal(json, "1");
     d.statusHistory = [{ id: "1", status: "recommended", date: "2026-11-10" }, { id: "2", status: "recommended", date: "2026-11-11", reconsiders: "1", note: "Reopened." }];
   });
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await expect(aside(page).getByText("Exact wording not recorded")).toHaveCount(1);
 });
 
 test("a binding whose edits are all empty says there were no changes to the text", async ({ page }) => {
   await patch(page, (json) => {
     bound(json);
-    const sha = lpo(json).documents[0].base.sha;
+    const sha = birthdayParty(json).documents[0].base.sha;
     proposal(json, "1").statusHistory[0].wording.edits = { bylaws: { baseSha: sha, edits: [] } };
   });
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await aside(page).locator(".timeline").getByRole("button", { name: /^View wording decided/ }).click();
   await expect(page.getByRole("dialog", { name: /^Wording decided/ })).toContainText("No changes to the text");
 });
@@ -1455,23 +1455,23 @@ test("an instance admin without a set role can update one proposal", async ({ pa
   await patch(page, (json) => {
     proposal(json, "2").behind = sent.length === 0 ? { onto: "adopted", result: "rebased" } : undefined;
   });
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(aside(page).getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
   await aside(page).getByRole("button", { name: "Update to the current text" }).click();
   await expect(page.getByText("Updated.", { exact: true })).toBeVisible();
   expect(sent.map(({ path, body }) => [path, body])).toEqual([
-    ["/api/proposal/5/rebase", { set: "lpo", expectedRev: 1 }],
+    ["/api/proposal/5/rebase", { set: "birthday-party", expectedRev: 1 }],
   ]);
 });
 
 // A proposal carried as passed first (SPEC §5, #15 R13): its wording cannot change, so the page offers no wording action, only re-filing it.
 test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-file opens a new proposal from its wording", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "chair" } });
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await patch(page, (json) => {
     Object.assign(proposal(json, "2"), { status: "ratify", locked: true, passedFirst: "2025", origin: "Carried forward from #4 (D), 2025, passed-first 2025", statusHistory: [{ id: "9001", status: "ratify", date: "2025-04-15", by: "Ruth Root", note: "Passed first at Spring Convention", boundRev: 1 }] });
   });
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText("Passed first in 2025: up for ratification as it stands")).toBeVisible();
   for (const name of ["Edit", "Amend", "Preview wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Re-file as a new first-passage proposal" }).click();
@@ -1479,5 +1479,5 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   await dialog.getByLabel("Title").fill("Re-filed wording");
   await dialog.getByLabel("Justification").fill("It needs another first passage.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  await expect.poll(() => sent.find((x) => x.path === "/api/propose")?.body).toMatchObject({ set: "lpo", refiledFrom: 5, title: "Re-filed wording" });
+  await expect.poll(() => sent.find((x) => x.path === "/api/propose")?.body).toMatchObject({ set: "birthday-party", refiledFrom: 5, title: "Re-filed wording" });
 });

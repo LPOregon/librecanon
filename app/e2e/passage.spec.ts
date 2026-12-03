@@ -2,11 +2,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { chooseSection, patchStructuralFixture, lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { chooseSection, patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
-const CHAIR = { name: "Seed import", roles: { lpo: "chair" } };
+const CHAIR = { name: "Seed import", roles: { "birthday-party": "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
-const LINES: string[] = lpo(snap).documents[0].base.text.split("\n");
+const LINES: string[] = birthdayParty(snap).documents[0].base.text.split("\n");
 const L245 = LINES[245]!;
 const L247 = LINES[247]!;
 const L161 = LINES[161]!;
@@ -15,7 +15,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const has = (s: string) => new RegExp(esc(s));
 
 async function openPropose(page: Page, sentence: string, doc = "") {
-  await page.goto(`/#/lpo/text${doc ? `/${doc}` : ""}`);
+  await page.goto(`/#/birthday-party/text${doc ? `/${doc}` : ""}`);
   await selectSentence(page, sentence);
   await page.getByRole("button", { name: "Propose a change" }).click();
   return page.getByRole("region", { name: "Propose a change" });
@@ -88,14 +88,14 @@ test("the working passage flags the composed sentence with both sources", async 
   await tick(dialog, "4.2").check();
   const hunk = dialog.locator(".editor-selected [data-composed]");
   await expect(hunk).toContainText("Combined from #4.0 and #4.2. Check the sentence reads as intended.");
-  await expect(field(dialog)).toHaveValue(/forty-five days prior to the convention shall be eligible to vote for all offices/);
+  await expect(field(dialog)).toHaveValue(/forty-five days prior to the convention and signs in may vote on nominations for every office/);
   await expect(dialog.locator(".editor-selected .conflict")).toHaveCount(0);
 });
 
 test("the working passage marks ambiguous words until the member chooses a version", async ({ page }) => {
   const base = "The board shall notify The board shall notify all members.";
   await patch(page, (json) => {
-    const doc = lpo(json).documents[0];
+    const doc = birthdayParty(json).documents[0];
     doc.base.text = doc.base.text.replace(L247, base);
     proposal(json, "4.2").edits = { bylaws: [[247, 248, ["The board shall notify all members."]]] };
     proposal(json, "4.3").edits = { bylaws: [[247, 248, [base.replace("notify all", "email all")]]] };
@@ -160,7 +160,7 @@ test("selection, choices and typing make no request and leave the hash alone", a
 
 test("Amend names the target as included and marks the current side", async ({ page }) => {
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await expect(dialog.getByText("Included with #4.2")).toBeVisible();
@@ -173,7 +173,7 @@ test("Amend names the target as included and marks the current side", async ({ p
 
 test("two changes that grow into each other stop Save", async ({ page }) => {
   await patch(page, (json) => {
-    lpo(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "X", number: 111, title: "Wide change", edits: { bylaws: [[152, 162, ["One line."]]] } });
+    birthdayParty(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "X", number: 111, title: "Wide change", edits: { bylaws: [[152, 162, ["One line."]]] } });
   });
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, LINES[154]!);
@@ -205,7 +205,7 @@ const NOTICE = (n: string, how: string) => `Members shall receive ${n} days’ n
 async function noticeSet(page: Page, extra?: (json: any) => void) {
   await patch(page, (json) => {
     extra?.(json);
-    const set = lpo(json);
+    const set = birthdayParty(json);
     const lines: string[] = set.documents[0].base.text.split("\n");
     lines[155] = NOTICE("30", "mail");
     set.documents[0].base.text = lines.join("\n");
@@ -258,7 +258,7 @@ test("50 days’ notice: reword the conflict, file timing alone, then email alon
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]!.body["changes"][0].text).toContain(NOTICE("30", "email"));
-  await expect(page).toHaveURL(/#\/lpo\/p\/A$/);
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/A$/);
   expect(sent.every((s) => !("parent" in s.body))).toBe(true);
 });
 
@@ -280,7 +280,7 @@ test("a refused save keeps the working passage", async ({ page }) => {
 test("borrow from two primary amendments and amend their proposal", async ({ page }) => {
   const sent = await mockWrites(page);
   await patch(page, (json) => {
-    const set = lpo(json);
+    const set = birthdayParty(json);
     const own = proposal(json, "4.2").edits.bylaws;
     const add = (id: string, n: number, parentId: string, depth: number, edits: unknown[]) =>
       set.proposals.push({ ...structuredClone(proposal(json, "4.2")), id, number: n, title: `Amendment ${id}`, parentId, depth, edits: { bylaws: edits } });
@@ -289,7 +289,7 @@ test("borrow from two primary amendments and amend their proposal", async ({ pag
     add("A1.1", 123, "A1", 2, [...own, [246, 246, ["A1 sentence."]], [244, 244, ["A1.1 sentence."]]]);
   });
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   for (const id of ["A1", "A2", "A1.1"]) await tick(dialog, id).check();
@@ -320,7 +320,7 @@ async function selectIn(page: Page, selector: string) {
 test("Amend from Combined carries the selection and leaves Combined alone", async ({ page }) => {
   await page.clock.install();
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/combine?sel=4.2,4.3");
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   await selectIn(page, ".doc .conflict .version p.text");
   await page.locator(".selection-menu").getByRole("button", { name: "Amend #4.3", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.3" });
@@ -345,7 +345,7 @@ test("Amend from Combined carries the selection and leaves Combined alone", asyn
 
 test("Propose from Combined carries blank picks", async ({ page }) => {
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/combine?sel=4.1&blank.4.1.X=10");
+  await page.goto("/#/birthday-party/combine?sel=4.1&blank.4.1.X=10");
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
@@ -357,19 +357,19 @@ test("Propose from Combined carries blank picks", async ({ page }) => {
 test("an unpicked borrowed blank blocks Save", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/combine?sel=4.1");
+  await page.goto("/#/birthday-party/combine?sel=4.1");
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   await dialog.getByLabel("Justification").fill("Because.");
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
-  await expect(dialog.getByText("Before saving:").getByRole("link", { name: /The wording uses #4\.1’s blank “Minimum registered members to nominate a non-Libertarian candidate” without a value\. Choose its value under Selected changes, or reword it\./ })).toBeVisible();
+  await expect(dialog.getByText("Before saving:").getByRole("link", { name: /The wording uses #4\.1’s blank “Registered members needed to nominate an outside candidate” without a value\. Choose its value under Selected changes, or reword it\./ })).toBeVisible();
   expect(sent).toHaveLength(0);
 });
 
 test("a restored draft from Combined keeps the typing and offers the selection", async ({ page }) => {
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/combine?sel=3");
+  await page.goto("/#/birthday-party/combine?sel=3");
   const open = async () => {
     await selectSentence(page, L246);
     await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
@@ -415,7 +415,7 @@ test("in Edit the left-out wording is never silently dropped: no per-change choi
   const sent = await mockWrites(page);
   await noticeSet(page);
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/p/12");
+  await page.goto("/#/birthday-party/p/12");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #12" });
   await field(dialog).fill((await field(dialog).inputValue()).replace("30 days’ notice by email", "50 days’ notice by mail"));
@@ -468,7 +468,7 @@ test("a reshaped conflict starts open again and says so once", async ({ page }) 
 test("after a staying save the member's own motion is not offered as a source", async ({ page }) => {
   await mockWrites(page);
   await noticeSet(page, (json) => {
-    lpo(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "A", number: 99, title: "Already there", edits: { bylaws: [[155, 156, ["Something else."]]] } });
+    birthdayParty(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "A", number: 99, title: "Already there", edits: { bylaws: [[155, 156, ["Something else."]]] } });
   });
   await signIn(page, CHAIR);
   const dialog = await openPropose(page, NOTICE("30", "mail"));
@@ -507,12 +507,12 @@ test("compares the draft with selected proposals while typing", async ({ page })
   const result = withSelected(dialog);
   await expect(result).toHaveCount(0);
   await tick(dialog, "6").check();
-  await expect(result).toContainText("Candidates for public office must be present");
+  await expect(result).toContainText("Each nominee for public office must attend");
   const before = await field(dialog).inputValue();
   await field(dialog).fill(before.replace(L245, "Reworded sentence."));
   // The redline marks the member's words inside the old sentence word by word.
   await expect(result.locator("ins", { hasText: "Reworded" })).toBeVisible();
-  await expect(result).toContainText("Candidates for public office must be present");
+  await expect(result).toContainText("Each nominee for public office must attend");
   await expect(result).toContainText("Your wording");
   await expect(result).toContainText("#6");
   // The typed field is the member's: toggling a source changes the result, never the field.
@@ -523,7 +523,7 @@ test("compares the draft with selected proposals while typing", async ({ page })
   // #6's sentence was in the field when typing began, so it is now the member's wording: it stays when #6 is unticked, credited to them.
   await tick(dialog, "6").uncheck();
   await expect(result.getByText("Changes from your wording, #4.2.")).toBeVisible();
-  await expect(result).toContainText("Candidates for public office must be present");
+  await expect(result).toContainText("Each nominee for public office must attend");
   await expect(field(dialog)).toHaveValue(typed);
   expect(requests).toEqual([]);
   expect(await page.evaluate(() => location.hash)).toBe(hash);
@@ -531,7 +531,7 @@ test("compares the draft with selected proposals while typing", async ({ page })
 
 test("compares with adopted wording from Amend", async ({ page }) => {
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   const summary = dialog.getByText("Compare with adopted wording").first();
@@ -568,11 +568,11 @@ test("declared alternatives warn once in the passage editor", async ({ page }) =
 });
 
 // ---- shared revisions while a passage is open (#49 Tasks 3-4) ----
-const OLD6 = "Candidates for public office must be present";
-const NEW6 = "Nominees must attend in person.";
+const OLD6 = "Each nominee for public office must attend";
+const NEW6 = "Every nominee shall appear in person.";
 /** The snapshot as other members change it: the clock decides when this editor next reads it. */
 async function sharedRecord(page: Page) {
-  const live = { target: false, bump: 0, revision: 1, wording: `${OLD6} at the time of their nomination for the nomination to be in order.`, extra: false, withdrawn: false, refuse: false };
+  const live = { target: false, bump: 0, revision: 1, wording: `${OLD6} the convention that nominates them.`, extra: false, withdrawn: false, refuse: false };
   await page.route("**/data/snapshot.json", async (route) => {
     if (live.refuse) return route.fulfill({ status: 403, json: { error: "forbidden" } });
     const res = await route.fetch();
@@ -583,7 +583,7 @@ async function sharedRecord(page: Page) {
     p6.edits.bylaws = [[249, 249, [live.wording]]];
     if (live.withdrawn) p6.state = "withdrawn";
     if (live.target) { const p42 = proposal(json, "4.2"); p42.revision += 1; p42.edits.bylaws[0][2] = ["All who were members for ninety days shall be eligible to vote."]; }
-    if (live.extra) lpo(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "13", number: 113, title: "Observers", edits: { bylaws: [[246, 247, ["Observers may attend."]]] } });
+    if (live.extra) birthdayParty(json).proposals.push({ ...structuredClone(proposal(json, "7")), id: "13", number: 113, title: "Observers", edits: { bylaws: [[246, 247, ["Observers may attend."]]] } });
     await route.fulfill({ response: res, json });
   });
   return live;
@@ -612,7 +612,7 @@ test("a shared revision is reviewed before it is used, and typing is never distu
   await expect(tick(group, "13")).not.toBeChecked();
   // Nothing under the member changed: the preview keeps revision 1, the field, focus and caret are as they were.
   await expect(result).toContainText(OLD6);
-  await expect(result).not.toContainText("Nominees must attend");
+  await expect(result).not.toContainText("Every nominee shall appear");
   await expect(field(dialog)).toHaveValue(typed);
   await expect(field(dialog)).toBeFocused();
   expect(await caret(dialog)).toEqual([3, 3]);
@@ -645,7 +645,7 @@ test("a shared revision is reviewed before it is used, and typing is never distu
 });
 
 // #56: a draft restored after a reload, with a revision review pending, files exactly the revision the member chose.
-const REV1 = "Candidates for public office must be present in person.";
+const REV1 = "Each nominee for public office must attend in person.";
 for (const choice of ["keep", "accept"] as const) {
   test(`a restored draft with a pending revision review files the revision kept or accepted (${choice})`, async ({ page }) => {
     const sent = await mockWrites(page);
@@ -673,10 +673,10 @@ for (const choice of ["keep", "accept"] as const) {
     const other = choice === "keep" ? NEW6 : REV1;
     await expect(field(dialog)).toHaveValue(has(chosen));
     // A second, separate change: the motion offers each one, and the member leaves this one out.
-    await field(dialog).fill((await field(dialog).inputValue()).replace("Special Convention", "Special Meeting"));
+    await field(dialog).fill((await field(dialog).inputValue()).replace("nominating convention,", "nominating caucus,"));
     const changes = review(dialog).getByRole("checkbox");
     await expect(changes).toHaveCount(2);
-    const meeting = review(dialog).getByRole("checkbox", { name: /“Convention” to “Meeting”/ });
+    const meeting = review(dialog).getByRole("checkbox", { name: /“convention” to “caucus”/ });
     await meeting.uncheck();
     await expect(changes.and(page.locator(":checked"))).toHaveCount(1);
     await expect(meeting).not.toBeChecked();
@@ -689,8 +689,8 @@ for (const choice of ["keep", "accept"] as const) {
     const text = body["changes"][0].text as string;
     expect(text).toContain(chosen);
     expect(text).not.toContain(other);
-    expect(text).toContain("convene a Special Convention");
-    expect(text).not.toContain("convene a Special Meeting");
+    expect(text).toContain("A nominating convention, called");
+    expect(text).not.toContain("A nominating caucus, called");
     expect(text).not.toContain("Typed sentence");
   });
 }
@@ -734,16 +734,16 @@ test("a source withdrawn while the passage is open stops contributing and the wo
 });
 
 for (const { endpoint, path, failure, retry } of [
-  { endpoint: "/api/passage-ideas", path: "/#/lpo/p/1", failure: "Couldn’t load wording suggestions.", retry: "Try again" },
-  { endpoint: "/api/passage-ideas/activity", path: "/#/lpo", failure: "Couldn’t load wording suggestion activity.", retry: "Retry" },
+  { endpoint: "/api/passage-ideas", path: "/#/birthday-party/p/1", failure: "Couldn’t load wording suggestions.", retry: "Try again" },
+  { endpoint: "/api/passage-ideas/activity", path: "/#/birthday-party", failure: "Couldn’t load wording suggestion activity.", retry: "Retry" },
 ]) {
   test(`an Access redirect on ${endpoint} clears only the affected private suggestion data`, async ({ page }) => {
     const email = "e2e@example.org";
     const owner = createHash("sha256").update(email).digest("hex");
-    const marker = `librecanon:activity:${owner}:lpo:1`;
+    const marker = `librecanon:activity:${owner}:birthday-party:1`;
     const other = `librecanon:activity:${owner}:other:1`;
-    const publicMarker = "librecanon:activity:public:lpo:1";
-    const draft = JSON.stringify([owner, "lpo", 1]);
+    const publicMarker = "librecanon:activity:public:birthday-party:1";
+    const draft = JSON.stringify([owner, "birthday-party", 1]);
     const otherDraft = JSON.stringify([owner, "other", 1]);
     const draftsKey = "librecanon:suggestion-drafts";
     await page.addInitScript(({ marker, other, publicMarker, draft, otherDraft, draftsKey }) => {
@@ -796,7 +796,7 @@ test("a confirmed refusal ends the shared view and keeps the typed wording on th
   // The editor that held focus is gone: focus starts on the heading, not the page body (#56).
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
+  expect(await page.evaluate(() => document.body.innerText.includes("Each nominee for public office"))).toBe(false);
 });
 
 test("an expired session that Access redirects to its login ends the shared view, not a quiet retry (#73)", async ({ page }) => {
@@ -813,7 +813,7 @@ test("an expired session that Access redirects to its login ends the shared view
   await page.clock.runFor(10_000);
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toBeFocused();
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("librecanon/draft/")).length)).toBeGreaterThan(0);
-  expect(await page.evaluate(() => document.body.innerText.includes("Candidates for public office"))).toBe(false);
+  expect(await page.evaluate(() => document.body.innerText.includes("Each nominee for public office"))).toBe(false);
 
   redirect = false;
   await page.getByRole("button", { name: "Sign in" }).first().click();
@@ -853,7 +853,7 @@ test("a target revised while the editor is open stops Save, writes nothing, and 
   const live = await sharedRecord(page);
   await page.clock.install();
   await signIn(page, CHAIR);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.2" });
   await field(dialog).fill(`${await field(dialog).inputValue()} Typed sentence.`);
@@ -902,8 +902,8 @@ test("working passage updates citation warnings when a deleted number is reused"
   const dialog = await openPropose(page, "Dues are annual.");
   const warnings = dialog.getByRole("region", { name: "Citations to review" });
   await tick(dialog, "E").check();
-  await expect(warnings.getByRole("link", { name: "adopted §4", exact: true })).toHaveAttribute("href", "#/lpo/text/bylaws?line=3");
-  await expect(warnings.getByRole("link", { name: /adopted Article IV §5/ })).toHaveAttribute("href", "#/lpo/text/bylaws?line=5");
+  await expect(warnings.getByRole("link", { name: "adopted §4", exact: true })).toHaveAttribute("href", "#/birthday-party/text/bylaws?line=3");
+  await expect(warnings.getByRole("link", { name: /adopted Article IV §5/ })).toHaveAttribute("href", "#/birthday-party/text/bylaws?line=5");
   await tick(dialog, "E").uncheck();
   await expect(warnings).toHaveCount(0);
   await tick(dialog, "E").check();
@@ -914,7 +914,7 @@ test("conforming citation wording is filed only on explicit submission", async (
   await patchStructuralFixture(page, undefined, true);
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
-  const original = "See Article IV, Sec. 5 of the Libertarian Party of Oregon Bylaws.";
+  const original = "See Article IV, Sec. 5 of the Birthday Party Bylaws.";
   const corrected = original.replace("Sec. 5", "Sec. 4");
   const dialog = await openPropose(page, original, "rules");
   await expect(field(dialog)).toHaveValue(original);

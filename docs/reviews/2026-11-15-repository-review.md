@@ -9,7 +9,7 @@
 ## 1. Bottom Line & Offline Verification Baseline
 
 **What is rock-solid right now (keep as-is):**
-- **Merge, diff, blank-line & rebase core (`app/src/core/merge/*` vs. `tools/check_seed.py`):** Verified line-by-line and executed offline under `sandbox-exec` (`(deny network*)`). Both `lpo-2027` and `lp-national-2026` outputs are **byte-identical** to `fixtures/`, `tools/test_merge.py` passes (`12/12`), `npm --prefix app run typecheck` passes, `npm --prefix app test` passes (**31 files, 467 tests in 703 ms**), and `npm --prefix app run build` compiles all 260 modules cleanly.
+- **Merge, diff, blank-line & rebase core (`app/src/core/merge/*` vs. `tools/check_seed.py`):** Verified line-by-line and executed offline under `sandbox-exec` (`(deny network*)`). Both seed fixtures' outputs are **byte-identical** to `fixtures/`, `tools/test_merge.py` passes (`12/12`), `npm --prefix app run typecheck` passes, `npm --prefix app test` passes (**31 files, 467 tests in 703 ms**), and `npm --prefix app run build` compiles all 260 modules cleanly.
 - **Auth, crypto & rendering core:** RS256 Cloudflare Access JWT verification (`accessJwt.ts`), HMAC-SHA-256 `members.yml` role checks (`members.ts`), exact same-origin JSON POST checks (`broker.ts`), escaped AST Markdown rendering (`Markdown.svelte`, zero `{@html}`), design-token CSS discipline (`tokens.css`/`ui.css`), `main`-only CI checkout (`deploy.yml`), and fail-closed `redacted` deploy refusal (`deploy-config.mjs`) are all clean.
 
 **The big strategic takeaway:**

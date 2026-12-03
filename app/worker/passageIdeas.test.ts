@@ -24,9 +24,9 @@ const lee = "lee@example.org";
 const alex = "alex@example.org";
 const anchor = () => ({ docId: "bylaws", sha, start: 3, end: 4 });
 const capture = (over: Record<string, unknown> = {}) =>
-  call(route, { set: "lpo", ideaId: IDEA, anchor: anchor(), title: "Timing", question: "Should the deadline change?", ...over });
+  call(route, { set: "birthday-party", ideaId: IDEA, anchor: anchor(), title: "Timing", question: "Should the deadline change?", ...over });
 const get = async (selector: string, as?: string, readDeps = deps()) =>
-  (await handleRead(new Request(`${ORIGIN}${route}?set=lpo&${selector}`, {
+  (await handleRead(new Request(`${ORIGIN}${route}?set=birthday-party&${selector}`, {
     headers: { ...(as && { "x-email": as }), "if-none-match": 'W/"anything"' },
   }), { ...readDeps, verify: async (r) => r.headers.has("x-email") ? { email: r.headers.get("x-email")! } : new Response(null, { status: 401 }) }))!;
 const detail = async () => json(await get(`idea=${IDEA}`, pat));
@@ -35,14 +35,14 @@ const draft = (text: string) => ({
   sections: [],
   changes: [{ doc: "bylaws", baseSha: sha, text }],
 });
-const edit = (expectedRev: number, text: string) => call(`${route}/${IDEA}/edit`, { set: "lpo", expectedRev, ...draft(text) });
-const file = (expectedRev: number, expectedVisibility = "private") => call(`${route}/${IDEA}/file`, { set: "lpo", expectedRev, expectedVisibility });
+const edit = (expectedRev: number, text: string) => call(`${route}/${IDEA}/edit`, { set: "birthday-party", expectedRev, ...draft(text) });
+const file = (expectedRev: number, expectedVisibility = "private") => call(`${route}/${IDEA}/file`, { set: "birthday-party", expectedRev, expectedVisibility });
 
 beforeAll(async () => { t = await openTestDb(); });
 afterAll(() => t.dispose());
 beforeEach(async () => {
   await t.reset();
-  await addSet(t.db, "lpo", {
+  await addSet(t.db, "birthday-party", {
     statuses: [{ id: "draft", label: "Draft", default: true, applies_to: ["proposal"] }, { id: "pending", label: "Pending", default: true, applies_to: ["amendment"] }],
     documents: [{ id: "bylaws", file: "bylaws.md", title: "Bylaws", amendment_rules: [] }],
   });
@@ -51,11 +51,11 @@ beforeEach(async () => {
     documents: [{ id: "rules", file: "rules.md", title: "Rules" }],
   });
   await setDocument(t.db, "other", "rules", "# Rules\n\nRule.\n");
-  sha = await setDocument(t.db, "lpo", "bylaws", BASE);
+  sha = await setDocument(t.db, "birthday-party", "bylaws", BASE);
   for (const [email, name, roles, admin] of [
-    [pat, "Pat Member", { lpo: "member" }, true],
-    [lee, "Lee Peer", { lpo: "member" }, false],
-    [alex, "Alex Alternate", { lpo: "alternate" }, false],
+    [pat, "Pat Member", { "birthday-party": "member" }, true],
+    [lee, "Lee Peer", { "birthday-party": "member" }, false],
+    [alex, "Alex Alternate", { "birthday-party": "alternate" }, false],
     ["outsider@example.org", "Other Chair", { other: "chair" }, false],
     ["admin@example.org", "Admin Only", {}, true],
   ] as const) {
@@ -71,7 +71,7 @@ it("captures a question without wording on the second identical line", async () 
   expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toEqual([]);
   expect((await capture({ anchor: { ...anchor(), sha: "0".repeat(64) } })).status).toBe(409);
   expect((await capture({ anchor: { ...anchor(), end: 999 } })).status).toBe(400);
-  await setDocument(t.db, "lpo", "bylaws", BASE.replace("30 days.", "31 days."));
+  await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("30 days.", "31 days."));
   expect(await json(await get("doc=bylaws", pat))).toMatchObject({ ideas: [{ ideaId: IDEA, earlierExcerpt: "Allow 30 days." }] });
 });
 
@@ -113,10 +113,10 @@ it("keeps and re-reviews two suggestions against one revision", async () => {
   expect((await edit(1, edited)).status).toBe(201);
   const stamp = { ...anchor(), sha: await setSha(edited) };
   const suggest = (suggestionId: string, replacement: string, as: string) => call("/api/wording-suggestions", {
-    set: "lpo", target: { ideaId: IDEA }, suggestionId, sourceRev: 2, range: stamp, replacement,
+    set: "birthday-party", target: { ideaId: IDEA }, suggestionId, sourceRev: 2, range: stamp, replacement,
   }, as);
   const review = (suggestionId: string, expectedRev: number, reviewedRange?: typeof stamp, as = pat) =>
-    call(`/api/wording-suggestions/${suggestionId}/review`, { set: "lpo", expectedRev, action: "accept", ...(reviewedRange && { reviewedRange }) }, as);
+    call(`/api/wording-suggestions/${suggestionId}/review`, { set: "birthday-party", expectedRev, action: "accept", ...(reviewedRange && { reviewedRange }) }, as);
   expect((await suggest(FIRST, "Allow 50 days.", lee)).status).toBe(201);
   expect((await suggest(SECOND, "Allow 60 days.", alex)).status).toBe(201);
   expect((await review(FIRST, 2, undefined, lee)).status).toBe(403);
@@ -130,8 +130,8 @@ it("keeps and re-reviews two suggestions against one revision", async () => {
   expect((await edit(3, edited.replace("45 days.", "55 days."))).status).toBe(201);
   expect((await review(SECOND, 3, reviewedRange)).status).toBe(409);
   expect((await review(SECOND, 4, { ...stamp, sha: await setSha(edited.replace("45 days.", "55 days.")) })).status).toBe(201);
-  expect((await call(`${route}/${IDEA}/reply`, { set: "lpo", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
-  expect((await call(`${route}/${IDEA}/resolve`, { set: "lpo", resolved: true })).status).toBe(201);
+  expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
+  expect((await call(`${route}/${IDEA}/resolve`, { set: "birthday-party", resolved: true })).status).toBe(201);
   expect((await file(5)).status).toBe(201);
   const snapshot = JSON.stringify(await assembleSnapshot(t.db));
   for (const privateText of ["Internal reply.", "Alex Alternate", "Should the deadline change?", IDEA]) {
@@ -141,8 +141,8 @@ it("keeps and re-reviews two suggestions against one revision", async () => {
 });
 
 it("rolls back when the adopted base moves after capture checks", async () => {
-  const d = deps({ db: afterRead("SELECT text FROM documents", () => setDocument(t.db, "lpo", "bylaws", BASE.replace("30 days.", "31 days."))) });
-  const res = await call(route, { set: "lpo", ideaId: IDEA, anchor: anchor(), title: "Timing", question: "Discuss it?" }, pat, d);
+  const d = deps({ db: afterRead("SELECT text FROM documents", () => setDocument(t.db, "birthday-party", "bylaws", BASE.replace("30 days.", "31 days."))) });
+  const res = await call(route, { set: "birthday-party", ideaId: IDEA, anchor: anchor(), title: "Timing", question: "Discuss it?" }, pat, d);
   expect(res.status).toBe(409);
   expect(await t.db.prepare("SELECT COUNT(*) AS count FROM proposals").first()).toEqual({ count: 0 });
 });
@@ -152,7 +152,7 @@ it("round-trips a private idea and rejects a malformed anchor", async () => {
   expect((await capture()).status).toBe(201);
   const replacement = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
   expect((await edit(1, replacement)).status).toBe(201);
-  expect((await call(`${route}/${IDEA}/reply`, { set: "lpo", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
+  expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
   const before = await detail();
   const exported = await call("/api/admin/export", {}, pat);
   const archive = await json(exported);
@@ -171,10 +171,10 @@ it("serializes filing with ordinary ID allocation and prevents direct decisions 
   expect((await capture()).status).toBe(201);
   const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
   expect((await edit(1, saved)).status).toBe(201);
-  expect((await call("/api/status", { set: "lpo", number: 1, event: "status", status: "draft" })).status).toBe(404);
+  expect((await call("/api/status", { set: "birthday-party", number: 1, event: "status", status: "draft" })).status).toBe(404);
   const concurrent = await Promise.all([
     file(2),
-    call("/api/propose", { set: "lpo", ...draft(BASE.replace("30 days.", "55 days.")) }, lee),
+    call("/api/propose", { set: "birthday-party", ...draft(BASE.replace("30 days.", "55 days.")) }, lee),
   ]);
   expect(concurrent.map((response) => response.status)).toEqual([201, 201]);
   const formal = await Promise.all(concurrent.map(json));
@@ -185,13 +185,13 @@ it("serializes filing with ordinary ID allocation and prevents direct decisions 
 it("rolls back filing when the author loses their role or the batch fails after numbering", async () => {
   expect((await capture()).status).toBe(201);
   expect((await edit(1, BASE.replace("30 days.", "45 days."))).status).toBe(201);
-  const fileArgs = { set: "lpo", expectedRev: 2, expectedVisibility: "private" };
+  const fileArgs = { set: "birthday-party", expectedRev: 2, expectedVisibility: "private" };
   const print = await fingerprint(pat, KEY);
   const demoted = deps({ db: afterRead("SELECT id FROM proposals WHERE set_id = ?", async () => {
-    await t.db.prepare("UPDATE member_roles SET role = 'alternate' WHERE set_id = 'lpo' AND fingerprint = ?").bind(print).run();
+    await t.db.prepare("UPDATE member_roles SET role = 'alternate' WHERE set_id = 'birthday-party' AND fingerprint = ?").bind(print).run();
   }) });
   expect((await call(`${route}/${IDEA}/file`, fileArgs, pat, demoted)).status).toBe(403);
-  await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'lpo' AND fingerprint = ?").bind(print).run();
+  await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'birthday-party' AND fingerprint = ?").bind(print).run();
   let batches = 0;
   const broken = deps({ db: {
     prepare: (statement) => t.db.prepare(statement),
@@ -208,22 +208,22 @@ it("gives suggestion activity markers only to a current role in the set (#58)", 
   expect((await edit(1, saved)).status).toBe(201);
   expect((await file(2)).status).toBe(201);
   const range = { ...anchor(), sha: await setSha(saved) };
-  expect((await call("/api/wording-suggestions", { set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "Allow 50 days." }, lee)).status).toBe(201);
+  expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "Allow 50 days." }, lee)).status).toBe(201);
   const activity = async (query: string, as?: string) => (await handleRead(new Request(`${ORIGIN}/api/passage-ideas/activity?${query}`, { headers: as ? { "x-email": as } : {} }),
     { ...deps(), verify: async (r) => r.headers.has("x-email") ? { email: r.headers.get("x-email")! } : new Response(null, { status: 401 }) }))!;
   for (const reader of [pat, alex]) {
-    const allowed = await activity("set=lpo&numbers=1,2", reader);
+    const allowed = await activity("set=birthday-party&numbers=1,2", reader);
     expect(allowed.status).toBe(200);
     expect(allowed.headers.get("cache-control")).toBe("private, no-store");
     expect(await json(allowed)).toEqual([{ number: 1, suggestionId: FIRST }]);
   }
   for (const [query, reader, status] of [
-    ["set=lpo&numbers=1", undefined, 401],
-    ["set=lpo&numbers=1", "outsider@example.org", 403],
-    ["set=lpo&numbers=1", "admin@example.org", 403],
+    ["set=birthday-party&numbers=1", undefined, 401],
+    ["set=birthday-party&numbers=1", "outsider@example.org", 403],
+    ["set=birthday-party&numbers=1", "admin@example.org", 403],
     ["set=other&numbers=1", lee, 403],
-    [`set=lpo&numbers=${Array.from({ length: 51 }, (_, i) => i + 1).join(",")}`, lee, 400],
-    ["set=lpo&numbers=1&extra=1", lee, 400],
+    [`set=birthday-party&numbers=${Array.from({ length: 51 }, (_, i) => i + 1).join(",")}`, lee, 400],
+    ["set=birthday-party&numbers=1&extra=1", lee, 400],
   ] as const) {
     const refused = await activity(query, reader);
     expect(refused.status, `${query} ${reader}`).toBe(status);
@@ -238,23 +238,23 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
   expect((await edit(1, saved)).status).toBe(201);
   expect((await file(2)).status).toBe(201);
   await t.db.batch([
-    t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, created_at) VALUES ('lpo', 'A', 'draft', 'consider', 3, 'Pat Member', 'now')"),
-    t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) SELECT set_id, proposal_id, 4, editor_name, 'fold', title, sections_json, blanks_json, alternatives_json, replace(changes_json, '45 days.', '55 days.'), created_at FROM proposal_revisions WHERE set_id = 'lpo' AND proposal_id = 'A' AND rev = 3"),
-    t.db.prepare("UPDATE proposals SET current_rev = 4, lock_state = 'considering' WHERE set_id = 'lpo' AND id = 'A'"),
+    t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, created_at) VALUES ('birthday-party', 'A', 'draft', 'consider', 3, 'Pat Member', 'now')"),
+    t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) SELECT set_id, proposal_id, 4, editor_name, 'fold', title, sections_json, blanks_json, alternatives_json, replace(changes_json, '45 days.', '55 days.'), created_at FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = 'A' AND rev = 3"),
+    t.db.prepare("UPDATE proposals SET current_rev = 4, lock_state = 'considering' WHERE set_id = 'birthday-party' AND id = 'A'"),
   ]);
   expect(await detail()).toMatchObject({ revision: 3, currentRevision: 4, lock: "considering" });
   const range = { ...anchor(), sha: await setSha(saved), startColumn: 17, endColumn: 24 };
   const suggested = await call("/api/wording-suggestions", {
-    set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "50 days",
+    set: "birthday-party", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "50 days",
   }, lee);
   expect(suggested.status).toBe(201);
   const args = {
-    set: "lpo", parent: 1, title: "Change timing", sections: [], condition: "If notice is mailed",
+    set: "birthday-party", parent: 1, title: "Change timing", sections: [], condition: "If notice is mailed",
     changes: [{ doc: "bylaws", baseSha: range.sha, text: saved.replace("45 days.", "50 days.") }],
     suggestionOffer: { suggestionId: FIRST, expectedRev: 3, range },
   };
   const changedRange = await call("/api/wording-suggestions", {
-    set: "lpo", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3,
+    set: "birthday-party", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3,
     range: { ...range, startColumn: 6, endColumn: 13 }, replacement: "50 days",
   }, lee);
   expect(changedRange.status).toBe(409);
@@ -272,18 +272,18 @@ it("offers a suggestion as an amendment without editing the pending proposal", a
 
 it("follows agreed wording: the pending wording is the agreed revision, an offer made on the old one is stale, and no suggestion detail reaches a snapshot", async () => {
   const chair = "chair@example.org";
-  await addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Chris Chair", roles: { lpo: "chair" } });
+  await addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Chris Chair", roles: { "birthday-party": "chair" } });
   expect((await capture()).status).toBe(201);
   const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
   expect((await edit(1, saved)).status).toBe(201);
   expect((await file(2)).status).toBe(201);
-  expect((await call("/api/status", { set: "lpo", number: 1, event: "consider", expectedRev: 3 }, chair)).status).toBe(201);
+  expect((await call("/api/status", { set: "birthday-party", number: 1, event: "consider", expectedRev: 3 }, chair)).status).toBe(201);
   const range = { ...anchor(), sha: await setSha(saved) };
-  const suggest = (id: string, replacement: string, as: string) => call("/api/wording-suggestions", { set: "lpo", target: { number: 1 }, suggestionId: id, sourceRev: 3, range, replacement }, as);
+  const suggest = (id: string, replacement: string, as: string) => call("/api/wording-suggestions", { set: "birthday-party", target: { number: 1 }, suggestionId: id, sourceRev: 3, range, replacement }, as);
   expect((await suggest(FIRST, "Allow 50 days.", lee)).status).toBe(201);
   expect((await suggest(SECOND, "Allow 60 days.", alex)).status).toBe(201);
   const agreed = saved.replace("45 days.", "50 days.");
-  const recorded = await call("/api/proposal/1/agree", { set: "lpo", expectedRev: 3, suggestionId: FIRST, note: "Agreed", changes: [{ doc: "bylaws", baseSha: sha, text: agreed }] }, chair);
+  const recorded = await call("/api/proposal/1/agree", { set: "birthday-party", expectedRev: 3, suggestionId: FIRST, note: "Agreed", changes: [{ doc: "bylaws", baseSha: sha, text: agreed }] }, chair);
   expect(recorded.status, await recorded.clone().text()).toBe(201);
   // The wording under consideration is now revision 4; the suggestion used is recorded, and the other, made on revision 3, stays open.
   expect(await json(await get("number=1", chair))).toMatchObject({
@@ -292,7 +292,7 @@ it("follows agreed wording: the pending wording is the agreed revision, an offer
   });
   // A review in flight against the old wording is stale, not applied to the new.
   const offer = await call("/api/propose", {
-    set: "lpo", parent: 1, title: "Change timing", sections: [], changes: [{ doc: "bylaws", baseSha: range.sha, text: saved.replace("45 days.", "60 days.") }],
+    set: "birthday-party", parent: 1, title: "Change timing", sections: [], changes: [{ doc: "bylaws", baseSha: range.sha, text: saved.replace("45 days.", "60 days.") }],
     suggestionOffer: { suggestionId: SECOND, expectedRev: 3, range },
   }, lee);
   expect(offer.status).toBe(409);
@@ -327,20 +327,20 @@ it("keeps private history out of cached snapshots, interim exports and frozen ed
   for (const visibility of ["public", "redacted"]) {
     const settings = await call("/api/admin/settings", { visibility, confirmOpen: true });
     expect(settings.status).toBe(201);
-    const original = await (await readShared("/api/editions/lpo/draft-1")).text();
+    const original = await (await readShared("/api/editions/birthday-party/draft-1")).text();
     if (visibility === "public") {
       expect((await capture()).status).toBe(201);
       expect((await edit(1, BASE.replace(/30 days\.(?=\n$)/, "Preparatory sentinel."))).status).toBe(201);
-      expect((await call(`${route}/${IDEA}/reply`, { set: "lpo", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
+      expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
       expect((await edit(2, BASE.replace(/30 days\.(?=\n$)/, "Allow 45 days."))).status).toBe(201);
       expect((await file(3, visibility)).status).toBe(201);
     }
-    expect(await (await readShared("/api/editions/lpo/draft-1")).text()).toBe(original);
+    expect(await (await readShared("/api/editions/birthday-party/draft-1")).text()).toBe(original);
     const cold = await (await readShared("/api/snapshot")).text();
     expect(await (await readShared("/api/snapshot")).text()).toBe(cold);
     expect(cold.includes("Pat Member")).toBe(visibility === "public");
     const snapshot = JSON.parse(cold) as Snapshot;
-    const interim = readStoredZip(await buildInterimRecord(snapshot, "lpo", ORIGIN));
+    const interim = readStoredZip(await buildInterimRecord(snapshot, "birthday-party", ORIGIN));
     for (const sentinel of ["Preparatory sentinel.", "Internal reply.", "Should the deadline change?", IDEA, "Alex Alternate"]) {
       expect(cold).not.toContain(sentinel);
       expect(Object.values(interim).join(" ")).not.toContain(sentinel);
@@ -363,7 +363,7 @@ it("does not disclose the idea after the member loses the set role", async () =>
   const readDeps = deps({ db: {
     prepare: (statement) => t.db.prepare(statement),
     batch: async (batch) => {
-      await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ? AND set_id = 'lpo'").bind(revoked).run();
+      await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ? AND set_id = 'birthday-party'").bind(revoked).run();
       return t.db.batch(batch);
     },
   } });
@@ -392,17 +392,17 @@ it("guards the reviewed base even when accepting removes the draft's only change
   expect((await edit(1, saved)).status).toBe(201);
   const range = { ...anchor(), sha: await setSha(saved) };
   expect((await call("/api/wording-suggestions", {
-    set: "lpo", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 2, range, replacement: "Allow 30 days.",
+    set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 2, range, replacement: "Allow 30 days.",
   }, lee)).status).toBe(201);
   let batches = 0;
   const d = deps({ db: {
     prepare: (statement) => t.db.prepare(statement),
     batch: async (batch) => {
-      if (++batches === 3) await setDocument(t.db, "lpo", "bylaws", BASE.replace(/30 days\.(?=\n$)/, "31 days."));
+      if (++batches === 3) await setDocument(t.db, "birthday-party", "bylaws", BASE.replace(/30 days\.(?=\n$)/, "31 days."));
       return t.db.batch(batch);
     },
   } });
-  expect((await call(`/api/wording-suggestions/${FIRST}/review`, { set: "lpo", expectedRev: 2, action: "accept" }, pat, d)).status).toBe(409);
+  expect((await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 2, action: "accept" }, pat, d)).status).toBe(409);
   expect(await detail()).toMatchObject({ revision: 2, suggestions: [{ disposition: "open" }] });
 });
 
@@ -410,10 +410,10 @@ it("guards the reviewed base even when accepting removes the draft's only change
 it("after a new term an incoming member reads the old cycle's unfiled idea, and an outgoing member whose role was removed cannot", async () => {
   expect((await capture()).status).toBe(201);
   const v = (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
-  expect((await call("/api/admin/new-term", { set: "lpo", expectedDataVersion: v, expected: { cycle: "2027" }, cycle: "2029", rows: [] }, pat)).status).toBe(201);
+  expect((await call("/api/admin/new-term", { set: "birthday-party", expectedDataVersion: v, expected: { cycle: "2027" }, cycle: "2029", rows: [] }, pat)).status).toBe(201);
   await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fingerprint(lee, KEY)).run();
   const sam = "sam@example.org";
-  await addMember(t.db, { fingerprint: await fingerprint(sam, KEY), name: "Sam Successor", roles: { lpo: "member" } });
+  await addMember(t.db, { fingerprint: await fingerprint(sam, KEY), name: "Sam Successor", roles: { "birthday-party": "member" } });
   const incoming = await get(`idea=${IDEA}`, sam);
   expect(incoming.status).toBe(200);
   expect(await json(incoming)).toMatchObject({ idea: { ideaId: IDEA, author: "Pat Member" } });

@@ -79,23 +79,23 @@ proposals:
 
 describe("import-set", () => {
   it("creates the set from the real fixtures: config, documents, their hashes, and the old text key", async () => {
-    for (const dir of ["lp-national", "lpo"]) expect((await importSet(files(dir))).status).toBe(201);
-    expect((await t.db.prepare("SELECT id FROM sets ORDER BY sort_order").all<{ id: string }>()).results.map((r) => r.id)).toEqual(["lp-national", "lpo"]);
+    for (const dir of ["lp-national", "birthday-party"]) expect((await importSet(files(dir))).status).toBe(201);
+    expect((await t.db.prepare("SELECT id FROM sets ORDER BY sort_order").all<{ id: string }>()).results.map((r) => r.id)).toEqual(["lp-national", "birthday-party"]);
     const docs = (await t.db.prepare("SELECT set_id, id, title, text, sha, source, adopted FROM documents ORDER BY set_id, sort_order").all<Record<string, string>>()).results;
-    expect(docs.map((d) => `${d["set_id"]}/${d["id"]}`)).toEqual(["lp-national/bylaws", "lp-national/special-rules", "lpo/bylaws"]);
+    expect(docs.map((d) => `${d["set_id"]}/${d["id"]}`)).toEqual(["birthday-party/bylaws", "lp-national/bylaws", "lp-national/special-rules"]);
     for (const d of docs) {
       expect(d["sha"]).toBe(await sha(d["text"]!));
       expect(await one("SELECT 1 AS ok FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?", d["set_id"], d["id"], d["sha"])).toEqual({ ok: 1 });
     }
-    expect(docs[2]).toMatchObject({ title: "Libertarian Party of Oregon Bylaws", adopted: "2025-10-15 (LPO Board of Directors)" });
-    expect(docs[2]!["text"]).toBe(read("texts/lpo/bylaws.md"));
+    expect(docs[0]).toMatchObject({ title: "The Birthday Party Bylaws", adopted: "2025-09-20 (Pellmont State Convention)" });
+    expect(docs[0]!["text"]).toBe(read("texts/birthday-party/bylaws.md"));
   });
 
   it("reports an unknown top-level key instead of storing it, and bumps data_version", async () => {
     const before = await version();
-    const lpo = files("lpo");
-    const res = await importSet({ ...lpo, config: `${lpo.config}\ntypo_key: x\n` });
-    expect(await json(res)).toMatchObject({ ok: true, set: "lpo", ignored: ["typo_key"], documents: [{ id: "bylaws", changed: true }] });
+    const birthdayParty = files("birthday-party");
+    const res = await importSet({ ...birthdayParty, config: `${birthdayParty.config}\ntypo_key: x\n` });
+    expect(await json(res)).toMatchObject({ ok: true, set: "birthday-party", ignored: ["typo_key"], documents: [{ id: "bylaws", changed: true }] });
     expect(await version()).toBe(before + 1);
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json)).not.toHaveProperty("typo_key");
   });
@@ -678,7 +678,7 @@ describe("the seed files of the repository", () => {
     const dir = mkdtempSync(join(tmpdir(), "librecanon-oracle-"));
     try {
       const out = join(dir, "snapshot.json");
-      execFileSync("uv", ["run", "tools/build_snapshot_local.py", "seed/lpo-2027.yml", "texts/lpo", "seed/lp-national-2026-test.yml", "texts/lp-national", "--out", out], { cwd: root, stdio: "pipe" });
+      execFileSync("uv", ["run", "tools/build_snapshot_local.py", "seed/birthday-party-2027.yml", "texts/birthday-party", "seed/lp-national-2026-test.yml", "texts/lp-national", "--out", out], { cwd: root, stdio: "pipe" });
       return JSON.parse(readFileSync(out, "utf8")) as Oracle;
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -686,14 +686,14 @@ describe("the seed files of the repository", () => {
   };
   it("import the same proposals as tools/build_snapshot_local.py: 18 and 6, numbered in turn, with the same edits", async () => {
     const oracle = oracleFromPython();
-    for (const [dir, file] of [["lpo", "seed/lpo-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
+    for (const [dir, file] of [["birthday-party", "seed/birthday-party-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
       expect((await importSet(files(dir))).status).toBe(201);
       const res = await seed(read(file));
       expect(res.status, JSON.stringify(await res.clone().json())).toBe(201);
     }
     expect(await count("proposals")).toBe(24);
     expect((await t.db.prepare("SELECT set_id, count(*) AS n, min(number) AS lo, max(number) AS hi FROM proposals GROUP BY set_id ORDER BY lo").all<Record<string, unknown>>()).results).toEqual([
-      { set_id: "lpo", n: 18, lo: 1, hi: 18 },
+      { set_id: "birthday-party", n: 18, lo: 1, hi: 18 },
       { set_id: "lp-national", n: 6, lo: 19, hi: 24 },
     ]);
     const got = await assembleSnapshot(t.db);

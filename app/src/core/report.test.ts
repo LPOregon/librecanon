@@ -7,8 +7,8 @@ import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot
 import { splitlines } from "./merge/merge";
 import { diffEditions, behindInPackage, NEW_PART, packageParts, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportBody, reportList, publicationFieldProblems } from "./report";
 
-const lpo = (): SetSnapshot =>
-  (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
+const birthdayParty = (): SetSnapshot =>
+  (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
 
 const lpNational = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lp-national")!;
@@ -26,7 +26,7 @@ const recommend = (p: SnapProposal, status = "recommended"): SnapProposal => ({
 });
 
 it("withholds package passages when no standing decision exists or the binding cannot be resolved", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const p = recommend(mk(s, "A", 1, "Unverified draft wording."));
   const vote = { id: "1", status: p.status, tally: { yes: 7, no: 1, abstain: 0 } };
   const boundRev = p.revision;
@@ -44,14 +44,14 @@ it("withholds package passages when no standing decision exists or the binding c
 });
 
 it("keeps the package passages for a revision-bound amendment", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const parent = recommend(mk(s, "A", 1, "Parent wording."));
   const child = recommend(mk(s, "A.1", 2, "Amended wording.", { parentId: parent.id }));
   expect(packageEntries(withProposals(s, [parent, child]))[1]?.passages[0]?.proposed).toEqual(["Amended wording."]);
 });
 
 describe("report order", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const three = [mk(s, "a", 3, "A"), mk(s, "b", 1, "B"), mk(s, "c", 2, "C")];
 
   it("puts listed ids first in listed order, then the rest by number", () => {
@@ -74,7 +74,7 @@ describe("report order", () => {
 });
 
 describe("conflict counts", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const set = withProposals(s, [
     mk(s, "a", 1, "A"),
     mk(s, "b", 2, "B"),
@@ -93,7 +93,7 @@ describe("conflict counts", () => {
   });
   it("runs over the largest fixture well inside a second (O(n²) merges; ~15 open proposals)", () => {
     const t = performance.now();
-    conflictMap(lpo());
+    conflictMap(birthdayParty());
     expect(performance.now() - t).toBeLessThan(1000);
   });
   it("counts each pair once", () => {
@@ -107,7 +107,7 @@ describe("conflict counts", () => {
 });
 
 describe("the package", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const pkgStatus = s.config.statuses.find((x) => x.in_package)!.id;
   const inPkg = (id: string, number: number, extra: Partial<SnapProposal> = {}) => mk(s, id, number, id.toUpperCase(), { status: pkgStatus, ...extra });
 
@@ -154,7 +154,7 @@ describe("the package", () => {
     const set = withProposals(s, [inPkg("a", 1, { locked: true, statusHistory: [e("1", { tally: { yes: 1, no: 0, abstain: 0 } }), e("2", { reconsiders: "1" }), e("3", { tally: { yes: 5, no: 2, abstain: 0 } })] as never })]);
     expect(packageEntries(set)[0]!.decision?.id).toBe("3");
   });
-  it.each([["lpo", lpo], ["lp-national", lpNational]])("builds a formal statement for every edit in %s", (_n, load) => {
+  it.each([["birthday-party", birthdayParty], ["lp-national", lpNational]])("builds a formal statement for every edit in %s", (_n, load) => {
     const set0 = load();
     const status = set0.config.statuses.find((x) => x.in_package)!.id;
     const set = { ...set0, proposals: set0.proposals.map((p) => (p.state === "open" && !p.parentId ? recommend(p, status) : p)) };
@@ -176,7 +176,7 @@ describe("the package", () => {
 
 
 it("requires exact nonempty report headings only on top-level package entries", () => {
-  const set = lpo();
+  const set = birthdayParty();
   set.config.template = [{ heading: "Justification", required: true }];
   set.config.statuses = [{ ...set.config.statuses[0]!, id: "included", in_package: true }];
   const included = (id: string, number: number, body: SnapProposal["body"], parentId?: string) =>
@@ -197,7 +197,7 @@ it("requires exact nonempty report headings only on top-level package entries", 
 
 describe("report rationales accepted after the vote (#65)", () => {
   const base = () => {
-    const set = lpo();
+    const set = birthdayParty();
     set.config.template = [
       { heading: "Problem", role: "rationale", required: true },
       { heading: "Effective date", role: "proviso", required: true },
@@ -258,7 +258,7 @@ describe("report rationales accepted after the vote (#65)", () => {
 
 it("states the standalone consequential change without changing B's adopted target", async () => {
   const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
-  const s = lpo();
+  const s = birthdayParty();
   s.documents[0]!.base.text = fixture.base.join("\n");
   const set = withProposals(s, ["A", "B"].map((id, i) => recommend(mk(s, id, i + 1, "", {
     edits: { bylaws: fixture.edits[id as "A" | "B"] } as unknown as SnapProposal["edits"],
@@ -271,7 +271,7 @@ it("states the standalone consequential change without changing B's adopted targ
 });
 
 it("states where a heading is inserted within a passage", () => {
-  const s = lpo();
+  const s = birthdayParty();
   s.documents[0]!.base.text = "## Article I\n### Section 1\nFirst paragraph.\n\nLast paragraph.\n### Section 2\nClosing paragraph.";
   const a = recommend(mk(s, "A", 1, "", { edits: { bylaws: [[3, 3, ["### A new heading", "New wording."]]] } }));
   const text = packageEntries(withProposals(s, [a]))[0]?.passages[0]?.statement;
@@ -280,7 +280,7 @@ it("states where a heading is inserted within a passage", () => {
 });
 
 it("lists items to ratify first, each part in report order, and marks the parts only when both exist (R12)", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const a = recommend(mk(s, "A", 1, "Alpha."));
   const r = { ...recommend(mk(s, "R", 2, "Ratified."), "ratify"), passedFirst: "2025" };
   const b = recommend(mk(s, "B", 3, "Beta."));
@@ -298,7 +298,7 @@ it("lists items to ratify first, each part in report order, and marks the parts 
 });
 
 describe("published packets", () => {
-  const s = lpo();
+  const s = birthdayParty();
   const snap = (set: SetSnapshot): Snapshot => ({
     v: 2, generatedAt: "2026-11-20", visibility: "public", revision: 1, minorityReport: { allowed: true, minSigners: 1 },
     organization: { name: "Original organization" }, easterEggs: false, sets: [{ ...set, config: { ...set.config, template: [] } }],

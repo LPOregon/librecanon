@@ -17,7 +17,7 @@ type Who = { name?: string; admin?: boolean; roles?: Record<string, string>; ema
 
 /** Sign in as someone (Access + the roster, mocked). Call before `page.goto`: the session loads when the app starts. */
 export async function signIn(page: Page, who: Who = {}) {
-  const { name = "E2E Member", admin = false, roles = { lpo: "chair" }, email = "e2e@example.org" } = who;
+  const { name = "E2E Member", admin = false, roles = { "birthday-party": "chair" }, email = "e2e@example.org" } = who;
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles } }));
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
@@ -74,8 +74,8 @@ export async function patch(page: Page, fn: (json: any) => void) {
     }
   });
 }
-export const lpo = (json: any) => json.sets.find((s: { id: string }) => s.id === "lpo");
-export const proposal = (json: any, id: string) => lpo(json).proposals.find((p: { id: string }) => p.id === id);
+export const birthdayParty = (json: any) => json.sets.find((s: { id: string }) => s.id === "birthday-party");
+export const proposal = (json: any, id: string) => birthdayParty(json).proposals.find((p: { id: string }) => p.id === id);
 
 /** Make the next `times` snapshot reads fail (a network error), then let them through. Arm it after the page has loaded. */
 export async function failSnapshot(page: Page, times = 1) {
@@ -102,7 +102,7 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
     edits: Record<string, [number, number, string[]][]>;
   };
   return patch(page, json => {
-    const set = lpo(json);
+    const set = birthdayParty(json);
     set.documents[0].base.text = structural.base.join("\n");
     const template = proposal(json, "2");
     set.proposals = Object.entries(structural.edits).map(([id, edits], i) => ({
@@ -111,7 +111,9 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
     }));
     if (citations) {
       const referring = set.documents[0];
-      const title = set.config.documents.find((doc: { id: string }) => doc.id === "bylaws").title;
+      const named = set.config.documents.find((doc: { id: string }) => doc.id === "bylaws");
+      // The reference reads "of the <title>", so this fixture's title carries no article of its own.
+      const title = (named.title = named.title.replace(/^The /, ""));
       const reference = (section: number) => `See Article IV, Sec. ${section} of the ${title}.`;
       set.config.documents.push({ id: "rules", title: "Rules" });
       set.documents.push({ ...referring, id: "rules", base: { ...referring.base, text: reference(5) } });

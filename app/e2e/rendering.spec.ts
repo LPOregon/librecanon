@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { lpo, patch, proposal } from "./helpers";
+import { birthdayParty, patch, proposal } from "./helpers";
 
 for (const view of ["Redline", "Changes only"]) {
   test(`${view}: conflict versions share semantic headings and blank rendering`, async ({ page }) => {
@@ -8,7 +8,7 @@ for (const view of ["Redline", "Changes only"]) {
     let baseWording = "";
     await patch(page, (json) => {
       const range = proposal(json, "4.0").edits.bylaws[0].slice(0, 2);
-      baseWording = lpo(json).documents.find((d: { id: string }) => d.id === "bylaws")
+      baseWording = birthdayParty(json).documents.find((d: { id: string }) => d.id === "bylaws")
         .base.text.split("\n").slice(...range).join(" ");
       proposal(json, "4.0").edits.bylaws = [[...range, [
         "## Attendance eligibility", "", "### Registered members",
@@ -16,37 +16,37 @@ for (const view of ["Redline", "Changes only"]) {
       ]]];
       proposal(json, "4.0").blanks = { X: { label: "Attendance minimum", candidates: ["12"] } };
       proposal(json, "4.2").edits.bylaws = [[...range, [
-        "## Seasoning eligibility", "", "### Seasoned members",
+        "## Residency eligibility", "", "### Resident members",
         "Members must register forty-five days before the convention.",
       ]]];
     });
-    await page.goto("/#/lpo/combine?sel=4.0,4.2");
+    await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
     await page.getByText(view, { exact: true }).click();
     const conflict = page.locator(".doc .conflict");
     const attendance = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.0", exact: true }) });
-    const seasoning = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.2", exact: true }) });
+    const residency = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.2", exact: true }) });
     await expect(attendance.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
     await expect(attendance.getByRole("heading", { level: 3, name: "Inserted: Registered members", exact: true })).toBeVisible();
-    await expect(seasoning.getByRole("heading", { level: 2, name: "Inserted: Seasoning eligibility", exact: true })).toBeVisible();
-    await expect(seasoning.getByRole("heading", { level: 3, name: "Inserted: Seasoned members", exact: true })).toBeVisible();
+    await expect(residency.getByRole("heading", { level: 2, name: "Inserted: Residency eligibility", exact: true })).toBeVisible();
+    await expect(residency.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
     await expect(attendance.getByText("Attendance requires X registered members.", { exact: true })).toBeVisible();
     await expect(attendance.locator(".blank.is-empty")).toHaveText("X");
-    await expect(seasoning.getByText("Members must register forty-five days before the convention.", { exact: true })).toBeVisible();
+    await expect(residency.getByText("Members must register forty-five days before the convention.", { exact: true })).toBeVisible();
     await expect(conflict.getByText(/^#{2,3} /)).toHaveCount(0);
-    await expect(attendance.getByRole("link", { name: "#4.0", exact: true })).toHaveAttribute("href", "#/lpo/p/4.0");
-    await expect(seasoning.getByRole("link", { name: "#4.2", exact: true })).toHaveAttribute("href", "#/lpo/p/4.2");
+    await expect(attendance.getByRole("link", { name: "#4.0", exact: true })).toHaveAttribute("href", "#/birthday-party/p/4.0");
+    await expect(residency.getByRole("link", { name: "#4.2", exact: true })).toHaveAttribute("href", "#/birthday-party/p/4.2");
     await expect(page.getByRole("combobox", { name: "Attendance minimum", exact: true })).toHaveValue("");
     await page.getByRole("combobox", { name: "Attendance minimum", exact: true }).selectOption("12");
     await expect(attendance.getByText("Attendance requires 12 registered members.", { exact: true })).toBeVisible();
     await expect(attendance.locator(".blank")).toHaveText("12");
     await page.getByRole("button", { name: "Present", exact: true }).click();
     await expect(conflict.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
-    await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Seasoned members", exact: true })).toBeVisible();
+    await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Stop presenting", exact: true }).click();
     await page.getByText("Clean", { exact: true }).click();
     await expect(page.locator(".doc")).toContainText(baseWording);
     await expect(page.locator(".doc")).not.toContainText("Attendance eligibility");
-    await expect(page.locator(".doc")).not.toContainText("Seasoning eligibility");
+    await expect(page.locator(".doc")).not.toContainText("Residency eligibility");
     await page.getByText(view, { exact: true }).click();
     await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.0&/);
@@ -66,8 +66,8 @@ test("untrusted markup renders as text", async ({ page }) => {
     p.body[0].text += '\n\n<img src="x" onerror="window.__pwned=1">\n\n[evil](javascript:window.__pwned=1)';
     await route.fulfill({ response: res, json });
   });
-  await page.goto("/#/lpo/p/4.2");
-  await expect(page.getByRole("heading", { level: 1, name: "Voting members seasoning requirement" })).toBeVisible();
+  await page.goto("/#/birthday-party/p/4.2");
+  await expect(page.getByRole("heading", { level: 1, name: "Waiting period for voting members" })).toBeVisible();
   await expect(page.locator("main img")).toHaveCount(0);
   expect(await page.evaluate(() => ("__pwned" in window ? window.__pwned : undefined))).toBeUndefined();
   const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content"));

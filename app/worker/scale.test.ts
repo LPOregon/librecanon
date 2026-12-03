@@ -30,8 +30,8 @@ describe("a 60-page text with 200 proposals", () => {
   it("assembles and combines 30 of them in under 2 s", async () => {
     await t.reset();
     await addSet(t.db);
-    await setDocument(t.db, "lpo", "bylaws", base);
-    await setDocument(t.db, "lpo", "policy", policy);
+    await setDocument(t.db, "birthday-party", "bylaws", base);
+    await setDocument(t.db, "birthday-party", "policy", policy);
     for (let n = 1; n <= PROPOSALS; n++) {
       const at = editable[(n * 7) % editable.length]!; // one distinct line each, 7 apart: every combination is clean
       const edited = lines.slice();

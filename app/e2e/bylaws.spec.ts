@@ -46,13 +46,13 @@ for (const { draw, enabled } of [
 }
 
 test("view the bylaws text", async ({ page }) => {
-  await page.goto("/#/lpo/text");
-  await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party of Oregon Bylaws" })).toBeVisible();
-  await expect(page.locator('a[href="#/lpo/p/4.2"]')).toBeVisible();
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByRole("heading", { level: 1, name: "The Birthday Party Bylaws" })).toBeVisible();
+  await expect(page.locator('a[href="#/birthday-party/p/4.2"]')).toBeVisible();
 });
 
 test("head: context label, one title, the status line, no switch for one document", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(page.getByText("Adopted text", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByText("18 open proposals change this document. Some of them change the same text.")).toBeVisible();
@@ -61,18 +61,18 @@ test("head: context label, one title, the status line, no switch for one documen
 });
 
 test("the body skips the front matter and the title line", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(page.locator(".doc")).toContainText("Article I – Name");
-  await expect(page.locator(".doc")).not.toContainText("adopted: 2025-10-15");
-  await expect(page.getByText("Libertarian Party of Oregon Bylaws", { exact: true })).toHaveCount(1);
+  await expect(page.locator(".doc")).not.toContainText("adopted: 2025-09-20");
+  await expect(page.getByText("The Birthday Party Bylaws", { exact: true })).toHaveCount(1);
 });
 
 test("the margin lists the open proposals touching each section", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   const links = secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link");
   await expect(links).toHaveText(["#2", "#7", "#9"]);
-  await expect(links.nth(1)).toHaveAttribute("href", "#/lpo/p/7");
-  await expect(links.nth(1)).toHaveAttribute("title", /notice of all board meetings/i);
+  await expect(links.nth(1)).toHaveAttribute("href", "#/birthday-party/p/7");
+  await expect(links.nth(1)).toHaveAttribute("title", /meeting notices to the whole membership/i);
   await expect(secHead(page, "Article XI – Nominating Conventions").locator(".note").getByRole("link")).toHaveText(["#3", "#4.0", "#4.1", "#4.2", "#4.3", "#4.4", "#6", "#3a"]);
   await expect(secHead(page, "Article I – Name").locator(".note")).toHaveCount(0);
   await page.goto("/#/lp-national/text/special-rules");
@@ -85,20 +85,20 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
   await patch(page, (json) => {
     Object.assign(proposal(json, "7"), { state: "withdrawn" });
   });
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#9"]);
   await expect(page.getByText(/^17 open proposals change this document\./)).toBeVisible();
 });
 
 test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { lpo: "member" } });
-  await page.goto("/#/lpo/text");
-  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("region", { name: "Propose a change" })).toBeVisible();
   const para = editor(page).getByLabel("Your wording");
   // The selected sentence opens with the whole paragraph it belongs to, flowing as one block.
-  await expect(para).toHaveValue(/^Regular meetings of the Executive Committee[\s\S]*One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
+  await expect(para).toHaveValue(/^Regular meetings of the Executive Committee[\s\S]*A quorum of the Executive Committee is one-fourth of its members\.$/);
   await para.fill(`${await para.inputValue()} Two members may call a meeting.`);
   await expect(editor(page).locator("ins").first()).toContainText("Two members may call a meeting.");
   await page.getByRole("region", { name: "Propose a change" }).getByRole("button", { name: "Cancel" }).click();
@@ -108,13 +108,13 @@ test("highlight to edit: Propose a change opens the editor on the selected line"
 });
 
 test("a selection across sentences opens the whole paragraph they flow in", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { lpo: "member" } });
-  await page.goto("/#/lpo/text");
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
   await expect(page.locator(".doc .line").first()).toBeVisible();
   await page.evaluate(() => {
     const lines = [...document.querySelectorAll(".doc .line")];
-    const a = lines.find((l) => l.textContent!.startsWith("Notice of the time"))!;
-    const b = lines.find((l) => l.textContent!.startsWith("One-fifth of the members"))!;
+    const a = lines.find((l) => l.textContent!.startsWith("Ten days or more"))!;
+    const b = lines.find((l) => l.textContent!.startsWith("A quorum of the Executive Committee"))!;
     const r = document.createRange();
     r.setStart(a.firstChild!, 0);
     r.setEnd(b.firstChild!, b.textContent!.length);
@@ -123,12 +123,12 @@ test("a selection across sentences opens the whole paragraph they flow in", asyn
     b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
   });
   await page.getByRole("button", { name: "Propose a change" }).click();
-  await expect(editor(page).getByLabel("Your wording")).toHaveValue(/day of the meeting\. One-fifth of the members/);
+  await expect(editor(page).getByLabel("Your wording")).toHaveValue(/of the Executive Committee\. A quorum of the Executive Committee/);
 });
 
 test("selection does not offer a comment without a proposal", async ({ page }) => {
-  await page.goto("/#/lpo/text");
-  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   const menu = page.locator(".selection-menu");
   await expect(menu.getByRole("button", { name: "Sign in to propose" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
@@ -214,7 +214,7 @@ test("document switch and new proposal chooser can find the last of 20 documents
 });
 
 test("contents: choosing an article lands its heading under the bar and marks it", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toBeHidden();
   const entry = toc(page).getByRole("button", { name: "Article VII – Executive Committee", exact: true });
   await entry.click();
@@ -226,7 +226,7 @@ test("contents: choosing an article lands its heading under the bar and marks it
 });
 
 test("contents: scrolling marks the section you are reading", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await page.getByRole("heading", { level: 3, name: "Sec. 5. Meetings", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   await expect(toc(page).getByRole("button", { name: "Sec. 5. Meetings", exact: true })).toHaveAttribute("aria-current", "location");
   await expect(toc(page).getByRole("button", { name: "Article VII – Executive Committee", exact: true })).not.toHaveAttribute("aria-current", "location");
@@ -234,7 +234,7 @@ test("contents: scrolling marks the section you are reading", async ({ page }) =
 });
 
 test("contents: the current article's details are open, another opens by hand and stays open, a section is one click", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await page.getByRole("heading", { level: 3, name: "Sec. 5. Meetings", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   const art7 = toc(page).locator("li", { has: page.getByRole("button", { name: "Article VII – Executive Committee", exact: true }) }).locator("details").first();
   await expect(art7).toHaveAttribute("open", "");
@@ -251,7 +251,7 @@ test("contents: the current article's details are open, another opens by hand an
 test.describe("short window", () => {
   test.use({ viewport: { width: 1440, height: 600 } });
   test("contents: the rail keeps the marked entry in view", async ({ page }) => {
-    await page.goto("/#/lpo/text");
+    await page.goto("/#/birthday-party/text");
     await page.getByRole("heading", { level: 2, name: "Article XV – National Convention Delegates", exact: true }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     const entry = toc(page).getByRole("button", { name: "Article XV – National Convention Delegates", exact: true });
     await expect(entry).toHaveAttribute("aria-current", "location");
@@ -262,7 +262,7 @@ test.describe("short window", () => {
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   test("contents: an entry near the end stays marked after the jump", async ({ page }) => {
-    await page.goto("/#/lpo/text");
+    await page.goto("/#/birthday-party/text");
     const entry = toc(page).getByRole("button", { name: "Article XIX – Parliamentary Authority", exact: true });
     await entry.click();
     await expect(page.getByRole("heading", { level: 2, name: "Article XIX – Parliamentary Authority", exact: true })).toBeInViewport();
@@ -274,7 +274,7 @@ test.describe("desktop", () => {
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test("contents is a sheet opened from a button", async ({ page }) => {
-    await page.goto("/#/lpo/text");
+    await page.goto("/#/birthday-party/text");
     await expect(toc(page)).toBeHidden();
     await page.getByRole("button", { name: "Contents", exact: true }).click();
     const dlg = page.getByRole("dialog", { name: "Contents" });
@@ -287,8 +287,8 @@ test.describe("phone", () => {
 });
 
 test("selection menu dismisses on Escape and ignores interface text", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { lpo: "member" } });
-  await page.goto("/#/lpo/text");
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
   const line = page.locator(".doc p").first();
   await line.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
   const menu = page.getByRole("button", { name: "Propose a change" });
@@ -298,9 +298,9 @@ test("selection menu dismisses on Escape and ignores interface text", async ({ p
 });
 
 test("keyboard selection keeps focus and opens the captured quote", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { lpo: "member" } });
-  await page.goto("/#/lpo/text");
-  const line = page.locator(".doc .line").filter({ hasText: "One-fifth of the members of the Executive Committee" });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  const line = page.locator(".doc .line").filter({ hasText: "A quorum of the Executive Committee is one-fourth" });
   await line.evaluate((el) => {
     const range = document.createRange();
     range.setStart(el.firstChild!, 0);
@@ -319,11 +319,11 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
   }
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/One-fifth of the members of the Executive Committee shall constitute a quorum\.$/);
+  await expect(page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/A quorum of the Executive Committee is one-fourth of its members\.$/);
 });
 
 test("selection in document margin notes does not offer editing", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   const note = page.locator(".doc .note").first();
   await note.evaluate(el => { const range = document.createRange(); range.selectNodeContents(el); const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
   await expect(page.getByRole("button", { name: "Propose a change" })).toBeHidden();
@@ -332,22 +332,22 @@ test("selection in document margin notes does not offer editing", async ({ page 
 test("selection followed by navigation leaves no popover callback error", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await page.locator(".doc .line").first().evaluate(el => {
     const range = document.createRange(); range.selectNodeContents(el);
     const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    location.hash = "#/lpo";
+    location.hash = "#/birthday-party";
   });
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The Birthday Party", exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 for (const width of [390, 1440]) {
   test(`selection menu stays in viewport and dismisses on scroll and resize at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/#/lpo/text");
-    const line = page.getByText("One-fifth of the members of the Executive Committee shall constitute a quorum.", { exact: true });
+    await page.goto("/#/birthday-party/text");
+    const line = page.getByText("A quorum of the Executive Committee is one-fourth of its members.", { exact: true });
     await line.scrollIntoViewIfNeeded();
     await line.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().bottom - innerHeight + 8));
     expect((await line.boundingBox())!.y + (await line.boundingBox())!.height).toBeGreaterThan(800);
@@ -375,15 +375,15 @@ for (const width of [390, 1440]) {
 }
 
 test("remounting Text leaves one selection menu and one action", async ({ page }) => {
-  await signIn(page, { name: "Member", roles: { lpo: "member" } });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   for (let i = 0; i < 3; i++) {
-    await page.goto("/#/lpo/text");
+    await page.goto("/#/birthday-party/text");
     await expect(page.locator("[popover].selection-menu")).toHaveCount(1);
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     await expect(page.locator("[popover].selection-menu")).toHaveCount(0);
   }
-  await page.goto("/#/lpo/text");
-  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   await expect(page.getByRole("region", { name: "Propose a change" })).toHaveCount(1);
 });

@@ -24,6 +24,6 @@ app/.wrangler/
 app/wrangler.generated.toml
 .e2e-state/
 
-# Local-only sweep screenshots (13 MB, LPO fixture content; the report is committed)
+# Local-only sweep screenshots (13 MB, fixture content; the report is committed)
 docs/design/sweep-2026-11-21/
 release/

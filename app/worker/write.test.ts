@@ -37,13 +37,13 @@ const post = (path: string, body: unknown, init: Init = {}) => {
   if (init.email !== null) headers["x-email"] = init.email ?? ME;
   return new Request(`${ORIGIN}${path}`, { method: init.method ?? "POST", headers, body: init.raw ?? JSON.stringify(body) });
 };
-const comment = (body: Record<string, unknown> = {}, init: Init = {}) => post("/api/comment", { set: "lpo", number: 1, body: "Looks right.", ...body }, init);
+const comment = (body: Record<string, unknown> = {}, init: Init = {}) => post("/api/comment", { set: "birthday-party", number: 1, body: "Looks right.", ...body }, init);
 const send = (request: Request, d: WriteDeps = deps()) => handleWrite(request, d);
 
 const BASE = "# Bylaws\n\nOne.\n";
-const seed = async (roles: Record<string, string> = { lpo: "member" }, name = "Pat Member") => {
+const seed = async (roles: Record<string, string> = { "birthday-party": "member" }, name = "Pat Member") => {
   await addSet(t.db);
-  await setDocument(t.db, "lpo", "bylaws", BASE);
+  await setDocument(t.db, "birthday-party", "bylaws", BASE);
   await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
   await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name, roles });
 };
@@ -97,7 +97,7 @@ describe("routing and the checks before any work", () => {
     expect(await res.text()).not.toContain("secret-sql");
   });
   it("refuses a member whose recorded name is not safe to render, and writes nothing", async () => {
-    await seed({ lpo: "member" }, "<b>Pat</b>");
+    await seed({ "birthday-party": "member" }, "<b>Pat</b>");
     const res = await send(comment());
     expect(res?.status).toBe(500);
     expect(await body(res)).toEqual({ error: "bad-member-name" });
@@ -123,7 +123,7 @@ describe("the request body", () => {
   });
   it("is read as bytes against a cap, so a spoofed or missing content-length cannot get a large body buffered", async () => {
     await seed();
-    const big = JSON.stringify({ set: "lpo", number: 1, body: "x".repeat(150_000) });
+    const big = JSON.stringify({ set: "birthday-party", number: 1, body: "x".repeat(150_000) });
     const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big)); c.close(); } });
     const request = new Request(`${ORIGIN}/api/comment`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": ME, "content-length": "10" }, body: stream, duplex: "half" } as RequestInit);
     expect((await send(request))?.status).toBe(413);
@@ -138,14 +138,14 @@ describe("the request body", () => {
     const bad: Array<[string, BodyInit]> = [["not json", "{nope"], ["array", "[]"], ["null", "null"], ["bad utf-8", new Uint8Array([0x7b, 0x22, 0xff, 0x22, 0x7d])], ["empty", ""]];
     for (const [label, raw] of bad) expect((await send(comment({}, { raw })))?.status, label).toBe(400);
     expect((await send(comment({ extra: 1 })))?.status).toBe(400);
-    expect((await send(comment({}, { raw: '{"set":"lpo","number":1,"body":"x","__proto__":{"admin":true}}' })))?.status).toBe(400);
+    expect((await send(comment({}, { raw: '{"set":"birthday-party","number":1,"body":"x","__proto__":{"admin":true}}' })))?.status).toBe(400);
     expect(await count("comments")).toBe(0);
   });
 });
 
 describe("POST /api/comment", () => {
   it.each([
-    [{ set: "LPO" }], [{ set: 5 }], [{ number: 0 }], [{ number: 1.5 }], [{ number: "1" }], [{ body: "" }], [{ body: "   " }], [{ body: 5 }],
+    [{ set: "BIRTHDAY-PARTY" }], [{ set: 5 }], [{ number: 0 }], [{ number: 1.5 }], [{ number: "1" }], [{ body: "" }], [{ body: "   " }], [{ body: 5 }],
     [{ body: "x".repeat(20_001) }], [{ quote: "" }], [{ quote: "x".repeat(5_001) }], [{ body: "a\u0000b" }],
   ])("refuses the bad request %j", async (over) => {
     await seed();
@@ -156,7 +156,7 @@ describe("POST /api/comment", () => {
   it("lets every role comment, and refuses someone with no role in the set", async () => {
     for (const role of ["alternate", "nonvoting", "member", "chair"]) {
       await t.reset();
-      await seed({ lpo: role });
+      await seed({ "birthday-party": role });
       expect((await send(comment()))?.status, role).toBe(201);
     }
     await t.reset();
@@ -171,7 +171,7 @@ describe("POST /api/comment", () => {
 
   it("answers 404 when the proposal is not in the set named, the same as for a proposal that does not exist", async () => {
     await addSet(t.db, "other");
-    await seed({ lpo: "member", other: "member" });
+    await seed({ "birthday-party": "member", other: "member" });
     expect((await send(comment({ set: "other" })))?.status).toBe(404);
     expect((await send(comment({ number: 99 })))?.status).toBe(404);
     expect(await count("comments")).toBe(0);

@@ -60,30 +60,30 @@ test("an admin on an empty instance imports the first set from the app", async (
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "No body of rules yet" })).toBeVisible();
   await page.getByRole("link", { name: "Import a body of rules" }).click();
-  await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/lpo/config.yml"), resolve(root, "texts/lpo/bylaws.md")]);
+  await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/birthday-party/config.yml"), resolve(root, "texts/birthday-party/bylaws.md")]);
   await page.getByRole("button", { name: "Check and import" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toContainText("Set imported.");
   await page.goto("/#/");
-  await expect(page.getByRole("link", { name: /Libertarian Party of Oregon/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /The Birthday Party/ })).toBeVisible();
 });
 
 test("an admin imports a set and seeds it, and the app shows its proposals", async ({ page, request }) => {
-  const config = read("texts/lpo/config.yml");
-  const files = { "bylaws.md": read("texts/lpo/bylaws.md") };
+  const config = read("texts/birthday-party/config.yml");
+  const files = { "bylaws.md": read("texts/birthday-party/bylaws.md") };
   const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files });
   expect(imported.status(), await imported.text()).toBe(201);
-  const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", { seed: read("seed/lpo-2027.yml") });
+  const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", { seed: read("seed/birthday-party-2027.yml") });
   expect(seeded.status(), await seeded.text()).toBe(201);
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo");
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("heading", { name: "The Birthday Party", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /signed in as e2e admin/i })).toBeVisible();
   await expect(page.locator(".rows > li").first()).toBeVisible();
 });
 
 test("changing the committee's list says plainly when the instance has no Access policy settings", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Email").fill(MEMBER_EMAIL);
   await page.getByLabel("Name", { exact: true }).fill("E2E Member");
   await page.getByRole("button", { name: "Add person" }).click();
@@ -95,7 +95,7 @@ test("changing the committee's list says plainly when the instance has no Access
 
 test("an admin edits the committee settings in the form: the Worker validates and stores them, and a cleared convention stays cleared", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Convention name").fill("Spring Convention");
   await page.getByLabel("Convention date").fill("2027-04-17");
   await page.getByRole("button", { name: "Save committee settings" }).click();
@@ -117,22 +117,22 @@ test("an admin edits the committee settings in the form: the Worker validates an
 
 test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ request }) => {
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'lpo', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'lpo', 'chair')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'birthday-party', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'birthday-party', 'chair')`);
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
   expect(await session.json()).toEqual({
-    name: "E2E Member", admin: false, roles: { lpo: "member" },
+    name: "E2E Member", admin: false, roles: { "birthday-party": "member" },
     activityOwner: createHash("sha256").update(MEMBER_EMAIL.toLowerCase()).digest("hex"),
   });
   const admin = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
   expect(await admin.json()).toEqual({
-    name: "E2E Admin", admin: true, roles: { lpo: "chair" },
+    name: "E2E Admin", admin: true, roles: { "birthday-party": "chair" },
     activityOwner: createHash("sha256").update(ADMIN_EMAIL.toLowerCase()).digest("hex"),
   });
 });
 
 test("a member's comment is kept by the Worker and is there after a reload", async ({ page }) => {
   await as(page, MEMBER_EMAIL);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await page.getByLabel("Add a comment").fill("A comment that reaches D1.");
   await page.getByRole("button", { name: "Post comment" }).click();
   await expect(page.locator("article.comment", { hasText: "A comment that reaches D1." })).toBeVisible();
@@ -143,21 +143,21 @@ test("a member's comment is kept by the Worker and is there after a reload", asy
 
 test("a member's amendment is allocated an id by the Worker, and the page goes to it", async ({ page }) => {
   await as(page, MEMBER_EMAIL);
-  await page.goto("/#/lpo/p/1");
+  await page.goto("/#/birthday-party/p/1");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: /^Amend #1/ });
   await dialog.getByLabel("Your wording").fill("Reworded by the backend test.");
   await dialog.getByLabel("Title").fill("A backend amendment");
   await dialog.getByLabel("Justification").fill("Proves the whole path.");
   await dialog.getByRole("button", { name: /^Amend #1/ }).click();
-  await expect(page).toHaveURL(/#\/lpo\/p\/1\.a1$/);
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/1\.a1$/);
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
   await expect(page.getByRole("main").getByText("E2E Member").first()).toBeVisible();
 });
 
 test("a member edits their own amendment, which has no blanks, and the Worker accepts it", async ({ page }) => {
   await as(page, MEMBER_EMAIL);
-  await page.goto("/#/lpo/p/1.a1");
+  await page.goto("/#/birthday-party/p/1.a1");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #1.a1" });
   await dialog.getByLabel("Your wording").fill("Edited through the real Worker.");
@@ -174,15 +174,15 @@ test("a fixture left in dist/data is never served by the Worker", async ({ reque
 });
 
 test("an alternate or an outsider cannot write, whatever the page shows", async ({ request }) => {
-  const stranger = await post(request, "stranger@e2e.example", "/api/comment", { set: "lpo", number: 1, body: "no" });
+  const stranger = await post(request, "stranger@e2e.example", "/api/comment", { set: "birthday-party", number: 1, body: "no" });
   expect(stranger.status()).toBe(403);
-  const asMember = await post(request, MEMBER_EMAIL, "/api/admin/seed", { seed: "set: lpo\nproposals: []\n" });
+  const asMember = await post(request, MEMBER_EMAIL, "/api/admin/seed", { seed: "set: birthday-party\nproposals: []\n" });
   expect(asMember.status()).toBe(403);
 });
 
 test("the chair records a decision, bound to the revision on screen", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/p/1.a1");
+  await page.goto("/#/birthday-party/p/1.a1");
   await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByLabel("Status").selectOption("adopted");
@@ -202,7 +202,7 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
 
 test("the chair reconsiders a decision, and the Worker puts it back under consideration, not to draft", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/p/1.a1");
+  await page.goto("/#/birthday-party/p/1.a1");
   await page.getByRole("button", { name: "Reconsider", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Reconsider #1.a1?" });
   await dialog.getByLabel("Note").fill("Motion to reconsider carried.");
@@ -215,7 +215,7 @@ test("the chair reconsiders a decision, and the Worker puts it back under consid
 
 test("a roll call is checked by the Worker against the real roster, and shows in the history", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/p/1.a1");
+  await page.goto("/#/birthday-party/p/1.a1");
   await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByLabel("Status").selectOption("adopted");
@@ -232,7 +232,7 @@ test("a roll call is checked by the Worker against the real roster, and shows in
 
 test("an earlier decision still opens the wording it bound after a reconsideration and a later edit", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/p/1.a1");
+  await page.goto("/#/birthday-party/p/1.a1");
   await page.getByRole("button", { name: "Reconsider", exact: true }).click();
   await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByLabel("Note").fill("Reopened to reword.");
   await page.getByRole("dialog", { name: "Reconsider #1.a1?" }).getByRole("button", { name: "Reconsider", exact: true }).click();
@@ -265,7 +265,7 @@ test("an earlier decision still opens the wording it bound after a reconsiderati
 
 test("a decision without objection is recorded by the Worker with no count", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByText("Without objection", { exact: true }).click();
@@ -276,7 +276,7 @@ test("a decision without objection is recorded by the Worker with no count", asy
 
 test("a member declares a minority report, the chair signs it with a note, and the declarer withdraws it once alone, against the real Worker", async ({ page }) => {
   await as(page, MEMBER_EMAIL);
-  await page.goto("/#/lpo/p/3");
+  await page.goto("/#/birthday-party/p/3");
   await page.getByRole("button", { name: "Declare as minority report", exact: true }).click();
   const declare = page.getByRole("dialog", { name: "Declare #3 a minority report" });
   await declare.getByRole("button", { name: /^The committee's decision on #2 / }).click();
@@ -308,13 +308,13 @@ test("a member declares a minority report, the chair signs it with a note, and t
   await page.getByRole("button", { name: "Withdraw the declaration", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Declaration withdrawn." })).toContainText("Declaration withdrawn.");
   await expect(page.locator(".head")).not.toContainText("Minority report on");
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head")).not.toContainText("minority report has been filed");
 });
 
 test("a backup exported by the admin restores the whole record", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export backup (.json)" }).click();
   const file = await (await download).path();
@@ -324,7 +324,7 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Restored.");
-  await page.goto("/#/lpo/p/1.a1");
+  await page.goto("/#/birthday-party/p/1.a1");
   await expect(page.getByRole("heading", { level: 1, name: "A backend amendment" })).toBeVisible();
   await expect(page.locator(".timeline").first()).toContainText("Adopted");
 });
@@ -333,18 +333,18 @@ test("a chair renames and re-roles a person from the roster without typing an em
   const CHAIR_EMAIL = "chair@e2e.example";
   const RAVI = "ravi@e2e.example";
   sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'Cleo Chair', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(RAVI)}', 'Ravi Roster', 0, '2026-11-19T00:00:00Z')`);
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'lpo', 'chair'), ('${fingerprint(RAVI)}', 'lpo', 'member')`);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'birthday-party', 'chair'), ('${fingerprint(RAVI)}', 'birthday-party', 'member')`);
 
   // The roster is the chair's (or an admin's): a member is refused by the Worker, and nothing in it is an address or a fingerprint.
-  const asMember = await request.get("/api/members?set=lpo", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
+  const asMember = await request.get("/api/members?set=birthday-party", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
   expect(asMember.status()).toBe(403);
-  const asChair = await request.get("/api/members?set=lpo", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR_EMAIL) } });
+  const asChair = await request.get("/api/members?set=birthday-party", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR_EMAIL) } });
   expect(asChair.status()).toBe(200);
   const text = await asChair.text();
   for (const secret of [RAVI, CHAIR_EMAIL, fingerprint(RAVI), fingerprint(CHAIR_EMAIL)]) expect(text).not.toContain(secret);
 
   await as(page, CHAIR_EMAIL);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: /signed in as cleo chair/i }).click();
   await expect(page.locator("#person-menu")).toContainText("Cleo Chair");
   await expect(page.locator("#person-menu")).toContainText(/Chair in .+\./);
@@ -1061,7 +1061,7 @@ template:
 
 test("the chair records a carried cut and corrects a count; a member sees neither control, and both survive a reload", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
-  await page.goto("/#/lpo/p/6");
+  await page.goto("/#/birthday-party/p/6");
   await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const decision = page.getByRole("dialog", { name: "Record the committee's decision" });
   await decision.getByLabel("Status").selectOption("recommended");

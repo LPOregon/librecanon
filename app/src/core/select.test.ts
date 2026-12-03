@@ -14,7 +14,7 @@ describe("closeSelection", () => {
   });
 });
 it("selection URL round-trips", () => {
-  const h = "#/lpo/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10";
+  const h = "#/birthday-party/combine?sel=2,3,4.2&order=2>9&blank.4.1.X=10";
   expect(hashFor(parseHash(h))).toBe(h);
 });
 
@@ -32,7 +32,7 @@ it("loads a recommended package without a recommendation removed from the report
   const statuses = [{ id: "recommended", label: "Recommended", applies_to: ["proposal", "amendment"], decided: true, in_package: true }];
   const decided = (id: string, extra: Partial<SnapProposal> = {}) => ({ id, number: 1, state: "open", status: "recommended", locked: true, statusHistory: [{ id: `d-${id}`, status: "recommended" }], ...extra }) as SnapProposal;
   const cut = { id: "v", decision: "d-a", question: "Remove it?", placement: "cut" as const, carried: true, boundRev: 1, by: "Chair" };
-  const set = { id: "lpo", config: { statuses }, documents: [], editions: [], proposals: [decided("a", { placementHistory: [cut] }), decided("a1", { parentId: "a" }), decided("b"), decided("c", { placementHistory: [{ ...cut, decision: "d-c", carried: false }] })] } as unknown as SetSnapshot;
+  const set = { id: "birthday-party", config: { statuses }, documents: [], editions: [], proposals: [decided("a", { placementHistory: [cut] }), decided("a1", { parentId: "a" }), decided("b"), decided("c", { placementHistory: [{ ...cut, decision: "d-c", carried: false }] })] } as unknown as SetSnapshot;
   expect(packageIds(set)).toEqual(["b", "c"]);
 });
 

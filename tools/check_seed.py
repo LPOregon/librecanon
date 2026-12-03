@@ -5,7 +5,7 @@
 # ///
 """Validate a seed file against its base text and emit merge-test fixtures.
 
-  uv run tools/check_seed.py seed/lpo-2027.yml texts/lpo [--fixtures DIR]
+  uv run tools/check_seed.py seed/birthday-party-2027.yml texts/birthday-party [--fixtures DIR]
 
 The second argument is the set folder; its config.yml lists the `documents:` a proposal may
 amend (SPEC.md §4). A seed edit names its document with `doc:` (optional with one document).
@@ -39,7 +39,7 @@ COMBOS = [
     ["9", "7", "2"],       # swapped order, same result: 9 opens with a heading, which sorts after plain text
     ["3", "4.0"],          # adjacent sentences -> clean (git would conflict)
     ["3", "4.2"],
-    ["3", "3a"],           # different words of one sentence -> composed (real committee work)
+    ["3", "3a"],           # different words of one sentence -> composed
     ["4.0", "4.1"],        # textually clean, but declared alternatives
     ["4.0", "4.2"],        # different words of one sentence -> composed
     ["4.2", "4.3"],        # same words -> conflict

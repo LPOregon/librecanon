@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mockWrites, signIn } from "./helpers";
 
-/** Rewrite the lpo set of the snapshot before the app reads it. */
-async function patchLpo(page: Page, patch: (set: { proposals: Record<string, any>[] }) => void) {
+/** Rewrite the birthday-party set of the snapshot before the app reads it. */
+async function patchBirthdayParty(page: Page, patch: (set: { proposals: Record<string, any>[] }) => void) {
   await page.route("**/data/snapshot.json", async (route) => {
     const res = await route.fetch();
     const json = await res.json();
-    patch(json.sets.find((s: { id: string }) => s.id === "lpo"));
+    patch(json.sets.find((s: { id: string }) => s.id === "birthday-party"));
     await route.fulfill({ response: res, json });
   });
 }
@@ -15,12 +15,12 @@ const rowOf = (page: Page, id: string) =>
   page.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name: `Select #${id}`, exact: true }) });
 
 test("filter and select", async ({ page }) => {
-  await page.goto("/#/lpo");
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("heading", { name: "The Birthday Party" })).toBeVisible();
   const discussing = page.getByRole("button", { name: /^Discussing \d+$/ });
   await discussing.click();
   await expect(discussing).toHaveAttribute("aria-pressed", "true");
-  const row = page.locator("li", { has: page.locator('a.title[href="#/lpo/p/4.2"]') });
+  const row = page.locator("li", { has: page.locator('a.title[href="#/birthday-party/p/4.2"]') });
   await expect(row).toBeVisible();
   await row.getByRole("checkbox", { name: "Select #4.2" }).check();
   await expect(page.getByRole("link", { name: "Read in context" })).toBeVisible();
@@ -37,8 +37,8 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
     Object.assign(byId("7"), { behind: { onto: "main", result: "rebased" } });
     await route.fulfill({ response: res, json });
   });
-  await page.goto("/#/lpo");
-  const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/lpo/p/${id}"]`) }).first();
+  await page.goto("/#/birthday-party");
+  const row = (id: string) => page.locator("li", { has: page.locator(`a[href="#/birthday-party/p/${id}"]`) }).first();
   await expect(row("4.2")).toContainText("Behind: conflict");   // was "Conflicts with newer current main"
   await expect(row("4.2")).not.toContainText(/no changes/i);
   await expect(row("6")).not.toContainText(/no changes/i);
@@ -54,31 +54,31 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
 
 // Going straight from one set to another reuses the screen, so nothing may be computed once from `set`.
 test("switching sets in place shows the other set's data", async ({ page }) => {
-  await page.goto("/#/lpo");
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
   await page.evaluate(() => { window.location.hash = "#/lp-national"; });
   await expect(page.locator('a.title[href="#/lp-national/p/4"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
   // The checkbox state must belong to the new set: selecting there builds a link for that set.
   await page.locator("li", { has: page.locator('a.title[href="#/lp-national/p/4"]') }).getByRole("checkbox").check();
   await expect(page.getByRole("link", { name: "Read in context" })).toHaveAttribute("href", /lp-national\/combine/);
 });
 
 test("switching sets in place on a proposal page shows the other set's proposal", async ({ page }) => {
-  await page.goto("/#/lpo/p/1");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("ExComm");
+  await page.goto("/#/birthday-party/p/1");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Executive Committee seats");
   await page.evaluate(() => { window.location.hash = "#/lp-national/p/1"; });
-  await expect(page.getByRole("heading", { level: 1 })).not.toContainText("ExComm");
+  await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Executive Committee seats");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 
 test("switching sets in place on the combine and text screens shows the other set", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=4.2");
+  await page.goto("/#/birthday-party/combine?sel=4.2");
   await expect(page.getByText(/#4\.2/).first()).toBeVisible();
   await page.evaluate(() => { window.location.hash = "#/lp-national/combine?sel=4"; });
   await expect(page.getByText(/#4(?![.\w])/).first()).toBeVisible();
   await expect(page.getByText(/#4\.2/)).toHaveCount(0);
-  await page.evaluate(() => { window.location.hash = "#/lpo/text"; });
+  await page.evaluate(() => { window.location.hash = "#/birthday-party/text"; });
   await expect(page.getByText(/Executive Committee/).first()).toBeVisible();
   await page.evaluate(() => { window.location.hash = "#/lp-national/text"; });
   await expect(page.getByText(/Executive Committee/)).toHaveCount(0);
@@ -86,7 +86,7 @@ test("switching sets in place on the combine and text screens shows the other se
 });
 
 test("chips filter, count and clear", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const all = page.getByRole("button", { name: "All 18", exact: true });
   await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".head .meta")).toHaveText(/^18 proposals/);
@@ -97,7 +97,7 @@ test("chips filter, count and clear", async ({ page }) => {
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(all).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
   // Clicking the active status chip again returns to All.
   const discussing = page.getByRole("button", { name: "Discussing 18", exact: true });
   await discussing.click();
@@ -106,39 +106,39 @@ test("chips filter, count and clear", async ({ page }) => {
 });
 
 test("withdrawn rows are listed only under Withdrawn and cannot be selected", async ({ page }) => {
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     Object.assign(set.proposals.find((p) => p.id === "9")!, { state: "withdrawn" });
   });
-  await page.goto("/#/lpo");
-  await expect(page.locator('a.title[href="#/lpo/p/9"]')).toHaveCount(0);
+  await page.goto("/#/birthday-party");
+  await expect(page.locator('a.title[href="#/birthday-party/p/9"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "All 17", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Withdrawn 1", exact: true }).click();
-  await expect(page.locator('a.title[href="#/lpo/p/9"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/birthday-party/p/9"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
   const box = page.getByRole("checkbox", { name: "Select #9" });
   await expect(box).toBeDisabled();
   await expect(rowOf(page, "9").locator(".chip", { hasText: "Withdrawn" })).toHaveCount(1);
 });
 
 test("search finds by title, id and proposer", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const search = page.getByRole("searchbox", { name: "Find a proposal" });
-  await search.fill("Morey");
-  await expect(page.locator('a.title[href="#/lpo/p/8"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await search.fill("Rowan");
+  await expect(page.locator('a.title[href="#/birthday-party/p/8"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
   await search.fill("#4.2");
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/4.0"]')).toHaveCount(0);
-  await search.fill("  SEASONING ");
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/1b"]')).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/2"]')).toHaveCount(0);
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.0"]')).toHaveCount(0);
+  await search.fill("  WAITING PERIOD ");
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/1b"]')).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/2"]')).toHaveCount(0);
   await search.fill("zzzz");
   await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
 });
 
 test("article filter shows one group; group heads are headings with counts", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2, name: /^Article VII · Executive Committee/ })).toBeVisible();
   const filter = page.getByRole("button", { name: /^Filter by article/ });
@@ -155,21 +155,21 @@ test("article filter shows one group; group heads are headings with counts", asy
   await expect(filter).toContainText("Article XII · Elections");
   await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
   await expect(page.getByRole("heading", { level: 2, name: /^Article XII · Elections\s*2$/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Candidate membership, with seasoning requirement" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Allow non-Libertarian (fusion) candidates only when no Libertarian is running" })).toBeVisible();
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Nominees must be registered members, with a waiting period" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Permit fusion nominees from other parties only when no registered member runs" })).toBeVisible();
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
   const proposals = page.getByRole("searchbox", { name: "Find a proposal" });
-  await proposals.fill("seasoning");
+  await proposals.fill("waiting period");
   await filter.press("Enter");
   await expect(picker.getByRole("button", { name: "Article XII · Elections" })).toBeInViewport();
   await picker.getByRole("button", { name: "All articles" }).press("Enter");
   await expect(filter).toBeFocused();
-  await expect(proposals).toHaveValue("seasoning");
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toBeVisible();
+  await expect(proposals).toHaveValue("waiting period");
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
 });
 
 test("nav Combined count follows the selection made on the list", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
   await expect(combined).toHaveText(/^\s*Combined\s*$/);
   const box = page.getByRole("checkbox", { name: "Select #4.2" });
@@ -180,7 +180,7 @@ test("nav Combined count follows the selection made on the list", async ({ page 
 });
 
 test("tray: appears on selection, syncs the URL, survives reload, clears", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const tray = page.getByRole("region", { name: "Selection" });
   await expect(tray).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select #4.2" }).check();
@@ -200,27 +200,27 @@ test("tray: appears on selection, syncs the URL, survives reload, clears", async
 });
 
 test("selection survives a filter", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("checkbox", { name: "Select #4.2" }).check();
-  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("Morey");
-  await expect(page.locator('a.title[href="#/lpo/p/4.2"]')).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("Rowan");
+  await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #4.2");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("");
   await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
 });
 
 test("Select package selects the in-package proposals", async ({ page }) => {
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     set.proposals.find((p) => p.id === "1")!.status = "recommended";
   });
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("button", { name: "Select package" }).click();
   await expect(page.getByRole("region", { name: "Selection" })).toContainText("1 selected · #1");
   await expect(page.getByRole("checkbox", { name: "Select #1", exact: true })).toBeChecked();
 });
 
 test("a row checkbox works from the keyboard", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const box = page.getByRole("checkbox", { name: "Select #2", exact: true });
   await box.focus();
   await page.keyboard.press("Space");
@@ -228,22 +228,22 @@ test("a row checkbox works from the keyboard", async ({ page }) => {
 });
 
 test("row meta: location, proposer, relations, exceptional procedure only", async ({ page }) => {
-  await page.goto("/#/lpo");
-  await expect(rowOf(page, "8")).toContainText("Morey Straus");
+  await page.goto("/#/birthday-party");
+  await expect(rowOf(page, "8")).toContainText("Rowan Tull");
   await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toHaveCount(1);
   await expect(rowOf(page, "1c").locator(".chip.is-warn", { hasText: "Delayed effect" })).toHaveCount(1);
   await expect(rowOf(page, "4.0")).not.toContainText("procedure"); // ordinary is not drawn
   await expect(rowOf(page, "4.0")).toContainText("alternative to #4.1");
-  await expect(rowOf(page, "4.0").getByRole("link", { name: "#4.1" })).toHaveAttribute("href", "#/lpo/p/4.1");
+  await expect(rowOf(page, "4.0").getByRole("link", { name: "#4.1" })).toHaveAttribute("href", "#/birthday-party/p/4.1");
   await expect(rowOf(page, "7")).toContainText(/Art\. VII §5(?!\.| Meetings)/);
 });
 
 test("blanks and comments are indicators, as words on phones", async ({ page }) => {
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     const p = set.proposals.find((x) => x.id === "4.1")!;
     p.comments = [1, 2].map(() => ({ by: p.author, createdAt: p.updatedAt, body: "x" }));
   });
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const row = rowOf(page, "4.1");
   await expect(row.getByText("1 blank", { exact: true }).filter({ visible: true })).toHaveCount(1);
   await expect(row).toContainText("2 comments");
@@ -253,24 +253,24 @@ test("blanks and comments are indicators, as words on phones", async ({ page }) 
 });
 
 test("an amendment shows nested, and promoted when its parent is filtered out", async ({ page }) => {
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     set.proposals.find((p) => p.id === "4.2")!.parentId = "4.0";
   });
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await expect(page.locator("li.is-child")).toHaveCount(1);
   await expect(rowOf(page, "4.2")).toHaveClass(/is-child/);
   await expect(rowOf(page, "4.2")).toContainText("amends #4.0");
-  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("seasoning");
-  await expect(rowOf(page, "4.2")).toBeVisible(); // 4.0 does not match "seasoning"
+  await page.getByRole("searchbox", { name: "Find a proposal" }).fill("waiting period");
+  await expect(rowOf(page, "4.2")).toBeVisible(); // 4.0 does not match "waiting period"
   await expect(page.locator("li.is-child")).toHaveCount(0);
 });
 
 test("an empty set shows its empty state", async ({ page }) => {
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     set.proposals = [];
   });
-  await page.goto("/#/lpo");
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("heading", { name: "The Birthday Party" })).toBeVisible();
   await expect(page.getByText("Nothing has been proposed yet.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
 });
@@ -278,24 +278,24 @@ test("an empty set shows its empty state", async ({ page }) => {
 // The route owns the selection (SPEC §8): a link restores it, an empty link clears it, history steps through it.
 test("a shared link restores rows and the badge; an empty link then clears them", async ({ page }) => {
   const combined = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Combined/ });
-  await page.goto("/#/lpo?sel=2,4.2");
+  await page.goto("/#/birthday-party?sel=2,4.2");
   await expect(page.getByRole("checkbox", { name: "Select #4.2" })).toBeChecked();
   await expect(combined).toHaveText(/Combined\s*2/);
-  await page.evaluate(() => { window.location.hash = "#/lpo"; });
+  await page.evaluate(() => { window.location.hash = "#/birthday-party"; });
   await expect(page.getByRole("checkbox", { name: "Select #4.2" })).not.toBeChecked();
   await expect(page.getByRole("region", { name: "Selection" })).toHaveCount(0);
   await expect(combined).toHaveText(/^\s*Combined\s*$/);
 });
 
 test("Back and Forward restore each entry's own selection, including empty", async ({ page }) => {
-  await page.goto("/#/lpo");
-  await page.evaluate(() => { window.location.hash = "#/lpo/combine?sel=4.2"; });
-  await page.evaluate(() => { window.location.hash = "#/lpo?sel=2"; });
+  await page.goto("/#/birthday-party");
+  await page.evaluate(() => { window.location.hash = "#/birthday-party/combine?sel=4.2"; });
+  await page.evaluate(() => { window.location.hash = "#/birthday-party?sel=2"; });
   await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
   await page.goBack();
   await expect(page).toHaveURL(/combine\?sel=4\.2/);
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "The Birthday Party" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Selection" })).toHaveCount(0);
   await page.goForward();
   await page.goForward();
@@ -303,25 +303,25 @@ test("Back and Forward restore each entry's own selection, including empty", asy
 });
 
 test("two rulesets keep separate selections for the same proposal id", async ({ page }) => {
-  await page.goto("/#/lpo?sel=2");
+  await page.goto("/#/birthday-party?sel=2");
   await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
   await page.evaluate(() => { window.location.hash = "#/lp-national?sel=4"; });
   await expect(page.getByRole("checkbox", { name: "Select #4", exact: true })).toBeChecked();
   await page.evaluate(() => { window.location.hash = "#/lp-national"; });
   await expect(page.getByRole("checkbox", { name: "Select #4", exact: true })).not.toBeChecked();
-  await page.evaluate(() => { window.location.hash = "#/lpo"; });
+  await page.evaluate(() => { window.location.hash = "#/birthday-party"; });
   await expect(page.getByRole("checkbox", { name: "Select #2", exact: true })).not.toBeChecked();
 });
 
 test("the #id chip links to the proposal", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await rowOf(page, "4.2").getByRole("link", { name: "#4.2", exact: true }).click();
-  await expect(page).toHaveURL(/#\/lpo\/p\/4\.2$/);
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/4\.2$/);
 });
 
 test("Select package is disabled, with its reason, when no open proposal is in a package status", async ({ page }) => {
-  await patchLpo(page, (set) => { for (const p of set.proposals) p.status = "discussing"; });
-  await page.goto("/#/lpo");
+  await patchBirthdayParty(page, (set) => { for (const p of set.proposals) p.status = "discussing"; });
+  await page.goto("/#/birthday-party");
   const btn = page.getByRole("button", { name: /^Select package/ });
   await expect(btn).toBeDisabled();
   await expect(btn).toHaveAttribute("title", "No open proposal in the package can be selected.");
@@ -330,7 +330,7 @@ test("Select package is disabled, with its reason, when no open proposal is in a
 
 // Two proposals that replace the same line hard-conflict; every other proposal is made inert so the counts are exact.
 async function conflictingTwoThree(page: Page) {
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     for (const p of set.proposals) p.edits = {};
     set.proposals.find((p) => p.id === "2")!.edits = { bylaws: [[1, 2, ["Two."]]] };
     set.proposals.find((p) => p.id === "3")!.edits = { bylaws: [[1, 2, ["Three."]]] };
@@ -339,7 +339,7 @@ async function conflictingTwoThree(page: Page) {
 
 test("Proposals says how many conflicts a row has", async ({ page }) => {
   await conflictingTwoThree(page);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await expect(rowOf(page, "2")).toContainText("1 conflict");
   await expect(rowOf(page, "1")).not.toContainText("conflict");
   await expect(page.locator(".head .meta")).toContainText("1 conflict");
@@ -348,7 +348,7 @@ test("Proposals says how many conflicts a row has", async ({ page }) => {
 
 test("a row that conflicts with the selection says so", async ({ page }) => {
   await conflictingTwoThree(page);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("checkbox", { name: "Select #2", exact: true }).check();
   await expect(rowOf(page, "3")).toContainText("conflicts with your selection");
   await expect(rowOf(page, "2")).not.toContainText("conflicts with your selection");
@@ -356,9 +356,9 @@ test("a row that conflicts with the selection says so", async ({ page }) => {
 
 test.describe("Set report order", () => {
   test("the chair sets the report order", async ({ page }) => {
-    await signIn(page, { roles: { lpo: "chair" } });
+    await signIn(page, { roles: { "birthday-party": "chair" } });
     const sent = await mockWrites(page);
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     await page.getByRole("button", { name: "Set report order" }).click();
     const items = page.getByRole("dialog").getByRole("listitem");
     const first = (await items.nth(0).locator(".title").textContent())!;
@@ -367,17 +367,17 @@ test.describe("Set report order", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByText("Report order saved.")).toBeVisible();
     const post = sent.find((s) => s.path === "/api/report-order")!;
-    expect(post.body["set"]).toBe("lpo");
+    expect(post.body["set"]).toBe("birthday-party");
     expect(post.body["expected"]).toBeNull();
     const sentOrder = post.body["order"] as string[];
     expect(sentOrder.indexOf("1a")).toBe(sentOrder.indexOf("1") - 1);
   });
 
   test("the save names the order as it stood when the sheet opened", async ({ page }) => {
-    await signIn(page, { roles: { lpo: "chair" } });
-    await patchLpo(page, (set) => Object.assign(set, { config: { ...(set as any).config, report_order: ["3", "2"] } }));
+    await signIn(page, { roles: { "birthday-party": "chair" } });
+    await patchBirthdayParty(page, (set) => Object.assign(set, { config: { ...(set as any).config, report_order: ["3", "2"] } }));
     const sent = await mockWrites(page);
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     await page.getByRole("button", { name: "Set report order" }).click();
     await expect(page.getByRole("dialog").getByRole("listitem").first()).toContainText("#3");
     await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -386,19 +386,19 @@ test.describe("Set report order", () => {
   });
 
   test("a member does not see it, an admin who is not chair does", async ({ page }) => {
-    await signIn(page, { roles: { lpo: "member" } });
-    await page.goto("/#/lpo");
+    await signIn(page, { roles: { "birthday-party": "member" } });
+    await page.goto("/#/birthday-party");
     await expect(page.getByRole("button", { name: "Select package" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Set report order" })).toHaveCount(0);
-    await signIn(page, { admin: true, roles: { lpo: "member" } });
+    await signIn(page, { admin: true, roles: { "birthday-party": "member" } });
     await page.reload();
     await expect(page.getByRole("button", { name: "Set report order" })).toBeVisible();
   });
 
   test("a refused save keeps the order and says why", async ({ page }) => {
-    await signIn(page, { roles: { lpo: "chair" } });
+    await signIn(page, { roles: { "birthday-party": "chair" } });
     await mockWrites(page, [{ path: "/api/report-order", status: 409, json: { error: "conflict" } }]);
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     await page.getByRole("button", { name: "Set report order" }).click();
     const items = page.getByRole("dialog").getByRole("listitem");
     const first = (await items.nth(0).locator(".title").textContent())!;
@@ -413,11 +413,11 @@ test.describe("Set report order", () => {
 test("an admin can update a behind proposal hidden by the list filter", async ({ page }) => {
   await signIn(page, { admin: true, roles: {} });
   const sent = await mockWrites(page);
-  await patchLpo(page, (set) => {
+  await patchBirthdayParty(page, (set) => {
     const p = set.proposals.find((p) => p.id === "2")!;
     p.behind = sent.length === 0 ? { onto: "adopted", result: "rebased" } : undefined;
   });
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("searchbox", { name: "Find a proposal" }).fill("unmatched search");
   await expect(page.getByText("No proposals match these filters.")).toBeVisible();
   await page.getByRole("button", { name: "Update all behind proposals" }).click();
@@ -430,13 +430,13 @@ test("the cycle picker shows the current cycle and, when chosen, an earlier one'
   await page.route("**/data/snapshot.json", async (route) => {
     const res = await route.fetch();
     const json = await res.json();
-    const set = json.sets.find((s: { id: string }) => s.id === "lpo");
+    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
     set.config.cycle = "2029";
     for (const p of set.proposals) Object.assign(p, { state: "closed", stateHistory: [{ event: "cycle-closed", by: "Ruth Root", date: "2029-01-05" }] });
     set.proposals.push({ ...set.proposals[0], id: "Z", number: 19, cycle: "2029", state: "open", stateHistory: [], origin: "Carried forward from #1 (1), 2027" });
     await route.fulfill({ response: res, json });
   });
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const cycle = page.getByLabel("Cycle", { exact: true });
   await expect(cycle).toHaveValue("2029");
   await expect(rowOf(page, "Z")).toBeVisible();

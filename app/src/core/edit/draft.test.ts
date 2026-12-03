@@ -8,7 +8,7 @@ const RULES = "# Rules\nRule one.\nRule two.\n";
 const prop = (id: string, edits: SnapProposal["edits"], parentId?: string): SnapProposal =>
   ({ id, number: 1, title: id, edits, ...(parentId && { parentId }) }) as unknown as SnapProposal;
 const set = (proposals: SnapProposal[]): SetSnapshot =>
-  ({ id: "lpo", config: {}, editions: [], proposals, documents: [{ id: "bylaws", base: { sha: "x", text: BYLAWS } }, { id: "rules", base: { sha: "y", text: RULES } }] }) as unknown as SetSnapshot;
+  ({ id: "birthday-party", config: {}, editions: [], proposals, documents: [{ id: "bylaws", base: { sha: "x", text: BYLAWS } }, { id: "rules", base: { sha: "y", text: RULES } }] }) as unknown as SetSnapshot;
 
 describe("applyEdits", () => {
   it("applies line edits to the text, last first, so earlier line numbers stay true", () => {
@@ -104,9 +104,9 @@ describe("a parent that is behind", () => {
 });
 
 describe("draftKey", () => {
-  const k = { set: "lpo", doc: "bylaws", target: "adopted", mode: "new" as const, start: 3, end: 4, baseSha: "abc" };
+  const k = { set: "birthday-party", doc: "bylaws", target: "adopted", mode: "new" as const, start: 3, end: 4, baseSha: "abc" };
   it("differs per passage and per text it was written on, and repeats for the same one", () => {
-    expect(draftKey(k)).toBe("librecanon/draft/lpo/bylaws/adopted/new/3-4/abc");
+    expect(draftKey(k)).toBe("librecanon/draft/birthday-party/bylaws/adopted/new/3-4/abc");
     expect(draftKey({ ...k })).toBe(draftKey(k));
     expect(draftKey({ ...k, start: 5, end: 6 })).not.toBe(draftKey(k));
     expect(draftKey({ ...k, baseSha: "abd" })).not.toBe(draftKey(k));

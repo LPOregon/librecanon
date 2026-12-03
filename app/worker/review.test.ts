@@ -44,19 +44,19 @@ const at = (ms: number) => new Date(Date.parse(NOW) + ms).toISOString();
 beforeEach(async () => {
   await t.reset();
   outbound = vi.fn<Outbound>(async () => reply());
-  await addSet(t.db, "lpo", {
+  await addSet(t.db, "birthday-party", {
     statuses: [{ id: "draft", label: "Draft", default: true, applies_to: ["proposal"] }, { id: "pending", label: "Pending", default: true, applies_to: ["amendment"] }],
     documents: [{ id: "bylaws", file: "bylaws.md", title: "Bylaws", amendment_rules: [] }],
   });
   await addSet(t.db, "other", { statuses: [{ id: "draft", label: "Draft", default: true, applies_to: ["proposal", "amendment"] }], documents: [{ id: "rules", file: "rules.md", title: "Rules" }] });
   await setDocument(t.db, "other", "rules", "# Rules\n\nRule.\n");
-  await setDocument(t.db, "lpo", "bylaws", BASE);
+  await setDocument(t.db, "birthday-party", "bylaws", BASE);
   for (const [email, name, roles, admin] of [
-    [PAT, "Pat Member", { lpo: "member" }, false],
-    [LEE, "Lee Peer", { lpo: "member" }, false],
-    [CHAIR, "Chris Chair", { lpo: "chair" }, false],
-    [ALEX, "Alex Alternate", { lpo: "alternate" }, false],
-    [NOVA, "Nova Nonvoting", { lpo: "nonvoting" }, false],
+    [PAT, "Pat Member", { "birthday-party": "member" }, false],
+    [LEE, "Lee Peer", { "birthday-party": "member" }, false],
+    [CHAIR, "Chris Chair", { "birthday-party": "chair" }, false],
+    [ALEX, "Alex Alternate", { "birthday-party": "alternate" }, false],
+    [NOVA, "Nova Nonvoting", { "birthday-party": "nonvoting" }, false],
     [OTHER, "Other Chair", { other: "chair" }, false],
     [ADMIN, "Admin Only", {}, true],
   ] as const) await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles, admin });
@@ -68,9 +68,9 @@ beforeEach(async () => {
   await t.db.prepare("UPDATE review_settings SET enabled = 1, confirmed_host = 'llm.example.com', model = 'gpt-test' WHERE id = 1").run();
 });
 
-const current = async (number: number, set = "lpo"): Promise<number> =>
+const current = async (number: number, set = "birthday-party"): Promise<number> =>
   (await t.db.prepare("SELECT current_rev FROM proposals WHERE set_id = ? AND number = ?").bind(set, number).first<{ current_rev: number }>())?.current_rev ?? 1;
-const review = async (number: number, as = PAT, d: WriteDeps = on(), set = "lpo", expectedRev?: number) =>
+const review = async (number: number, as = PAT, d: WriteDeps = on(), set = "birthday-party", expectedRev?: number) =>
   call("/api/review", { set, number, expectedRev: expectedRev ?? (await current(number, set)) }, as, d);
 const readReview = (query: string, as = PAT, d: WriteDeps = on()) => handleRead(new Request(`https://example.org/api/review?${query}`, { headers: { "x-email": as } }), d) as Promise<Response>;
 const rows = () => t.db.prepare("SELECT * FROM reviews ORDER BY set_id, number").all().then((r) => r.results);
@@ -137,9 +137,9 @@ describe("who may run a review", () => {
     expect(outbound).not.toHaveBeenCalled();
   });
   it("takes no whole-set review: a number and the revision seen are required (400)", async () => {
-    expect((await call("/api/review", { set: "lpo", expectedRev: 1 }, CHAIR)).status).toBe(400);
-    expect((await call("/api/review", { set: "lpo", number: 1 }, CHAIR)).status).toBe(400);
-    expect((await call("/api/review", { set: "lpo", number: 1, expected: { "1": 1 } }, CHAIR)).status).toBe(400);
+    expect((await call("/api/review", { set: "birthday-party", expectedRev: 1 }, CHAIR)).status).toBe(400);
+    expect((await call("/api/review", { set: "birthday-party", number: 1 }, CHAIR)).status).toBe(400);
+    expect((await call("/api/review", { set: "birthday-party", number: 1, expected: { "1": 1 } }, CHAIR)).status).toBe(400);
     expect(outbound).not.toHaveBeenCalled();
   });
 });
@@ -150,15 +150,15 @@ describe("what may be reviewed", () => {
     ["folded", 4],
     ["cycle-closed", 5],
   ])("refuses a %s proposal (409 closed)", async (_, number) => {
-    const res = await review(number, PAT, on(), "lpo", 1);
+    const res = await review(number, PAT, on(), "birthday-party", 1);
     expect([res.status, await error(res)]).toEqual([409, "closed"]);
     expect(outbound).not.toHaveBeenCalled();
   });
   it("finds no proposal by a number nobody filed (404)", async () => {
-    expect((await review(99, PAT, on(), "lpo", 1)).status).toBe(404);
+    expect((await review(99, PAT, on(), "birthday-party", 1)).status).toBe(404);
   });
   it("refuses an expected revision that is not current (409 stale), and a re-run replaces the earlier review", async () => {
-    const res = await review(1, PAT, on(), "lpo", 2);
+    const res = await review(1, PAT, on(), "birthday-party", 2);
     expect([res.status, await error(res)]).toEqual([409, "stale"]);
     expect((await review(1)).status).toBe(201);
     outbound.mockImplementation(async () => reply("Second look."));
@@ -184,10 +184,10 @@ describe("what is sent", () => {
     await addComment(t.db, { proposal: "A", by: "Zed Unique", body: "COMMENT-SECRET" });
     await addStatusEvent(t.db, { proposal: "A", status: "draft", note: "STATUS-NOTE-SECRET" });
     const sha = await sha256Hex(BASE);
-    expect((await call("/api/passage-ideas", { set: "lpo", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "UNFILED-TITLE", question: "QUESTION-SECRET" })).status).toBe(201);
-    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "lpo", expectedRev: 1, title: "UNFILED-TITLE", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: BASE.replace("Bylaws", "UNFILED-DRAFT") }] })).status).toBe(201);
+    expect((await call("/api/passage-ideas", { set: "birthday-party", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "UNFILED-TITLE", question: "QUESTION-SECRET" })).status).toBe(201);
+    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "UNFILED-TITLE", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: BASE.replace("Bylaws", "UNFILED-DRAFT") }] })).status).toBe(201);
     const range = { docId: "bylaws", sha: await sha256Hex(A_TEXT), start: 3, end: 4 };
-    expect((await call("/api/wording-suggestions", { set: "lpo", target: { number: 1 }, suggestionId: SUGGESTION, sourceRev: 1, range, replacement: "SUGGESTION-SECRET" }, LEE)).status).toBe(201);
+    expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { number: 1 }, suggestionId: SUGGESTION, sourceRev: 1, range, replacement: "SUGGESTION-SECRET" }, LEE)).status).toBe(201);
     await setDocument(t.db, "other", "rules", "# Rules\n\nOTHER-SET-RULE.\n");
     await addProposal(t.db, { set: "other", id: "O", number: 9, title: "OTHER-SET-TITLE", changes: { rules: "# Rules\n\nOTHER-SET-PROPOSAL.\n" } });
     expect((await review(1)).status).toBe(201);
@@ -231,7 +231,7 @@ describe("one review at a time, and abandoned runs", () => {
     await until(() => p.fn.mock.calls.length === 1);
     const second = await review(1, LEE, on({ outbound: p.fn }));
     expect([second.status, await error(second)]).toEqual([409, "review-running"]);
-    const running = await json(await readReview("set=lpo&number=1"));
+    const running = await json(await readReview("set=birthday-party&number=1"));
     expect(running["review"]).toMatchObject({ state: "running", text: null });
     p.release();
     expect((await first).status).toBe(201);
@@ -239,8 +239,8 @@ describe("one review at a time, and abandoned runs", () => {
   });
 
   it("shows a run abandoned past its deadline as failed (timeout), and lets the next run replace it", async () => {
-    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('lpo', 1, 'running', 'gone', 'gpt-test', '{\"1\":1}', NULL, ?, ?, NULL)").bind(at(-200_000), at(-1)).run();
-    expect((await json(await readReview("set=lpo&number=1")))["review"]).toMatchObject({ state: "failed", reason: "timeout", text: null, finishedAt: at(-1) });
+    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', 1, 'running', 'gone', 'gpt-test', '{\"1\":1}', NULL, ?, ?, NULL)").bind(at(-200_000), at(-1)).run();
+    expect((await json(await readReview("set=birthday-party&number=1")))["review"]).toMatchObject({ state: "failed", reason: "timeout", text: null, finishedAt: at(-1) });
     const res = await review(1);
     expect(res.status).toBe(201);
     expect((await json(res))["review"]).toMatchObject({ state: "done" });
@@ -253,7 +253,7 @@ describe("one review at a time, and abandoned runs", () => {
     await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: BASE.replace(/30 days\.\n$/, "50 days.\n") } });
     p.release();
     expect((await first).status).toBe(201);
-    const read = await json(await readReview("set=lpo&number=1"));
+    const read = await json(await readReview("set=birthday-party&number=1"));
     expect(read["review"]).toMatchObject({ state: "done", revs: { "1": 1 } });
     expect(read["stale"]).toBe(true);
   });
@@ -306,7 +306,7 @@ describe("what changes while the review runs", () => {
     const res = await first;
     expect(res.status).toBe(403);
     expect(await res.text()).not.toContain("PRIVATE-ADVICE");
-    expect((await json(await readReview("set=lpo&number=1", LEE)))["review"]).toMatchObject({ state: "done", text: "PRIVATE-ADVICE" }); // the committee still has it
+    expect((await json(await readReview("set=birthday-party&number=1", LEE)))["review"]).toMatchObject({ state: "done", text: "PRIVATE-ADVICE" }); // the committee still has it
   });
   it("says a run was superseded when its row was replaced meanwhile (409), instead of advice nobody stored", async () => {
     const p = pending();
@@ -369,7 +369,7 @@ describe("the endpoint's answer", () => {
     expect(res.status).toBe(201);
     expect((await json(res))["review"]).toMatchObject({ state: "failed", reason, text: null });
     expect((await rows())[0]).toMatchObject({ state: "failed", text: reason });
-    expect((await json(await readReview("set=lpo&number=1")))["review"]).toMatchObject({ state: "failed", reason });
+    expect((await json(await readReview("set=birthday-party&number=1")))["review"]).toMatchObject({ state: "failed", reason });
   });
 
   it("never lets the key out when the endpoint echoes it, and does not read the refusal's body", async () => {
@@ -388,7 +388,7 @@ describe("the endpoint's answer", () => {
     expect(await ok.text()).not.toContain(SECRET);
     expect(JSON.stringify(await rows())).not.toContain(SECRET);
     expect(JSON.stringify(await rows())).toContain("[key removed]");
-    expect(await (await readReview("set=lpo&number=1")).text()).not.toContain(SECRET);
+    expect(await (await readReview("set=birthday-party&number=1")).text()).not.toContain(SECRET);
     errors.mockRestore();
   });
 });
@@ -399,7 +399,7 @@ describe("GET /api/review", () => {
     expect((await review(1)).status).toBe(201);
     const limit = vi.fn(async () => true);
     for (const as of [CHAIR, PAT, ALEX, NOVA, ADMIN]) {
-      const res = await readReview("set=lpo&number=1", as, on({ limit }));
+      const res = await readReview("set=birthday-party&number=1", as, on({ limit }));
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       expect(await json(res)).toMatchObject({ enabled: true, stale: false, review: { state: "done", text: "No problems found." } });
@@ -410,36 +410,36 @@ describe("GET /api/review", () => {
     ["someone not on the list", STRANGER],
     ["another set's chair", OTHER],
   ])("refuses %s (403)", async (_, as) => {
-    expect((await readReview("set=lpo&number=1", as)).status).toBe(403);
+    expect((await readReview("set=birthday-party&number=1", as)).status).toBe(403);
   });
   it("answers no review yet, and says when review is off", async () => {
-    expect(await json(await readReview("set=lpo&number=1"))).toEqual({ enabled: true, runnable: true, review: null, stale: false });
+    expect(await json(await readReview("set=birthday-party&number=1"))).toEqual({ enabled: true, runnable: true, review: null, stale: false });
     await t.db.prepare("UPDATE review_settings SET enabled = 0").run();
-    expect((await json(await readReview("set=lpo&number=1")))["enabled"]).toBe(false);
+    expect((await json(await readReview("set=birthday-party&number=1")))["enabled"]).toBe(false);
   });
   it("says a new review cannot start while the endpoint is gone or the host is unconfirmed", async () => {
-    expect((await json(await readReview("set=lpo&number=1", PAT, deps())))["runnable"]).toBe(false);
+    expect((await json(await readReview("set=birthday-party&number=1", PAT, deps())))["runnable"]).toBe(false);
     await t.db.prepare("UPDATE review_settings SET confirmed_host = 'old.example.com'").run();
-    expect(await json(await readReview("set=lpo&number=1"))).toMatchObject({ enabled: true, runnable: false });
+    expect(await json(await readReview("set=birthday-party&number=1"))).toMatchObject({ enabled: true, runnable: false });
   });
   it("marks a review stale when its proposal is withdrawn", async () => {
     expect((await review(2)).status).toBe(201);
-    expect((await json(await readReview("set=lpo&number=2")))["stale"]).toBe(false);
+    expect((await json(await readReview("set=birthday-party&number=2")))["stale"]).toBe(false);
     await t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'A.a1'").run();
-    expect((await json(await readReview("set=lpo&number=2")))["stale"]).toBe(true);
+    expect((await json(await readReview("set=birthday-party&number=2")))["stale"]).toBe(true);
   });
   it.each([
     ["no set", ""],
-    ["no number (no whole-set review)", "set=lpo"],
-    ["a doubled field", "set=lpo&number=1&number=1"],
-    ["a bad set", "set=LPO&number=1"],
-    ["a bad number", "set=lpo&number=0"],
-    ["an extra field", "set=lpo&number=1&x=1"],
+    ["no number (no whole-set review)", "set=birthday-party"],
+    ["a doubled field", "set=birthday-party&number=1&number=1"],
+    ["a bad set", "set=BIRTHDAY-PARTY&number=1"],
+    ["a bad number", "set=birthday-party&number=0"],
+    ["an extra field", "set=birthday-party&number=1&x=1"],
   ])("refuses %s (400)", async (_, q) => {
     expect((await readReview(q, CHAIR)).status).toBe(400);
   });
   it("finds no proposal or set that does not exist (404)", async () => {
-    expect((await readReview("set=lpo&number=99", CHAIR)).status).toBe(404);
+    expect((await readReview("set=birthday-party&number=99", CHAIR)).status).toBe(404);
     expect((await readReview("set=nope&number=1", ADMIN)).status).toBe(404);
   });
 });
@@ -489,7 +489,7 @@ describe("automatic mode (each filed draft save)", () => {
   let work: Promise<unknown>[];
   const auto = (over: Partial<WriteDeps> = {}) => on({ background: (p) => void work.push(p), ...over });
   const settle = () => Promise.all(work);
-  const draft = async (text: string) => ({ set: "lpo", title: "Shorter", sections: [{ heading: "Justification", text: "Because." }], changes: [{ doc: "bylaws", baseSha: await sha256Hex(BASE), text }] });
+  const draft = async (text: string) => ({ set: "birthday-party", title: "Shorter", sections: [{ heading: "Justification", text: "Because." }], changes: [{ doc: "bylaws", baseSha: await sha256Hex(BASE), text }] });
   const proposeAs = async (as: string, d: WriteDeps, text = A1_TEXT) => call("/api/propose", await draft(text), as, d);
   const editAs = async (number: number, expectedRev: number, text: string, as: string, d: WriteDeps) => call(`/api/proposal/${number}/edit`, { ...(await draft(text)), expectedRev }, as, d);
   beforeEach(async () => {
@@ -513,11 +513,11 @@ describe("automatic mode (each filed draft save)", () => {
 
   it("reviews an idea when it is filed, and never while it is unfiled", async () => {
     const sha = await sha256Hex(BASE);
-    expect((await call("/api/passage-ideas", { set: "lpo", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "Timing", question: "Shorter?" }, PAT, auto())).status).toBe(201);
-    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "lpo", expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }] }, PAT, auto())).status).toBe(201);
+    expect((await call("/api/passage-ideas", { set: "birthday-party", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "Timing", question: "Shorter?" }, PAT, auto())).status).toBe(201);
+    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }] }, PAT, auto())).status).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
-    const filed = await call(`/api/passage-ideas/${IDEA}/file`, { set: "lpo", expectedRev: 2, expectedVisibility: "private" }, PAT, auto());
+    const filed = await call(`/api/passage-ideas/${IDEA}/file`, { set: "birthday-party", expectedRev: 2, expectedVisibility: "private" }, PAT, auto());
     expect(filed.status).toBe(201);
     const number = (await json(filed))["number"] as number;
     await settle();
@@ -527,14 +527,14 @@ describe("automatic mode (each filed draft save)", () => {
   it("reviews a filed draft when its author accepts a wording suggestion, and not on a dismissal", async () => {
     const number = (await json(await proposeAs(PAT, on())))["number"] as number;
     const range = { docId: "bylaws", sha: await sha256Hex(A1_TEXT), start: 3, end: 4 };
-    const suggest = (id: string) => call("/api/wording-suggestions", { set: "lpo", target: { number }, suggestionId: id, sourceRev: 1, range, replacement: "Allow 35 days." }, LEE);
+    const suggest = (id: string) => call("/api/wording-suggestions", { set: "birthday-party", target: { number }, suggestionId: id, sourceRev: 1, range, replacement: "Allow 35 days." }, LEE);
     expect((await suggest(SUGGESTION)).status).toBe(201);
     const other = "82468298-f890-4fd7-9b51-52c97dab8abd";
     expect((await suggest(other)).status).toBe(201);
-    expect((await call(`/api/wording-suggestions/${other}/review`, { set: "lpo", expectedRev: 1, action: "dismiss" }, PAT, auto())).status).toBe(201);
+    expect((await call(`/api/wording-suggestions/${other}/review`, { set: "birthday-party", expectedRev: 1, action: "dismiss" }, PAT, auto())).status).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
-    expect((await call(`/api/wording-suggestions/${SUGGESTION}/review`, { set: "lpo", expectedRev: 1, action: "accept" }, PAT, auto())).status).toBe(201);
+    expect((await call(`/api/wording-suggestions/${SUGGESTION}/review`, { set: "birthday-party", expectedRev: 1, action: "accept" }, PAT, auto())).status).toBe(201);
     await settle();
     expect(await rows()).toEqual([expect.objectContaining({ number, revs_json: JSON.stringify({ [String(number)]: 2 }) })]);
     expect(await usage(PAT)).toBe(1);
@@ -542,11 +542,11 @@ describe("automatic mode (each filed draft save)", () => {
 
   it("does not review an unfiled idea when its author accepts a suggestion on it", async () => {
     const sha = await sha256Hex(BASE);
-    expect((await call("/api/passage-ideas", { set: "lpo", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "Timing", question: "Shorter?" }, PAT)).status).toBe(201);
-    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "lpo", expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }] }, PAT)).status).toBe(201);
+    expect((await call("/api/passage-ideas", { set: "birthday-party", ideaId: IDEA, anchor: { docId: "bylaws", sha, start: 3, end: 4 }, title: "Timing", question: "Shorter?" }, PAT)).status).toBe(201);
+    expect((await call(`/api/passage-ideas/${IDEA}/edit`, { set: "birthday-party", expectedRev: 1, title: "Timing", sections: [], changes: [{ doc: "bylaws", baseSha: sha, text: A1_TEXT }] }, PAT)).status).toBe(201);
     const range = { docId: "bylaws", sha: await sha256Hex(A1_TEXT), start: 3, end: 4 };
-    expect((await call("/api/wording-suggestions", { set: "lpo", target: { ideaId: IDEA }, suggestionId: SUGGESTION, sourceRev: 2, range, replacement: "Allow 35 days." }, LEE)).status).toBe(201);
-    expect((await call(`/api/wording-suggestions/${SUGGESTION}/review`, { set: "lpo", expectedRev: 2, action: "accept" }, PAT, auto())).status).toBe(201);
+    expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: SUGGESTION, sourceRev: 2, range, replacement: "Allow 35 days." }, LEE)).status).toBe(201);
+    expect((await call(`/api/wording-suggestions/${SUGGESTION}/review`, { set: "birthday-party", expectedRev: 2, action: "accept" }, PAT, auto())).status).toBe(201);
     await settle();
     expect(outbound).not.toHaveBeenCalled();
     expect(await rows()).toEqual([]);
@@ -577,7 +577,7 @@ describe("automatic mode (each filed draft save)", () => {
   it("ends quietly when a review is already running or a limit is reached", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const number = (await json(await proposeAs(PAT, on())))["number"] as number;
-    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('lpo', ?, 'running', 'busy', 'gpt-test', '{}', NULL, ?, ?, NULL)").bind(number, NOW, at(600_000)).run();
+    await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', ?, 'running', 'busy', 'gpt-test', '{}', NULL, ?, ?, NULL)").bind(number, NOW, at(600_000)).run();
     expect((await editAs(number, 1, BASE.replace(/30 days\.\n$/, "21 days.\n"), PAT, auto())).status).toBe(201);
     await settle();
     await t.db.prepare("DELETE FROM reviews").run();
@@ -613,7 +613,7 @@ describe("automatic mode (each filed draft save)", () => {
     await settle();
     expect(outbound).toHaveBeenCalledTimes(2);
     expect(await rows()).toEqual([expect.objectContaining({ state: "done", text: "A good review.", revs_json: JSON.stringify({ [String(number)]: 1 }) })]);
-    expect((await json(await readReview(`set=lpo&number=${number}`)))["stale"]).toBe(true);
+    expect((await json(await readReview(`set=birthday-party&number=${number}`)))["stale"]).toBe(true);
   });
 
   it("reviews only the latest save when a second save lands before the first run starts, charging the later saver once", async () => {
@@ -655,7 +655,7 @@ describe("automatic mode (each filed draft save)", () => {
     expect((await editAs(number, 1, BASE.replace(/30 days\.\n$/, "31 days.\n"), PAT, auto({ outbound: hung }))).status).toBe(201);
     await until(() => hung.mock.calls.length === 1);
     const later = on({ now: () => at(3_600_000) });
-    expect((await json(await readReview(`set=lpo&number=${number}`, PAT, later)))["review"]).toMatchObject({ state: "done", text: "Kept review." });
+    expect((await json(await readReview(`set=birthday-party&number=${number}`, PAT, later)))["review"]).toMatchObject({ state: "done", text: "Kept review." });
     expect((await review(number, PAT, later)).status).toBe(201); // and the next run may start
   });
 

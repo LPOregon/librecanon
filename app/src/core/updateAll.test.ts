@@ -10,7 +10,7 @@ const draft = (id: string, fields: Partial<SnapProposal> = {}) => ({
 
 function setup(proposals: SnapProposal[]) {
   const set = {
-    id: "lpo", config: { statuses: [{ id: "package", in_package: true }] }, proposals,
+    id: "birthday-party", config: { statuses: [{ id: "package", in_package: true }] }, proposals,
   } as SetSnapshot;
   const current = () => set;
   const stop = vi.fn<() => string | undefined>(() => undefined);
@@ -37,8 +37,8 @@ describe("Update all", () => {
     });
     const result = await updateAll(env.set, "all", env);
     expect(env.post.mock.calls).toEqual([
-      ["/api/proposal/1/rebase", { set: "lpo", expectedRev: 3, expectedId: "1", scope: "all" }],
-      ["/api/proposal/2/rebase", { set: "lpo", expectedRev: 4, expectedId: "2", scope: "all" }],
+      ["/api/proposal/1/rebase", { set: "birthday-party", expectedRev: 3, expectedId: "1", scope: "all" }],
+      ["/api/proposal/2/rebase", { set: "birthday-party", expectedRev: 4, expectedId: "2", scope: "all" }],
     ]);
     expect(result.items.map((item) => item.outcome)).toEqual(["Updated", "Updated"]);
   });

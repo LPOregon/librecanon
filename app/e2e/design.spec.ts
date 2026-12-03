@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 // Step 7 checks: dark theme stays legible, phone width doesn't scroll sideways.
 test("dark mode keeps text legible", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto("/#/lpo");
-  await expect(page.getByRole("heading", { name: "Libertarian Party of Oregon", exact: true })).toBeVisible();
+  await page.goto("/#/birthday-party");
+  await expect(page.getByRole("heading", { name: "The Birthday Party", exact: true })).toBeVisible();
   const [fg, bg] = await page.evaluate(() => {
     const s = getComputedStyle(document.body);
     return [s.color, s.backgroundColor];
@@ -14,7 +14,7 @@ test("dark mode keeps text legible", async ({ page }) => {
 
 test("360px wide has no horizontal scroll", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto("/#/lpo/combine?sel=4.2,4.3");
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   await expect(page.getByText("These proposals change the same words")).toBeVisible();
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
@@ -37,7 +37,7 @@ const PAIRS: [string, string][] = [
 for (const scheme of ["light", "dark"] as const) {
   test(`text contrast is at least 4.5:1 (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     const ratios = await page.evaluate((pairs) => {
       const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
       const probe = document.body.appendChild(document.createElement("div"));
@@ -69,13 +69,13 @@ for (const scheme of ["light", "dark"] as const) {
 
 // Every route the other specs visit, at phone width.
 for (const route of [
-  "/#/lpo",
-  "/#/lpo/combine?sel=2,3,4.2,6,7,8,9",
-  "/#/lpo/text",
+  "/#/birthday-party",
+  "/#/birthday-party/combine?sel=2,3,4.2,6,7,8,9",
+  "/#/birthday-party/text",
   "/#/lp-national/text",
-  "/#/lpo/p/4.2",
-  "/#/lpo/p/1",
-  "/#/lpo/join",
+  "/#/birthday-party/p/4.2",
+  "/#/birthday-party/p/1",
+  "/#/birthday-party/join",
   "/#/nope",
 ]) {
   test(`no horizontal scroll at 360px: ${route}`, async ({ page }) => {

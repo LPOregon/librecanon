@@ -83,7 +83,7 @@ describe("normalizeBody", () => {
 
 describe("wording round trip on the fixture texts", () => {
   // Untouched wording must rebuild to the same lines, or opening the editor and saving would invent a change.
-  for (const dir of ["texts/lp-national", "texts/lpo"]) {
+  for (const dir of ["texts/lp-national", "texts/birthday-party"]) {
     for (const f of readdirSync(`../${dir}`).filter((n) => n.endsWith(".md"))) {
       it(`${dir}/${f}`, () => {
         const lines = splitlines(readFileSync(`../${dir}/${f}`, "utf8"));

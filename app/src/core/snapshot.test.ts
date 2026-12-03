@@ -38,7 +38,7 @@ describe("format compatibility", () => {
     const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
     const version = JSON.parse(readFileSync("public/data/version.json", "utf8"));
     expect(snap.v).toBe(2);
-    expect(snap.sets.map((set: { id: string }) => set.id)).toEqual(["lpo", "lp-national"]);
+    expect(snap.sets.map((set: { id: string }) => set.id)).toEqual(["birthday-party", "lp-national"]);
     expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 2, edition: 2 } });
   });
 });

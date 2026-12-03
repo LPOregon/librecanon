@@ -13,8 +13,8 @@ from pathlib import Path
 
 REQUIRED = ["package.json", "package-lock.json", "dist/index.html", "dist/_headers", "worker/index.js", "schema.sql", "add-member.js", "setup_instance.py", "SETUP.md"]
 FORBIDDEN_DIRS = ("texts", "seed", "fixtures", "data", "dist/data")
-# Operator ids and the unpublished committee's name must not travel in a release.
-FORBIDDEN_TEXT = re.compile(r"ed2b40978e|cea11d64|a19e4d99|a206e06d|librecanon\.cloudflareaccess|\blpo\b|lporegon", re.I)
+# Operator ids and the fixture set's id must not travel in a release.
+FORBIDDEN_TEXT = re.compile(r"ed2b40978e|cea11d64|a19e4d99|a206e06d|librecanon\.cloudflareaccess|\bbirthday-party\b", re.I)
 
 def main(archive: str) -> int:
     with tempfile.TemporaryDirectory() as d, tarfile.open(archive) as tar:

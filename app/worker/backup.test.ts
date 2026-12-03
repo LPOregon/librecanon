@@ -241,9 +241,9 @@ describe("restore", () => {
   });
 
   it("round trip with the real fixtures: both bylaws sets and both seeds", async () => {
-    for (const dir of ["lp-national", "lpo"]) expect((await importSet(folder(dir).config, folder(dir).files)).status).toBe(201);
+    for (const dir of ["lp-national", "birthday-party"]) expect((await importSet(folder(dir).config, folder(dir).files)).status).toBe(201);
     expect((await seed(read("seed/lp-national-2026-test.yml"))).status).toBe(201);
-    expect((await seed(read("seed/lpo-2027.yml"))).status).toBe(201);
+    expect((await seed(read("seed/birthday-party-2027.yml"))).status).toBe(201);
     const before = await snapshot();
     const archive = await exported();
     await t.reset();

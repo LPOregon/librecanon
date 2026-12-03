@@ -6,7 +6,7 @@
 """Python oracle for the Worker's seed import (worker/admin.test.ts builds this fresh and compares).
 
 Reuses tools/check_seed.py (load_set, apply_proposal, edits_of, input_problems);
-the TypeScript merge must still match fixtures/lpo-2027/combos.json exactly.
+the TypeScript merge must still match fixtures/birthday-party-2027/combos.json exactly.
 
 Seed defaults: `number` = seed order (1-based); `author` = {name: "seed import",
 verified: false}; `status` = the proposal kind's `default` from config;

@@ -1,10 +1,10 @@
 // #44: the DESIGN §12 states the #11 sweep could not cover: error screens, the loading skeleton under Slow 4G,
 // long-content stress, and controls covered by the nav, tray, scrim, sheets or popovers.
 import { expect, test, type Page } from "@playwright/test";
-import { lpo, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
 
 const SIZES = [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }];
-const SCREENS = ["/#/lpo", "/#/lpo/p/4.2", "/#/lpo/text", "/#/lpo/combine?sel=2,4.2", "/#/lpo/reports"];
+const SCREENS = ["/#/birthday-party", "/#/birthday-party/p/4.2", "/#/birthday-party/text", "/#/birthday-party/combine?sel=2,4.2", "/#/birthday-party/reports"];
 
 const noSidewaysScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
@@ -67,7 +67,7 @@ test.describe("error screens", () => {
         await page.setViewportSize(viewport);
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await page.route("**/api/snapshot", (route) => route.fulfill({ status: 500, json: { error: "boom" } }));
-        await page.goto("/#/lpo");
+        await page.goto("/#/birthday-party");
         const alert = page.getByRole("alert");
         await expect(alert).toContainText("Couldn’t read the record.");
         await expect(alert).toBeInViewport();
@@ -79,9 +79,9 @@ test.describe("error screens", () => {
       test(`a failed save is visible, uncovered and recoverable at ${viewport.width}px, ${colorScheme}`, async ({ page }) => {
         await page.setViewportSize(viewport);
         await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-        await signIn(page, { name: "Alex", roles: { lpo: "alternate" } });
+        await signIn(page, { name: "Alex", roles: { "birthday-party": "alternate" } });
         await mockWrites(page, [{ path: "/api/comment", status: 503, json: { error: "unavailable" } }]);
-        await settle(page, "/#/lpo/p/1");
+        await settle(page, "/#/birthday-party/p/1");
         await page.getByLabel("Add a comment").fill("A comment.");
         await page.getByRole("button", { name: "Post comment" }).click();
         await expect(page.getByRole("alert")).toContainText("could not be confirmed");
@@ -117,7 +117,7 @@ test.describe("loading skeleton", () => {
       await held;
       await route.fallback();
     });
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     const loading = page.getByRole("status", { name: "Loading" });
     await expect(loading).toBeVisible();
     await expect(loading.locator(".skeleton").first()).toBeVisible();
@@ -152,7 +152,7 @@ test.describe("long content", () => {
   // Sixty proposals (the fixture's eighteen plus clones with no edits), all recommended so Reports lists them, one with a 140-character title.
   async function stress(page: Page) {
     await patch(page, (json) => {
-      const set = lpo(json);
+      const set = birthdayParty(json);
       set.config.name = SET_NAME;
       proposal(json, "1").title = LONG;
       const template = proposal(json, "1");
@@ -172,7 +172,7 @@ test.describe("long content", () => {
       await page.setViewportSize(viewport);
       await signIn(page);
       await stress(page);
-      for (const url of ["/#/lpo", "/#/lpo/combine?sel=1,2", "/#/lpo/reports"]) {
+      for (const url of ["/#/birthday-party", "/#/birthday-party/combine?sel=1,2", "/#/birthday-party/reports"]) {
         await settle(page, url);
         expect(await noSidewaysScroll(page), `${url} overflows`).toBe(true);
         // The app bar stays one row: the set name truncates instead of wrapping or pushing the nav and avatar off screen.
@@ -198,7 +198,7 @@ test.describe("long content", () => {
         if (cut) expect(await title.evaluate((n) => n.closest("[title]")?.getAttribute("title") ?? ""), url).toContain(LONG);
       }
       // The last of sixty can be reached and opened from the list.
-      await settle(page, "/#/lpo");
+      await settle(page, "/#/birthday-party");
       const last = page.getByRole("link", { name: /Stress proposal 60/ }).first();
       await last.scrollIntoViewIfNeeded();
       await last.click();
@@ -213,7 +213,7 @@ test.describe("covered controls", () => {
       test.setTimeout(90_000);
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await signIn(page, { name: "Seed import", roles: { lpo: "chair" } });
+      await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
       for (const url of SCREENS) {
         await settle(page, url);
         expect(await covered(page), url).toEqual([]);
@@ -223,15 +223,15 @@ test.describe("covered controls", () => {
     test(`controls in an open sheet, menu or selection popover are uncovered at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await signIn(page, { name: "Seed import", roles: { lpo: "chair" } });
+      await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
 
-      await settle(page, "/#/lpo");
+      await settle(page, "/#/birthday-party");
       await page.locator(".avatar").click();
       await expect(page.locator("#person-menu")).toBeVisible();
       expect(await covered(page, "#person-menu"), "person menu").toEqual([]);
       await page.keyboard.press("Escape");
 
-      await settle(page, "/#/lpo/p/4.2");
+      await settle(page, "/#/birthday-party/p/4.2");
       // Narrower screens fold the proposal's other actions into More actions; the widest shows them all in the bar.
       const more = page.getByRole("button", { name: "More actions" });
       if (viewport.width < 1440) {
@@ -242,7 +242,7 @@ test.describe("covered controls", () => {
         await page.keyboard.press("Escape");
       } else await expect(more).toHaveCount(0);
 
-      await settle(page, "/#/lpo/text");
+      await settle(page, "/#/birthday-party/text");
       const contents = page.locator(".sel-btn");
       // The floating Contents button and its sheet are phone-only (< 48rem); wider screens keep Contents in the rail.
       if (viewport.width < 768) {
@@ -253,7 +253,7 @@ test.describe("covered controls", () => {
         await page.keyboard.press("Escape");
       }
 
-      await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
+      await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
       await expect(page.locator(".selection-menu")).toBeVisible();
       expect(await covered(page, ".selection-menu", false), "selection menu").toEqual([]);
     });
@@ -261,7 +261,7 @@ test.describe("covered controls", () => {
 });
 
 test("the coverage check catches a control under a fixed layer", async ({ page }) => {
-  await settle(page, "/#/lpo");
+  await settle(page, "/#/birthday-party");
   await page.evaluate(() => {
     const cover = document.createElement("div");
     cover.style.cssText = "position: fixed; inset: 0; z-index: 9999";
@@ -272,7 +272,7 @@ test("the coverage check catches a control under a fixed layer", async ({ page }
 
 test("the coverage check catches a covered control inside an open menu, and refuses an empty scope", async ({ page }) => {
   await signIn(page);
-  await settle(page, "/#/lpo");
+  await settle(page, "/#/birthday-party");
   await page.locator(".avatar").click();
   await expect(page.locator("#person-menu")).toBeVisible();
   await page.evaluate(() => {

@@ -10,7 +10,7 @@ import { effectiveText } from "./draft";
 import { comparePassage, conflictStates, conflictWords, LOCAL, overlappingSpans, passageView, sameWording, type PassageView } from "./workbench";
 
 const national = (): SetSnapshot => (JSON.parse(readFileSync(fileURLToPath(new URL("../../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lp-national")!;
-const lpo = (): SetSnapshot => (JSON.parse(readFileSync(fileURLToPath(new URL("../../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "lpo")!;
+const birthdayParty = (): SetSnapshot => (JSON.parse(readFileSync(fileURLToPath(new URL("../../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
 const fake = (id: string, edits: Edit[], more: Partial<SnapProposal> = {}): SnapProposal =>
   ({ id, number: 1, title: id, state: "open", status: "discussing", depth: 0, edits: { bylaws: edits }, alternatives: [], blanks: {}, ...more }) as unknown as SnapProposal;
 const setOf = (proposals: SnapProposal[]): SetSnapshot => ({ id: "s", config: {}, editions: [], proposals, documents: [{ id: "bylaws", base: { sha: "x", text: "" } }] }) as unknown as SetSnapshot;
@@ -77,8 +77,8 @@ describe("mergeIdsFor", () => {
   });
 });
 
-describe("offersFor on the lpo fixture", () => {
-  const set = lpo();
+describe("offersFor on the birthday-party fixture", () => {
+  const set = birthdayParty();
   const ids = (o: ReturnType<typeof offersFor>) => o.map((x) => x.id);
   it("offers every proposal that changes Article XI's paragraph, all selectable", () => {
     const offers = offersFor(set, undefined, [{ docId: "bylaws", range: [244, 249] }], NO_SOURCES);
@@ -133,7 +133,7 @@ function view(o: Opt): { v: PassageView; merged: MergeResult } {
 }
 
 describe("passageView", () => {
-  const set = lpo();
+  const set = birthdayParty();
   const art11 = (ids: string[], extra: Partial<Opt> = {}) => view({ set, ids, range: [244, 249], ...extra });
 
   it("agrees with Combined on composed wording and its sources", () => {
@@ -141,7 +141,7 @@ describe("passageView", () => {
     expect(v.segments).toEqual(combineSet(set, ["4.0", "4.2"]).perDoc["bylaws"]!.segments);
     expect(v.conflicts).toEqual([]);
     expect(v.segments).toContainEqual(expect.objectContaining({ kind: "edit", composed: true, from: ["4.0", "4.2"] }));
-    expect(v.wording).toContain("All who have been registered members at least forty-five days prior to the convention shall be eligible to vote for all offices.");
+    expect(v.wording).toContain("Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for every office.");
   });
 
   it("fills composed blanks independently and identifies the source of an unpicked blank", () => {
@@ -163,7 +163,7 @@ describe("passageView", () => {
     expect(v.soft).toEqual([]);
     expect(v.segments.filter((s) => s.kind !== "base").map((s) => (s.kind === "edit" ? s.from : []))).toEqual([["7"], ["2"]]);
     expect(merged.soft).toHaveLength(1); // Combined still reports the tie; the passage does not
-    expect(v.wording).not.toContain("Attendance and Vacancies");
+    expect(v.wording).not.toContain("Absences and Vacated Seats");
   });
 
   it("a choice applies to its own conflict only", () => {
@@ -226,7 +226,7 @@ describe("passageView", () => {
   });
 
   it("picks fill a borrowed blank; an unpicked one is listed; the target's own blank is never borrowed", () => {
-    const label = "Minimum registered members to nominate a non-Libertarian candidate";
+    const label = "Registered members needed to nominate an outside candidate";
     const none = art11(["4.1"]).v;
     expect(none.borrowed).toEqual([{ owner: "4.1", name: "X", label }]);
     expect(none.wording).toContain("[[X]]");

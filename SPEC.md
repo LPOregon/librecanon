@@ -1,7 +1,7 @@
 # LibreCanon — spec v1
 
 License: **The Unlicense** (engine code only; texts and seed data belong to their organizations).
-Repository: `LPOregon/librecanon` (open-source engine, test fixtures and initial LPO seed data).
+Repository: `LPOregon/librecanon` (open-source engine and public test fixtures).
 
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
 between meetings and during them. Desktop, tablet and phone are the design targets; existing Present
@@ -121,7 +121,7 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 ## 3. Repo layout
 
 This section describes the **engine** repository (`LPOregon/librecanon`), which holds the software,
-D1 schema, tools, documentation and reference fixtures (including the initial LPO seed data). Active
+D1 schema, tools, documentation and reference fixtures (fictional and public test fixtures). Active
 work is tracked in GitHub Issues on `LPOregon/librecanon`. §15 describes how an organization runs an
 instance on Cloudflare.
 
@@ -134,7 +134,7 @@ texts/<set>/config.yml          set metadata, current cycle, `documents:` with e
 docs/                           end-user docs; docs/videos/*.spec.ts will record the clips (§18; planned, #16);
                                 docs/design/DESIGN.md governs visual design (§8);
                                 docs/superpowers/ holds working specs and plans (local, gitignored)
-seed/lpo-2027.yml               the LPO committee's existing proposals as exact edits
+seed/birthday-party-2027.yml    a fictional party's proposals as exact edits (test fixture)
 seed/lp-national-2026-test.yml  LP national multi-document test seed (§17)
 fixtures/<set>/                 <doc>/<id>.md (each proposal's full text of each document)
                                 + combos.json (expected merges per document); generated
@@ -164,19 +164,19 @@ A document file (`texts/<set>/<file>.md`, as listed in `config.yml`):
 
 ```
 ---
-title: Libertarian Party of Oregon Bylaws
+title: The Birthday Party Bylaws
 source: <url of signed PDF>
-adopted: 2025-10-15 (LPO Board of Directors)
+adopted: 2025-09-20 (Pellmont State Convention)
 ---
 
-# Libertarian Party of Oregon Bylaws
+# The Birthday Party Bylaws
 
 ## Article VII – Executive Committee
 
 ### Sec. 5. Meetings
 
-Regular meetings of the Executive Committee shall be convened ...
-Special Meetings of the Executive Committee may be called ...
+Regular meetings of the Executive Committee are held ...
+The Chair or any three members of the Executive Committee may call ...
 ```
 
 - `##` = article, `###` = section (`Sec. N.` plus title when the source has one).
@@ -272,7 +272,7 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
   and rejected (2026-11-11): about a third of the test proposals touch several sections or
   documents or add a new one, and an id that names a section goes stale when the text changes.
 - **Imported ids are kept.** Ids are free-form strings, so proposals seeded from an existing
-  document keep the ids the committee knows (LPO 2027: `1a`, `4.2`, `5-alt`).
+  document keep the ids the committee knows (the fixture set: `1a`, `4.2`, `5-alt`).
 - Amendment ids: `<parent id>.a<n>`, e.g. `C.a1`, `C.a1.a1`, `5-alt.a1`, assigned atomically the
   same way (not editable).
 - **Immutable revision log (`proposal_revisions`).** Every creation, edit, rebase, fold or seed
@@ -295,7 +295,7 @@ report export can find the proviso (the effective date) whatever the instance ca
 offers the headings in order. During drafting, missing required headings are flagged while save and
 filing remain available. Reports lists missing headings on included top-level proposals. Publication
 requires an exact heading match with nonblank text. Amendments are exempt. A heading outside the
-template is kept as written. LPO's template is Justification (rationale, required), Problems, Notes (notes);
+template is kept as written. The fixture set's template is Justification (rationale, required), Problems, Notes (notes);
 the national committee's is Problem, Solution, Benefit, Proviso (proviso).
 
 **Rationales after passage (#65).** Anyone with a role in the set may supply the report explanation
@@ -334,7 +334,7 @@ their own copy. `redacted` hides the name. The Report, its editions and the inte
 ### Status and committee decisions
 
 Proposals and amendments share one status mechanism. The set's configuration lists the
-vocabulary (LPO's):
+vocabulary (the fixture set's, `texts/birthday-party/config.yml`):
 
 ```yaml
 statuses:
@@ -360,7 +360,7 @@ statuses:
   "failed", "not reached") for the record. Carry-forward sets `ratify` on a first-passage item
   (§19); it is not the kind's `default`, which is where a new item starts.
 - A status may be **reserved**: `roles: [chair]` on its definition means only that role may
-  record it (§10). Without `roles`, any `member` or `chair` may. LPO reserves `recommended`,
+  record it (§10). Without `roles`, any `member` or `chair` may. The fixture set reserves `recommended`,
   `not-recommended`, `adopted`, `rejected` and `ratify` for the chair: every status that decides
   something or puts a proposal in the package is reserved. #64 permits explicitly delegated
   transcription of external decisions in that set (§10).
@@ -370,7 +370,7 @@ statuses:
   fold flags keep their existing purposes, not permission or decision inference.
   A chair-only administrative status is not a decision unless explicitly marked. A decision's
   wording binding, outcome presentation and decision lock follow `decided`, regardless of whether
-  `roles` restricts its recorder. LPO keeps all seven names and its existing chair reservations.
+  `roles` restricts its recorder. The fixture set keeps all seven names with those chair reservations.
   An ordinary status change cannot clear a decision lock or replace its outcome; use the authorized
   reconsideration path. There is no fallback that infers decision meaning from `roles`.
 - Recording a status or procedural event appends a row to the D1 `status_events` table (`event_kind`:
@@ -869,7 +869,7 @@ matters because deleting a section leaves its separator behind and the added sec
 another. Given valid input texts (§4), merged text never has two blank lines in a row, never
 starts with a blank line, and loses no paragraph break any input had.
 
-Expected results from the current proposals (in `fixtures/lpo-2027/combos.json`):
+Expected results from the current proposals (in `fixtures/birthday-party-2027/combos.json`):
 
 | Selection | Result |
 |---|---|
@@ -919,8 +919,8 @@ Each hard conflict names the reason, marks the possible locations of an ambiguou
   on the working passage (§9 Working passage) with a local copy of the selection, so the other side is already ticked and the
   conflict is there to reconcile, as when #4.2 sets a forty-five-day notice period and #4.3 sets sixty days.
 
-The composed #4.0 and #4.2 eligibility sentence reads "All who have been registered members at least
-forty-five days prior to the convention shall be eligible to vote for all offices." The hunk and
+The composed #4.0 and #4.2 eligibility sentence reads "Every member who was registered forty-five days
+prior to the convention and signs in may vote on nominations for every office." The hunk and
 Combined summary name both sources and ask the member to review the sentence.
 
 Adjacent insertions at the same base line (`soft`) show a plain-language ordering notice using
@@ -2233,14 +2233,10 @@ still give the status and lock it holds (§5). Both endpoints are for admins onl
 else before reading the body.
 `tools/check_seed.py` remains the reference merge and fixture validator (§6).
 
-`seed/lpo-2027.yml` encodes the 2026-11-22 committee doc. Where the doc restated a whole
-section, only the sentences it changed are encoded. Discrepancies found while encoding are in
-each proposal's `notes` (e.g. #1b leaves "LPO" in Art. X §3 while §4 says "Secretary of
-State"; #4.2 combines with #4.0 in the eligibility sentence; #3a's May 31 deadline, combined
-with #3, leaves unclear whether it binds a membership ballot). #4.1's "X" is encoded as the
-blank `[[X]]` with candidate "10". #1c, #4.0 and #6 were dropped from the committee doc and stay
-as fixtures; #4.3 and #4.4 are synthetic fixtures for overlap and composition. All are purged
-with `texts/lpo` at 1.0 (#16).
+`seed/birthday-party-2027.yml` is a fictional fixture with the shape of a real committee's work: the
+same ids, links, alternatives, conflicts, compositions and rebase scenarios the tests need. #4.1's
+`[[X]]` blank has candidate "10"; #4.3 and #4.4 are synthetic cases for overlap and composition on the
+notice sentence. Every name, rule and argument in it is invented.
 
 ## 13. Testing and acceptance
 
@@ -2320,7 +2316,7 @@ with `texts/lpo` at 1.0 (#16).
   snapshot revision, and updates against different document SHAs never combine incompatible edit coordinates.
 
 - `uv run tools/check_seed.py <seed> <set folder> --fixtures <dir>` regenerates fixtures; run it once
-  per set (`seed/lpo-2027.yml` → `fixtures/lpo-2027`, `seed/lp-national-2026-test.yml` →
+  per set (`seed/birthday-party-2027.yml` → `fixtures/birthday-party-2027`, `seed/lp-national-2026-test.yml` →
   `fixtures/lp-national-2026`; exact commands in `app/package.json`). Vitest loads them and asserts,
   for every combo and each of its documents: same status (a combo's own status is the worst
   across its documents); the same segment list (base ranges, applied edits with their
@@ -2816,8 +2812,8 @@ built as that one version (a page of another version refuses every write), and `
 ### Dev/test instance
 
 **Database.** A dev database (local Miniflare D1 in the loop, a separate Cloudflare D1 for the
-shared dev site): the seeds hold unpublished committee work, and the site sits behind Cloudflare
-Access. Data: an `lpo` set seeded from `seed/lpo-2027.yml` and an `lp-national` set from the
+shared dev site): the seeds are test fixtures, and the site sits behind Cloudflare
+Access. Data: a `birthday-party` set seeded from `seed/birthday-party-2027.yml` and an `lp-national` set from the
 national fixture. A dev database holds fixture data only, never a real committee's proposals.
 
 **Deployment.** The shared dev site is an ordinary instance (slug `sandbox`: Worker
@@ -2950,8 +2946,8 @@ The milestones of the broader rollout; only M5 remains.
    forward; archive. Acceptance 11, 14 and 16.
 6. **M5, 1.0.** `SETUP.md` with the scripted setup, docs and
    videos (acceptance 17), and seeding LPO's private Cloudflare D1 instance (+ exported `.json`
-   backup); replace `texts/lpo/`, `seed/lpo-2027.yml` and `fixtures/lpo-2027/` with public
-   fixtures, **purge LPO's unpublished committee data and rewrite the engine repo's Git history**,
+   backup); public fixtures replaced the LPO paths (`texts/birthday-party`, 2026-12-02);
+   **purge LPO's unpublished committee data and rewrite the engine repo's Git history**,
    and only then make `LPOregon/librecanon` public. Before inviting a second
    organization: cut release 1.0.0 and check the setup steps by creating a second test instance.
 

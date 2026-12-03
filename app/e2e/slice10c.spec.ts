@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { chooseSection, mockWrites, selectSentence, signIn } from "./helpers";
 
-const MEMBER = { name: "Member", roles: { lpo: "member" } };
-const QUORUM = "One-fifth of the members of the Executive Committee shall constitute a quorum.";
+const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
+const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
 const menu = (page: import("@playwright/test").Page) => page.locator(".selection-menu");
 
 /** Select the contents of the first element matching `selector` and let the menu see it. */
@@ -16,7 +16,7 @@ const selectNode = (page: import("@playwright/test").Page, selector: string) =>
   });
 
 test("sentences are 0-based data-line spans inside flowing paragraphs", async ({ page }) => {
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   const para = page.locator(".doc p[data-para]").filter({ hasText: "Regular meetings of the Executive Committee" });
   const lines = para.locator(".line");
   expect(await lines.count()).toBeGreaterThan(1);
@@ -27,7 +27,7 @@ test("sentences are 0-based data-line spans inside flowing paragraphs", async ({
 
 test("a selection across two paragraphs opens both, blank line kept", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(async () => {
     await page.evaluate(() => {
       const a = [...document.querySelectorAll(".doc p[data-para]")].find((p) => p.nextElementSibling?.matches("p[data-para]"))!;
@@ -48,7 +48,7 @@ test("a selection across two paragraphs opens both, blank line kept", async ({ p
 
 test("Comment on #x is offered once per open proposal that changes the selected text, and never on untouched text", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   // Sec. 5 is changed by #2 and #9 (see the margin): a choice of two, quoting the adopted wording.
   await expect(async () => {
     await page.evaluate(() => {
@@ -65,13 +65,13 @@ test("Comment on #x is offered once per open proposal that changes the selected 
   const comments = menu(page).getByRole("button", { name: /^Comment on #/ });
   expect((await comments.allInnerTexts()).length).toBeGreaterThanOrEqual(1);
   await comments.first().click();
-  await expect(page).toHaveURL(/#\/lpo\/p\//);
+  await expect(page).toHaveURL(/#\/birthday-party\/p\//);
   await expect(page.locator("#comment-field")).toHaveValue(/^> .+\n\n$/);
 });
 
 test("text no open proposal touches offers Propose a change and no Comment", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await expect(async () => {
     await page.evaluate(() => {
       const head = [...document.querySelectorAll(".sec-head")].find((h) => !h.querySelector(".note") && h.nextElementSibling?.matches("p[data-para]"))!;
@@ -89,7 +89,7 @@ test("text no open proposal touches offers Propose a change and no Comment", asy
 
 test("a selection from adopted text into changed text resolves to the hunk, not nothing", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/combine?sel=4.2");
+  await page.goto("/#/birthday-party/combine?sel=4.2");
   await expect(async () => {
     await page.evaluate(() => {
       const hunk = document.querySelector(".doc .hunk")!;
@@ -109,7 +109,7 @@ test("a selection from adopted text into changed text resolves to the hunk, not 
 
 test("the popover on a Proposal page comments with the selected changed wording quoted", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByText("Redline", { exact: true }).click();
   await expect(async () => {
     await selectNode(page, ".doc .hunk ins");
@@ -121,7 +121,7 @@ test("the popover on a Proposal page comments with the selected changed wording 
 
 test("pressing Escape twice on typed wording never deletes the draft", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
   const dialog = page.getByRole("region", { name: "Propose a change" });
@@ -136,7 +136,7 @@ test("pressing Escape twice on typed wording never deletes the draft", async ({ 
 test("a selection made while signed out comes back as the open editor after the Access trip", async ({ page }) => {
   await page.route("**/api/whoami", (route) => route.fulfill({ status: 401, json: { error: "missing" } }));
   await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Sign in to propose" }).click();
   await page.waitForURL("**/api/login");
@@ -145,17 +145,17 @@ test("a selection made while signed out comes back as the open editor after the 
   const [start, end] = stash.resume.passage.pick.paras[0];
   expect(end).toBeGreaterThan(start);
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "e2e@example.org" } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { lpo: "member" } } }));
+  await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }));
   await page.goto("/");
   const dialog = page.getByRole("region", { name: "Propose a change" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/One-fifth of the members/);
+  await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/A quorum of the Executive Committee/);
 });
 
 test("editing only the title still saves, and a blank typed away is not sent", async ({ page }) => {
   const sent = await mockWrites(page);
-  await signIn(page, { name: "Seed import", roles: { lpo: "chair" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Title", { exact: true }).fill("A new title only");
@@ -168,16 +168,16 @@ test("editing only the title still saves, and a blank typed away is not sent", a
 test("on Combined, selecting changed text offers Amend and Comment, and the amendment opens on that proposal's passage", async ({ page }) => {
   await mockWrites(page);
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/combine?sel=4.2");
+  await page.goto("/#/birthday-party/combine?sel=4.2");
   await expect(async () => {
     await selectNode(page, ".doc .hunk ins");
     await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible({ timeout: 1000 });
   }).toPass();
   await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
   await menu(page).getByRole("button", { name: "Comment", exact: true }).click();
-  await expect(page).toHaveURL(/#\/lpo\/p\/4\.2$/);
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/4\.2$/);
   await expect(page.locator("#comment-field")).toHaveValue(/^> .+/);
-  await page.goto("/#/lpo/combine?sel=4.2");
+  await page.goto("/#/birthday-party/combine?sel=4.2");
   await expect(page.getByRole("heading", { name: "Combined text", includeHidden: true })).toHaveCount(1);
   await expect(page.locator("#comment-field")).toHaveCount(0);
   await expect(async () => {
@@ -191,8 +191,8 @@ test("on Combined, selecting changed text offers Amend and Comment, and the amen
 });
 
 test("Edit opens on the exact changed passage", async ({ page }) => {
-  await signIn(page, { name: "Seed import", roles: { lpo: "chair" } });
-  await page.goto("/#/lpo/p/4.2");
+  await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByText("Redline", { exact: true }).click();
   const changed = await page.locator(".doc .hunk ins").first().innerText();
   await page.getByRole("button", { name: "Edit", exact: true }).first().click();
@@ -231,19 +231,19 @@ test("New proposal: choose a document and section, add a second document's secti
 });
 
 test("New proposal is for people who may propose: a commenter sees none, a signed-out viewer is asked to sign in", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await expect(page.getByRole("button", { name: "Sign in to propose" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New proposal" })).toHaveCount(0);
   const p2 = await page.context().newPage();
-  await signIn(p2, { name: "Alt", roles: { lpo: "alternate" } });
-  await p2.goto("/#/lpo");
+  await signIn(p2, { name: "Alt", roles: { "birthday-party": "alternate" } });
+  await p2.goto("/#/birthday-party");
   await expect(p2.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(p2.getByRole("button", { name: /New proposal|Sign in to propose/ })).toHaveCount(0);
 });
 
 test("the editor asks for wording, not syntax: no error before Save, a blank card, a closed optional section", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
+  await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   await menu(page).getByRole("button", { name: "Propose a change" }).click();
   const dialog = page.getByRole("region", { name: "Propose a change" });

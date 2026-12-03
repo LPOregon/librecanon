@@ -72,24 +72,24 @@ const removeMember = (email: string) => async () => void (await t.db.prepare("DE
 const sha = sha256Hex;
 const change = async (doc: string, text: string, base = BASE) => ({ doc, baseSha: await sha(base), text });
 const propose = async (over: Record<string, unknown> = {}, as = PAT) =>
-  call("/api/propose", { set: "lpo", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes: [await change("bylaws", BASE.replace("One.", "Uno."))], ...over }, as);
+  call("/api/propose", { set: "birthday-party", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes: [await change("bylaws", BASE.replace("One.", "Uno."))], ...over }, as);
 const edit = async (n: number, over: Record<string, unknown> = {}, as = PAT, d?: WriteDeps) =>
-  call(`/api/proposal/${n}/edit`, { set: "lpo", expectedRev: 1, title: "Moved", sections: [{ heading: "Justification", text: "Better." }], changes: [await change("bylaws", BASE.replace("One.", "Eins."))], ...over }, as, d);
-const withdraw = (n: number, over: Record<string, unknown> = {}, as = PAT) => call(`/api/proposal/${n}/withdraw`, { set: "lpo", expectedRev: 1, action: "withdraw", ...over }, as);
+  call(`/api/proposal/${n}/edit`, { set: "birthday-party", expectedRev: 1, title: "Moved", sections: [{ heading: "Justification", text: "Better." }], changes: [await change("bylaws", BASE.replace("One.", "Eins."))], ...over }, as, d);
+const withdraw = (n: number, over: Record<string, unknown> = {}, as = PAT) => call(`/api/proposal/${n}/withdraw`, { set: "birthday-party", expectedRev: 1, action: "withdraw", ...over }, as);
 
 const seed = async () => {
-  await addSet(t.db, "lpo", { cycle: "2027", statuses: STATUSES });
-  await setDocument(t.db, "lpo", "bylaws", BASE);
-  await setDocument(t.db, "lpo", "rules", RULES);
+  await addSet(t.db, "birthday-party", { cycle: "2027", statuses: STATUSES });
+  await setDocument(t.db, "birthday-party", "bylaws", BASE);
+  await setDocument(t.db, "birthday-party", "rules", RULES);
   for (const [email, name, role] of [[PAT, "Pat Member", "member"], [LEE, "Lee Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
-    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: role } });
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { "birthday-party": role } });
   }
 };
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
 const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
-const lockIt = (id: string, lock: string) => t.db.prepare("UPDATE proposals SET lock_state = ? WHERE set_id = 'lpo' AND id = ?").bind(lock, id).run();
-const setState = (id: string, state: string) => t.db.prepare("UPDATE proposals SET state = ? WHERE set_id = 'lpo' AND id = ?").bind(state, id).run();
+const lockIt = (id: string, lock: string) => t.db.prepare("UPDATE proposals SET lock_state = ? WHERE set_id = 'birthday-party' AND id = ?").bind(lock, id).run();
+const setState = (id: string, state: string) => t.db.prepare("UPDATE proposals SET state = ? WHERE set_id = 'birthday-party' AND id = ?").bind(state, id).run();
 
 describe("POST /api/propose", () => {
   it("opens a proposal: next working letter and number, default status, attested author, one transaction", async () => {
@@ -98,7 +98,7 @@ describe("POST /api/propose", () => {
     expect(res.status).toBe(201);
     expect(await json(res)).toEqual({ ok: true, id: "A", number: 1, revision: 1, dataVersion: 2 });
     expect(await one("SELECT set_id, id, number, cycle, parent_id, proposer_name, status_id, state, lock_state, current_rev FROM proposals")).toEqual({
-      set_id: "lpo", id: "A", number: 1, cycle: "2027", parent_id: null, proposer_name: "Pat Member", status_id: "discussing", state: "open", lock_state: "draft", current_rev: 1,
+      set_id: "birthday-party", id: "A", number: 1, cycle: "2027", parent_id: null, proposer_name: "Pat Member", status_id: "discussing", state: "open", lock_state: "draft", current_rev: 1,
     });
     const rev = await one<Record<string, string>>("SELECT * FROM proposal_revisions");
     expect(rev).toMatchObject({ rev: 1, reason: "create", editor_name: "Pat Member", title: "Move it", condition_text: "If funded", created_at: NOW });
@@ -135,7 +135,7 @@ describe("POST /api/propose", () => {
 
   it("refuses with 409, writing nothing, when the adopted text moved since the writer loaded it", async () => {
     await seed();
-    await setDocument(t.db, "lpo", "bylaws", BASE.replace("Two.", "Zwei."));
+    await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("Two.", "Zwei."));
     const res = await propose();
     expect(res.status).toBe(409);
     expect(await json(res)).toEqual({ error: "stale-base" });
@@ -150,7 +150,7 @@ describe("POST /api/propose", () => {
     ["no title", { title: "" }], ["a multi-line title", { title: "a\nb" }], ["a too-long title", { title: "x".repeat(121) }],
     ["a section with a # heading", { sections: [{ heading: "# Hack", text: "x" }] }], ["an extra section key", { sections: [{ heading: "H", text: "x", extra: 1 }] }],
     ["a bad blank name", { blanks: { "1bad": { label: "x", candidates: ["a"] } } }], ["a blank with no candidates", { blanks: { Fee: { label: "x", candidates: [] } } }],
-    ["a bad set name", { set: "LPO" }], ["an unknown field", { proposer: "Someone Else" }], ["a non-number parent", { parent: "1" }], ["alternatives that are not ids", { alternatives: [5] }],
+    ["a bad set name", { set: "BIRTHDAY-PARTY" }], ["an unknown field", { proposer: "Someone Else" }], ["a non-number parent", { parent: "1" }], ["alternatives that are not ids", { alternatives: [5] }],
     ...["\u2028", "\u2029", "\v", "\f", "\u0085", "\u001c"].map((ch): [string, Record<string, unknown>] => [`a line-break character U+${ch.charCodeAt(0).toString(16).padStart(4, "0")} in the text`, { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: `# T\n\nOne${ch}two.\n` }] }]),
   ])("refuses %s with 400, writing nothing", async (_label, over) => {
     await seed();
@@ -317,14 +317,14 @@ describe("POST /api/proposal/<n>/edit", () => {
 
   it("refuses with 409 a base that is no longer the adopted text", async () => {
     await made();
-    await setDocument(t.db, "lpo", "bylaws", BASE.replace("Two.", "Zwei."));
+    await setDocument(t.db, "birthday-party", "bylaws", BASE.replace("Two.", "Zwei."));
     expect(await json(await edit(1))).toEqual({ error: "stale-base" });
   });
 
   it("saves a proposal that was behind, written on the new base, which brings it current", async () => {
     await made();
     const next = BASE.replace("Two.", "Zwei.");
-    await setDocument(t.db, "lpo", "bylaws", next);
+    await setDocument(t.db, "birthday-party", "bylaws", next);
     expect((await assembleSnapshot(t.db)).sets[0]!.proposals[0]!.behind?.result).toBe("rebased");
     const res = await edit(1, { changes: [await change("bylaws", next.replace("One.", "Eins."), next)] });
     expect(res.status).toBe(201);
@@ -495,9 +495,9 @@ describe("POST /api/proposal/<n>/withdraw", () => {
   it("is not defeated by an unrelated write landing between the check and the commit", async () => {
     await made();
     const comment = async () => {
-      await t.db.batch([t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('lpo', 'A', 'Lee', 'x', ?)").bind(NOW), t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1")]);
+      await t.db.batch([t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('birthday-party', 'A', 'Lee', 'x', ?)").bind(NOW), t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1")]);
     };
-    const res = await call("/api/proposal/1/withdraw", { set: "lpo", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(AFTER_CASCADE_READ, comment) }));
+    const res = await call("/api/proposal/1/withdraw", { set: "birthday-party", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(AFTER_CASCADE_READ, comment) }));
     expect(res.status).toBe(201);
     expect(await one("SELECT state FROM proposals")).toEqual({ state: "withdrawn" });
   });
@@ -512,7 +512,7 @@ describe("POST /api/proposal/<n>/withdraw", () => {
 
   it("refuses with 403, writing nothing, a member who is removed just after the check", async () => {
     await made();
-    const res = await call("/api/proposal/1/withdraw", { set: "lpo", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead("FROM proposals WHERE set_id = ? AND number = ?", removeMember(PAT)) }));
+    const res = await call("/api/proposal/1/withdraw", { set: "birthday-party", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead("FROM proposals WHERE set_id = ? AND number = ?", removeMember(PAT)) }));
     expect(res.status).toBe(403);
     expect(await one("SELECT state FROM proposals")).toEqual({ state: "open" });
     expect(await count("status_events")).toBe(0);
@@ -554,7 +554,7 @@ describe("POST /api/proposal/<n>/withdraw", () => {
         const p = BASE.replace("One.", "Uno.");
         await addProposal(t.db, { id: "A.a1", number: 2, parent: "A", changes: { bylaws: p.replace("Two.", "Zwei.") }, baseShas: { bylaws: await sha(p) } });
       };
-      const res = await call("/api/proposal/1/withdraw", { set: "lpo", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(AFTER_CASCADE_READ, late) }));
+      const res = await call("/api/proposal/1/withdraw", { set: "birthday-party", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(AFTER_CASCADE_READ, late) }));
       expect(res.status).toBe(201);
       expect((await json(res))["affected"]).toEqual(["A", "A.a1"]);
       expect((await t.db.prepare("SELECT state FROM proposals ORDER BY number").all()).results.map((r) => r["state"])).toEqual(["withdrawn", "withdrawn"]);

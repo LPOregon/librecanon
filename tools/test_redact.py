@@ -18,10 +18,10 @@ import build_snapshot_local as gen
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SETS = [
-    ("seed/lpo-2027.yml", "texts/lpo"),
+    ("seed/birthday-party-2027.yml", "texts/birthday-party"),
     ("seed/lp-national-2026-test.yml", "texts/lp-national"),
 ]
-KNOWN_NAMES = ["Morey Straus", "seed import"]
+KNOWN_NAMES = ["Rowan Tull", "seed import"]
 
 
 def build(redact):
@@ -34,7 +34,7 @@ def build(redact):
 
 def test_default_keeps_names():
     snap = json.dumps(build(False))
-    assert '"proposer": "Morey Straus"' in snap, "default build must keep the seed proposer"
+    assert '"proposer": "Rowan Tull"' in snap, "default build must keep the seed proposer"
     assert '"name": "seed import"' in snap, "default build must keep the seed author"
 
 

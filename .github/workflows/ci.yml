@@ -31,13 +31,14 @@ jobs:
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       - run: npm --prefix app ci
       # The Python reference merge and its parity with the shipped fixtures (tools carry PEP 723 metadata).
-      - run: uv run tools/check_seed.py seed/lpo-2027.yml texts/lpo --fixtures fixtures/lpo-2027
+      - run: uv run tools/check_seed.py seed/birthday-party-2027.yml texts/birthday-party --fixtures fixtures/birthday-party-2027
       - run: uv run tools/check_seed.py seed/lp-national-2026-test.yml texts/lp-national --fixtures fixtures/lp-national-2026
       - run: uv run tools/test_merge.py
       - run: uv run python -m unittest discover -s tools -p 'test_bylaws2md.py'
       - run: uv run tools/test_config.py
       - run: uv run tools/test_redact.py
       - run: uv run tools/test_setup_instance.py
+      - run: uv run tools/test_check_release.py
       - run: npm --prefix app run knip
       # `build` runs typecheck.
       - run: npm --prefix app run build

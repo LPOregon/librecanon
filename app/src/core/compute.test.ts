@@ -14,7 +14,7 @@ const loadSnapshotTest = (): Snapshot =>
 describe("combine computation", () => {
   it("acceptance combo is clean-ordered with an exceptional badge", () => {
     const snap = loadSnapshotTest();
-    const set = snap.sets.find((s) => s.id === "lpo")!;
+    const set = snap.sets.find((s) => s.id === "birthday-party")!;
     const ids = ["2", "3", "4.2", "6", "7", "8", "9"];
     const got = combineSet(set, ids);
     expect(got.status).toBe("clean-ordered"); // 2's sentence, then 9's new §6
@@ -29,18 +29,18 @@ describe("combine computation", () => {
   });
 
   it("procedureFor flags exceptional only on an amendment_rules match", () => {
-    const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+    const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
     expect(procedureFor(set, "bylaws", [{ article: "II", section: "" }]).exceptional).toBe(true);
     expect(procedureFor(set, "bylaws", []).exceptional).toBeFalsy();
   });
 
   it("ruleLines leads with the configured detail and keeps the label secondary", () => {
     const sets = loadSnapshotTest().sets;
-    const lpo = sets.find((s) => s.id === "lpo")!;
-    const ordinary = procedureFor(lpo, "bylaws", []);
+    const birthdayParty = sets.find((s) => s.id === "birthday-party")!;
+    const ordinary = procedureFor(birthdayParty, "bylaws", []);
     expect(ruleLines(ordinary)).toEqual({ primary: ordinary.detail, secondary: ordinary.label });
     expect(ruleLines(ordinary).primary).toMatch(/Two-thirds/);
-    const exceptional = procedureFor(lpo, "bylaws", [{ article: "II", section: "" }]);
+    const exceptional = procedureFor(birthdayParty, "bylaws", [{ article: "II", section: "" }]);
     expect(ruleLines(exceptional)).toEqual({ primary: exceptional.detail, secondary: exceptional.label });
     // lp-national configures no rules: nothing to show, and no label-only secondary line to invent.
     const national = sets.find((s) => s.id === "lp-national")!;
@@ -51,7 +51,7 @@ describe("combine computation", () => {
   });
 
   it("statusChipOf returns the definition and the latest entry for the current status", () => {
-    const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+    const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
     const p = { ...set.proposals[0]!, status: "recommended", statusHistory: [{ status: "recommended", tally: { yes: 1, no: 2, abstain: 3 } }, { status: "recommended", tally: { yes: 9, no: 3, abstain: 1 } }] } as unknown as SnapProposal;
     const got = statusChipOf(set, p);
     expect(got.def?.id).toBe("recommended");
@@ -60,7 +60,7 @@ describe("combine computation", () => {
   });
 
   it("statusChipOf reads an amendment under a recommendation removed from the report as removed too", () => {
-    const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+    const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
     const parent = { ...set.proposals[0]!, id: "P", parentId: undefined, status: "recommended", locked: true, statusHistory: [{ id: "d", status: "recommended" }],
       placementHistory: [{ id: "v", decision: "d", question: "Q", placement: "cut", carried: true, boundRev: 1, by: "Chair" }] } as unknown as SnapProposal;
     const child = { ...set.proposals[0]!, id: "P.a1", parentId: "P", status: "recommended", locked: true, statusHistory: [{ id: "e", status: "recommended" }] } as unknown as SnapProposal;
@@ -71,7 +71,7 @@ describe("combine computation", () => {
 
   it("4.2 + 4.3 hard-conflicts; 4.0 + 4.1 warns alternatives but is clean", () => {
     const snap = loadSnapshotTest();
-    const set = snap.sets.find((s) => s.id === "lpo")!;
+    const set = snap.sets.find((s) => s.id === "birthday-party")!;
     const hard = combineSet(set, ["4.2", "4.3"]);
     expect(hard.status).toBe("conflict");
     const alts = combineSet(set, ["4.0", "4.1"]);
@@ -81,7 +81,7 @@ describe("combine computation", () => {
 
   it("warns when only one of two selected proposals lists the other as an alternative", () => {
     // Proposals and amendments written through the Worker name their alternatives on one side only (SPEC §5).
-    const set = structuredClone(loadSnapshotTest().sets.find((s) => s.id === "lpo")!);
+    const set = structuredClone(loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!);
     const a = set.proposals.find((p) => p.id === "4.0")!;
     const b = set.proposals.find((p) => p.id === "4.1")!;
     a.alternatives = ["4.1"];
@@ -95,7 +95,7 @@ describe("combine computation", () => {
 
   it("order swap path reorders the tie-break and orderSwaps mirrors soft", () => {
     const snap = loadSnapshotTest();
-    const set = snap.sets.find((s) => s.id === "lpo")!;
+    const set = snap.sets.find((s) => s.id === "birthday-party")!;
     const ids = ["2", "3", "4.2", "6", "7", "8", "9"];
     const plain = combineSet(set, ids);
     const [a, b] = [plain.perDoc.bylaws!.soft[0]!.a, plain.perDoc.bylaws!.soft[0]!.b];
@@ -111,7 +111,7 @@ describe("combine computation", () => {
     }
     // Plain text before a heading block is fixed: the explanation stays, the button goes.
     expect(plain.orderSwaps.map((o) => o.swappable)).toEqual([false]);
-    expect(plain.warnings).toContain(softText("Libertarian Party of Oregon Bylaws", a, b));
+    expect(plain.warnings).toContain(softText("The Birthday Party Bylaws", a, b));
     // Same-kind inserts tie-break on selection order, so the swap flips them.
     const prop = (id: string, rep: string[]): SnapProposal => ({
       id, title: id, number: 1, state: "open", author: "t",
@@ -140,7 +140,7 @@ describe("combine computation", () => {
 
 it("reports headings consumed by edits while preserving insertion boundaries", () => {
   const base = ["## Article I", "text", "## Article II", "### Section 1", "text"];
-  const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+  const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
   for (const replacement of [["replacement"], []]) {
     const touched = articlesTouched(base, [[1, 4, replacement]]);
     expect(touched).toEqual([{ article: "I", section: "" }, { article: "II", section: "" }, { article: "II", section: "Section 1" }]);
@@ -186,7 +186,7 @@ it("formalCite names Article and Section the way a notice does (RONR 57:14)", ()
 });
 
 describe("mergeDocument, orderIds and isSwappable rebuild combineSet", () => {
-  const set = loadSnapshotTest().sets.find((s) => s.id === "lpo")!;
+  const set = loadSnapshotTest().sets.find((s) => s.id === "birthday-party")!;
   it("orderIds exchanges the pair's positions and ignores a pair that is not both selected", () => {
     expect(orderIds(["2", "7", "9"], ["2", "9"])).toEqual(["9", "7", "2"]);
     expect(orderIds(["2", "7", "9"], ["2", "5"])).toEqual(["2", "7", "9"]);
@@ -221,7 +221,7 @@ it("names every composition source and distinguishes conflict reasons", () => {
 
 it("projects the same adopted provision and warns about its citation under each selection", async () => {
   const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
-  const set = loadSnapshotTest().sets.find(s => s.id === "lpo")!;
+  const set = loadSnapshotTest().sets.find(s => s.id === "birthday-party")!;
   set.documents[0]!.base.text = fixture.base.join("\n");
   set.proposals = Object.entries(fixture.edits).map(([id, edits]) => ({ ...set.proposals[0]!, id, edits: { bylaws: edits } }) as unknown as SnapProposal);
   const original = JSON.stringify(set);
@@ -253,7 +253,7 @@ it("warns when an article number in a cross-document section citation changes", 
 
 it("keeps an adopted citation on review when a multiline edit retains it", async () => {
   const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
-  const set = loadSnapshotTest().sets.find(s => s.id === "lpo")!;
+  const set = loadSnapshotTest().sets.find(s => s.id === "birthday-party")!;
   const base = [...fixture.base];
   base.splice(3, 0, "Another sentence.");
   set.documents[0]!.base.text = base.join("\n");

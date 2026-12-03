@@ -1,0 +1,93 @@
+[
+ {
+  "id": "typo-away-from-4.2",
+  "result": "rebased",
+  "documents": {
+   "bylaws": {
+    "result": "rebased",
+    "edits": [
+     [
+      245,
+      246,
+      [
+       "Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for offices whose districts include the member's home address."
+      ]
+     ],
+     [
+      247,
+      248,
+      [
+       "The Secretary shall announce each nominating convention to all sustaining members by mail at least forty-five days before the convention, and in any other manner that state election law requires."
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "main-fix-inside-4.2-sentence",
+  "result": "conflict",
+  "documents": {
+   "bylaws": {
+    "result": "conflict",
+    "edits": null
+   }
+  }
+ },
+ {
+  "id": "main-already-has-7",
+  "result": "empty",
+  "documents": {
+   "bylaws": {
+    "result": "empty",
+    "edits": []
+   }
+  }
+ },
+ {
+  "id": "adjacent-sentences-in-article-xi",
+  "result": "rebased",
+  "documents": {
+   "bylaws": {
+    "result": "rebased",
+    "edits": [
+     [
+      245,
+      246,
+      [
+       "Every registered member who signs in at the convention may vote on nominations for every office."
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "stacked-child-parent-revised-elsewhere",
+  "result": "rebased",
+  "documents": {
+   "bylaws": {
+    "result": "rebased",
+    "edits": [
+     [
+      247,
+      248,
+      [
+       "The Secretary shall announce each nominating convention to all sustaining members by mail at least fourteen days before the convention, and in any other manner that state election law requires."
+      ]
+     ]
+    ]
+   }
+  }
+ },
+ {
+  "id": "stacked-child-same-sentence",
+  "result": "conflict",
+  "documents": {
+   "bylaws": {
+    "result": "conflict",
+    "edits": null
+   }
+  }
+ }
+]

@@ -15,7 +15,7 @@ type Expected = { combo: string[]; status: string; documents: Record<string, Doc
 type Manifest = { documents: Array<{ id: string; file: string }>; combos: Expected[] };
 
 const sets = [
-  { name: "lpo-2027", texts: "texts/lpo", fixtures: "fixtures/lpo-2027" },
+  { name: "birthday-party-2027", texts: "texts/birthday-party", fixtures: "fixtures/birthday-party-2027" },
   { name: "lp-national-2026", texts: "texts/lp-national", fixtures: "fixtures/lp-national-2026" },
 ];
 
@@ -65,7 +65,7 @@ for (const set of sets) {
 type RebaseFixture = { id: string; result: string; documents: Record<string, { result: string; edits: Edit[] | null }> };
 
 describe("rebase", () => {
-  const fixtures = "fixtures/lpo-2027";
+  const fixtures = "fixtures/birthday-party-2027";
   const scenarios: RebaseFixture[] = JSON.parse(read(`${fixtures}/rebase.json`));
   const applyEdits = (base: string[], edits: Edit[]) =>
     edits.reduceRight((lines, [i1, i2, rep]) => [...lines.slice(0, i1), ...rep, ...lines.slice(i2)], base);
@@ -214,10 +214,10 @@ describe("splitlines", () => {
 });
 
 describe("same-sentence merging", () => {
-  const notice = "Notice not fewer than thirty days before the convention, in writing to all regular members.";
+  const notice = "Notice goes out at least thirty days before the meeting, on paper to every voting member.";
   const duration = notice.replace("thirty", "forty-five");
-  const delivery = notice.replace("in writing", "by email");
-  const combined = duration.replace("in writing", "by email");
+  const delivery = notice.replace("on paper", "by email");
+  const combined = duration.replace("on paper", "by email");
 
   it("combines disjoint words once and credits every owner", () => {
     for (const side of [delivery, combined]) {
@@ -266,8 +266,8 @@ describe("same-sentence merging", () => {
   });
 
   it("preserves spaces and credits each blank occurrence", () => {
-    const base = "  Notice in writing  to all regular members within thirty days. ";
-    const a = base.replace("writing", "[[X]]");
+    const base = "  Notice on paper  to every voting member within thirty days. ";
+    const a = base.replace("paper", "[[X]]");
     const b = base.replace("thirty", "[[X]]");
     const both = a.replace("thirty", "[[X]]");
     expect(merge([base], [["A", [a]], ["B", [b]]]).segments[0])

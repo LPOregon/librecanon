@@ -8,7 +8,7 @@ const statuses = [
   { id: "noted", label: "Noted", applies_to: ["proposal"], decided: true },
 ];
 const set = (extra: Record<string, unknown> = {}): SetSnapshot =>
-  ({ id: "lpo", config: { v: 2, id: "lpo", name: "LPO", short: "lpo", cycle: "2027", statuses, template: [], documents: [], ...extra }, documents: [], proposals: [], editions: [] }) as unknown as SetSnapshot;
+  ({ id: "birthday-party", config: { v: 2, id: "birthday-party", name: "TBP", short: "birthday-party", cycle: "2027", statuses, template: [], documents: [], ...extra }, documents: [], proposals: [], editions: [] }) as unknown as SetSnapshot;
 const entry = (over: Partial<StatusEntry> = {}): StatusEntry => ({ id: "1", status: "recommended", ...over });
 const prop = (over: Partial<SnapProposal> = {}): SnapProposal => ({ id: "A", status: "discussing", locked: false, statusHistory: [], ...over }) as unknown as SnapProposal;
 

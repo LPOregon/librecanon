@@ -33,14 +33,14 @@ const upload = (dir: string) => {
 
 it("writes public/data/snapshot.json and version.json from both seed sets", async () => {
   const { call } = writeKit(() => t.db);
-  // Order fixes the proposal numbers: LPO's come first, as the tests and specs expect.
-  for (const [dir, seed] of [["lpo", "seed/lpo-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
+  // Order fixes the proposal numbers: the fictional set's come first, as the tests and specs expect.
+  for (const [dir, seed] of [["birthday-party", "seed/birthday-party-2027.yml"], ["lp-national", "seed/lp-national-2026-test.yml"]] as const) {
     expect((await call("/api/admin/import-set", upload(dir), ADMIN)).status, `import ${dir}`).toBe(201);
     const res = await call("/api/admin/seed", { seed: read(seed) }, ADMIN);
     expect(res.status, `seed ${seed}: ${await res.clone().text()}`).toBe(201);
   }
   const snapshot = await assembleSnapshot(t.db, { now: () => NOW });
-  expect(snapshot.sets.map((s) => s.id)).toEqual(["lpo", "lp-national"]);
+  expect(snapshot.sets.map((s) => s.id)).toEqual(["birthday-party", "lp-national"]);
   mkdirSync(out, { recursive: true });
   writeFileSync(resolve(out, "snapshot.json"), JSON.stringify(snapshot, null, 1) + "\n");
   const formats = { snapshot: SNAPSHOT_FORMAT_V, config: CONFIG_FORMAT_V, backup: BACKUP_FORMAT_V, edition: EDITION_FORMAT_V };

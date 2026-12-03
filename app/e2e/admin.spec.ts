@@ -1,46 +1,46 @@
 import { expect, test } from "@playwright/test";
-import { failSnapshot, lpo, mockRoster, mockWrites, patch, signIn } from "./helpers";
+import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
 
 test("Admin shows validation beside the configuration and accepts versioned config", async ({ page }) => {
-  await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "lpo").config.v = 1; });
-  await page.goto("/#/lpo/admin");
+  await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1; });
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("Warning: config.yml has a setting this version does not recognize: v", { exact: true })).toHaveCount(0);
   await expect(page.getByText("No configuration problems found.")).toBeVisible();
 });
 
 test("nobody signed in sees only the sign-in prompt and the configuration check", async ({ page }) => {
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "People" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
 });
 
 test("a chair manages people for their set and sees nothing instance-wide", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, []);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Backup" })).toHaveCount(0);
-  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["Member", "Alternate", "Non-voting"]);
+  await expect(page.getByLabel("Role in The Birthday Party").locator("option")).toHaveText(["Member", "Alternate", "Non-voting"]);
   await page.getByLabel("Email").fill("New.Person@Example.org");
   await page.getByLabel("Name", { exact: true }).fill("New Person");
   await page.getByRole("button", { name: "Add person" }).click();
   await expect(page.getByRole("status")).toContainText("Added.");
   expect(sent).toHaveLength(1);
   expect(sent[0]!.path).toBe("/api/members");
-  expect(sent[0]!.body).toEqual({ action: "add", email: "New.Person@Example.org", name: "New Person", set: "lpo", role: "member" });
+  expect(sent[0]!.body).toEqual({ action: "add", email: "New.Person@Example.org", name: "New Person", set: "birthday-party", role: "member" });
 });
 
 test("an admin can also make chairs and admins, and is told when the sign-in list could not follow", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { failed: "add", added: false, removed: false, tidied: 0, held: 0 } } }]);
-  await page.goto("/#/lpo/admin");
-  await expect(page.getByLabel("Role in Libertarian Party of Oregon").locator("option")).toHaveText(["Chair", "Member", "Alternate", "Non-voting"]);
+  await page.goto("/#/birthday-party/admin");
+  await expect(page.getByLabel("Role in The Birthday Party").locator("option")).toHaveText(["Chair", "Member", "Alternate", "Non-voting"]);
   await page.getByLabel("Email").fill("a@example.org");
   await page.getByLabel("Name", { exact: true }).fill("A Person");
   await page.getByRole("button", { name: "Add person" }).click();
@@ -51,10 +51,10 @@ test("an admin can also make chairs and admins, and is told when the sign-in lis
 });
 
 test("a chair changes a role, renames and removes a person from the table without typing an email", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, [{ id: 3, name: "Chris Chair", role: "chair" }, { id: 7, name: "Bea Member", role: "member" }, { id: 9, name: "Ada Admin", role: "member", admin: true }]);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const table = page.getByRole("table");
   // The role is in words, never the bare token, and says what it permits; an admin is named separately.
   await expect(table.getByRole("row", { name: /Bea Member/ })).toContainText("Member");
@@ -85,9 +85,9 @@ test("a chair changes a role, renames and removes a person from the table withou
   await expect(page.getByRole("status")).toContainText("removed from this set");
 
   expect(sent.map((s) => s.body)).toEqual([
-    { action: "set-role", id: 7, set: "lpo", role: "alternate" },
+    { action: "set-role", id: 7, set: "birthday-party", role: "alternate" },
     { action: "rename", id: 7, name: "Beatrice Member" },
-    { action: "remove", id: 7, set: "lpo" },
+    { action: "remove", id: 7, set: "birthday-party" },
   ]);
 });
 
@@ -95,7 +95,7 @@ test("an admin removes a person from the whole instance from the confirmation, a
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }, { id: 8, name: "No Role", role: null }]);
   const sent = await mockWrites(page, [{ path: "/api/members", times: 1, json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("table").getByRole("row", { name: /No Role/ })).toContainText("No role in");
   await expect(page.getByLabel("Confirm a large removal")).toHaveCount(0);
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
@@ -107,10 +107,10 @@ test("an admin removes a person from the whole instance from the confirmation, a
 });
 
 test("a chair is told an admin must confirm a held removal, and is not offered the confirmation", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 5 } } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   await page.getByRole("dialog", { name: "Remove Bea Member?" }).getByRole("button", { name: "Remove from this set" }).click();
   await expect(page.getByRole("status")).toContainText("until an admin confirms");
@@ -118,9 +118,9 @@ test("a chair is told an admin must confirm a held removal, and is not offered t
 });
 
 test("the people table says so when the roster cannot be read", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await page.route(/\/api\/members\?/, (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }));
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("alert")).toContainText("could not be loaded");
 });
 
@@ -137,7 +137,7 @@ test("the roster keeps people on connection loss and clears them on a confirmed 
     if (outcome === "expired") return route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } });
     return route.fallback();
   });
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const held = page.getByRole("row", { name: /Private Roster Name/ });
   await expect(held).toBeVisible();
 
@@ -168,18 +168,18 @@ test("the roster keeps people on connection loss and clears them on a confirmed 
 test("a refusal says why, lists the problems, and keeps what was typed", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page, [{ path: "/api/admin/seed", status: 400, json: { error: "invalid-seed", problems: ["proposal 3: find occurs twice"] } }]);
-  await page.goto("/#/lpo/admin");
-  await page.getByLabel("Seed file (YAML)").fill("set: lpo\nproposals: []\n");
+  await page.goto("/#/birthday-party/admin");
+  await page.getByLabel("Seed file (YAML)").fill("set: birthday-party\nproposals: []\n");
   await page.getByRole("button", { name: "Check and seed" }).click();
   await expect(page.getByRole("alert")).toContainText("refused");
   await expect(page.getByText("proposal 3: find occurs twice")).toBeVisible();
-  await expect(page.getByLabel("Seed file (YAML)")).toHaveValue("set: lpo\nproposals: []\n");
+  await expect(page.getByLabel("Seed file (YAML)")).toHaveValue("set: birthday-party\nproposals: []\n");
 });
 
 test("opening the instance needs the admin's explicit word, and saves with it", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await page.getByRole("radio", { name: "Public" }).check();
   await expect(save).toBeDisabled();
@@ -194,7 +194,7 @@ test("opening the instance needs the admin's explicit word, and saves with it", 
 
 test("each visibility choice says in plain words what it does, and redacted says what stays visible", async ({ page }) => {
   await signIn(page, admin);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("radio", { name: "Private" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Private" })).toHaveAccessibleDescription(/committee.s list/);
   await expect(page.getByRole("radio", { name: "Redacted" })).toHaveAccessibleDescription(/structured fields.*remain/);
@@ -205,7 +205,7 @@ test("closing the instance needs no confirmation and sends none", async ({ page 
   await signIn(page, admin);
   await patch(page, (json) => { json.visibility = "public"; });
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("radio", { name: "Private" }).check();
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
@@ -215,24 +215,24 @@ test("closing the instance needs no confirmation and sends none", async ({ page 
 test("import needs the set's config.yml and sends it with the document files", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const button = page.getByRole("button", { name: "Check and import" });
   await expect(button).toBeDisabled();
   await page.getByLabel("Files").setInputFiles([
-    { name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\nid: lpo\n") },
+    { name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\nid: birthday-party\n") },
     { name: "bylaws.md", mimeType: "text/markdown", buffer: Buffer.from("# Bylaws\nOne.\n") },
   ]);
   await expect(button).toBeEnabled();
   await button.click();
   await expect(page.getByRole("status")).toContainText("Set imported.");
   expect(sent[0]!.path).toBe("/api/admin/import-set");
-  expect(sent[0]!.body).toEqual({ config: "v: 2\nid: lpo\n", files: { "bylaws.md": "# Bylaws\nOne.\n" } });
+  expect(sent[0]!.body).toEqual({ config: "v: 2\nid: birthday-party\n", files: { "bylaws.md": "# Bylaws\nOne.\n" } });
 });
 
 test("restore is guarded by an explicit tick and by the file being a backup", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await expect(restore).toBeDisabled();
   await page.getByLabel("Restore from a backup").setInputFiles({ name: "not.json", mimeType: "application/json", buffer: Buffer.from("nonsense") });
@@ -252,7 +252,7 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
 test("export posts and downloads the backup file and says where to keep it", async ({ page }) => {
   await signIn(page, admin);
   await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup", v: 2 } }));
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const download = page.waitForEvent("download");
   const requested = page.waitForRequest("**/api/admin/export");
   await page.getByRole("button", { name: "Export backup (.json)" }).click();
@@ -268,7 +268,7 @@ test("an Access redirect on backup export gives a failure and no download", asyn
   await page.route("**/api/admin/export", route => route.fulfill({
     status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" },
   }));
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   let downloaded = false;
   page.on("download", () => { downloaded = true; });
   await page.getByRole("button", { name: "Export backup (.json)" }).click();
@@ -280,7 +280,7 @@ test("a backup still pending when another tab signs out is discarded", async ({ 
   const sibling = await context.newPage();
   await signIn(sibling, admin);
   await sibling.route("**/cdn-cgi/access/logout", route => route.fulfill({ body: "Signed out" }));
-  await sibling.goto("/#/lpo");
+  await sibling.goto("/#/birthday-party");
 
   await signIn(page, admin);
   let release!: () => void;
@@ -289,7 +289,7 @@ test("a backup still pending when another tab signs out is discarded", async ({ 
     await pending;
     await route.fulfill({ json: { format: "librecanon-backup", v: 2 } });
   });
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const requested = page.waitForRequest("**/api/admin/export");
   await page.getByRole("button", { name: "Export backup (.json)" }).click();
   await requested;
@@ -311,7 +311,7 @@ test("a backup still pending when another tab signs out is discarded", async ({ 
 test("the settings form shows what the record says after a save, so an old value is never saved back", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Organization name").fill("Typed but not the record");
   await page.getByRole("button", { name: "Save settings" }).click();
   await expect(page.getByRole("status")).toContainText("Settings saved.");
@@ -322,7 +322,7 @@ test("the settings form shows what the record says after a save, so an old value
 test("a backup file cannot confirm opening the instance on the admin's behalf", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, confirmOpen: true })) });
   await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
@@ -333,7 +333,7 @@ test("a backup file cannot confirm opening the instance on the admin's behalf", 
 test("a saved setting whose read fails offers only Retry refresh, then shows the record", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   await failSnapshot(page, 2);
@@ -356,7 +356,7 @@ test("a saved setting whose read fails offers only Retry refresh, then shows the
 test("Save on a session Access now redirects to its login sends nothing and says access ended (#73)", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   const login = { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } };
@@ -369,7 +369,7 @@ test("Save on a session Access now redirects to its login sends nothing and says
 
 test("returning to the tab on a session Access now redirects says access ended at once (#73)", async ({ page }) => {
   await signIn(page, admin);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("button", { name: "Save settings" })).toBeVisible();
   const login = { status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } };
   await page.route("**/api/version", (route) => route.fulfill(login));
@@ -381,7 +381,7 @@ test("returning to the tab on a session Access now redirects says access ended a
 test("an uncertain admin write is not repeated, and a failed check leaves it off", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page, [{ path: "/api/admin/settings", status: 503, json: { error: "unavailable" } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   await failSnapshot(page, 1);
@@ -399,15 +399,15 @@ test("an uncertain admin write is not repeated, and a failed check leaves it off
 test("leaving Admin after a saved setting whose read failed, then retrying, shows the record before Save is possible again", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const save = page.getByRole("button", { name: "Save settings" });
   await expect(save).toBeVisible();
   await failSnapshot(page, 1);
   await page.getByLabel("Organization name").fill("Typed");
   await save.click();
   await expect(page.getByRole("button", { name: "Retry refresh" })).toBeVisible();
-  await page.goto("/#/lpo");
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party");
+  await page.goto("/#/birthday-party/admin");
   await expect(save).toBeDisabled();
   const cycle = await page.getByLabel("Cycle", { exact: true }).inputValue();
   await page.getByLabel("Cycle", { exact: true }).fill("2099"); // the committee form, filled from a record that may predate the save, is refilled too
@@ -421,8 +421,8 @@ test("leaving Admin after a saved setting whose read failed, then retrying, show
 });
 
 test("a chair sees Committee only, and the committee settings read-only with a line saying an admin changes them", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
-  await page.goto("/#/lpo/admin");
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Committee", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toHaveCount(0);
   await expect(page.getByText("Only an admin can change these.")).toBeVisible();
@@ -434,16 +434,16 @@ test("a chair sees Committee only, and the committee settings read-only with a l
 
 test("an admin sees both parts and edits the convention date without uploading a file", async ({ page }) => {
   await signIn(page, admin);
-  await patch(page, (json) => { lpo(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
+  await patch(page, (json) => { birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("heading", { name: "Instance", exact: true })).toBeVisible();
   await expect(page.getByLabel("Convention date")).toHaveValue("2027-04-17");
   await page.getByLabel("Convention date").fill("2027-05-01");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("status")).toContainText("Committee settings saved.");
   expect(sent[0]!.path).toBe("/api/admin/committee-settings");
-  expect(sent[0]!.body["set"]).toBe("lpo");
+  expect(sent[0]!.body["set"]).toBe("birthday-party");
   expect(sent[0]!.body["expected"]).toMatchObject({ convention: { name: "Spring Convention", date: "2027-04-17" } });
   expect(sent[0]!.body["convention"]).toEqual({ name: "Spring Convention", date: "2027-05-01" });
   expect(sent[0]!.body["committee_rules"]).toBeNull();
@@ -451,9 +451,9 @@ test("an admin sees both parts and edits the convention date without uploading a
 
 test("clearing the convention sends null, and a rule without a basis is refused with the Worker's reason", async ({ page }) => {
   await signIn(page, admin);
-  await patch(page, (json) => { lpo(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
+  await patch(page, (json) => { birthdayParty(json).config.convention = { name: "Spring Convention", date: "2027-04-17" }; });
   const sent = await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 400, times: 1, json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws"] } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Convention name").fill("");
   await page.getByLabel("Convention date").fill("");
   await page.getByRole("group", { name: "Committee quorum" }).getByLabel("Rule").fill("A majority");
@@ -464,36 +464,36 @@ test("clearing the convention sends null, and a rule without a basis is refused 
 });
 
 test("people who cannot sign in are marked in the roster, and the repair is Add person with their name and role filled in", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }, { id: 8, name: "Cy Alternate", role: "alternate" }]);
   const sent = await mockWrites(page, [{ path: "/api/members", json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
   await expect(page.getByRole("status")).toContainText("1 person cannot sign in");
-  expect(sent[0]!.body).toEqual({ action: "unmatched", set: "lpo" });
+  expect(sent[0]!.body).toEqual({ action: "unmatched", set: "birthday-party" });
   const rows = page.getByRole("table").getByRole("row");
   await expect(rows.filter({ hasText: "Bea Member" })).toContainText("Cannot sign in");
   await expect(rows.filter({ hasText: "Cy Alternate" })).not.toContainText("Cannot sign in");
   await page.getByRole("button", { name: "Add the address of Bea Member again" }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Bea Member");
-  await expect(page.getByLabel("Role in Libertarian Party of Oregon")).toHaveValue("member");
+  await expect(page.getByLabel("Role in The Birthday Party")).toHaveValue("member");
   await expect(page.getByLabel("Email")).toBeFocused();
   await expect(page.getByRole("status")).toContainText("Type Bea Member's address and choose Add person.");
   await page.getByLabel("Email").fill("bea@example.org");
   await page.getByRole("button", { name: "Add person", exact: true }).click();
-  await expect.poll(() => sent[1]?.body).toEqual({ action: "add", email: "bea@example.org", name: "Bea Member", set: "lpo", role: "member" });
+  await expect.poll(() => sent[1]?.body).toEqual({ action: "add", email: "bea@example.org", name: "Bea Member", set: "birthday-party", role: "member" });
   await expect(page.getByRole("status")).toContainText("remove the old entry for Bea Member");
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
 });
 
 test("everyone listed can sign in is said when nobody is unmatched; an unconfigured sign-in list is a plain refusal", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockWrites(page, [
     { path: "/api/members", times: 1, json: { ok: true, unmatched: [], dataVersion: null } },
     { path: "/api/members", status: 503, json: { error: "access-not-configured" } },
   ]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
   await expect(page.getByRole("status")).toContainText("Everyone listed can sign in.");
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
@@ -501,14 +501,14 @@ test("everyone listed can sign in is said when nobody is unmatched; an unconfigu
 });
 
 test("a failed sign-in list read is said plainly, clears the earlier marks, and never blocks a write", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   await mockWrites(page, [
     { path: "/api/members", times: 1, json: { ok: true, unmatched: [{ id: 7, name: "Bea Member" }], dataVersion: null } },
     { path: "/api/members", times: 1, status: 409, json: { error: "tables-invalid" } },
     { path: "/api/members", times: 1, status: 503, json: { error: "unavailable" } },
   ]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const find = page.getByRole("button", { name: "Find people who cannot sign in" });
   await find.click();
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(1);
@@ -527,7 +527,7 @@ test("a failed sign-in list read is said plainly, clears the earlier marks, and 
 test("a committee save over a config someone else changed is refused, and the typing is kept", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 409, json: { error: "conflict" } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Cycle", { exact: true }).fill("2099");
   await page.getByRole("button", { name: "Save committee settings" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
@@ -541,7 +541,7 @@ test("a committee save over a config someone else changed is refused, and the ty
 test("a committee save whose read fails refills only the committee form on Retry refresh", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const original = await page.getByLabel("Cycle", { exact: true }).inputValue();
   await failSnapshot(page, 1);
   await page.getByLabel("Organization name").fill("Instance typing");
@@ -558,7 +558,7 @@ test("a committee save whose read fails refills only the committee form on Retry
 test("saving one form keeps what was typed in the other", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Organization name").fill("Instance typing");
   await page.getByLabel("Cycle", { exact: true }).fill("2099");
   await page.getByRole("button", { name: "Save committee settings" }).click();
@@ -574,7 +574,7 @@ test("typed settings survive a roster action: only a save or a recovery refills 
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Organization name").fill("Typed, not saved");
   await page.getByLabel("Convention name").fill("Typed too");
   await page.getByRole("button", { name: "Make admin Bea Member" }).click();
@@ -588,7 +588,7 @@ test("typed settings survive a roster action: only a save or a recovery refills 
 test("a settings refusal marks the field it names, says why, takes focus, and clears when the person types", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page, [{ path: "/api/admin/settings", status: 400, json: { error: "invalid-settings", problems: ["organization.url is not valid"] } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const website = page.getByLabel("Website");
   await website.fill("not a web address");
   await page.getByRole("button", { name: "Save settings" }).click();
@@ -603,7 +603,7 @@ test("a settings refusal marks the field it names, says why, takes focus, and cl
 test("a committee refusal marks the rule field it names, among two rules of the same labels", async ({ page }) => {
   await signIn(page, admin);
   await mockWrites(page, [{ path: "/api/admin/committee-settings", status: 400, json: { error: "invalid-config", problems: ["committee_rules.quorum.basis is required: cite the bylaws or the parliamentary authority the rule comes from"] } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const quorum = page.getByRole("group", { name: "Committee quorum" });
   await quorum.getByLabel("Rule", { exact: true }).fill("A majority");
   await page.getByRole("button", { name: "Save committee settings" }).click();
@@ -618,7 +618,7 @@ test("restore asks to open the record only when the backup is more open, and nam
   await signIn(page, admin);
   await patch(page, (json) => { json.visibility = "private"; });
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const backup = (visibility: string) => ({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, instanceSettings: { visibility } })) });
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await page.getByLabel("Restore from a backup").setInputFiles(backup("private"));
@@ -639,7 +639,7 @@ test("restore asks to open the record only when the backup is more open, and nam
 test("a missing Access policy is explained to an admin with what to set, and to a chair as a matter for an admin", async ({ page, browser }) => {
   const refuse = [{ path: "/api/members", status: 503, json: { error: "access-not-configured" } }];
   const add = async (p: typeof page) => {
-    await p.goto("/#/lpo/admin");
+    await p.goto("/#/birthday-party/admin");
     await p.getByLabel("Email").fill("a@example.org");
     await p.getByLabel("Name", { exact: true }).fill("A Person");
     await p.getByRole("button", { name: "Add person" }).click();
@@ -652,7 +652,7 @@ test("a missing Access policy is explained to an admin with what to set, and to 
   await expect(page.getByRole("alert")).toContainText("role of someone already on the list still works");
   await expect(page.getByRole("alert")).not.toContainText("Ask an admin");
   const chair = await browser.newPage();
-  await signIn(chair, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(chair, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockWrites(chair, refuse);
   await add(chair);
   await expect(chair.getByRole("alert")).toContainText("Ask an admin");
@@ -664,12 +664,12 @@ test("an admin gives a role in this set to someone on the roster who has none", 
   await signIn(page, admin);
   await mockRoster(page, [{ id: 8, name: "No Role", role: null }]);
   const sent = await mockWrites(page);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Give a role to No Role" }).click();
   await page.getByLabel("Role for No Role").selectOption("alternate");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Role given.");
-  expect(sent[0]!.body).toEqual({ action: "set-role", id: 8, set: "lpo", role: "alternate" });
+  expect(sent[0]!.body).toEqual({ action: "set-role", id: 8, set: "birthday-party", role: "alternate" });
 });
 
 test.describe("machine review settings (#70)", () => {
@@ -681,7 +681,7 @@ test.describe("machine review settings (#70)", () => {
   test("not set up: says what the Cloudflare account holder sets, and every control is off", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config({ configured: false, endpointHost: null }));
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const s = section(page);
     await expect(s.getByText("Not set up. The Cloudflare account holder sets the REVIEW_BASE_URL and REVIEW_API_KEY secrets for this site.")).toBeVisible();
     await expect(s.getByLabel("Enable machine review")).toBeDisabled();
@@ -694,7 +694,7 @@ test.describe("machine review settings (#70)", () => {
     await signIn(page, admin);
     await serve(page, config());
     const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", json: { ok: true, config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }) } }]);
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const s = section(page);
     await expect(s.getByText("Service: llm.example.com")).toBeVisible();
     await s.getByLabel("Enable machine review").check();
@@ -715,7 +715,7 @@ test.describe("machine review settings (#70)", () => {
   test("on an open instance the confirmation does not speak of a private instance", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config(), "public");
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     await section(page).getByLabel("Enable machine review").check();
     await expect(section(page).getByText("Proposal and adopted text will be sent to llm.example.com. That service’s own terms decide what it keeps.")).toBeVisible();
     await expect(section(page).getByText(/This instance is private/)).toHaveCount(0);
@@ -724,7 +724,7 @@ test.describe("machine review settings (#70)", () => {
   test("a changed host pauses reviews and asks again before saving", async ({ page }) => {
     await signIn(page, admin);
     await serve(page, config({ enabled: true, confirmedHost: "old.example", endpointHost: "new.example", model: "gpt-test" }));
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const s = section(page);
     await expect(s.getByText("The service changed to new.example. Reviews are paused until you confirm it.")).toBeVisible();
     await expect(s.getByLabel(/will be sent to new\.example/)).toBeVisible();
@@ -738,7 +738,7 @@ test.describe("machine review settings (#70)", () => {
     let reads = 0;
     await page.route("**/api/admin/review", (route) => (reads++, route.fulfill({ json: { config: config({ enabled: true, confirmedHost: "llm.example.com", model: "gpt-test" }), visibility: "private" } })));
     const sent = await mockWrites(page, [{ path: "/api/admin/review-settings", status: 503, json: { error: "unavailable" } }]);
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const save = section(page).getByRole("button", { name: "Save review settings" });
     await section(page).getByLabel("Reviews per hour, each person").fill("3");
     await save.click();
@@ -756,7 +756,7 @@ test.describe("machine review settings (#70)", () => {
     let host = "llm.example.com";
     await page.route("**/api/admin/review", (route) => route.fulfill({ json: { config: config({ endpointHost: host }), visibility: "private" } }));
     await mockWrites(page, [{ path: "/api/admin/review-settings", status: 409, json: { error: "confirm-third-party" } }]);
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const s = section(page);
     await s.getByLabel("Enable machine review").check();
     await s.getByLabel("Model").fill("gpt-typed");
@@ -776,7 +776,7 @@ test.describe("machine review settings (#70)", () => {
       { path: "/api/admin/review-test", json: { ok: true, connected: true, model: "try-me" }, times: 1 },
       { path: "/api/admin/review-test", json: { ok: true, connected: false, reason: "refused-key", status: 401, body: "sk-LEAKED-key" } },
     ]);
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const s = section(page);
     await s.getByLabel("Model").fill("try-me");
     await s.getByRole("button", { name: "Test connection" }).click();
@@ -794,7 +794,7 @@ test("a sign-in list out of step with the committee list stays flagged until a c
   let reads = 0;
   await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? (reads++, route.fulfill({ json: { people: [{ id: 7, name: "Bea Member", role: "member", admin: false }], drift } })) : route.fallback()));
   await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 0, missing: 1 } } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const banner = page.getByText("The sign-in list may have been out of step with the committee's list since");
   await expect(banner).toBeVisible();
   await expect(banner).toContainText("Choose Check sign-in list.");
@@ -807,9 +807,9 @@ test("a sign-in list out of step with the committee list stays flagged until a c
 });
 
 test("a held check tells a chair that an admin must confirm it (#77)", async ({ page }) => {
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "held" } } }) : route.fallback()));
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("An admin must choose Check sign-in list and confirm the large removal.")).toBeVisible();
 });
 
@@ -817,28 +817,28 @@ test("a change refused because another is still running says to try again (#77)"
   await signIn(page, admin);
   await mockRoster(page, []);
   await mockWrites(page, [{ path: "/api/members", status: 409, json: { error: "sign-in-busy" } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Check sign-in list" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Another change to the sign-in list is still running. Try again in a minute." })).toBeVisible();
 });
 
 test.describe("New term (#15)", () => {
-  const DOC = "Libertarian Party of Oregon Bylaws";
+  const DOC = "The Birthday Party Bylaws";
   const setUp = async (page: import("@playwright/test").Page, answers: Parameters<typeof mockWrites>[1] = [], moveAfter = Infinity) => {
     await signIn(page, admin);
     let reads = 0;
     await patch(page, (snapshot) => {
-      const lpoSet = snapshot.sets.find((set: { id: string }) => set.id === "lpo");
-      lpoSet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
+      const birthdayPartySet = snapshot.sets.find((set: { id: string }) => set.id === "birthday-party");
+      birthdayPartySet.config.convention = { name: "2027 Convention", date: "2027-04-17" };
       // The fixture has no proposal in a package status (CLAUDE.md trap 6a): #5 (id 2) is recommended, so the close list has a Recommended group.
-      const two = lpoSet.proposals.find((p: { id: string }) => p.id === "2");
+      const two = birthdayPartySet.proposals.find((p: { id: string }) => p.id === "2");
       Object.assign(two, { status: "recommended", locked: true, statusHistory: [{ id: "9001", status: "recommended", tally: { yes: 5, no: 1, abstain: 0 }, date: "2027-03-01", by: "Chair", boundRev: two.revision }] });
       // From the read after `moveAfter`, the stored text is another one (an import by someone else).
-      if (++reads > moveAfter) lpoSet.documents[0].base.sha = "f".repeat(64);
+      if (++reads > moveAfter) birthdayPartySet.documents[0].base.sha = "f".repeat(64);
     });
     const sent = await mockWrites(page, answers);
     await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup", v: 2 } }));
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     await expect(page.getByLabel(`Published text, ${DOC}`)).toHaveCount(0);
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download a backup" }).click();
@@ -854,7 +854,7 @@ test.describe("New term (#15)", () => {
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
     await expect(newTerm(page).getByText("Pasted 7 words; the text to import has 7.")).toBeVisible();
     await expect(newTerm(page).getByText("Taken out: 12 (line 3).")).toBeVisible();
-    await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(/# Libertarian Party of Oregon Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/);
+    await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(/# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/);
     await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2027-04-17 (2027 Convention)");
     const importButton = page.getByRole("button", { name: `Import ${DOC}` });
     await expect(importButton).toBeDisabled();
@@ -863,9 +863,9 @@ test.describe("New term (#15)", () => {
     await expect(page.getByText("Done: the published text is imported.")).toBeVisible();
     await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
     const req = sent.find((s) => s.path === "/api/admin/import-document")!;
-    expect(req.body).toMatchObject({ set: "lpo", doc: "bylaws" });
+    expect(req.body).toMatchObject({ set: "birthday-party", doc: "bylaws" });
     expect(req.body["expectedSha"]).toMatch(/^[0-9a-f]{64}$/);
-    expect(req.body["text"]).toMatch(/^---\ntitle: Libertarian Party of Oregon Bylaws\nsource: https:\/\/\S+\nadopted: "2027-04-17 \(2027 Convention\)"\n---\n\n# Libertarian Party of Oregon Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/);
+    expect(req.body["text"]).toMatch(/^---\ntitle: The Birthday Party Bylaws\nsource: https:\/\/\S+\nadopted: "2027-04-17 \(2027 Convention\)"\n---\n\n# The Birthday Party Bylaws\n\n## Article I – NAME\n\nThe chair shall preside\.\n$/);
   });
 
   test("text that was not read as UTF-8 marks the field and keeps Import off; Nothing changed sends nothing", async ({ page }) => {
@@ -909,7 +909,7 @@ test.describe("New term (#15)", () => {
     await expect(page.getByText("Done: every document is imported or unchanged.")).toBeVisible();
   };
   const RECEIPT = { id: "11111111-1111-4111-8111-111111111111", cycle: "2029", previous: "2027", carried: [{ from: 1, number: 19, id: "Z" }], closed: 18, cleared: false };
-  const CLOSED = { ok: true, set: "lpo", cycle: "2029", carried: RECEIPT.carried, closed: 18, receipt: RECEIPT, dataVersion: null };
+  const CLOSED = { ok: true, set: "birthday-party", cycle: "2029", carried: RECEIPT.carried, closed: 18, receipt: RECEIPT, dataVersion: null };
 
   test("closes the cycle: every open proposal is sent with its choice, one carried to be ratified", async ({ page }) => {
     const sent = await setUp(page, [{ path: "/api/admin/new-term", json: CLOSED }]);
@@ -934,7 +934,7 @@ test.describe("New term (#15)", () => {
     await dialog.getByRole("button", { name: "Close the cycle" }).click();
     await expect(newTerm(page).getByText("Done: 18 proposals closed; the cycle is now 2029. Carried forward: #1 as #19 (Z).")).toBeVisible();
     const req = sent.find((x) => x.path === "/api/admin/new-term")!;
-    expect(req.body).toMatchObject({ set: "lpo", expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2027-04-17" } }, cycle: "2029", convention: null });
+    expect(req.body).toMatchObject({ set: "birthday-party", expected: { cycle: "2027", convention: { name: "2027 Convention", date: "2027-04-17" } }, cycle: "2029", convention: null });
     expect(typeof req.body["expectedDataVersion"]).toBe("number");
     const rows = req.body["rows"] as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(18);
@@ -946,10 +946,10 @@ test.describe("New term (#15)", () => {
   test("keeps a fresh rollover blocked until the receipt read succeeds", async ({ page }) => {
     await signIn(page, admin);
     let retry = false;
-    await page.route("**/api/members?set=lpo", (route) => retry
+    await page.route("**/api/members?set=birthday-party", (route) => retry
       ? route.fulfill({ json: { newTerm: RECEIPT, people: [] } })
       : route.fulfill({ status: 503, json: { error: "unavailable" } }));
-    await page.goto("/#/lpo/admin");
+    await page.goto("/#/birthday-party/admin");
     const scope = newTerm(page);
     await expect(scope.getByText("The new-term record could not be read.")).toBeVisible();
     await expect(scope.getByRole("button", { name: "Download a backup", exact: true })).toBeDisabled();
@@ -970,7 +970,7 @@ test.describe("New term (#15)", () => {
     await patch(page, (snap) => {
       revision = snap.revision;
       if (!rolled) return;
-      const set = lpo(snap);
+      const set = birthdayParty(snap);
       set.config.cycle = "2029";
       for (const p of set.proposals) {
         if (p.state !== "open") continue;
@@ -984,11 +984,11 @@ test.describe("New term (#15)", () => {
     });
     await page.route("**/api/admin/export", (route) => route.fulfill({
       json: { instanceSettings: { data_version: revision },
-        sets: [{ id: "lpo", new_term_json: JSON.stringify({ ...receipt, name: "Committee", cutoff: 0, included: [], rows: [], statuses: [], report: "Frozen report" }) }],
+        sets: [{ id: "birthday-party", new_term_json: JSON.stringify({ ...receipt, name: "Committee", cutoff: 0, included: [], rows: [], statuses: [], report: "Frozen report" }) }],
         proposals: [], proposalRevisions: [], statusEvents: [], comments: [], documents: [], baseTexts: [] },
     }));
     await page.route("**/api/members", (route) => {
-      expect(route.request().postDataJSON()).toEqual({ action: "clear-set", set: "lpo", expectedDataVersion: revision, transition: receipt.id });
+      expect(route.request().postDataJSON()).toEqual({ action: "clear-set", set: "birthday-party", expectedDataVersion: revision, transition: receipt.id });
       if (newWrite) {
         newWrite = false;
         return route.fulfill({ status: 409, json: { error: "archive-changed" } });
@@ -996,7 +996,7 @@ test.describe("New term (#15)", () => {
       cleared = true;
       return route.abort("failed");
     });
-    await page.route("**/api/members?set=lpo", (route) => route.fulfill({
+    await page.route("**/api/members?set=birthday-party", (route) => route.fulfill({
       json: { ...(rolled && { newTerm: { ...receipt, cleared } }), people: [{ id: 9, name: "Ada Admin", role: null, admin: true }, ...(!cleared ? [{ id: 7, name: "Bea Member", role: "member", admin: false }] : [])] },
     }));
     await page.reload();
@@ -1012,7 +1012,7 @@ test.describe("New term (#15)", () => {
     await expect(scope.getByRole("button", { name: "Clear this committee's roles…" })).toHaveCount(0);
     const archive = page.waitForEvent("download");
     await scope.getByRole("button", { name: "Download cycle archive" }).click();
-    expect((await archive).suggestedFilename()).toBe("lpo-2027-archive.zip");
+    expect((await archive).suggestedFilename()).toBe("birthday-party-2027-archive.zip");
     await expect(page.getByRole("row", { name: /Bea Member/ })).toBeVisible();
     const confirmClear = async () => {
       await scope.getByRole("button", { name: "Clear this committee's roles…" }).click();
@@ -1032,7 +1032,7 @@ test.describe("New term (#15)", () => {
     await expect(page.getByRole("row", { name: /Ada Admin/ })).toBeVisible();
     await scope.getByRole("button", { name: "Release checked" }).click();
     await expect(scope.getByText("Minority-report minimum", { exact: true })).toBeVisible();
-    await expect(scope.getByText(/Basis: Four-fifths vote/)).toBeVisible();
+    await expect(scope.getByText(/Basis: Three-fourths vote/)).toBeVisible();
     await scope.getByRole("button", { name: "Rules re-confirmed" }).click();
     await page.reload();
     await scope.getByRole("link", { name: "Add the incoming chair in People" }).click();
@@ -1063,7 +1063,7 @@ test.describe("New term (#15)", () => {
 test("Admin has a section nav that jumps to a section and focuses its heading", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, []);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   const nav = page.getByRole("navigation", { name: "Admin sections" });
   await expect(nav.getByRole("button")).toHaveText(["People", "Committee settings", "Configuration check", "Instance settings", "Import a set", "Seed proposals", "Backup", "New term"]);
   await nav.getByRole("button", { name: "Backup" }).click();
@@ -1073,9 +1073,9 @@ test("Admin has a section nav that jumps to a section and focuses its heading", 
 
 test("a chair's section nav holds only the committee's sections, and a phone opens it from a button", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await mockRoster(page, []);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Sections", exact: true }).click();
   const sheet = page.getByRole("dialog", { name: "Sections" });
   await expect(sheet.getByRole("button", { name: /settings|People|check/ })).toHaveText(["People", "Committee settings", "Configuration check"]);
@@ -1089,7 +1089,7 @@ test("a refused import is a notice brought into view, and a good one is announce
   await mockRoster(page, []);
   await mockWrites(page, [{ path: "/api/admin/import-set", status: 400, json: { error: "bad-yaml" }, times: 1 }]);
   await page.setViewportSize({ width: 1280, height: 500 });
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\n") });
   const button = page.getByRole("button", { name: "Check and import" });
   await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
@@ -1104,7 +1104,7 @@ test("an answer that changes nothing is written in its section and never toasted
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
   await mockWrites(page, [{ path: "/api/members", status: 200, json: { unmatched: [{ id: 7, name: "Bea Member" }] } }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
   await expect(page.getByText("1 person cannot sign in. Add each one's address again.")).toBeInViewport();
   await expect(page.locator(".toast")).toHaveCount(0);
@@ -1114,7 +1114,7 @@ test("an answer that changes nothing is written in its section and never toasted
 test("returning from the file picker keeps the Import form, its scroll place and the chosen file while the session is checked", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
-  await page.goto("/#/lpo/admin");
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByRole("cell", { name: "Bea Member" })).toBeVisible(); // the roster arrives after the page: measure once it has
   const input = page.locator('input[type="file"][multiple]');
   await input.scrollIntoViewIfNeeded();

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { readStoredZip } from "../test/read-zip";
-import { patchStructuralFixture, lpo, mockWrites, patch, proposal, signIn } from "./helpers";
+import { patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Proposal 2 recommended by a 9-3-1 count: the smallest package.
 const pack = (json: any) => {
@@ -15,9 +15,9 @@ const pack = (json: any) => {
 };
 
 test("Reports is in the nav with no editions and an empty package", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
-  await expect(page).toHaveURL(/#\/lpo\/reports$/);
+  await expect(page).toHaveURL(/#\/birthday-party\/reports$/);
   await expect(page.getByText("Live draft from the current record — not a published edition.")).toBeVisible();
   await expect(page.getByText("Nothing is in the committee’s package yet.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Go to proposals" })).toBeVisible();
@@ -26,15 +26,15 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
 });
 
 test("the live report retains a vote with no bound wording and withholds its unrecorded wording", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "chair" } });
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await patch(page, (json) => {
     pack(json);
     const p = proposal(json, "2");
     p.statusHistory = [{ id: "1", status: "recommended", tally: { yes: 7, no: 1, abstain: 0 } }];
-    const doc = lpo(json).documents[0].id;
+    const doc = birthdayParty(json).documents[0].id;
     p.edits = { [doc]: [[0, 1, ["Unverified draft wording."]]] };
   });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   const report = page.locator("#report");
   await expect(report.getByText("7–1–0")).toBeVisible();
   await expect(report.getByText("Exact wording not recorded")).toBeVisible();
@@ -56,17 +56,17 @@ test("the live report retains a vote with no bound wording and withholds its unr
 });
 
 test("no in_package status says so", async ({ page }) => {
-  await patch(page, (json) => { for (const s of lpo(json).config.statuses) s.in_package = false; });
-  await page.goto("/#/lpo/reports");
+  await patch(page, (json) => { for (const s of birthdayParty(json).config.statuses) s.in_package = false; });
+  await page.goto("/#/birthday-party/reports");
   await expect(page.getByText("No status in this set’s configuration puts a proposal in the package.")).toBeVisible();
 });
 
 test("the live Report and Notice show the package", async ({ page }) => {
   await patch(page, (json) => {
     pack(json);
-    proposal(json, "2").edits = { [lpo(json).documents[0].id]: [[4, 5, ["Exact recommended wording."]]] };
+    proposal(json, "2").edits = { [birthdayParty(json).documents[0].id]: [[4, 5, ["Exact recommended wording."]]] };
   });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: /^#2 / })).toBeVisible();
   await expect(page.locator("#report").getByText("Recommended").first()).toBeVisible();
@@ -89,17 +89,17 @@ test("a package proposal decided by consensus shows that manner in the Report, n
     delete decision.tally;
     decision.consensus = true;
   });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await expect(page.locator("#report").getByText("by consensus").first()).toBeVisible();
   await expect(page.locator("#report").getByText("9–3–1")).toHaveCount(0);
 });
 
 test("a behind package member blocks both documents", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "member" } });
+  await signIn(page, { roles: { "birthday-party": "member" } });
   await patch(page, (json) => { pack(json); proposal(json, "2").behind = { onto: "adopted", result: "rebased" }; });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2");
+  await expect(page.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/birthday-party/p/2");
   await expect(page.getByRole("heading", { name: "Notice of proposed amendments" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Committee Report" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Document" })).toHaveCount(0);
@@ -107,7 +107,7 @@ test("a behind package member blocks both documents", async ({ page }) => {
 });
 
 test("Combined's Export has no Notice", async ({ page }) => {
-  await page.goto("/#/lpo/combine?sel=2");
+  await page.goto("/#/birthday-party/combine?sel=2");
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Notice", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Download interim report (.docx)" })).toHaveCount(0);
@@ -115,20 +115,20 @@ test("Combined's Export has no Notice", async ({ page }) => {
 });
 
 test("a member downloads a valid interim record from the loaded snapshot while offline", async ({ page, context }) => {
-  await signIn(page, { roles: { lpo: "member" } });
+  await signIn(page, { roles: { "birthday-party": "member" } });
   await patch(page, (json) => {
     pack(json);
     json.revision = 1234;
     proposal(json, "2").behind = { onto: "adopted", result: "rebased" };
   });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
   await context.setOffline(true);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download full record (.zip)" }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/^lpo-interim-record-.*\.zip$/);
+  expect(download.suggestedFilename()).toMatch(/^birthday-party-interim-record-.*\.zip$/);
   const files = readStoredZip(await readFile(await download.path()));
   expect(Object.keys(files)).toEqual(["report.md", "snapshot.json", "manifest.json"]);
   expect(files["report.md"]).toMatch(/#2[^\n]*shown as if updated/);
@@ -137,14 +137,14 @@ test("a member downloads a valid interim record from the loaded snapshot while o
 });
 
 test("a member downloads just the interim report as a Word document", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "member" } });
+  await signIn(page, { roles: { "birthday-party": "member" } });
   await patch(page, pack);
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download interim report (.docx)" }).click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/^lpo-interim-report-.*\.docx$/);
+  expect(download.suggestedFilename()).toMatch(/^birthday-party-interim-report-.*\.docx$/);
   const doc = readStoredZip(await readFile(await download.path()));
   expect(Object.keys(doc)).toContain("word/document.xml");
   expect(doc["word/document.xml"]).toContain("interim and unofficial");
@@ -154,7 +154,7 @@ test("a member downloads just the interim report as a Word document", async ({ p
 
 test("Reports makes no request of its own", async ({ page }) => {
   await patch(page, pack);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.waitForLoadState("networkidle");
   const seen: string[] = [];
@@ -166,9 +166,9 @@ test("Reports makes no request of its own", async ({ page }) => {
 
 test("phone: Reports is reachable and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await signIn(page, { roles: { lpo: "chair" } });
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await patch(page, pack);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Reports" }).click();
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -179,11 +179,11 @@ test("a chair updates the package and sees both the result and the restored repo
   const sent = await mockWrites(page);
   await patch(page, (json) => {
     const p = proposal(json, "2");
-    lpo(json).config.statuses.push({ id: "package-draft", label: "Package draft", applies_to: ["proposal"], in_package: true });
+    birthdayParty(json).config.statuses.push({ id: "package-draft", label: "Package draft", applies_to: ["proposal"], in_package: true });
     p.status = "package-draft";
     if (sent.length === 0) p.behind = { onto: "adopted", result: "rebased" };
   });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
   const checkingSession = Promise.withResolvers<void>();
   const releaseSession = Promise.withResolvers<void>();
@@ -208,7 +208,7 @@ test("a chair updates the package and sees both the result and the restored repo
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: /#2.*Updated/ })).toBeVisible();
   expect(sent.map(({ path, body }) => [path, body])).toEqual([
-    ["/api/proposal/5/rebase", { set: "lpo", expectedRev: 1, expectedId: "2", scope: "package" }],
+    ["/api/proposal/5/rebase", { set: "birthday-party", expectedRev: 1, expectedId: "2", scope: "package" }],
   ]);
 });
 
@@ -217,15 +217,15 @@ test("shows required fields before publication", async ({ page }) => {
     pack(json);
     proposal(json, "2").body = [{ heading: "justification", text: "Heading case matters." }];
   });
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   const fields = page.getByRole("region", { name: "Fields needed for publication" });
-  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/lpo/p/2"); // signed out: no Report explanation to land on
+  await expect(fields.getByRole("link", { name: /^#2 / })).toHaveAttribute("href", "#/birthday-party/p/2"); // signed out: no Report explanation to land on
   await expect(fields).toContainText("Justification");
   await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
 });
 
 test("the publication blocker lands the chair on the proposal's Report explanation", async ({ page }) => {
-  await signIn(page, { name: "Chair", roles: { lpo: "chair" } });
+  await signIn(page, { name: "Chair", roles: { "birthday-party": "chair" } });
   await patch(page, (json) => {
     pack(json);
     proposal(json, "2").body = [];
@@ -233,7 +233,7 @@ test("the publication blocker lands the chair on the proposal's Report explanati
   await page.route("**/api/report-rationales?*", (route) => route.fulfill({ json: {
     dataVersion: 1, decision: "1", revision: 1, headings: ["Justification"], current: {}, canSubmit: true, canAccept: true, rationales: [],
   } }));
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await page.getByRole("region", { name: "Fields needed for publication" }).getByRole("link", { name: /^#2 / }).click();
   await expect(page.getByRole("heading", { name: "Report explanation" })).toBeFocused();
 });
@@ -248,10 +248,10 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
         wording: { boundRev: p.revision, baseShas: { bylaws: set.documents[0].base.sha }, blanks: p.blanks, edits: "current" } }];
     }
   });
-  await page.goto("/#/lpo/reports?sel=A,B");
+  await page.goto("/#/birthday-party/reports?sel=A,B");
   const report = page.getByRole("region", { name: "Illustrated locations" });
   const b = report.getByRole("link", { name: "Proposal B", exact: true });
-  await expect(b).toHaveAttribute("href", "#/lpo/p/B");
+  await expect(b).toHaveAttribute("href", "#/birthday-party/p/B");
   await expect(report.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "Composite" }).check({ force: true });
   await page.emulateMedia({ media: "print" });
@@ -260,7 +260,7 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sec. 5. Eligibility", exact: true })).toBeVisible();
   await expect(page.getByText("All residents qualify.", { exact: true })).toBeVisible();
   await page.emulateMedia({ media: "screen" });
-  await page.goto("/#/lpo/reports?sel=B");
+  await page.goto("/#/birthday-party/reports?sel=B");
   await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
   await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 2");
@@ -268,24 +268,24 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await page.reload();
   await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 1");
-  await expect(b).toHaveAttribute("href", "#/lpo/p/B");
+  await expect(b).toHaveAttribute("href", "#/birthday-party/p/B");
   await b.click();
-  await expect(page).toHaveURL(/#\/lpo\/p\/B$/);
-  await page.goto("/#/lpo/reports");
+  await expect(page).toHaveURL(/#\/birthday-party\/p\/B$/);
+  await page.goto("/#/birthday-party/reports");
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   await expect(page.getByText(/Renumber Sections 4 and 5 as Sections 5 and 6, respectively/).first()).toBeVisible();
 });
 
 test("a chair confirms publication once and reaches its permanent link", async ({ page }) => {
   await signIn(page);
-  await patch(page, (snapshot) => { pack(snapshot); lpo(snapshot).config.template = []; });
+  await patch(page, (snapshot) => { pack(snapshot); birthdayParty(snapshot).config.template = []; });
   const writes = await mockWrites(page);
-  await page.route("**/api/editions/lpo/draft-1", route => route.fulfill({ json: {
-    v: 2, set: "lpo", slug: "draft-1", name: "Town hall packet", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
+  await page.route("**/api/editions/birthday-party/draft-1", route => route.fulfill({ json: {
+    v: 2, set: "birthday-party", slug: "draft-1", name: "Town hall packet", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
     publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
     organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
   } }));
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   const opener = page.getByRole("button", { name: "Publish edition…" });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "Publish edition" });
@@ -303,11 +303,11 @@ test("a chair confirms publication once and reaches its permanent link", async (
 });
 
 test("an ordinary member can open an edition but cannot publish", async ({ page }) => {
-  await signIn(page, { roles: { lpo: "member" } });
-  await page.goto("/#/lpo/reports");
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/reports");
   await expect(page.getByRole("button", { name: "Publish edition…" })).toHaveCount(0);
-  await page.route("**/api/editions/lpo/missing", route => route.fulfill({ status: 404, json: { error: "not-found" } }));
-  await page.goto("/#/lpo/reports/missing");
+  await page.route("**/api/editions/birthday-party/missing", route => route.fulfill({ status: 404, json: { error: "not-found" } }));
+  await page.goto("/#/birthday-party/reports/missing");
   await expect(page.getByRole("alert")).toContainText("Edition not found.");
   await page.getByRole("link", { name: "Reports and edition history" }).click();
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
@@ -315,10 +315,10 @@ test("an ordinary member can open an edition but cannot publish", async ({ page 
 
 test("an Access redirect on an edition gives sign-in feedback", async ({ page }) => {
   let expired = false;
-  await page.route("**/api/editions/lpo/draft-1", route => expired
+  await page.route("**/api/editions/birthday-party/draft-1", route => expired
     ? route.fulfill({ status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" } })
     : route.abort());
-  await page.goto("/#/lpo/reports/draft-1");
+  await page.goto("/#/birthday-party/reports/draft-1");
   await expect(page.getByRole("alert")).toBeVisible();
   expired = true;
   await page.getByRole("button", { name: "Try again" }).click();
@@ -329,19 +329,19 @@ test("a slow edition fetch cannot replace the newly selected edition", async ({ 
   let release: () => void = () => {};
   const slow = new Promise<void>(resolve => { release = resolve; });
   const packet = (slug: string, name: string) => ({
-    v: 2, set: "lpo", slug, name, designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
+    v: 2, set: "birthday-party", slug, name, designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
     publishedBy: "Chair", package: [], composite: { included: false, reason: "Separate consideration." },
     organization: "Organization", committee: "Committee", cycle: "2027", documents: [], proposals: [], baseTexts: {},
   });
-  await page.route("**/api/editions/lpo/draft-1", async route => {
+  await page.route("**/api/editions/birthday-party/draft-1", async route => {
     await slow;
     await route.fulfill({ json: packet("draft-1", "Earlier packet") }).catch(() => {});
   });
-  await page.route("**/api/editions/lpo/draft-2", route => route.fulfill({ json: packet("draft-2", "Newer packet") }));
-  const started = page.waitForRequest("**/api/editions/lpo/draft-1");
-  await page.goto("/#/lpo/reports/draft-1");
+  await page.route("**/api/editions/birthday-party/draft-2", route => route.fulfill({ json: packet("draft-2", "Newer packet") }));
+  const started = page.waitForRequest("**/api/editions/birthday-party/draft-1");
+  await page.goto("/#/birthday-party/reports/draft-1");
   await started;
-  await page.goto("/#/lpo/reports/draft-2");
+  await page.goto("/#/birthday-party/reports/draft-2");
   await expect(page.getByRole("heading", { name: "Newer packet" })).toBeVisible();
   release();
   await expect(page.getByRole("heading", { name: "Earlier packet" })).toHaveCount(0);
@@ -350,8 +350,8 @@ test("a slow edition fetch cannot replace the newly selected edition", async ({ 
 const fix = (id: string, yes: number, no: number) => ({ id, tally: { yes, no, abstain: 0 }, reason: "Miscopied", source: "Minutes", by: "Chair", date: "2026-03-05", recordedAt: "2026-03-05T10:00:00Z" });
 
 test("an edition lists each item removed from the report with the recommendation and the vote that removed it and the vote history it was published with (#13, #39)", async ({ page }) => {
-  await page.route("**/api/editions/lpo/draft-1", route => route.fulfill({ json: {
-    v: 2, set: "lpo", slug: "draft-1", name: "Draft with a cut", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
+  await page.route("**/api/editions/birthday-party/draft-1", route => route.fulfill({ json: {
+    v: 2, set: "birthday-party", slug: "draft-1", name: "Draft with a cut", designation: "draft", date: "2026-11-24", publishedAt: "2026-11-28",
     publishedBy: "Chair", package: ["8"], composite: { included: false, reason: "Separate consideration." },
     organization: "Organization", committee: "Committee", cycle: "2027", documents: [], baseTexts: {},
     proposals: [{ id: "8", title: "Hold the seat", number: 8, author: "A", status: "recommended", statusLabel: "Recommended", decisionId: "12", body: [], edits: {}, blanks: {}, passages: [],
@@ -365,7 +365,7 @@ test("an edition lists each item removed from the report with the recommendation
         roll: [{ member: "Ann", vote: "yes" }, { member: "Bo", vote: "yes" }, { member: "Cy", vote: "no" }],
         corrections: [{ ...fix("5", 1, 2), roll: [{ member: "Ann", vote: "yes" }, { member: "Bo", vote: "no" }, { member: "Cy", vote: "no" }] }] } }],
   } }));
-  await page.goto("/#/lpo/reports/draft-1");
+  await page.goto("/#/birthday-party/reports/draft-1");
   await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
   await expect(page.getByText(/Standing decision · Recommended · 9–3–1/)).toBeVisible();

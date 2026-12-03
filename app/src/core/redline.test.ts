@@ -149,18 +149,18 @@ describe("passageBlocks", () => {
   });
 
   it("draws an edited heading as one heading block with the marker removed", () => {
-    const blocks = passageBlocks(["## Article XI – Conventions"], ["## Article XI – Methods"])!;
+    const blocks = passageBlocks(["## Article XI – Conventions"], ["## Article XI – Procedures"])!;
     expect(blocks).toHaveLength(1);
     expect(blocks[0]!.level).toBe(2);
     expect(side(blocks[0]!.parts, "ins")).toBe("Article XI – Conventions");
-    expect(side(blocks[0]!.parts, "del")).toBe("Article XI – Methods");
+    expect(side(blocks[0]!.parts, "del")).toBe("Article XI – Procedures");
   });
 
   it("splits an inserted section into a heading block and one block per line, blanks dropped", () => {
-    const blocks = passageBlocks([], ["", "### Sec. 6. Attendance", "", "Text one.", "Text two."])!;
+    const blocks = passageBlocks([], ["", "### Sec. 6. Absences", "", "Text one.", "Text two."])!;
     expect(blocks.map((b) => b.level)).toEqual([3, 0, 0]);
     expect(blocks.every((b) => b.parts.every((p) => p.change === "ins"))).toBe(true);
-    expect(side(blocks[0]!.parts, "del")).toBe("Sec. 6. Attendance");
+    expect(side(blocks[0]!.parts, "del")).toBe("Sec. 6. Absences");
   });
 
   it("strikes a deleted section", () => {

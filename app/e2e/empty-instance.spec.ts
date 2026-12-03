@@ -23,7 +23,7 @@ test("an admin on an empty instance is led to import the first set, and the inst
 });
 
 test("a member on an empty instance sees a plain empty state and no import path", async ({ page }) => {
-  await signIn(page, { admin: false, roles: { lpo: "member" } });
+  await signIn(page, { admin: false, roles: { "birthday-party": "member" } });
   await patch(page, empty);
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "No body of rules yet" })).toBeVisible();

@@ -16,16 +16,16 @@ const recommend = (page: Page, votes: Vote[] = [], corrections: unknown[] = [], 
     }
     proposal(json, "2").placementHistory = votes.map((v, i) => ({ id: `v${i}`, decision: "902", question: "Move #2?", boundRev: 1, by: "Chair", date: "2026-03-04", tally: { yes: 7, no: 2, abstain: 0 }, ...v }));
   });
-const row = (page: Page, id: string) => page.locator("li", { has: page.locator(`a.title[href="#/lpo/p/${id}"]`) });
+const row = (page: Page, id: string) => page.locator("li", { has: page.locator(`a.title[href="#/birthday-party/p/${id}"]`) });
 const notice = async (page: Page) => {
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   return page.locator("#notice");
 };
 
 test("a carried cut takes the item out of the package, and its chip is quiet and says so", async ({ page }) => {
   await recommend(page, [{ placement: "cut", carried: true }]);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
   await expect(chip).toContainText("removed from report");
   await expect(chip).not.toHaveClass(/is-gold/);
@@ -39,7 +39,7 @@ test("a carried cut takes the item out of the package, and its chip is quiet and
 
 test("a failed cut leaves the item in the package, gold and without a suffix", async ({ page }) => {
   await recommend(page, [{ placement: "cut", carried: false }]);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
   await expect(chip).toHaveClass(/is-gold/);
   await expect(chip).not.toContainText("removed");
@@ -49,7 +49,7 @@ test("a failed cut leaves the item in the package, gold and without a suffix", a
 
 test("a carried reserve stays gold, says if time permits, and is in the Notice under that label", async ({ page }) => {
   await recommend(page, [{ placement: "reserve", carried: true }]);
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
   await expect(chip).toHaveClass(/is-gold/);
   await expect(chip).toContainText("if time permits");
@@ -63,7 +63,7 @@ test("a carried reserve stays gold, says if time permits, and is in the Notice u
 test("a corrected count shows in the chip, and the history keeps what was first recorded", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await recommend(page, [], [{ id: "c1", tally: { yes: 8, no: 3, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 2", by: "Chair", date: "2026-03-05", recordedAt: "2026-03-05T10:00:00Z" }]);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head .chip", { hasText: "Recommended" })).toContainText("8–3–1 · corrected");
   await expect(page.getByText("9 yes, 2 no, 1 abstaining")).toBeVisible();
   await expect(page.getByText(/Count corrected to 8 yes, 3 no, 1 abstaining · Miscopied · source Minutes p\. 2/)).toBeVisible();
@@ -71,7 +71,7 @@ test("a corrected count shows in the chip, and the history keeps what was first 
 
 test("the placement history lists each vote, and one on a reconsidered decision says so", async ({ page }) => {
   await recommend(page, [{ placement: "cut", carried: false }, { placement: "reserve", carried: true, decision: "gone", question: "Earlier move", tally: undefined, consensus: true }]);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   const timeline = page.getByRole("list", { name: "Placement" });
   await expect(timeline.getByRole("listitem")).toHaveCount(2);
   await expect(timeline).toContainText("Move #2? · removed from the report · did not carry · 7–2–0");
@@ -82,7 +82,7 @@ test("a placement vote someone else recorded first keeps the chair's draft and s
   await signIn(page);
   await recommend(page);
   const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-placement" } }]);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
   const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
   await sheet.getByLabel("Question as put").fill("Move #2 to the reserve list");
@@ -101,7 +101,7 @@ test("a placement vote refused because the decision it was opened on was replace
   const replaced = { now: false };
   await recommend(page, [], [], () => (replaced.now ? "912" : "902"));
   const sent = await mockWrites(page, [{ path: /\/placement$/, status: 409, json: { error: "stale-decision" }, times: 1 }]);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await page.getByRole("button", { name: "Record a placement vote", exact: true }).first().click();
   const sheet = page.getByRole("dialog", { name: "Record a placement vote" });
   await sheet.getByLabel("Question as put").fill("Remove #2 from the report");
@@ -124,7 +124,7 @@ test("a placement vote refused because the decision it was opened on was replace
 test("Correct the count starts from the count as recorded", async ({ page }) => {
   await signIn(page);
   await recommend(page);
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await page.getByRole("button", { name: /^Correct the count: Recommended/ }).click();
   const sheet = page.getByRole("dialog", { name: "Correct the count" });
   await expect(sheet.getByLabel(/^Yes\b/)).toHaveValue("9");

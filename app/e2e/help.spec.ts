@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { patch, selectSentence, signIn } from "./helpers";
 
-const MEMBER = { name: "Member", roles: { lpo: "member" } };
+const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 
 /** Opens Help from `scope`, checks the page renders inside the app and nothing navigated away, then closes it with Escape. */
 async function opensHelp(page: Page, scope: Locator, heading: string, publishing = false) {
@@ -18,18 +18,18 @@ async function opensHelp(page: Page, scope: Locator, heading: string, publishing
 }
 
 for (const [path, heading, publishing] of [
-  ["/#/lpo", "Proposals", false],
-  ["/#/lpo/combine?sel=2,3", "Combined", true],
-  ["/#/lpo/text", "The adopted text", false],
-  ["/#/lpo/reports", "Reports", true],
-  ["/#/lpo/p/2", "A proposal", false],
-  ["/#/lpo/admin", "Admin", false],
+  ["/#/birthday-party", "Proposals", false],
+  ["/#/birthday-party/combine?sel=2,3", "Combined", true],
+  ["/#/birthday-party/text", "The adopted text", false],
+  ["/#/birthday-party/reports", "Reports", true],
+  ["/#/birthday-party/p/2", "A proposal", false],
+  ["/#/birthday-party/admin", "Admin", false],
   ["/#/", "Proposals", false],
   ["/#/admin", "Admin", false],
-  ["/#/lpo/idea/0b7e1c2a-4d5f-4a6b-8c9d-0e1f2a3b4c5d", "The adopted text", false],
+  ["/#/birthday-party/idea/0b7e1c2a-4d5f-4a6b-8c9d-0e1f2a3b4c5d", "The adopted text", false],
 ] as const) {
   test(`Help on ${path} opens its page in the app`, async ({ page }) => {
-    await signIn(page, { name: "Chair", roles: { lpo: "chair" } });
+    await signIn(page, { name: "Chair", roles: { "birthday-party": "chair" } });
     await page.goto(path);
     await opensHelp(page, page.getByRole("banner"), heading, publishing);
   });
@@ -37,14 +37,14 @@ for (const [path, heading, publishing] of [
 
 test("the editor has its own Help, in place and in the sheet, and closing Help leaves the editor open", async ({ page }) => {
   await signIn(page, MEMBER);
-  await page.goto("/#/lpo/text");
-  await selectSentence(page, "One-fifth of the members of the Executive Committee shall constitute a quorum.");
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   await page.getByRole("button", { name: "Propose a change" }).click();
   const inPlace = page.getByRole("region", { name: "Propose a change" });
   await opensHelp(page, inPlace, "Proposing a change");
   await expect(inPlace).toBeVisible();
 
-  await page.goto("/#/lpo/p/4.2");
+  await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   const sheet = page.getByRole("dialog", { name: "Amend #4.2" });
   await opensHelp(page, sheet, "Proposing a change");
@@ -54,14 +54,14 @@ test("the editor has its own Help, in place and in the sheet, and closing Help l
 test("on a site that hides names, the editor and comment form say typed names stay visible", async ({ page }) => {
   await signIn(page, MEMBER);
   await patch(page, (json) => { json.visibility = "redacted"; });
-  await page.goto("/#/lpo/p/2");
+  await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText(/Names are hidden from the public on this site/).first()).toBeVisible();
   await page.getByRole("button", { name: "Amend", exact: true }).first().click();
   await expect(page.getByRole("dialog", { name: "Amend #2" }).getByText(/you type here stays visible/)).toBeVisible();
 });
 
 test("Close returns focus to the Help button, and leaving the screen closes Help", async ({ page }) => {
-  await page.goto("/#/lpo");
+  await page.goto("/#/birthday-party");
   const button = page.getByRole("banner").getByRole("button", { name: "Help", exact: true });
   await button.click();
   const help = page.getByRole("dialog", { name: "Help", exact: true });
@@ -72,7 +72,7 @@ test("Close returns focus to the Help button, and leaving the screen closes Help
 
   await button.click();
   await expect(help).toBeVisible();
-  await page.evaluate(() => { window.location.hash = "#/lpo/reports"; });
+  await page.evaluate(() => { window.location.hash = "#/birthday-party/reports"; });
   await expect(help).toBeHidden();
   await button.click();
   await expect(help.getByRole("heading", { name: "Reports", exact: true, level: 3 })).toBeVisible();
@@ -81,7 +81,7 @@ test("Close returns focus to the Help button, and leaving the screen closes Help
 for (const width of [360, 820, 1440]) {
   test(`at ${width}px signed out, Help sits beside the control before it without overlapping`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     const help = await page.getByRole("banner").getByRole("button", { name: "Help", exact: true }).boundingBox();
     const theme = await page.getByRole("banner").getByRole("button", { name: "Theme", exact: true }).boundingBox();
     expect(help!.width).toBeGreaterThanOrEqual(32);

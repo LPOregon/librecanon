@@ -3,7 +3,7 @@ import { hashFor, parseHash } from "./route";
 
 describe("parseHash", () => {
   it("fails closed on malformed percent sequences", () => {
-    expect(parseHash("#/lpo/combine?sel=%")).toEqual({ kind: "combine", set: "lpo", sel: { ids: [], blanks: {} } });
+    expect(parseHash("#/birthday-party/combine?sel=%")).toEqual({ kind: "combine", set: "birthday-party", sel: { ids: [], blanks: {} } });
   });
 });
 
@@ -14,7 +14,7 @@ it("rejects reserved and empty blank keys with null-prototype dictionaries", () 
     "blank.ok.constructor=x", "blank.ok.prototype=x", "blank..X=x",
     "blank.ok.=x", "blank.4..1.X=x",
   ].join("&");
-  const route = parseHash(`#/lpo/combine?${query}`);
+  const route = parseHash(`#/birthday-party/combine?${query}`);
   if (route.kind !== "combine") throw new Error("wrong route");
   expect(Object.getPrototypeOf(route.sel.blanks)).toBeNull();
   expect(Object.keys(route.sel.blanks)).toEqual(["4.1", "4.2"]);
@@ -25,49 +25,49 @@ it("rejects reserved and empty blank keys with null-prototype dictionaries", () 
 
 describe("Proposals route owns its selection", () => {
   it("parses ?sel= on the set route, empty when absent", () => {
-    expect(parseHash("#/lpo?sel=2,3")).toEqual({ kind: "set", set: "lpo", sel: { ids: ["2", "3"], blanks: {} } });
-    expect(parseHash("#/lpo")).toEqual({ kind: "set", set: "lpo", sel: { ids: [], blanks: {} } });
+    expect(parseHash("#/birthday-party?sel=2,3")).toEqual({ kind: "set", set: "birthday-party", sel: { ids: ["2", "3"], blanks: {} } });
+    expect(parseHash("#/birthday-party")).toEqual({ kind: "set", set: "birthday-party", sel: { ids: [], blanks: {} } });
   });
   it("round-trips order, blanks and present through the set route", () => {
-    const h = "#/lpo?sel=2,3&order=2>3&blank.2.X=10&present=1";
+    const h = "#/birthday-party?sel=2,3&order=2>3&blank.2.X=10&present=1";
     expect(hashFor(parseHash(h))).toBe(h);
   });
   it("writes no query for an empty selection and keeps the bare combine form", () => {
-    expect(hashFor({ kind: "set", set: "lpo", sel: { ids: [], blanks: {} } })).toBe("#/lpo");
-    expect(hashFor({ kind: "set", set: "lpo" })).toBe("#/lpo");
-    expect(hashFor({ kind: "combine", set: "lpo", sel: { ids: [], blanks: {} } })).toBe("#/lpo/combine?sel=");
+    expect(hashFor({ kind: "set", set: "birthday-party", sel: { ids: [], blanks: {} } })).toBe("#/birthday-party");
+    expect(hashFor({ kind: "set", set: "birthday-party" })).toBe("#/birthday-party");
+    expect(hashFor({ kind: "combine", set: "birthday-party", sel: { ids: [], blanks: {} } })).toBe("#/birthday-party/combine?sel=");
   });
 });
 
 it("`#/admin` is the instance page, and `#/<set>/admin` is still a set's", () => {
   expect(parseHash("#/admin")).toEqual({ kind: "instance" });
   expect(hashFor({ kind: "instance" })).toBe("#/admin");
-  expect(parseHash("#/lpo/admin")).toEqual({ kind: "admin", set: "lpo" });
+  expect(parseHash("#/birthday-party/admin")).toEqual({ kind: "admin", set: "birthday-party" });
 });
 
 it("`#/<set>/reports` is the Reports screen and round-trips", () => {
-  expect(parseHash("#/lpo/reports")).toEqual({ kind: "reports", set: "lpo" });
-  expect(hashFor({ kind: "reports", set: "lpo" })).toBe("#/lpo/reports");
+  expect(parseHash("#/birthday-party/reports")).toEqual({ kind: "reports", set: "birthday-party" });
+  expect(hashFor({ kind: "reports", set: "birthday-party" })).toBe("#/birthday-party/reports");
 });
 
 it("round-trips the stable committee idea link", () => {
   const ideaId = "82468298-f890-4fd7-9b51-52c97dab8aba";
-  const hash = `#/lpo/idea/${ideaId}`;
-  expect(parseHash(hash)).toEqual({ kind: "idea", set: "lpo", ideaId });
+  const hash = `#/birthday-party/idea/${ideaId}`;
+  expect(parseHash(hash)).toEqual({ kind: "idea", set: "birthday-party", ideaId });
   expect(hashFor(parseHash(hash))).toBe(hash);
 });
 
 it("round-trips permanent editions, latest, and two-edition comparisons", () => {
-  for (const hash of ["#/lpo/reports/draft-1", "#/lpo/reports/latest", "#/lpo/reports/supplement-1?view=complete", "#/lpo/reports/compare/draft-1/final", "#/lpo/reports?sel=2&blank.2.X=10"]) {
+  for (const hash of ["#/birthday-party/reports/draft-1", "#/birthday-party/reports/latest", "#/birthday-party/reports/supplement-1?view=complete", "#/birthday-party/reports/compare/draft-1/final", "#/birthday-party/reports?sel=2&blank.2.X=10"]) {
     expect(hashFor(parseHash(hash))).toBe(hash);
   }
 });
 
 describe("proposal activity", () => {
   it("parses and writes the Report explanation landing, and drops an unknown section", () => {
-    const route = parseHash("#/lpo/p/2?activity=explanation");
-    expect(route).toEqual({ kind: "proposal", set: "lpo", id: "2", activity: "explanation" });
-    expect(hashFor(route)).toBe("#/lpo/p/2?activity=explanation");
-    expect(parseHash("#/lpo/p/2?activity=nope")).toEqual({ kind: "proposal", set: "lpo", id: "2" });
+    const route = parseHash("#/birthday-party/p/2?activity=explanation");
+    expect(route).toEqual({ kind: "proposal", set: "birthday-party", id: "2", activity: "explanation" });
+    expect(hashFor(route)).toBe("#/birthday-party/p/2?activity=explanation");
+    expect(parseHash("#/birthday-party/p/2?activity=nope")).toEqual({ kind: "proposal", set: "birthday-party", id: "2" });
   });
 });

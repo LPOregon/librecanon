@@ -94,7 +94,7 @@ describe("a private instance", () => {
 
   it("serves a member the snapshot, never cached", async () => {
     await addSet(t.db);
-    await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+    await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne.\n");
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
     await join();
     const res = (await handleRead(get("/api/snapshot", ME), deps()))!;
@@ -209,7 +209,7 @@ const counting = () => {
 const SENT = ["S-proposer", "S-commenter", "S-recorder", "S-voter", "S-signer", "S-declarer", "S-publisher", "S-editor", "S-member-name", "S-frozen-name"];
 const seedNames = async () => {
   await addSet(t.db);
-  await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+  await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne.\n");
   await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" }, author: "S-proposer", editor: "S-editor" });
   await addProposal(t.db, { id: "M", number: 2, changes: { bylaws: "# Bylaws\n\nThree.\n" }, author: "S-proposer", minorityReport: { for: "A", declaredBy: "S-declarer", signers: [{ name: "S-declarer" }, { name: "S-signer", note: "Prose stays in a signer's note." }] } });
   await addComment(t.db, { proposal: "A", by: "S-commenter", body: "Prose stays in comments." });
@@ -275,7 +275,7 @@ describe("an open instance", () => {
     await addSet(t.db);
     const c = fakeCache();
     const a = (await handleRead(anonymous(), deps({ cache: c.cache })))!;
-    await setDocument(t.db, "lpo", "bylaws", "# New\n");
+    await setDocument(t.db, "birthday-party", "bylaws", "# New\n");
     await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
     const b = (await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": a.headers.get("etag")! } }), deps({ cache: c.cache })))!;
     expect(b.status).toBe(200);
@@ -475,12 +475,12 @@ describe("a redacted instance", () => {
   it("does the same for an edition", async () => {
     await seedNames();
     await setVisibility("public");
-    const a = (await handleRead(get("/api/editions/lpo/draft-1"), deps({ db: flippedAfterGate("redacted") })))!;
+    const a = (await handleRead(get("/api/editions/birthday-party/draft-1"), deps({ db: flippedAfterGate("redacted") })))!;
     const text = await a.text();
     expect(a.status).toBe(200);
     for (const name of SENT) expect(text, name).not.toContain(name);
     await setVisibility("public");
-    const b = (await handleRead(get("/api/editions/lpo/draft-1"), deps({ db: flippedAfterGate("private") })))!;
+    const b = (await handleRead(get("/api/editions/birthday-party/draft-1"), deps({ db: flippedAfterGate("private") })))!;
     expect(b.status).toBe(503);
     expect(await b.text()).not.toContain("S-publisher");
   });
@@ -510,19 +510,19 @@ describe("a redacted instance", () => {
 });
 
 describe("GET /api/editions/<set>/<slug>", () => {
-  const edition = (set = "lpo", slug = "draft-1", email?: string, init: RequestInit = {}) => get(`/api/editions/${set}/${slug}`, email, init);
+  const edition = (set = "birthday-party", slug = "draft-1", email?: string, init: RequestInit = {}) => get(`/api/editions/${set}/${slug}`, email, init);
 
   it("serves the frozen edition to a member of a private instance, never cached, and refuses everyone else", async () => {
     await seedNames();
     const refusedAnon = (await handleRead(edition(), deps()))!;
     expect(refusedAnon.status).toBe(401);
-    expect((await handleRead(edition("lpo", "draft-1", ME), deps()))?.status).toBe(403);
+    expect((await handleRead(edition("birthday-party", "draft-1", ME), deps()))?.status).toBe(403);
     await join();
     const c = fakeCache();
-    const res = (await handleRead(edition("lpo", "draft-1", ME), deps({ cache: c.cache })))!;
+    const res = (await handleRead(edition("birthday-party", "draft-1", ME), deps({ cache: c.cache })))!;
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(JSON.parse(await res.text())).toMatchObject({ v: 2, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-publisher", notes: "Prose stays", package: ["A"], composite: { included: false } });
+    expect(JSON.parse(await res.text())).toMatchObject({ v: 2, set: "birthday-party", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-publisher", notes: "Prose stays", package: ["A"], composite: { included: false } });
     expect(c.log).toEqual({ matches: 0, puts: 0 });
   });
 
@@ -539,7 +539,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
     expect(c.log.puts).toBe(1);
     expect(n.settings).toBe(2);
     const etag = a.headers.get("etag")!;
-    expect((await handleRead(edition("lpo", "draft-1", undefined, { headers: { "if-none-match": etag } }), deps({ cache: c.cache })))?.status).toBe(304);
+    expect((await handleRead(edition("birthday-party", "draft-1", undefined, { headers: { "if-none-match": etag } }), deps({ cache: c.cache })))?.status).toBe(304);
   });
 
   it("keeps editions and the snapshot, and one edition and another, in separate cache entries", async () => {
@@ -549,7 +549,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
     const c = fakeCache();
     await handleRead(get("/api/snapshot"), deps({ cache: c.cache }));
     await handleRead(edition(), deps({ cache: c.cache }));
-    await handleRead(edition("lpo", "final"), deps({ cache: c.cache }));
+    await handleRead(edition("birthday-party", "final"), deps({ cache: c.cache }));
     expect(c.store.size).toBe(3);
   });
 
@@ -598,7 +598,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
     await addEdition(t.db, { slug: "bad-2", frozen: frozen({ placementHistory: {} }) });
     await addEdition(t.db, { slug: "bad-3", frozen: frozen({ statusHistory: [{ id: "1", status: "recommended", corrections: [{ id: "2", reason: "r", source: "s", by: "b", date: "d", recordedAt: "t" }] }] }) });
     await addEdition(t.db, { slug: "bad-4", frozen: frozen({ placementHistory: [{ id: "1", decision: "0", question: "Q", placement: "cut", carried: true, boundRev: 1, by: "b", corrections: [{ id: "2", tally: { yes: "x" } }] }] }) });
-    for (const slug of ["bad-1", "bad-2", "bad-3", "bad-4"]) expect((await handleRead(edition("lpo", slug), deps()))!.status).not.toBe(200);
+    for (const slug of ["bad-1", "bad-2", "bad-3", "bad-4"]) expect((await handleRead(edition("birthday-party", slug), deps()))!.status).not.toBe(200);
   });
 
   it("reads frozen historical bases and masthead after the live document and organization change", async () => {
@@ -620,7 +620,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
         } }],
       }],
     } });
-    await setDocument(t.db, "lpo", "bylaws", "Unrelated live text");
+    await setDocument(t.db, "birthday-party", "bylaws", "Unrelated live text");
     await t.db.prepare("UPDATE instance_settings SET organization_json = ?").bind(JSON.stringify({ name: "Renamed organization" })).run();
     await setVisibility("redacted");
     const res = (await handleRead(edition(), deps()))!;
@@ -638,7 +638,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
   it("answers 404 for an edition or set that does not exist, and for a malformed name, privately", async () => {
     await seedNames();
     await setVisibility("public");
-    for (const path of ["/api/editions/lpo/nope", "/api/editions/nope/draft-1", "/api/editions/lpo/..%2Fx", "/api/editions/LPO/draft-1", "/api/editions/lpo", "/api/editions/lpo/draft-1/extra", "/api/editions/"]) {
+    for (const path of ["/api/editions/birthday-party/nope", "/api/editions/nope/draft-1", "/api/editions/birthday-party/..%2Fx", "/api/editions/BIRTHDAY-PARTY/draft-1", "/api/editions/birthday-party", "/api/editions/birthday-party/draft-1/extra", "/api/editions/"]) {
       const res = (await handleRead(get(path), deps()))!;
       expect(res.status, path).toBe(404);
       expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -659,7 +659,7 @@ describe("GET /api/editions/<set>/<slug>", () => {
 
   it("is refused to anyone but a member, and 405 for other methods", async () => {
     await seedNames();
-    expect((await handleRead(edition("lpo", "draft-1", ME, { method: "POST" }), deps()))?.status).toBe(405);
+    expect((await handleRead(edition("birthday-party", "draft-1", ME, { method: "POST" }), deps()))?.status).toBe(405);
   });
 });
 
@@ -667,14 +667,14 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
   const url = (q: string) => `/api/proposal-wording?${q}`;
   const twoRevisions = async () => {
     await addSet(t.db);
-    await setDocument(t.db, "lpo", "bylaws", "# Bylaws\n\nOne.\n");
+    await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\nOne.\n");
     await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\nTwo.\n" } });
     await addProposal(t.db, { id: "A", number: 1, rev: 2, changes: { bylaws: "# Bylaws\n\nThree.\n" } });
   };
   it("returns the two filed revisions' changes and blanks in order, never cached", async () => {
     await twoRevisions();
     await setVisibility("public");
-    const res = (await handleRead(get(url("set=lpo&number=1&from=1&to=2")), deps()))!;
+    const res = (await handleRead(get(url("set=birthday-party&number=1&from=1&to=2")), deps()))!;
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     const body = (await res.json()) as Array<{ revision: number; changes: Array<{ docId: string; text: string }>; blanks: unknown }>;
@@ -686,16 +686,16 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
   it("refuses a malformed question with 400 and a revision the proposal never had with 404", async () => {
     await twoRevisions();
     await setVisibility("public");
-    for (const q of ["set=lpo&number=1&from=2&to=1", "set=lpo&number=1&from=1&to=1", "set=lpo&number=0&from=1&to=2", "set=lpo&number=x&from=1&to=2", "set=lpo&number=1&from=1.5&to=2", "set=LPO!&number=1&from=1&to=2", "number=1&from=1&to=2"]) {
+    for (const q of ["set=birthday-party&number=1&from=2&to=1", "set=birthday-party&number=1&from=1&to=1", "set=birthday-party&number=0&from=1&to=2", "set=birthday-party&number=x&from=1&to=2", "set=birthday-party&number=1&from=1.5&to=2", "set=BIRTHDAY-PARTY!&number=1&from=1&to=2", "number=1&from=1&to=2"]) {
       expect((await handleRead(get(url(q)), deps()))!.status, q).toBe(400);
     }
-    for (const q of ["set=lpo&number=1&from=1&to=3", "set=lpo&number=9&from=1&to=2", "set=nope&number=1&from=1&to=2"]) {
+    for (const q of ["set=birthday-party&number=1&from=1&to=3", "set=birthday-party&number=9&from=1&to=2", "set=nope&number=1&from=1&to=2"]) {
       expect((await handleRead(get(url(q)), deps()))!.status, q).toBe(404);
     }
   });
   it("is open on a redacted instance, and needs a listed member on a private one", async () => {
     await twoRevisions();
-    const q = url("set=lpo&number=1&from=1&to=2");
+    const q = url("set=birthday-party&number=1&from=1&to=2");
     await setVisibility("redacted");
     expect((await handleRead(get(q), deps()))!.status).toBe(200);
     await setVisibility("private");
@@ -708,7 +708,7 @@ describe("GET /api/proposal-wording (SPEC §5)", () => {
     await twoRevisions();
     await setVisibility("public");
     const broken: D1 = { prepare: (sql) => { if (sql.includes("proposal_revisions")) throw new Error("secret-sql wording"); return t.db.prepare(sql); }, batch: (s) => t.db.batch(s) };
-    const res = (await handleRead(get(url("set=lpo&number=1&from=1&to=2")), deps({ db: broken })))!;
+    const res = (await handleRead(get(url("set=birthday-party&number=1&from=1&to=2")), deps({ db: broken })))!;
     expect(res.status).toBe(503);
     expect(await res.text()).not.toContain("secret-sql");
   });
@@ -757,13 +757,13 @@ describe("GET /api/whoami, /api/session and /api/login (SPEC §8, §10)", () => 
   });
 
   it("session returns the member's name, admin flag and roles by fingerprint", async () => {
-    await addSet(t.db, "lpo");
+    await addSet(t.db, "birthday-party");
     await addSet(t.db, "other");
-    await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" } });
+    await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Pat Chair", admin: true, roles: { "birthday-party": "chair", other: "alternate" } });
     const res = await handleRead(get("/api/session", ME), deps());
     expect(res?.status).toBe(200);
     expect(await body(res!)).toEqual({
-      name: "Pat Chair", admin: true, roles: { lpo: "chair", other: "alternate" }, activityOwner: await sha256Hex(ME),
+      name: "Pat Chair", admin: true, roles: { "birthday-party": "chair", other: "alternate" }, activityOwner: await sha256Hex(ME),
     });
     const other = "other@example.org";
     await addMember(t.db, { fingerprint: await fingerprint(other, KEY), name: "Pat Chair" });

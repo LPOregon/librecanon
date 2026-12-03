@@ -13,7 +13,7 @@ const MAX_PROPOSALS = 200;
 const MAX_SECTION = 10_000;
 /** Keys the seed files carry for the reference tools (`tools/check_seed.py`); the import ignores them. */
 const FILE_KEYS = ["set", "source_doc", "proposals", "rebases", "combos"];
-// shortcut: no `comments:` or `status_history:` keys, no seed file has them; build them when seeding LPO's instance needs them (issue #16).
+// shortcut: no `comments:` or `status_history:` keys, no seed file has them; build them when an organization's import needs them (issue #16).
 const PROPOSAL_KEYS = ["id", "title", "edits", "parent", "alternatives", "blanks", "proposer", "report_number", "origin", "minority_report"];
 
 type Planned = { id: string; parent: string | null; status: string; proposer: string; draft: Draft; origin: string | null; report: string | null; minority: string | null }; // `minority`: the id this proposal is declared a minority report for

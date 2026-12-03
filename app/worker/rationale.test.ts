@@ -38,16 +38,16 @@ const TEMPLATE = [
 const BODY = [{ heading: "Effective date", text: "On adoption." }];
 
 const seed = async () => {
-  await addSet(t.db, "lpo", { cycle: "2027", statuses: STATUSES, template: TEMPLATE });
-  await setDocument(t.db, "lpo", "bylaws", BASE);
+  await addSet(t.db, "birthday-party", { cycle: "2027", statuses: STATUSES, template: TEMPLATE });
+  await setDocument(t.db, "birthday-party", "bylaws", BASE);
   for (const [email, name, role] of [[PAT, "Pat Member", "member"], [SAM, "Sam Member", "member"], [CHAIR, "Chris Chair", "chair"], [ALT, "Alex Alternate", "alternate"]] as const) {
-    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { lpo: role } });
+    await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name, roles: { "birthday-party": role } });
   }
   await addSet(t.db, "other", { statuses: STATUSES, template: TEMPLATE });
   await addMember(t.db, { fingerprint: await fingerprint(ELSEWHERE, KEY), name: "Elsewhere Chair", roles: { other: "chair" } });
   await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: BASE.replace("One.", "Uno.") }, status: "discussing", sections: BODY });
 };
-const decide = (status = "recommended") => call("/api/status", { set: "lpo", number: 1, event: "status", status, expectedRev: 1, tally: { yes: 9, no: 2, abstain: 1 } }, CHAIR);
+const decide = (status = "recommended") => call("/api/status", { set: "birthday-party", number: 1, event: "status", status, expectedRev: 1, tally: { yes: 9, no: 2, abstain: 1 } }, CHAIR);
 /** A seeded set whose proposal #1 stands recommended with its rationale blank; returns that decision's event id. */
 const recommended = async () => {
   await seed();
@@ -56,18 +56,18 @@ const recommended = async () => {
   return (await json(res))["event"] as number;
 };
 const submit = (decision: number, over: Record<string, unknown> = {}, as = SAM) =>
-  call("/api/proposal/1/rationale", { set: "lpo", decision, revision: 1, heading: "Justification", expected: 0, text: "Spanish reads better.", ...over }, as);
+  call("/api/proposal/1/rationale", { set: "birthday-party", decision, revision: 1, heading: "Justification", expected: 0, text: "Spanish reads better.", ...over }, as);
 const accept = (id: number, decision: number, over: Record<string, unknown> = {}, as = CHAIR, d = deps()) =>
-  call("/api/proposal/1/rationale/accept", { set: "lpo", id, decision, revision: 1, ...over }, as, d);
-const read = (as: string, query = "set=lpo&number=1") =>
+  call("/api/proposal/1/rationale/accept", { set: "birthday-party", id, decision, revision: 1, ...over }, as, d);
+const read = (as: string, query = "set=birthday-party&number=1") =>
   handleRead(new Request(`${ORIGIN}/api/report-rationales?${query}`, { headers: { "x-email": as } }), deps()) as Promise<Response>;
 const one = async <T>(sql: string, ...v: unknown[]) => (await t.db.prepare(sql).bind(...v).first<T>())!;
 const count = async (table: string) => (await one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)).n;
 const version = async () => (await one<{ v: number }>("SELECT data_version AS v FROM instance_settings")).v;
 /** Everything the voted record holds: revisions, lock and status, every status event. A rationale write must leave all of it alone. */
 const record = async () => ({
-  proposal: await one("SELECT status_id, lock_state, current_rev, state FROM proposals WHERE set_id = 'lpo' AND id = 'A'"),
-  revisions: (await t.db.prepare("SELECT * FROM proposal_revisions WHERE set_id = 'lpo' AND proposal_id = 'A' ORDER BY rev").all()).results,
+  proposal: await one("SELECT status_id, lock_state, current_rev, state FROM proposals WHERE set_id = 'birthday-party' AND id = 'A'"),
+  revisions: (await t.db.prepare("SELECT * FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = 'A' ORDER BY rev").all()).results,
   events: (await t.db.prepare("SELECT * FROM status_events ORDER BY id").all()).results,
 });
 /** The accept handler's read of the submission: a standalone read, so the wrapper can land a write right after it. */
@@ -84,7 +84,7 @@ describe("supplying and accepting a rationale after the vote", () => {
     const v0 = await version();
     const id = await created(await submit(decision));
     expect(await one("SELECT * FROM report_rationales WHERE id = ?", id)).toMatchObject({
-      set_id: "lpo", proposal_id: "A", decision_id: decision, bound_rev: 1, heading: "Justification", text: "Spanish reads better.",
+      set_id: "birthday-party", proposal_id: "A", decision_id: decision, bound_rev: 1, heading: "Justification", text: "Spanish reads better.",
       submitter_fingerprint: await fingerprint(SAM, KEY), submitter_name: "Sam Member", submitted_at: NOW, previous_accepted_id: null,
       acceptor_fingerprint: null, acceptor_name: null, accepted_at: null,
     });
@@ -110,7 +110,7 @@ describe("supplying and accepting a rationale after the vote", () => {
 
   it("refuses blank, oversized, multi-field and malformed requests", async () => {
     const decision = await recommended();
-    for (const over of [{ text: "   " }, { text: "x".repeat(10_001) }, { text: "a\u0000b" }, { heading: "" }, { decision: "1" }, { revision: 0 }, { expected: -1 }, { set: "LPO" }]) {
+    for (const over of [{ text: "   " }, { text: "x".repeat(10_001) }, { text: "a\u0000b" }, { heading: "" }, { decision: "1" }, { revision: 0 }, { expected: -1 }, { set: "BIRTHDAY-PARTY" }]) {
       expect((await submit(decision, over)).status).toBe(400);
     }
     expect(await count("report_rationales")).toBe(0);
@@ -160,11 +160,11 @@ describe("who may supply, read and accept", () => {
         expect(await res.text()).not.toContain("SENTINEL");
       }
     }
-    const anonymous = await handleRead(new Request(`${ORIGIN}/api/report-rationales?set=lpo&number=1`), deps({ verify: async () => new Response(null, { status: 401 }) })) as Response;
+    const anonymous = await handleRead(new Request(`${ORIGIN}/api/report-rationales?set=birthday-party&number=1`), deps({ verify: async () => new Response(null, { status: 401 }) })) as Response;
     expect(anonymous.status).toBe(401);
-    expect((await read(PAT, "set=lpo&number=99")).status).toBe(404);
-    expect((await read(PAT, "set=lpo")).status).toBe(400);
-    expect((await read(PAT, "set=lpo&number=1&extra=1")).status).toBe(400);
+    expect((await read(PAT, "set=birthday-party&number=99")).status).toBe(404);
+    expect((await read(PAT, "set=birthday-party")).status).toBe(400);
+    expect((await read(PAT, "set=birthday-party&number=1&extra=1")).status).toBe(400);
   });
 });
 
@@ -183,16 +183,16 @@ describe("what a rationale may be written for", () => {
   it("refuses an amendment: its report explanation is its parent's", async () => {
     const decision = await recommended();
     await addProposal(t.db, { id: "A.a", number: 2, parent: "A", changes: { bylaws: BASE.replace("Two.", "Dos.") }, status: "pending" });
-    expect((await call("/api/proposal/2/rationale", { set: "lpo", decision, revision: 1, heading: "Justification", expected: 0, text: "x" }, SAM)).status).toBe(400);
+    expect((await call("/api/proposal/2/rationale", { set: "birthday-party", decision, revision: 1, heading: "Justification", expected: 0, text: "x" }, SAM)).status).toBe(400);
   });
 
   it("refuses a declared minority report: the Report keeps the words its signers signed", async () => {
     const decision = await recommended();
     await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: BASE.replace("Two.", "Dos.") }, status: "discussing", minorityReport: { for: "A" } });
-    await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, tally_json, created_at) VALUES ('lpo', 'B', 'recommended', 'status', 1, 'x', '{\"yes\":3,\"no\":0,\"abstain\":0}', ?)").bind(NOW).run();
+    await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, tally_json, created_at) VALUES ('birthday-party', 'B', 'recommended', 'status', 1, 'x', '{\"yes\":3,\"no\":0,\"abstain\":0}', ?)").bind(NOW).run();
     await t.db.prepare("UPDATE proposals SET status_id = 'recommended', lock_state = 'decided' WHERE id = 'B'").run();
     const minority = (await one<{ id: number }>("SELECT MAX(id) AS id FROM status_events")).id;
-    expect(await json(await call("/api/proposal/2/rationale", { set: "lpo", decision: minority, revision: 1, heading: "Justification", expected: 0, text: "x" }, SAM))).toEqual({ error: "minority-report" });
+    expect(await json(await call("/api/proposal/2/rationale", { set: "birthday-party", decision: minority, revision: 1, heading: "Justification", expected: 0, text: "x" }, SAM))).toEqual({ error: "minority-report" });
     void decision;
   });
 
@@ -201,7 +201,7 @@ describe("what a rationale may be written for", () => {
     const id = await created(await submit(decision));
     await created(await accept(id, decision));
     await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: BASE.replace("Two.", "Dos.") }, status: "discussing" });
-    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('lpo', 'A', 'B', ?)").bind(NOW).run();
+    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'B', ?)").bind(NOW).run();
     expect(await json(await read(PAT))).toMatchObject({ decision: null, canSubmit: false, canAccept: false, rationales: [{ state: "superseded" }] });
   });
 
@@ -209,7 +209,7 @@ describe("what a rationale may be written for", () => {
     const decision = await recommended();
     await addProposal(t.db, { id: "B", number: 2, changes: { bylaws: BASE.replace("Two.", "Dos.") }, status: "discussing" });
     const id = await created(await submit(decision));
-    const declare = () => t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('lpo', 'A', 'B', ?)").bind(NOW).run();
+    const declare = () => t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'B', ?)").bind(NOW).run();
     const res = await accept(id, decision, {}, CHAIR, deps({ db: afterRead(ROW_READ, declare) }));
     expect(await json(res)).toEqual({ error: "minority-report" });
     expect(await count("report_rationales WHERE accepted_at IS NOT NULL")).toBe(0);
@@ -234,7 +234,7 @@ describe("stale and competing requests", () => {
     const id = await created(await submit(decision));
     await created(await accept(id, decision));
     const pending = await created(await submit(decision, { expected: id, text: "A correction." }));
-    expect((await call("/api/status", { set: "lpo", number: 1, event: "status", reconsidersEventId: decision, note: "Moved and carried" }, CHAIR)).status).toBe(201);
+    expect((await call("/api/status", { set: "birthday-party", number: 1, event: "status", reconsidersEventId: decision, note: "Moved and carried" }, CHAIR)).status).toBe(201);
     // Reconsidered: nothing may be supplied or accepted until the committee decides again.
     expect(await json(await accept(pending, decision))).toEqual({ error: "not-decided" });
     expect(await json(await submit(decision, { expected: id }))).toEqual({ error: "not-decided" });
@@ -273,7 +273,7 @@ describe("stale and competing requests", () => {
   it("refuses whole an acceptance when a reconsideration lands between its check and its commit", async () => {
     const decision = await recommended();
     const id = await created(await submit(decision));
-    const reconsider = () => call("/api/status", { set: "lpo", number: 1, event: "status", reconsidersEventId: decision, note: "Moved and carried" }, CHAIR);
+    const reconsider = () => call("/api/status", { set: "birthday-party", number: 1, event: "status", reconsidersEventId: decision, note: "Moved and carried" }, CHAIR);
     const v = await version();
     const res = await accept(id, decision, {}, CHAIR, deps({ db: afterRead(ROW_READ, reconsider) }));
     expect(res.status).toBe(409);
@@ -284,14 +284,14 @@ describe("stale and competing requests", () => {
   it("does not let a placement vote or a comment elsewhere spoil an acceptance", async () => {
     const decision = await recommended();
     const id = await created(await submit(decision));
-    expect((await call("/api/proposal/1/placement", { set: "lpo", decision, expectedRev: 1, expected: 0, question: "Reserve?", placement: "reserve", carried: true, tally: { yes: 7, no: 2, abstain: 0 } }, CHAIR)).status).toBe(201);
+    expect((await call("/api/proposal/1/placement", { set: "birthday-party", decision, expectedRev: 1, expected: 0, question: "Reserve?", placement: "reserve", carried: true, tally: { yes: 7, no: 2, abstain: 0 } }, CHAIR)).status).toBe(201);
     await created(await accept(id, decision));
   });
 
   it("refuses an acceptance whose heading the set no longer designates as rationale", async () => {
     const decision = await recommended();
     const id = await created(await submit(decision));
-    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template[0].heading', 'Reasons') WHERE id = 'lpo'").run();
+    await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template[0].heading', 'Reasons') WHERE id = 'birthday-party'").run();
     expect(await json(await accept(id, decision))).toEqual({ error: "not-rationale" });
     expect(await json(await read(PAT))).toMatchObject({ rationales: [{ state: "stale" }] });
   });

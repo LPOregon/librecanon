@@ -21,12 +21,12 @@ const proposal = (over: Partial<SnapProposal> = {}): SnapProposal => ({
 
 const snapshot = (): Snapshot => ({
   v: 2, revision: 5, generatedAt: "2026-11-17T00:00:00Z", visibility: "redacted", minorityReport: { allowed: true, minSigners: 1 }, easterEggs: true,
-  sets: [{ id: "lpo", config: { v: 2, id: "lpo", name: "LPO", short: "lpo", cycle: "2027", statuses: [], template: [], documents: [] }, documents: [{ id: "bylaws", base: { sha: "x", text: "# T\n" } }], proposals: [proposal()],
+  sets: [{ id: "birthday-party", config: { v: 2, id: "birthday-party", name: "TBP", short: "birthday-party", cycle: "2027", statuses: [], template: [], documents: [] }, documents: [{ id: "bylaws", base: { sha: "x", text: "# T\n" } }], proposals: [proposal()],
     editions: [{ slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by" }] }],
 });
 
 const edition = (): EditionDoc => ({
-  v: 2, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
+  v: 2, set: "birthday-party", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: "S-edition-by", notes: "Notes (prose stays)",
   publishedAt: "2026-11-15T00:00:00Z", organization: "Org", committee: "Committee", cycle: "2027", baseTexts: {},
   package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x", title: "Bylaws" }],
   proposals: [{ id: "A", title: "Move the seat", number: 1, author: "S-frozen-author", cycle: "2027", status: "recommended", revision: 2, blanks: { fee: { label: "Fee", candidates: ["$5"] } }, body: [{ heading: "Justification", text: "Because." }], edits: {},
@@ -259,7 +259,7 @@ describe("redactEdition", () => {
   });
   it("keeps the frozen record: package, composite decision, documents, notes, tally", () => {
     const e = redactEdition(edition());
-    expect(e).toMatchObject({ v: 2, set: "lpo", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: ANONYMOUS, notes: "Notes (prose stays)", package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }] });
+    expect(e).toMatchObject({ v: 2, set: "birthday-party", slug: "draft-1", name: "Draft 1", designation: "draft", date: "2026-11-15", publishedBy: ANONYMOUS, notes: "Notes (prose stays)", package: ["A"], composite: { included: false, reason: "Conflicting recommendations" }, documents: [{ id: "bylaws", sha: "x" }] });
     expect(e.proposals[0]?.statusHistory[0]).toMatchObject({ by: ANONYMOUS, tally: { yes: 1, no: 0, abstain: 0 } });
     expect(e.proposals[0]?.statusHistory[0]?.roll).toBeUndefined();
     expect(e.proposals[0]?.minorityReport).toEqual({ for: "B", declaredBy: ANONYMOUS, declaredAt: "2026-11-20T00:00:00Z", signers: [{ name: ANONYMOUS, note: "Frozen note (prose stays)" }] });

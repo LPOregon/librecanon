@@ -11,7 +11,7 @@ describe("Markdown", () => {
     expect(out).toContain('target="_blank"');
   });
   it("leaves relative links plain", () => {
-    for (const href of ["#/lpo/text", "/texts/lpo/bylaws.md", "../other.md", "#section"]) {
+    for (const href of ["#/birthday-party/text", "/texts/birthday-party/bylaws.md", "../other.md", "#section"]) {
       const out = html(`see [text](${href})`);
       expect(out).not.toContain("target=");
       expect(out).not.toContain("rel=");

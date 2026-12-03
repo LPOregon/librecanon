@@ -13,14 +13,14 @@ const now = "2026-11-16T00:00:00Z";
 const run = (sql: string, ...v: unknown[]) => t.db.prepare(sql).bind(...v).run();
 const rejects = async (p: Promise<unknown>) => expect(await p.then(() => "accepted", (e: Error) => String(e.message))).toMatch(/constraint failed|CHECK|FOREIGN|UNIQUE|NOT NULL/i);
 
-const set = (id = "lpo") => run("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, 0, '{}', ?)", id, now);
+const set = (id = "birthday-party") => run("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES (?, 0, '{}', ?)", id, now);
 const revision = (id: string, rev = 1) =>
-  t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('lpo', ?, ?, 'x', 'seed', 't', '[]', '{}', '[]', '[]', ?)").bind(id, rev, now);
+  t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('birthday-party', ?, ?, 'x', 'seed', 't', '[]', '{}', '[]', '[]', ?)").bind(id, rev, now);
 /** A proposal and its first revision commit together: proposals.current_rev must name a revision at commit. */
 const proposal = (id = "A", number = 1, extra: Record<string, unknown> = {}) =>
   t.db.batch([
     t.db
-      .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES ('lpo', ?, ?, '2027', ?, 'Seed import', 'proposed', ?, ?, ?, ?, ?)")
+      .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES ('birthday-party', ?, ?, '2027', ?, 'Seed import', 'proposed', ?, ?, ?, ?, ?)")
       .bind(id, number, extra["parent_id"] ?? null, extra["state"] ?? "open", extra["lock_state"] ?? "draft", extra["current_rev"] ?? 1, now, now),
     revision(id),
   ]);
@@ -67,7 +67,7 @@ describe("schema.sql", () => {
     });
     it("keeps a running review without text or a finish, and a finished one with both, for a set that exists", async () => {
       await set();
-      const review = (state: string, text: string | null, finished: string | null, setId = "lpo") =>
+      const review = (state: string, text: string | null, finished: string | null, setId = "birthday-party") =>
         run("INSERT OR REPLACE INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES (?, 1, ?, 'r', 'm', '{}', ?, ?, ?, ?)", setId, state, text, now, now, finished);
       await rejects(review("running", null, now));
       await rejects(review("done", null, now));
@@ -77,7 +77,7 @@ describe("schema.sql", () => {
       await review("done", "ok", now);
       await review("failed", "timeout", now);
       await rejects(run("UPDATE reviews SET number = 0"));
-      await run("DELETE FROM sets WHERE id = 'lpo'");
+      await run("DELETE FROM sets WHERE id = 'birthday-party'");
       expect(await t.db.prepare("SELECT count(*) AS n FROM reviews").first<{ n: number }>()).toEqual({ n: 0 });
     });
     it("counts a person's reviews under a hex fingerprint only", async () => {
@@ -98,7 +98,7 @@ describe("schema.sql", () => {
     });
     it("rejects a role for a member who does not exist", async () => {
       await set();
-      await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'member')", "a".repeat(64)));
+      await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'birthday-party', 'member')", "a".repeat(64)));
     });
     it("rejects a parent proposal that does not exist", async () => {
       await set();
@@ -117,7 +117,7 @@ describe("schema.sql", () => {
     });
     it("rejects a proposal inserted without any revision", async () => {
       await set();
-      await refusedAndClean(run("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('lpo', 'A', 1, '2027', 'x', 'proposed', 1, ?, ?)", now, now));
+      await refusedAndClean(run("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('birthday-party', 'A', 1, '2027', 'x', 'proposed', 1, ?, ?)", now, now));
     });
     it("accepts a proposal and its revision in one batch", async () => {
       await set();
@@ -126,10 +126,10 @@ describe("schema.sql", () => {
     });
     it("keeps the adopted text of an old base by hash, per document", async () => {
       await set();
-      await run("INSERT INTO documents (set_id, id, sort_order, title, amendment_rules_json, text, sha) VALUES ('lpo', 'bylaws', 0, 't', '[]', 'new', 'h2')");
-      await run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('lpo', 'bylaws', 'h1', 'old')");
-      await rejects(run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('lpo', 'bylaws', 'h1', 'again')"));
-      await rejects(run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('lpo', 'nope', 'h1', 'x')"));
+      await run("INSERT INTO documents (set_id, id, sort_order, title, amendment_rules_json, text, sha) VALUES ('birthday-party', 'bylaws', 0, 't', '[]', 'new', 'h2')");
+      await run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('birthday-party', 'bylaws', 'h1', 'old')");
+      await rejects(run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('birthday-party', 'bylaws', 'h1', 'again')"));
+      await rejects(run("INSERT INTO base_texts (set_id, doc_id, sha, text) VALUES ('birthday-party', 'nope', 'h1', 'x')"));
     });
   });
 
@@ -147,8 +147,8 @@ describe("schema.sql", () => {
     it("limits member roles to chair, member, alternate and nonvoting", async () => {
       const fp = "b".repeat(64);
       await run("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat', ?)", fp, now);
-      await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'reader')", fp));
-      await run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'lpo', 'chair')", fp);
+      await rejects(run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'birthday-party', 'reader')", fp));
+      await run("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'birthday-party', 'chair')", fp);
     });
     it("gives each member an id that is never given to another, and keeps the fingerprint unique", async () => {
       const add = (fp: string) => run("INSERT INTO members (fingerprint, name, created_at) VALUES (?, 'Pat', ?)", fp, now);
@@ -161,7 +161,7 @@ describe("schema.sql", () => {
       expect((await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind("c".repeat(64)).first<{ id: number }>())!.id).toBe(3);
     });
     const declare = (proposalId: string, forId: string, print: string | null = "d".repeat(64), name: string | null = "Dee") =>
-      run("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('lpo', ?, ?, ?, ?, ?)", proposalId, forId, print, name, now);
+      run("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('birthday-party', ?, ?, ?, ?, ?)", proposalId, forId, print, name, now);
     it("keeps one declaration per proposal, never for itself, for a proposal that exists, a declarer named or not", async () => {
       await proposal("A", 1);
       await proposal("B", 2);
@@ -175,7 +175,7 @@ describe("schema.sql", () => {
       await declare("B", "A");
     });
     it("keeps one minority-report signature per person on a declared report, under a hex fingerprint, with an optional note of one to 500 characters", async () => {
-      const sign = (proposalId: string, print: string, note: string | null = null) => run("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('lpo', ?, ?, 'Pat', ?, ?)", proposalId, print, note, now);
+      const sign = (proposalId: string, print: string, note: string | null = null) => run("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('birthday-party', ?, ?, 'Pat', ?, ?)", proposalId, print, note, now);
       await rejects(sign("A", "a".repeat(64))); // no such proposal
       await proposal();
       await proposal("B", 2);
@@ -194,17 +194,17 @@ describe("schema.sql", () => {
     });
     it("limits event_kind and edition designation", async () => {
       await proposal();
-      const ev = (kind: string) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', ?, 1, 'n', 'x', ?)", kind, now);
+      const ev = (kind: string) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', ?, 1, 'n', 'x', ?)", kind, now);
       await rejects(ev("bogus"));
       for (const kind of ["status", "consider", "return_to_drafting", "withdraw", "restore", "fold", "cycle-closed"]) await ev(kind);
       await rejects(ev("placement")); // the shape CHECKs: a placement names its target, question and outcome
-      const ed = (d: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('lpo', ?, 't', ?, 'x', ?, '{}')", `e-${d}`, d, now);
+      const ed = (d: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('birthday-party', ?, 't', ?, 'x', ?, '{}')", `e-${d}`, d, now);
       await rejects(ed("beta"));
       for (const d of ["draft", "final", "supplement"]) await ed(d);
     });
     it("binds a formal consideration to an existing revision", async () => {
       await proposal();
-      const ev = (bound: number | null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'consider', ?, 'x', ?)", bound, now);
+      const ev = (bound: number | null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'consider', ?, 'x', ?)", bound, now);
       await rejects(ev(null));
       await rejects(ev(9));
       await ev(1);
@@ -214,7 +214,7 @@ describe("schema.sql", () => {
   it("requires a release of a consideration to say who allowed it and which wording it concerned", async () => {
     await set();
     await proposal();
-    const release = (note: string | null, bound: number | null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'return_to_drafting', ?, ?, 'x', ?)", bound, note, now);
+    const release = (note: string | null, bound: number | null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, note, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'return_to_drafting', ?, ?, 'x', ?)", bound, note, now);
     await rejects(release(null, 1));
     await rejects(release("  ", 1));
     await rejects(release("By consent", null));
@@ -226,7 +226,7 @@ describe("schema.sql", () => {
     await proposal();
     await revision("A", 2).run();
     const ev = (kind: string, cols: { from?: number | null; bound?: number | null; consensus?: number; tally?: string | null; roll?: string | null; wo?: number }) =>
-      run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, consensus, tally_json, roll_json, without_objection, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', ?, ?, ?, ?, ?, ?, ?, 'x', ?)", kind, cols.bound ?? null, cols.from ?? null, cols.consensus ?? 0, cols.tally ?? null, cols.roll ?? null, cols.wo ?? 0, now);
+      run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, consensus, tally_json, roll_json, without_objection, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', ?, ?, ?, ?, ?, ?, ?, 'x', ?)", kind, cols.bound ?? null, cols.from ?? null, cols.consensus ?? 0, cols.tally ?? null, cols.roll ?? null, cols.wo ?? 0, now);
     const tally = '{"yes":1,"no":0,"abstain":0}';
     await ev("status", { consensus: 1 });
     await rejects(ev("status", { consensus: 1, tally }));
@@ -234,9 +234,9 @@ describe("schema.sql", () => {
     await rejects(ev("status", { consensus: 1, wo: 1 }));
     await rejects(ev("consider", { consensus: 1, bound: 1 }));
     await rejects(ev("status", { consensus: 2 }));
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, consensus, reconsiders_event_id, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'status', 1, 1, 'x', ?)", now)); // a consensus is no reconsideration
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, reconsiders_event_id, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'agree', 2, 1, 1, 'x', ?)", now));
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, as_amended, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'agree', 2, 1, 1, 'x', ?)", now));
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, consensus, reconsiders_event_id, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'status', 1, 1, 'x', ?)", now)); // a consensus is no reconsideration
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, reconsiders_event_id, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'agree', 2, 1, 1, 'x', ?)", now));
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, as_amended, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'agree', 2, 1, 1, 'x', ?)", now));
     await ev("agree", { from: 1, bound: 2 });
     await rejects(ev("agree", { bound: 2 })); // names no replaced revision
     await rejects(ev("agree", { from: 1 })); // names no agreed revision (a NULL comparison would pass a CHECK)
@@ -251,9 +251,9 @@ describe("schema.sql", () => {
     await set();
     await proposal();
     const tally = '{"yes":7,"no":2,"abstain":0}';
-    await run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, tally_json, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'status', 1, ?, 'x', ?)", tally, now);
-    const place = (question: string | null, extra = "") => run(`INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, tally_json, recorder_name, created_at${extra ? ", reconsiders_event_id" : ""}) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 1, 'cut', 1, ?, ?, 'x', ?${extra})`, question, tally, now);
-    const correct = (ballot: string | null, bound: number | null = null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, note, ballot, tally_json, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'correction', ?, 1, 'Miscopied', ?, ?, 'x', ?)", bound, ballot, tally, now);
+    await run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, tally_json, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'status', 1, ?, 'x', ?)", tally, now);
+    const place = (question: string | null, extra = "") => run(`INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, tally_json, recorder_name, created_at${extra ? ", reconsiders_event_id" : ""}) VALUES ('birthday-party', 'A', 'proposed', 'placement', 1, 1, 'cut', 1, ?, ?, 'x', ?${extra})`, question, tally, now);
+    const correct = (ballot: string | null, bound: number | null = null) => run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, note, ballot, tally_json, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'correction', ?, 1, 'Miscopied', ?, ?, 'x', ?)", bound, ballot, tally, now);
     await rejects(place(null));
     await rejects(place("  "));
     await rejects(place("Remove it?", ", 1")); // a placement is no reconsideration
@@ -261,17 +261,17 @@ describe("schema.sql", () => {
     await rejects(correct(null));
     await rejects(correct("Minutes", 1)); // a correction binds no wording
     await correct("Minutes");
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, note, ballot, roll_json, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'correction', NULL, 1, 'Miscopied', 'Minutes', '[]', 'x', ?)", now)); // a correction carries its count
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 1, 'cut', 1, 'q', 'x', ?)", now)); // a placement says how it was decided
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'status', 1, 1, 'x', ?)", now)); // only these two name a target
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, placement, carried, question, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 'cut', 1, 'q', 'x', ?)", now)); // a placement names its decision
-    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, recorder_name, created_at) VALUES ('lpo', 'A', 'proposed', 'placement', 1, 1, 'held', 1, 'q', 'x', ?)", now));
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, note, ballot, roll_json, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'correction', NULL, 1, 'Miscopied', 'Minutes', '[]', 'x', ?)", now)); // a correction carries its count
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'placement', 1, 1, 'cut', 1, 'q', 'x', ?)", now)); // a placement says how it was decided
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'status', 1, 1, 'x', ?)", now)); // only these two name a target
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, placement, carried, question, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'placement', 1, 'cut', 1, 'q', 'x', ?)", now)); // a placement names its decision
+    await rejects(run("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, target_event_id, placement, carried, question, recorder_name, created_at) VALUES ('birthday-party', 'A', 'proposed', 'placement', 1, 1, 'held', 1, 'q', 'x', ?)", now));
   });
 
   it("accepts only lower-case names for sets and editions, the ones the routes can serve", async () => {
-    for (const id of ["LPO", "lp_o", "", "-x", "a b", "a/b"]) await rejects(set(id));
-    for (const id of ["lpo", "lp-national", "a1"]) await set(id);
-    const ed = (slug: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('lpo', ?, 't', 'draft', 'x', ?, '{}')", slug, now);
+    for (const id of ["BIRTHDAY-PARTY", "birthday_party", "", "-x", "a b", "a/b"]) await rejects(set(id));
+    for (const id of ["birthday-party", "lp-national", "a1"]) await set(id);
+    const ed = (slug: string) => run("INSERT INTO editions (set_id, slug, title, designation, published_by_name, published_at, snapshot_json) VALUES ('birthday-party', ?, 't', 'draft', 'x', ?, '{}')", slug, now);
     for (const slug of ["Draft_1", "draft 1", "", "../x"]) await rejects(ed(slug));
     await ed("draft-1");
   });
@@ -288,7 +288,7 @@ describe("schema.sql", () => {
 
   it("rolls a whole batch back when one statement fails", async () => {
     await set();
-    const bad = t.db.batch([t.db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('second', 1, '{}', ?)").bind(now), t.db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('lpo', 2, '{}', ?)").bind(now)]);
+    const bad = t.db.batch([t.db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('second', 1, '{}', ?)").bind(now), t.db.prepare("INSERT INTO sets (id, sort_order, config_json, updated_at) VALUES ('birthday-party', 2, '{}', ?)").bind(now)]);
     await rejects(bad);
     expect(await t.db.prepare("SELECT count(*) AS n FROM sets").first()).toEqual({ n: 1 });
   });

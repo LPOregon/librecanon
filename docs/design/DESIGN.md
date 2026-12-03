@@ -210,7 +210,7 @@ One shell wraps every screen (`App.svelte`).
 ```
 desktop / tablet (≥ 48rem)
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ LibreCanon   LP of Oregon ▾ │ Proposals  Combined  Text  Reports │  MS ▾ │  56px, --paper, hairline below
+│ LibreCanon Birthday Party ▾ │ Proposals  Combined  Text  Reports │  MS ▾ │  56px, --paper, hairline below
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
 │   screen (max 90rem, gutters --s-5 … --s-7)                              │
@@ -218,7 +218,7 @@ desktop / tablet (≥ 48rem)
 
 phone (< 48rem)
 ┌───────────────────────────┐
-│ LibreCanon      LP Oregon │  48px top bar: wordmark + set name (a button if several sets)
+│ LibreCanon Birthday Party │  48px top bar: wordmark + set name (a button if several sets)
 ├───────────────────────────┤
 │  screen                   │
 ├───────────────────────────┤
@@ -249,8 +249,8 @@ phone (< 48rem)
   popover with the name (and “Admin” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet
   theme control sits beside “Sign in”.
-- **Document title**: `document.title` updates with the route and set (`“#4.1 Heightened… · LPO — LibreCanon”`,
-  `“Bylaws · LPO — LibreCanon”`), keeping hash routing unchanged.
+- **Document title**: `document.title` updates with the route and set (`“#4.1 Raised quorum… · The Birthday Party — LibreCanon”`,
+  `“Bylaws · The Birthday Party — LibreCanon”`), keeping hash routing unchanged.
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
   nav stays.
 - A “Skip to content” link is the first focusable element.

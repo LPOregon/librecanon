@@ -30,10 +30,10 @@ function applyEdits(base: string, edits: Edit[]): string {
 
 type Scenario = { id: string; result: string; documents: Record<string, { result: string; edits: Edit[] }> };
 
-describe("rebase scenarios of fixtures/lpo-2027", () => {
-  const fixtures = resolve(root, "fixtures/lpo-2027");
+describe("rebase scenarios of fixtures/birthday-party-2027", () => {
+  const fixtures = resolve(root, "fixtures/birthday-party-2027");
   const scenarios = JSON.parse(readFileSync(resolve(fixtures, "rebase.json"), "utf8")) as Scenario[];
-  const seeded = load(read("seed/lpo-2027.yml")) as { rebases: Array<{ id: string; parent?: string }> };
+  const seeded = load(read("seed/birthday-party-2027.yml")) as { rebases: Array<{ id: string; parent?: string }> };
   const text = (id: string, doc: string, name: "old" | "new" | "proposal") => readFileSync(resolve(fixtures, "rebase", id, doc, `${name}.md`), "utf8");
 
   it("covers the six scenarios of the seed", () => expect(scenarios.map((s) => s.id).sort()).toEqual(seeded.rebases.map((r) => r.id).sort()));
@@ -43,7 +43,7 @@ describe("rebase scenarios of fixtures/lpo-2027", () => {
     const docs = Object.keys(scenario.documents);
     await addSet(t.db);
     // Written on `old`; then the base moves to `new`: the adopted text, or, for a stack, the parent's next revision.
-    for (const d of docs) await setDocument(t.db, "lpo", d, stacked ? text(id, d, "new") : text(id, d, "old"));
+    for (const d of docs) await setDocument(t.db, "birthday-party", d, stacked ? text(id, d, "new") : text(id, d, "old"));
     if (stacked) {
       const old = Object.fromEntries(docs.map((d) => [d, text(id, d, "old")]));
       await addProposal(t.db, { id: "P", number: 1, changes: old });
@@ -51,7 +51,7 @@ describe("rebase scenarios of fixtures/lpo-2027", () => {
       await addProposal(t.db, { id: "P", number: 1, rev: 2, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "new")])) });
     } else {
       await addProposal(t.db, { id: "P", number: 1, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])) });
-      for (const d of docs) await setDocument(t.db, "lpo", d, text(id, d, "new"));
+      for (const d of docs) await setDocument(t.db, "birthday-party", d, text(id, d, "new"));
     }
     const p = (await assembleSnapshot(t.db)).sets[0]?.proposals.find((x) => x.id === (stacked ? "P.a1" : "P"));
     expect(p?.behind?.result).toBe(scenario.result);
@@ -64,7 +64,7 @@ describe("rebase scenarios of fixtures/lpo-2027", () => {
     const docs = Object.keys(scenario.documents);
     const adopted = Object.fromEntries(docs.map((d) => [d, text(id, d, "old").replace(/^.*\n/, "# Adopted heading\n")]));
     await addSet(t.db);
-    for (const d of docs) await setDocument(t.db, "lpo", d, adopted[d] ?? "");
+    for (const d of docs) await setDocument(t.db, "birthday-party", d, adopted[d] ?? "");
     await addProposal(t.db, { id: "P", number: 1, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "old")])) });
     await addProposal(t.db, { id: "P.a1", number: 2, parent: "P", changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "proposal")])) });
     await addProposal(t.db, { id: "P", number: 1, rev: 2, changes: Object.fromEntries(docs.map((d) => [d, text(id, d, "new")])) });

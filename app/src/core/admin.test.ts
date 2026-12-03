@@ -234,7 +234,7 @@ describe("comparing with the stored text (#15)", () => {
 });
 
 describe("front matter on import (#15)", () => {
-  const STORED = "---\ntitle: Old Bylaws\nsource: https://example.org/old.pdf\nadopted: 2025-10-15 (Board)\n---\n\n# Old\n\nOne.\n";
+  const STORED = "---\ntitle: Old Bylaws\nsource: https://example.org/old.pdf\nadopted: 2025-09-20 (Board)\n---\n\n# Old\n\nOne.\n";
   it("carries the stored title and source, replaces adopted, and keeps the body's own title", () => {
     expect(composeDocument({ front: [], text: "# New\n\nOne.\n" }, STORED, "2027-05-01 (Convention)")).toBe(
       '---\ntitle: Old Bylaws\nsource: https://example.org/old.pdf\nadopted: "2027-05-01 (Convention)"\n---\n\n# New\n\nOne.\n');

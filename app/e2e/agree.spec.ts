@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 import { mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Preview wording and record it as agreed (SPEC §9, #45). Writes are mocked; the real Worker and D1 are covered by backend.spec.ts.
-const CHAIR = { name: "Chris Chair", roles: { lpo: "chair" } };
-const MEMBER = { name: "Pat Member", roles: { lpo: "member" } };
+const CHAIR = { name: "Chris Chair", roles: { "birthday-party": "chair" } };
+const MEMBER = { name: "Pat Member", roles: { "birthday-party": "member" } };
 const ID = "4.2";
 
 const dialogOf = (page: import("@playwright/test").Page) => page.getByRole("dialog", { name: `Preview wording · #${ID}` });
 const open = async (page: import("@playwright/test").Page) => {
-  await page.goto(`/#/lpo/p/${ID}`);
+  await page.goto(`/#/birthday-party/p/${ID}`);
   const direct = page.getByRole("button", { name: "Preview wording", exact: true }).first();
   const more = page.getByRole("button", { name: "More actions" });
   await expect(direct.or(more)).toBeVisible();
@@ -37,7 +37,7 @@ test("the chair previews wording and records it as agreed in one write, with no 
   await dialog.getByRole("button", { name: "Record agreed wording" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.path).toMatch(/^\/api\/proposal\/\d+\/agree$/);
-  expect(sent[0]!.body).toMatchObject({ set: "lpo", expectedRev: 1, note: "Agreed aloud.", date: new Date().toLocaleDateString("en-CA") });
+  expect(sent[0]!.body).toMatchObject({ set: "birthday-party", expectedRev: 1, note: "Agreed aloud.", date: new Date().toLocaleDateString("en-CA") });
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "date", "expectedRev", "note", "set"]);
   expect(sent[0]!.body["changes"][0].text).toContain("The committee agreed this sentence.");
   expect(sent.some((m) => m.path === "/api/status")).toBe(false);
@@ -60,7 +60,7 @@ test("wording shown for context stays out of what is recorded, and nothing offer
   const inserted = new Map<string, string[]>();
   await patch(page, (json) => {
     Object.assign(proposal(json, ID), { locked: true });
-    for (const p of json.sets.find((s: { id: string }) => s.id === "lpo").proposals) inserted.set(p.id, (Object.values(p.edits ?? {}).flat() as Array<[number, number, string[]]>).flatMap((e) => e[2]));
+    for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) inserted.set(p.id, (Object.values(p.edits ?? {}).flat() as Array<[number, number, string[]]>).flatMap((e) => e[2]));
   });
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);

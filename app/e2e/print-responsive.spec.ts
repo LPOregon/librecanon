@@ -2,14 +2,14 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./helpers";
 
-const SCREENS = ["/#/lpo", "/#/lpo/text", "/#/lpo/combine?sel=2,4.2", "/#/lpo/p/4.2", "/#/lpo/reports", "/#/lpo/admin", "/#/nope/nothing", "/design.html"];
+const SCREENS = ["/#/birthday-party", "/#/birthday-party/text", "/#/birthday-party/combine?sel=2,4.2", "/#/birthday-party/p/4.2", "/#/birthday-party/reports", "/#/birthday-party/admin", "/#/nope/nothing", "/design.html"];
 const SIZES = [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }];
 
 for (const viewport of SIZES) {
   test(`the Editor dialog has no sideways scroll at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await signIn(page, { name: "Seed import", roles: { lpo: "chair" } });
-    await page.goto("/#/lpo/p/4.2");
+    await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+    await page.goto("/#/birthday-party/p/4.2");
     await page.getByRole("button", { name: /^(Amend|More actions)$/ }).first().waitFor();
     const more = page.getByRole("button", { name: "More actions" });
     if (await more.isVisible()) await more.click(); // narrow screens keep Amend in the menu
@@ -35,7 +35,7 @@ for (const viewport of SIZES) {
 }
 
 // Which screens must carry redline marks (so the ins/del checks cannot pass by finding none).
-const PRINTED: Array<[string, boolean]> = [["/#/lpo/text", false], ["/#/lpo/combine?sel=2,4.2", true], ["/#/lpo/p/4.2", false], ["/#/lpo/reports", false]];
+const PRINTED: Array<[string, boolean]> = [["/#/birthday-party/text", false], ["/#/birthday-party/combine?sel=2,4.2", true], ["/#/birthday-party/p/4.2", false], ["/#/birthday-party/reports", false]];
 for (const [url, marks] of PRINTED) {
   test(`printing ${url} from dark mode: no chrome, black on white, marks readable without colour`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
@@ -69,7 +69,7 @@ for (const [url, marks] of PRINTED) {
 
 test("the set name stays on one line in the app bar at 820px", async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
-  await page.goto("/#/lpo/combine?sel=2,4.2");
+  await page.goto("/#/birthday-party/combine?sel=2,4.2");
   const name = page.locator(".app-bar .set-name").first();
   await expect(name).toBeVisible();
   const box = (await name.boundingBox())!;
@@ -78,7 +78,7 @@ test("the set name stays on one line in the app bar at 820px", async ({ page }) 
 });
 
 test("printing an empty Reports screen leaves no button on the page", async ({ page }) => {
-  await page.goto("/#/lpo/reports");
+  await page.goto("/#/birthday-party/reports");
   await page.locator("main, #content").first().waitFor();
   await expect(page.locator(".empty > .btn")).toHaveCount(1); // the fixture has no package: the button is really there
   await page.emulateMedia({ media: "print" });
@@ -91,7 +91,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
     test.use({ viewport, hasTouch: true, isMobile: true });
     test("wordmark, set-name link and avatar are at least 44 px tall", async ({ page }) => {
       await signIn(page);
-      await page.goto("/#/lpo");
+      await page.goto("/#/birthday-party");
       const bar = (await page.locator(".app-bar").boundingBox())!;
       expect(bar.height).toBeLessThanOrEqual(56);
       for (const sel of [".app-bar .wordmark", ".app-bar a.set-name", ".app-bar .avatar"]) {
@@ -106,14 +106,14 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
 test.describe("phone floating layers (sweep C1-C3)", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   test("the filter chips fade at the edge while they overflow", async ({ page }) => {
-    await page.goto("/#/lpo");
+    await page.goto("/#/birthday-party");
     const row = page.locator(".scroll-x").first();
     await expect(row).toBeVisible();
     expect(await row.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
     expect(await row.evaluate((n) => getComputedStyle(n).maskImage)).not.toBe("none");
   });
   test("text fades out above the nav, behind the floating controls, and never blocks a tap", async ({ page }) => {
-    await page.goto("/#/lpo/text");
+    await page.goto("/#/birthday-party/text");
     await expect(page.locator(".sel-btn")).toBeVisible();
     const scrim = await page.evaluate(() => {
       const s = getComputedStyle(document.body, "::after");

@@ -9,14 +9,14 @@ afterEach(() => {
 it("loads only validated current worker identity and roles", async () => {
   const fetchImpl = (async (_input, init) => {
     expect(init?.cache).toBe("no-store");
-    return new Response(JSON.stringify({ name: "Jane Doe", admin: true, roles: { lpo: "chair" } }));
+    return new Response(JSON.stringify({ name: "Jane Doe", admin: true, roles: { "birthday-party": "chair" } }));
   }) as typeof fetch;
   await loadSession(fetchImpl);
-  expect(session.get()).toEqual({ name: "Jane Doe", admin: true, roles: { lpo: "chair" } });
+  expect(session.get()).toEqual({ name: "Jane Doe", admin: true, roles: { "birthday-party": "chair" } });
 });
 
 it("keeps the same rights while a lookup is pending and when the answer is unchanged", async () => {
-  const answer = () => new Response(JSON.stringify({ name: "Jane", admin: true, roles: { lpo: "chair" } }));
+  const answer = () => new Response(JSON.stringify({ name: "Jane", admin: true, roles: { "birthday-party": "chair" } }));
   await loadSession((async () => answer()) as typeof fetch);
   const held = session.get();
   let finish!: (response: Response) => void;
@@ -28,10 +28,10 @@ it("keeps the same rights while a lookup is pending and when the answer is uncha
 });
 
 it("replaces the rights held when the answer differs, and drops them when the lookup fails", async () => {
-  const answer = (name: string, role: string) => (async () => new Response(JSON.stringify({ name, admin: false, roles: { lpo: role } }))) as typeof fetch;
+  const answer = (name: string, role: string) => (async () => new Response(JSON.stringify({ name, admin: false, roles: { "birthday-party": role } }))) as typeof fetch;
   await loadSession(answer("Jane", "chair"));
   await loadSession(answer("Jane", "member"));
-  expect(session.get()?.roles).toEqual({ lpo: "member" });
+  expect(session.get()?.roles).toEqual({ "birthday-party": "member" });
   await loadSession(answer("John", "member"));
   expect(session.get()?.name).toBe("John");
   await loadSession((async () => { throw new Error("offline"); }) as typeof fetch);
@@ -39,11 +39,11 @@ it("replaces the rights held when the answer differs, and drops them when the lo
 });
 
 it("clears prior rights when the session is refused or malformed", async () => {
-  session.set({ name: "Jane", admin: true, roles: { lpo: "chair" } });
+  session.set({ name: "Jane", admin: true, roles: { "birthday-party": "chair" } });
   await loadSession((async () => new Response("", { status: 403 })) as typeof fetch);
   expect(session.get()).toBeNull();
-  session.set({ name: "Jane", admin: true, roles: { lpo: "chair" } });
-  await loadSession((async () => new Response(JSON.stringify({ name: "Jane", admin: true, roles: { lpo: "owner" } }))) as typeof fetch);
+  session.set({ name: "Jane", admin: true, roles: { "birthday-party": "chair" } });
+  await loadSession((async () => new Response(JSON.stringify({ name: "Jane", admin: true, roles: { "birthday-party": "owner" } }))) as typeof fetch);
   expect(session.get()).toBeNull();
 });
 
@@ -55,7 +55,7 @@ it("treats an unfollowed Access redirect as no current identity or rights", asyn
       type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false },
     });
   };
-  session.set({ name: "Jane", admin: true, roles: { lpo: "chair" } });
+  session.set({ name: "Jane", admin: true, roles: { "birthday-party": "chair" } });
   notOnList.set(true);
   await loadSession(redirect);
   expect(session.get()).toBeNull();
@@ -85,11 +85,11 @@ it("in-place worker sign-in loads the session without navigation when already li
   const fetchImpl = (async (input: unknown) => {
     const url = String(input);
     if (url === "/api/whoami") { whoamiCalls++; return new Response(JSON.stringify({ email: "chair@example.org" })); }
-    return new Response(JSON.stringify({ name: "Chair", admin: false, roles: { lpo: "chair" } }));
+    return new Response(JSON.stringify({ name: "Chair", admin: false, roles: { "birthday-party": "chair" } }));
   }) as typeof fetch;
   await ensureWorkerSession(fetchImpl);
   expect(whoamiCalls).toBe(1);
-  expect(session.get()).toEqual({ name: "Chair", admin: false, roles: { lpo: "chair" } });
+  expect(session.get()).toEqual({ name: "Chair", admin: false, roles: { "birthday-party": "chair" } });
 });
 
 it("a caller Access has not signed in goes top-level to /api/login, not to a reload of the open page", async () => {
@@ -102,12 +102,12 @@ it("a caller Access has not signed in goes top-level to /api/login, not to a rel
 });
 
 it("only a member or a chair may propose", () => {
-  const who = (role: string) => ({ name: "A", admin: false, roles: { lpo: role } });
-  expect(["chair", "member"].map((r) => mayPropose(who(r), "lpo"))).toEqual([true, true]);
-  expect(["alternate", "nonvoting"].map((r) => mayPropose(who(r), "lpo"))).toEqual([false, false]);
+  const who = (role: string) => ({ name: "A", admin: false, roles: { "birthday-party": role } });
+  expect(["chair", "member"].map((r) => mayPropose(who(r), "birthday-party"))).toEqual([true, true]);
+  expect(["alternate", "nonvoting"].map((r) => mayPropose(who(r), "birthday-party"))).toEqual([false, false]);
   expect(mayPropose(who("chair"), "other")).toBe(false);
-  expect(mayPropose({ name: "A", admin: true, roles: {} }, "lpo")).toBe(false);
-  expect(mayPropose(null, "lpo")).toBe(false);
+  expect(mayPropose({ name: "A", admin: true, roles: {} }, "birthday-party")).toBe(false);
+  expect(mayPropose(null, "birthday-party")).toBe(false);
 });
 
 it("a selection survives the Access trip: stashed with the route, read back once, and cleared by being read", async () => {
@@ -115,41 +115,41 @@ it("a selection survives the Access trip: stashed with the route, read back once
   const kept = new Map<string, string>();
   const store = { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => void kept.delete(k), setItem: (k: string, v: string) => void kept.set(k, v) };
   vi.stubGlobal("sessionStorage", store);
-  vi.stubGlobal("window", { location: { hash: "#/lpo/text/bylaws" } });
-  const resume = { set: "lpo" };
+  vi.stubGlobal("window", { location: { hash: "#/birthday-party/text/bylaws" } });
+  const resume = { set: "birthday-party" };
   await ensureWorkerSession((async () => new Response("{}", { status: 401 })) as typeof fetch, () => {}, resume);
   vi.unstubAllGlobals();
-  expect(takeReturn(store)).toEqual({ hash: "#/lpo/text/bylaws", resume });
+  expect(takeReturn(store)).toEqual({ hash: "#/birthday-party/text/bylaws", resume });
   expect(takeReturn(store)).toBeNull();
 });
 
 it("a stash that is not ours is ignored, not trusted", () => {
   const store = (raw: string) => ({ getItem: () => raw, removeItem: () => {} });
-  expect(takeReturn(store("#/lpo/p/1"))).toBeNull();
-  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo" } })))).toEqual({ hash: "#/x", resume: { set: "lpo" } });
-  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "lpo", seed: { docId: "d", start: 1, end: 2 } } })))).toEqual({ hash: "#/x" });
+  expect(takeReturn(store("#/birthday-party/p/1"))).toBeNull();
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "birthday-party" } })))).toEqual({ hash: "#/x", resume: { set: "birthday-party" } });
+  expect(takeReturn(store(JSON.stringify({ hash: "#/x", resume: { set: "birthday-party", seed: { docId: "d", start: 1, end: 2 } } })))).toEqual({ hash: "#/x" });
 });
 
 it("reads a passage intent once and discards invalid coordinates", () => {
-  const hash = "#/lpo/combine?sel=2";
+  const hash = "#/birthday-party/combine?sel=2";
   const passage = {
     hash, action: "menu", source: "source identity",
     pick: { docId: "bylaws", quote: "Selected text", paras: [[1, 3]], hunks: [{ start: 2, end: 2, owners: ["2"] }] },
   };
-  let raw: string | null = JSON.stringify({ hash, resume: { set: "lpo", passage } });
+  let raw: string | null = JSON.stringify({ hash, resume: { set: "birthday-party", passage } });
   const store = { getItem: () => raw, removeItem: () => { raw = null; } };
-  expect(takeReturn(store)).toEqual({ hash, resume: { set: "lpo", passage } });
+  expect(takeReturn(store)).toEqual({ hash, resume: { set: "birthday-party", passage } });
   expect(takeReturn(store)).toBeNull();
   passage.pick.hunks[0]!.start = 4;
-  raw = JSON.stringify({ hash, resume: { set: "lpo", passage } });
+  raw = JSON.stringify({ hash, resume: { set: "birthday-party", passage } });
   expect(takeReturn(store)).toEqual({ hash });
 });
 
 it("already signed in at Access: the selection is handed on in place", async () => {
   session.set(null);
   pendingResume.set(null);
-  const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "a@example.org" })) : new Response(JSON.stringify({ name: "A", admin: false, roles: { lpo: "member" } })))) as typeof fetch;
-  const resume = { set: "lpo" };
+  const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "a@example.org" })) : new Response(JSON.stringify({ name: "A", admin: false, roles: { "birthday-party": "member" } })))) as typeof fetch;
+  const resume = { set: "birthday-party" };
   await ensureWorkerSession(fetchImpl, () => {}, resume);
   expect(pendingResume.get()).toEqual(resume);
   pendingResume.set(null);
@@ -162,13 +162,13 @@ it("keeps the sign-in intent when a newer session check overlaps it", async () =
   const signInResponse = new Promise<Response>((resolve) => { answerSignIn = resolve; });
   const focusResponse = new Promise<Response>((resolve) => { answerFocus = resolve; });
   const checking = new Promise<void>((resolve) => { checkStarted = resolve; });
-  const member = () => Response.json({ name: "A", admin: false, roles: { lpo: "member" } });
+  const member = () => Response.json({ name: "A", admin: false, roles: { "birthday-party": "member" } });
   const fetchImpl: typeof fetch = async (url) => {
     if (url === "/api/whoami") return Response.json({ email: "a@example.org" });
     checkStarted();
     return signInResponse;
   };
-  const resume = { set: "lpo" };
+  const resume = { set: "birthday-party" };
   const signIn = ensureWorkerSession(fetchImpl, () => {}, resume);
   await checking;
   const focus = loadSession(() => focusResponse);
@@ -181,10 +181,10 @@ it("keeps the sign-in intent when a newer session check overlaps it", async () =
 });
 
 it("any role in the set may comment, only member or chair may propose", () => {
-  const who = (role: string) => ({ name: "A", admin: false, roles: { lpo: role } });
-  expect(["chair", "member", "alternate", "nonvoting"].map((r) => mayComment(who(r), "lpo"))).toEqual([true, true, true, true]);
+  const who = (role: string) => ({ name: "A", admin: false, roles: { "birthday-party": role } });
+  expect(["chair", "member", "alternate", "nonvoting"].map((r) => mayComment(who(r), "birthday-party"))).toEqual([true, true, true, true]);
   expect(mayComment(who("chair"), "other")).toBe(false);
-  expect(mayComment(null, "lpo")).toBe(false);
+  expect(mayComment(null, "birthday-party")).toBe(false);
 });
 
 const refused = (status: number, error: string) => (async () => new Response(JSON.stringify({ error }), { status })) as typeof fetch;
@@ -202,7 +202,7 @@ it("a not-on-list answer leaves no earlier name behind, so the banner and a name
 
 it("a later successful load clears not-on-list", async () => {
   await loadSession(refused(403, "not-on-list"));
-  await loadSession((async () => new Response(JSON.stringify({ name: "Jane", admin: false, roles: { lpo: "member" } }))) as typeof fetch);
+  await loadSession((async () => new Response(JSON.stringify({ name: "Jane", admin: false, roles: { "birthday-party": "member" } }))) as typeof fetch);
   expect([notOnList.get(), session.get()?.name]).toEqual([false, "Jane"]);
 });
 
@@ -238,11 +238,11 @@ it("ensureWorkerSession does not navigate when the person is not on the list: th
 });
 
 it("a sign-out while a lookup is pending is not undone by its answer", async () => {
-  session.set({ name: "Jane", admin: false, roles: { lpo: "member" } });
+  session.set({ name: "Jane", admin: false, roles: { "birthday-party": "member" } });
   let answer!: (r: Response) => void;
   const pending = loadSession((() => new Promise<Response>((resolve) => { answer = resolve; })) as typeof fetch);
   clearBrowserSession(undefined, undefined);
-  answer(new Response(JSON.stringify({ name: "Jane", admin: false, roles: { lpo: "member" } })));
+  answer(new Response(JSON.stringify({ name: "Jane", admin: false, roles: { "birthday-party": "member" } })));
   await pending;
   expect(session.get()).toBeNull();
 });
@@ -253,10 +253,10 @@ const keyed = (entries: Array<[string, string]>) => {
 };
 
 it("signOut clears only the drafts and the return key, then goes to Access's logout", () => {
-  const local = keyed([["librecanon/draft/lpo/bylaws/adopted/new/3-4/abc", "my words"], ["librecanon/draft/lpo/x", "y"], ["librecanon/theme", "dark"], ["other", "keep"]]);
+  const local = keyed([["librecanon/draft/birthday-party/bylaws/adopted/new/3-4/abc", "my words"], ["librecanon/draft/birthday-party/x", "y"], ["librecanon/theme", "dark"], ["other", "keep"]]);
   const kept = keyed([[RETURN_KEY, "{}"], ["unrelated", "keep"]]);
   const went: string[] = [];
-  session.set({ name: "Jane", admin: false, roles: { lpo: "member" } });
+  session.set({ name: "Jane", admin: false, roles: { "birthday-party": "member" } });
   notOnList.set(true);
   signOut(local.store, kept.store, (url) => went.push(url));
   expect([...local.data.keys()]).toEqual(["librecanon/theme", "other"]);

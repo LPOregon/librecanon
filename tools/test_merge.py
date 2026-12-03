@@ -117,16 +117,16 @@ def test_a_block_does_not_double_the_blank_that_follows_it():
     check(base, {"Q": ["A", "", "B"], "P": ["A", "N", "", "X", "", "B"]}, ["A", "N", "", "B"])
 
 
-NOTICE = ["Notice not fewer than thirty days before the convention, in writing to all regular members."]
+NOTICE = ["Notice goes out at least thirty days before the meeting, on paper to every voting member."]
 
 
 def test_same_sentence_results():
     a = [NOTICE[0].replace("thirty", "forty-five")]
-    delivery = [NOTICE[0].replace("in writing", "by email")]
+    delivery = [NOTICE[0].replace("on paper", "by email")]
     segs, soft = merge(NOTICE, {"A": a, "B": delivery})
     assert segs == [{
         "kind": "edit", "base": [0, 1], "from": ["A", "B"], "composed": True,
-        "lines": [a[0].replace("in writing", "by email")],
+        "lines": [a[0].replace("on paper", "by email")],
     }]
     assert soft == []
     c = [NOTICE[0].replace("thirty", "sixty")]
@@ -134,8 +134,8 @@ def test_same_sentence_results():
         segs, _ = merge(NOTICE, sides)
         assert len(segs) == 1 and segs[0]["reason"] == reason
         assert [side["id"] for side in segs[0]["sides"]] == list(sides)
-    deduped, _ = merge(NOTICE, {"A": a, "B": [a[0].replace("in writing", "by email")]})
-    assert deduped[0]["lines"] == [a[0].replace("in writing", "by email")]
+    deduped, _ = merge(NOTICE, {"A": a, "B": [a[0].replace("on paper", "by email")]})
+    assert deduped[0]["lines"] == [a[0].replace("on paper", "by email")]
     assert deduped[0]["composed"] is True
     segs, _ = merge(NOTICE, {"A": a, "B": delivery}, words=False)
     assert segs[0]["reason"] == "same-sentence"
@@ -175,8 +175,8 @@ def test_tokens_round_trip():
 
 
 def test_composed_blanks_have_occurrence_owners_and_preserve_spaces():
-    base = ["  Notice in writing  to all regular members within thirty days. "]
-    a = [base[0].replace("writing", "[[X]]")]
+    base = ["  Notice on paper  to every voting member within thirty days. "]
+    a = [base[0].replace("paper", "[[X]]")]
     b = [base[0].replace("thirty", "[[X]]")]
     segs, _ = merge(base, {"A": a, "B": b})
     assert segs[0]["lines"] == [a[0].replace("thirty", "[[X]]")]

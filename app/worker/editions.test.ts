@@ -15,14 +15,14 @@ afterAll(() => t?.dispose());
 const { call, deps } = writeKit(() => t.db);
 const chair = "pat@example.org";
 const actor = async (email: string, roles: Record<string, string>, admin = false) => addMember(t.db, { fingerprint: await fingerprint(email, KEY), roles, admin });
-const draft = { set: "lpo", expectedRevision: 1, slug: "draft-1", title: "Town hall draft", date: "2026-11-14", designation: "draft", composite: { included: true } };
+const draft = { set: "birthday-party", expectedRevision: 1, slug: "draft-1", title: "Town hall draft", date: "2026-11-14", designation: "draft", composite: { included: true } };
 const publish = (over = {}, email = chair) => call("/api/editions", { ...draft, ...over }, email);
 const version = () => t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>().then(row => row?.v);
 const count = () => t.db.prepare("SELECT COUNT(*) AS n FROM editions").first<{ n: number }>().then(row => row?.n);
 
 beforeEach(async () => {
   await t.reset();
-  await addSet(t.db, "lpo", {
+  await addSet(t.db, "birthday-party", {
     documents: [{ id: "bylaws", file: "bylaws.md", title: "Bylaws" }],
     statuses: [
       { id: "discussing", label: "Discussing", applies_to: ["proposal"], default: true },
@@ -30,19 +30,19 @@ beforeEach(async () => {
       { id: "recommended", label: "Recommended", applies_to: ["proposal"], in_package: true, decided: true },
     ],
   });
-  await setDocument(t.db, "lpo", "bylaws", "Twenty days.\n");
+  await setDocument(t.db, "birthday-party", "bylaws", "Twenty days.\n");
   await addProposal(t.db, { id: "2", number: 2, changes: { bylaws: "Thirty days.\n" }, status: "recommended", lock: "decided" });
   await addStatusEvent(t.db, { proposal: "2", status: "recommended", boundRev: 1, tally: { yes: 4, no: 1, abstain: 0 } });
   await addComment(t.db, { proposal: "2", body: "Private drafting sentinel" });
-  await actor(chair, { lpo: "chair" });
+  await actor(chair, { "birthday-party": "chair" });
 });
 
 it("never freezes a machine review into an edition (#70)", async () => {
-  await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('lpo', 2, 'done', 'r', 'gpt-test', '{}', 'REVIEW-TEXT-MARKER', ?, ?, ?)").bind(NOW, NOW, NOW).run();
+  await t.db.prepare("INSERT INTO reviews (set_id, number, state, run_id, model, revs_json, text, started_at, deadline_at, finished_at) VALUES ('birthday-party', 2, 'done', 'r', 'gpt-test', '{}', 'REVIEW-TEXT-MARKER', ?, ?, ?)").bind(NOW, NOW, NOW).run();
   expect((await publish())?.status).toBe(201);
   const stored = await t.db.prepare("SELECT snapshot_json FROM editions").first<{ snapshot_json: string }>();
   expect(stored!.snapshot_json).not.toContain("REVIEW-TEXT-MARKER");
-  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/lpo/draft-1`), deps()))!;
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`), deps()))!;
   expect(await res.text()).not.toContain("REVIEW-TEXT-MARKER");
 });
 
@@ -51,7 +51,7 @@ it("publishes one immutable readable edition for simultaneous confirmations", as
   expect(responses.map((r) => r?.status).sort()).toEqual([201, 409]);
   expect(await count()).toBe(1);
   expect(await version()).toBe(2);
-  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/lpo/draft-1`), deps()))!;
+  const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`), deps()))!;
   expect(res.status).toBe(200);
   const doc = await json(res);
   expect(doc).toMatchObject({ package: ["2"], date: draft.date, publishedAt: NOW, composite: { included: true } });
@@ -86,11 +86,11 @@ it("refuses publication when the decision's bound base is unavailable", async ()
 
 it("refuses members, other-set chairs, admins without the chair role, and demoted chairs", async () => {
   await addSet(t.db, "other");
-  await actor("member@example.org", { lpo: "member" });
+  await actor("member@example.org", { "birthday-party": "member" });
   await actor("other@example.org", { other: "chair" });
   await actor("admin@example.org", {}, true);
   for (const email of ["member@example.org", "other@example.org", "admin@example.org"]) expect((await publish({}, email))?.status).toBe(403);
-  const db = afterBatch(t.db, 2, () => t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'lpo'").run());
+  const db = afterBatch(t.db, 2, () => t.db.prepare("UPDATE member_roles SET role = 'member' WHERE set_id = 'birthday-party'").run());
   expect((await call("/api/editions", draft, chair, deps({ db })))?.status).toBe(403);
   expect(await count()).toBe(0);
   expect(await version()).toBe(1);
@@ -109,14 +109,14 @@ it("rejects invalid dates, stale previews and out-of-sequence designations", asy
 
 it("archives the exact historical bases and refuses a corrupt base without replacing the destination", async () => {
   await t.db.prepare("UPDATE members SET admin = 1").run();
-  const oldSha = await setDocument(t.db, "lpo", "bylaws", "Earlier adopted text.\n");
+  const oldSha = await setDocument(t.db, "birthday-party", "bylaws", "Earlier adopted text.\n");
   await t.db.prepare("UPDATE proposal_revisions SET changes_json = ?").bind(JSON.stringify([{ docId: "bylaws", baseSha: oldSha, text: "Earlier recommendation.\n" }])).run();
-  await setDocument(t.db, "lpo", "bylaws", "Twenty days.\n");
+  await setDocument(t.db, "birthday-party", "bylaws", "Twenty days.\n");
   await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Thirty days.\n" } });
 
   const response = await publish();
   expect(response.status, await response.clone().text()).toBe(201);
-  const url = `${ORIGIN}/api/editions/lpo/draft-1`;
+  const url = `${ORIGIN}/api/editions/birthday-party/draft-1`;
   const load = async (d = deps()) => (await handleRead(new Request(url), d))!.json() as Promise<EditionDoc>;
   const original = await load();
   expect(original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
@@ -195,7 +195,7 @@ it("tracks changes relative to the preceding supplement independently of packet 
   const second = await publish({ expectedRevision: 3, date: "2026-01-03", designation: "supplement", slug: "supplement-2" });
   expect(second.status, await second.clone().text()).toBe(201);
   for (const [slug, previous, changed] of [["supplement-1", "final", ["2"]], ["supplement-2", "supplement-1", []]] as const) {
-    const res = (await handleRead(new Request(`${ORIGIN}/api/editions/lpo/${slug}`), deps()))!;
+    const res = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!;
     expect(await json(res)).toMatchObject({ supplement: { final: "final", previous, changed } });
   }
 });
@@ -208,7 +208,7 @@ it("re-evaluates visibility even when a public response is cached for this slug"
     match: async (key: string) => store.get(key)?.clone(),
     put: async (key: string, response: Response) => { store.set(key, response.clone()); },
   };
-  const request = new Request(`${ORIGIN}/api/editions/lpo/draft-1`);
+  const request = new Request(`${ORIGIN}/api/editions/birthday-party/draft-1`);
   const d = deps({ cache, engine: "edition-test", verify: async () => new Response(null, { status: 401 }) });
   const publicRead = (await handleRead(request, d))!;
   expect(editionOutput(await publicRead.json(), "report", false)).toContain("Chair Person");
@@ -228,7 +228,7 @@ it("re-evaluates visibility even when a public response is cached for this slug"
 
 it("refuses a multibyte payload that exceeds the D1 row limit before inserting or bumping", async () => {
   const tail = "界".repeat(340_000) + "\n";
-  await setDocument(t.db, "lpo", "bylaws", "Twenty days.\n" + tail);
+  await setDocument(t.db, "birthday-party", "bylaws", "Twenty days.\n" + tail);
   // Commit the update on the new base so size is the only refusal.
   await addProposal(t.db, { id: "2", number: 2, rev: 2, changes: { bylaws: "Thirty days.\n" + tail } });
   const refused = await publish();
@@ -238,14 +238,14 @@ it("refuses a multibyte payload that exceeds the D1 row limit before inserting o
   expect(await version()).toBe(1);
 });
 
-const read = async (slug: string) => (await json((await handleRead(new Request(`${ORIGIN}/api/editions/lpo/${slug}`), deps()))!)) as unknown as EditionDoc;
+const read = async (slug: string) => (await json((await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/${slug}`), deps()))!)) as unknown as EditionDoc;
 const decisionId = async () => (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE event_kind = 'status'").first<{ id: number }>())!.id;
-const place = async (placement: string, carried: boolean, expected = 0) => call("/api/proposal/2/placement", { set: "lpo", decision: (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = '2' AND event_kind = 'status'").first<{ id: number }>())!.id, expectedRev: 1, expected, question: "Move #2?", placement, carried, tally: { yes: 3, no: 2, abstain: 0 } }, chair);
+const place = async (placement: string, carried: boolean, expected = 0) => call("/api/proposal/2/placement", { set: "birthday-party", decision: (await t.db.prepare("SELECT MAX(id) AS id FROM status_events WHERE proposal_id = '2' AND event_kind = 'status'").first<{ id: number }>())!.id, expectedRev: 1, expected, question: "Move #2?", placement, carried, tally: { yes: 3, no: 2, abstain: 0 } }, chair);
 
 it("keeps an earlier edition's count after a correction, and the next edition shows the corrected one", async () => {
   expect((await publish()).status).toBe(201);
   const rec = await decisionId();
-  expect((await call("/api/proposal/2/correction", { set: "lpo", corrects: rec, expected: 0, tally: { yes: 3, no: 2, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
+  expect((await call("/api/proposal/2/correction", { set: "birthday-party", corrects: rec, expected: 0, tally: { yes: 3, no: 2, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
   expect((await publish({ slug: "draft-2", expectedRevision: 3 })).status).toBe(201);
   const [d1, d2] = [await read("draft-1"), await read("draft-2")];
   expect(editionDecisionText(d1.proposals[0]!, d1.proposals[0]!.statusHistory[0]!)).toContain("4–1–0");
@@ -260,7 +260,7 @@ it("prints the count first recorded, each correction, and which placement applie
   await t.db.prepare("UPDATE status_events SET tally_json = ?, roll_json = ?, recorded_date = '2026-03-01' WHERE proposal_id = '2'")
     .bind(JSON.stringify({ yes: 7, no: 2, abstain: 0 }), JSON.stringify([{ member: "Roll Voter", vote: "yes" }])).run();
   const first = await decisionId();
-  expect((await call("/api/proposal/2/correction", { set: "lpo", corrects: first, expected: 0, tally: { yes: 6, no: 3, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
+  expect((await call("/api/proposal/2/correction", { set: "birthday-party", corrects: first, expected: 0, tally: { yes: 6, no: 3, abstain: 0 }, reason: "Miscopied", source: "Minutes p. 2" }, chair)).status).toBe(201);
   expect((await place("cut", true)).status).toBe(201);
   // Reconsidered and recommended again on the same wording: the cut targeted the replaced decision.
   await addStatusEvent(t.db, { proposal: "2", status: "discussing", note: "Reopened" });
@@ -350,7 +350,7 @@ it("a supplement lists an appendix entry whose removal vote was corrected since 
   expect(unchanged.supplement?.changed).toEqual([]);
   expect(editionOutput(unchanged, "supplement", true)).not.toContain("Removed from the report");
   expect(editionOutput(unchanged, "report", true)).toContain("Removed from the report");
-  expect((await call("/api/proposal/2/correction", { set: "lpo", corrects: vote, expected: 0, tally: { yes: 3, no: 1, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 3" }, chair)).status).toBe(201);
+  expect((await call("/api/proposal/2/correction", { set: "birthday-party", corrects: vote, expected: 0, tally: { yes: 3, no: 1, abstain: 1 }, reason: "Miscopied", source: "Minutes p. 3" }, chair)).status).toBe(201);
   expect((await publish({ designation: "supplement", slug: "supplement-2", expectedRevision: 5, ...omit })).status).toBe(201);
   const corrected = await read("supplement-2");
   expect(corrected.supplement?.changed).toEqual(["2"]);
@@ -371,15 +371,15 @@ it("marks a reserve item in the edition and keeps it in the Notice under If time
 });
 
 it("freezes the accepted rationale with its acceptor; a later correction reaches only the next edition, and pending text neither (#65)", async () => {
-  await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json('[{\"heading\":\"Justification\",\"role\":\"rationale\",\"required\":true}]')) WHERE id = 'lpo'").run();
-  await actor("sam@example.org", { lpo: "member" });
+  await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json('[{\"heading\":\"Justification\",\"role\":\"rationale\",\"required\":true}]')) WHERE id = 'birthday-party'").run();
+  await actor("sam@example.org", { "birthday-party": "member" });
   const decision = await decisionId();
   const submit = async (text: string, expected = 0) => {
-    const res = await call("/api/proposal/2/rationale", { set: "lpo", decision, revision: 1, heading: "Justification", expected, text }, "sam@example.org");
+    const res = await call("/api/proposal/2/rationale", { set: "birthday-party", decision, revision: 1, heading: "Justification", expected, text }, "sam@example.org");
     expect(res.status).toBe(201);
     return (await json(res))["id"] as number;
   };
-  const accept = async (id: number) => expect((await call("/api/proposal/2/rationale/accept", { set: "lpo", id, decision, revision: 1 }, chair)).status).toBe(201);
+  const accept = async (id: number) => expect((await call("/api/proposal/2/rationale/accept", { set: "birthday-party", id, decision, revision: 1 }, chair)).status).toBe(201);
   const refused = await publish();
   expect(refused.status).toBe(422);
   expect(JSON.stringify(await json(refused))).toContain("Justification");
