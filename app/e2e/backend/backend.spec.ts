@@ -321,7 +321,7 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   const archive = JSON.parse(readFileSync(file!, "utf8"));
   expect(JSON.stringify(archive)).not.toContain("@e2e.example");
   await page.getByLabel("Restore from a backup").setInputFiles(file!);
-  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Restored.");
   await page.goto("/#/lpo/p/1.a1");

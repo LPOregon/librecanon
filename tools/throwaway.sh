@@ -211,7 +211,7 @@ say "In the browser"
 cat <<EOF
   Open the address above and sign in again. In Admin > Backup:
     - "Restore from a backup": choose $KEEP/before.json
-    - Tick "I understand this replaces the whole instance's record with the file's.", then "Restore".
+    - Tick "I understand that restoring replaces every record here with the records in this file.", then "Restore".
     - Then "Export backup (.json)" again before changing anything. Leave it in ~/Downloads.
 EOF
 pause "Second backup downloaded?"

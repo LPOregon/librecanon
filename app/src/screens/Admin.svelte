@@ -983,11 +983,11 @@
 
     <section>
       <h3 id="admin-backup" tabindex="-1">Backup</h3>
-      <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key. Machine-review suggestions are not included.</p>
+      <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key. Machine-review suggestions are not included, and a restore clears them.</p>
       <div class="actions"><button class="btn" disabled={busy} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
       <div class="fields">
         <label class="field">Restore from a backup <input class="input" type="file" accept=".json,application/json" bind:this={backupInput} onchange={(e) => void chooseBackup(e.currentTarget.files?.[0] ?? null)} /></label>
-        <label class="field"><span><input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand this replaces the whole instance's record with the file's.</span></label>
+        <label class="field"><span><input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand that restoring replaces every record here with the records in this file.</span></label>
         {#if opensRecord}
           <label class="field"><span><input type="checkbox" checked={restoreOpen} onchange={(e) => (restoreOpen = e.currentTarget.checked)} /> This backup makes the record {archiveVisibility === "public" ? "public (anyone can read it, names included)" : "redacted (anyone can read it, names hidden)"}; it is {snap?.visibility} now. Restore it and open the record. This cannot be taken back: copies and caches may keep what was public.</span></label>
         {/if}

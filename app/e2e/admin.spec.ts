@@ -236,13 +236,13 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await expect(restore).toBeDisabled();
   await page.getByLabel("Restore from a backup").setInputFiles({ name: "not.json", mimeType: "application/json", buffer: Buffer.from("nonsense") });
-  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByLabel(/replaces every record here/).check();
   await restore.click();
   await expect(page.getByRole("alert")).toContainText("not a backup");
   expect(sent).toHaveLength(0);
   await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1 })) });
   await expect(restore).toBeDisabled(); // a different file needs the tick again
-  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByLabel(/replaces every record here/).check();
   await restore.click();
   await expect(page.getByRole("status")).toContainText("Restored.");
   expect(sent[0]!.path).toBe("/api/admin/restore");
@@ -324,7 +324,7 @@ test("a backup file cannot confirm opening the instance on the admin's behalf", 
   const sent = await mockWrites(page);
   await page.goto("/#/lpo/admin");
   await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, confirmOpen: true })) });
-  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body).not.toHaveProperty("confirmOpen");
@@ -628,7 +628,7 @@ test("restore asks to open the record only when the backup is more open, and nam
   await page.getByLabel("Restore from a backup").setInputFiles(backup("public"));
   const open = page.getByLabel(/public \(anyone can read it, names included\); it is private now\. Restore it and open the record/);
   await expect(open).toBeVisible();
-  await page.getByLabel(/replaces the whole instance/).check();
+  await page.getByLabel(/replaces every record here/).check();
   await expect(restore).toBeDisabled();
   await open.check();
   await restore.click();
