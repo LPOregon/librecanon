@@ -210,7 +210,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
       for (const decision of editionDecisions(p)) {
         lines.push(...editionDecisionLines(p, decision));
         if (decision.wording && decision.wording.edits !== "current") {
-          lines.push(`Wording bound to revision ${decision.wording.boundRev}`);
+          lines.push(`Wording as decided: revision ${decision.wording.boundRev}`);
           const bound = editionBoundPassages(e, p, decision);
           if (bound) for (const passage of bound) addPassage(passage);
           else lines.push("Historical wording is unavailable.");

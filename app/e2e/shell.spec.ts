@@ -46,7 +46,7 @@ test("on the set picker a signed-in person has no Sign in, and the Theme menu ho
   await page.goto("/#/");
   await expect(page.getByRole("banner").getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Theme" }).click();
-  await expect(page.locator("#theme-menu")).toContainText("Pat Picker · Administrator");
+  await expect(page.locator("#theme-menu")).toContainText("Pat Picker · Admin");
   await expect(page.locator("#theme-menu").getByRole("button", { name: "Sign out" })).toBeVisible();
 });
 

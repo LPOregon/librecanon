@@ -167,7 +167,7 @@
       <section>
         <h2>Behind the current text</h2>
         <p>
-          {behind.length === 1 ? "1 package proposal is" : `${behind.length} package proposals are`} behind the current text. The Report and Notice show committed text only, so update {behind.length === 1 ? "it" : "them"} first:
+          {behind.length === 1 ? "1 package proposal is" : `${behind.length} package proposals are`} behind the current text. The Report and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
         </p>
         <ul>
           {#each behind as p (p.id)}
@@ -292,7 +292,7 @@
                 <h4>Blanks</h4>
                 <ul>
                   {#each Object.entries(p.blanks) as [bname, b] (bname)}
-                    <li>{bname} ({b.label}): every candidate: {b.candidates.join(" / ") || "(none)"}</li>
+                    <li>{bname} ({b.label}): options: {b.candidates.join(" / ") || "(none)"}</li>
                   {/each}
                 </ul>
               </div>

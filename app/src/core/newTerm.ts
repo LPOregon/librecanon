@@ -173,8 +173,8 @@ function eventLine(event: BackupRow, labels: Map<string, string>): string {
   }
   if (event["placement"]) parts.push(prose(event, "placement"), event["carried"] ? "carried" : "did not carry");
   for (const [key, label] of Object.entries({
-    bound_rev: "Bound revision", from_rev: "From revision", reconsiders_event_id: "Reconsiders event",
-    target_event_id: "Targets event", question: "Question", ballot: "Ballot or source", note: "Note",
+    bound_rev: "Wording revision", from_rev: "From revision", reconsiders_event_id: "Reconsiders event",
+    target_event_id: "Applies to event", question: "Question", ballot: "Ballot or source", note: "Note",
   })) {
     if (event[key] != null) parts.push(`${label}: ${prose(event, key)}`);
   }
@@ -200,7 +200,7 @@ function revisionMetadata(out: string[], row: BackupRow, previous?: BackupRow): 
   }
   if (!previous || row["blanks_json"] !== previous["blanks_json"]) {
     const blanks = Object.entries(JSON.parse(field(row, "blanks_json") || "{}") as SnapProposal["blanks"]);
-    for (const [id, blank] of blanks) out.push(`Blank ${inline(id)}: ${inline(blank.label)} · Candidates: ${blank.candidates.map(inline).join(", ") || "(none)"}`);
+    for (const [id, blank] of blanks) out.push(`Blank ${inline(id)}: ${inline(blank.label)} · Options: ${blank.candidates.map(inline).join(", ") || "(none)"}`);
     if (previous && !blanks.length) out.push("No blanks.");
   }
 }

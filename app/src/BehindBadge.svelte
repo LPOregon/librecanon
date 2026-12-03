@@ -3,8 +3,8 @@
   const where = $derived(onto === "adopted" ? "the adopted text" : `#${onto}`);
   const text = $derived(
     result === "rebased"
-      ? `Shown rebased onto ${where}. Update to make this permanent.`
-      : `Conflicts with newer ${where}: update needed.`,
+      ? `Shown as it would read on ${where} as it is now. Update to make this permanent.`
+      : `Conflicts with later changes to ${where}. Update needed.`,
   );
 </script>
 

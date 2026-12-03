@@ -538,7 +538,7 @@
 
   {#if present}
     <div class="toolbar no-print">
-      <button type="button" class="btn" onclick={togglePresent}>Exit present</button>
+      <button type="button" class="btn" onclick={togglePresent}>Stop presenting</button>
     </div>
     {#if effIds.length === 0}
       {@render emptyState()}

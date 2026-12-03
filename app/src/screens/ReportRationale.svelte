@@ -113,7 +113,7 @@
 {#if topLevel && (headings.length > 0 || elsewhere.length > 0)}
   <section aria-labelledby="proposal-explanation">
     <h2 id="proposal-explanation" tabindex="-1" {@attach (el) => { if (!land || landed) return; landed = true; if (!userMoved()) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "start" }); } }}>Report explanation</h2>
-    <p class="meta">What the Report prints under each explanation heading. Text accepted after the vote does not change the wording that was voted.</p>
+    <p class="meta">What the Report prints under each explanation heading. Text accepted after the vote does not change the wording that was voted on.</p>
     {#each headings as heading (heading)}
       {@const used = applied.find((r) => r.heading === heading)}
       {@const mine = byHeading(heading)}

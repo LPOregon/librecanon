@@ -42,13 +42,13 @@ uv run setup_instance.py check    --org mycommittee
 2. Export your stored `FINGERPRINT_KEY` and run the steps in the order `database`, `access`, `secrets`, `check`. (`secrets` first would leave the running site refusing everyone until `access` ran.)
 3. Give `secrets` an existing admin's own address and current `--admin-name`: it writes that name to the roster.
 
-The script adopts both objects, keeping the addresses, the session length, cookie settings and sign-in methods; an application that allowed every method is narrowed to emailed codes. If instead the script makes a new policy, it holds only the address given to `access`; sign in and use Admin › **Find people who cannot sign in** to add the others again.
+The script takes over the existing application and policy, keeping the addresses, the session length, cookie settings and sign-in methods; an application that allowed every method is narrowed to emailed codes. If instead the script makes a new policy, it holds only the address given to `access`; sign in and use Admin › **Find people who cannot sign in** to add the others again.
 
 ### Visibility
 
 A new instance is **private**: Access covers the whole site. *Start private — you can open up later. The reverse is not true: once proposals are public, mirrors and search caches keep them public.*
 
-To open it, first decide in Admin (`public` or `redacted`, which strips names), then run `access --visibility public` (or `redacted`) so the Access setup changes at the same time. Opening up needs two Access applications: one on `/api/*`, and one with a Bypass policy for exactly `/api/snapshot`, `/api/version`, `/api/editions/*` and `/api/proposal-wording`. The script makes both. Changing visibility later means changing Access too: `access --visibility private` closes the site again and removes the Bypass application. Without `--visibility`, `access` keeps what it set last.
+To open it, first choose `public` or `redacted` (which strips names) under Who can read in Admin, then run `access --visibility public` (or `redacted`) so the Access setup changes at the same time. Opening up needs two Access applications: one on `/api/*`, and one with a Bypass policy for exactly `/api/snapshot`, `/api/version`, `/api/editions/*` and `/api/proposal-wording`. The script makes both. Changing visibility later means changing Access too: `access --visibility private` closes the site again and removes the Bypass application. Without `--visibility`, `access` keeps what it set last.
 
 The address defaults to `librecanon-<org>.<your-subdomain>.workers.dev`. The edge cache may do nothing on `workers.dev`; for a public instance use a custom domain: add the domain to the Worker in the dashboard, then run `access --hostname <domain>`, which also turns the `workers.dev` address off.
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
-  import { duplicateCycleSlugs, unknownKeys, validateStatuses } from "../core/admin";
+  import { unknownKeys, validateStatuses } from "../core/admin";
   import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type Outcome, type Person, type SignInDrift } from "../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../core/review";
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
@@ -71,8 +71,8 @@
     if (id in fieldErr) fieldErr = Object.fromEntries(Object.entries(fieldErr).filter(([k]) => k !== id));
   };
   // What the instance does not have yet, said to the person who can fix it (SPEC §15): an admin is told what is missing, a chair who to ask.
-  const ACCESS_ADMIN = "Adding or removing someone needs the sign-in list's Access settings, and this instance does not have them. Set the Worker's CF_ACCOUNT_ID and CF_ACCESS_POLICY_ID variables and its CF_ACCESS_TOKEN secret (SPEC §15). Changing the role of someone already on the list still works, and so does giving them a first role.";
-  const ACCESS_CHAIR = "Adding or removing someone is not set up on this instance: its Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
+  const ACCESS_ADMIN = "Adding or removing someone needs this instance's Cloudflare Access settings, which are missing. Set the Worker's CF_ACCOUNT_ID and CF_ACCESS_POLICY_ID variables and its CF_ACCESS_TOKEN secret (SPEC §15). Changing the role of someone already on the list still works, and so does giving them a first role.";
+  const ACCESS_CHAIR = "Adding or removing someone is not set up on this site: its Cloudflare Access settings are missing. Ask an admin. Changing the role of someone already on the list still works.";
   const refusedWords = (r: Parameters<typeof refusalText>[0]) => (r.error === "access-not-configured" ? (isAdmin ? ACCESS_ADMIN : ACCESS_CHAIR) : refusalText(r));
 
   /**
@@ -220,8 +220,8 @@
     held = s?.held ?? 0;
     if (!held) confirmTidy = false; // the box is only shown while something is held: a tick left behind must not travel on
     if (s?.skipped) return " The sign-in list was not checked: access is not set up.";
-    if (s?.failed) return ` The sign-in list could not be updated (${s.failed}); run "Check sign-in list".`;
-    if (s?.held) return isAdmin ? ` ${s.held} sign-in address(es) are held: tick "Confirm a large removal" and check the list again to remove them.` : ` ${s.held} sign-in address(es) are held until an admin confirms the removal.`;
+    if (s?.failed) return ` The sign-in list could not be updated (${s.failed}); choose Check sign-in list.`;
+    if (s?.held) return isAdmin ? ` ${s.held} ${s.held === 1 ? "address is" : "addresses are"} still on the sign-in list, held back as a large removal: tick Confirm a large removal and choose Check sign-in list to remove ${s.held === 1 ? "it" : "them"}.` : ` ${s.held} ${s.held === 1 ? "address is" : "addresses are"} still on the sign-in list, held back until an admin confirms the large removal.`;
     return missingNote(s?.missing);
   };
   const addPerson = async () => {
@@ -231,7 +231,7 @@
       email = name = "";
       makeAdmin = false;
       // The old row's address is not known: the same address puts that row back, a different one makes a second row beside it.
-      if (repairing) notice += ` If that was a different address from the one before, remove the old entry for ${repairing}: it still cannot sign in.`;
+      if (repairing) notice += ` If this address differs from the one ${repairing} had before, remove the old entry for ${repairing}: it still cannot sign in.`;
       repairing = null;
     }
     void loadPeople(); // a repeated add changes no record but its tidy can clear the sign-in marker, and a refused one can set it (#77)
@@ -276,7 +276,7 @@
     if (data) {
       held = s?.held ?? 0;
       if (!held) confirmTidy = false;
-      notice = `Sign-in list checked: ${s?.tidied ?? 0} address(es) removed${s?.held ? `; ${s.held} held, tick the box and check again to remove them` : ""}.${missingNote(s?.missing)}`;
+      notice = `Sign-in list checked: ${s?.tidied ?? 0} ${s?.tidied === 1 ? "address" : "addresses"} removed${s?.held ? `; ${s.held} held back as a large removal: tick Confirm a large removal and check again to remove ${s.held === 1 ? "it" : "them"}` : ""}.${missingNote(s?.missing)}`;
     }
     // A check changes no record, so the revision does not move: read the roster again for the marker it may have cleared.
     void loadPeople();
@@ -325,7 +325,7 @@
     email = "";
     area = "people";
     error = null;
-    notice = `Type ${p.name}'s address and choose Add person.${makeAdmin ? " The instance admin box is ticked, as they are one." : ""}`;
+    notice = `Type ${p.name}'s address and choose Add person.${makeAdmin ? " “Also an instance admin” is already ticked, because they are one." : ""}`;
     problems = [];
     emailField?.focus();
   };
@@ -713,7 +713,6 @@
   const config = $derived(set?.config);
   const statusCheck = $derived(!config ? { errors: [], warnings: [] } : validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
   const unknown = $derived(!config ? [] : unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
-  const dupes = $derived(config ? duplicateCycleSlugs([config.cycle]) : []);
 </script>
 
 {#snippet why(id: string)}{#if fieldErr[id]}<!-- Out of the label's name (aria-hidden), heard as the field's description when it takes focus. --><span class="error" aria-hidden="true" id={`${id}-error`}>{fieldErr[id]}</span>{/if}{/snippet}
@@ -759,10 +758,10 @@
   {#if isAdmin || isChair}
     <section>
       <h3 id="admin-people" tabindex="-1">People</h3>
-      <p class="help">The people of {set.config.name}, and what each may do. Added and removed people follow on the sign-in list. Earlier records keep the name they were written with, so a rename changes later records only.</p>
+      <p class="help">The people of {set.config.name}, and what each may do. Adding or removing someone here also updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records.</p>
       {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
       {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
-      {#if drift}<p class="notice">The sign-in list may be out of step with the committee's list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must confirm Check sign-in list." : "Run Check sign-in list."}</p>{/if}
+      {#if drift}<p class="notice">The sign-in list may have been out of step with the committee's list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must choose Check sign-in list and confirm the large removal." : "Choose Check sign-in list."}</p>{/if}
       {#if roster}
         <table class="roster">
           <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>
@@ -814,7 +813,7 @@
       {@render report("people")}
 
       <h4>Add person</h4>
-      <p class="help">Name a new person by email. The address is used once to put them on the sign-in list and is never stored.</p>
+      <p class="help">Add a new person by email address. The address is used once to put them on the sign-in list and is never stored.</p>
       <div class="fields">
         <label class="field">Email <input class="input" type="email" autocomplete="off" bind:this={emailField} value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
         <label class="field">Name <input class="input" value={name} oninput={(e) => { name = e.currentTarget.value; if (name !== repairing) repairing = null; }} /></label>
@@ -856,7 +855,7 @@
       {@render report("committee")}
       {#if committeeConflict}<p><button type="button" class="btn is-plain" disabled={busy} onclick={() => void loadCurrentCommittee()}>Load the current settings</button> <span class="help">Your typing is kept until you do.</span></p>{/if}
       <h4>Statuses</h4>
-      <p class="help">Changing a status mid-cycle affects proposals that already carry it, so statuses change only by importing the set's config.</p>
+      <p class="help">Changing a status during a cycle affects proposals that already have it, so statuses change only by importing the set's <code>config.yml</code>.</p>
       <ul class="statuses">
         {#each config?.statuses ?? [] as st (st.id)}
           <li><strong>{st.label}</strong> <span class="help">for {st.applies_to.join(" and ")}{#each MEANINGS.filter(([k]) => st[k]) as [, m] (m)}; {m}{/each}</span></li>
@@ -874,16 +873,13 @@
       <p>{w}</p>
     {/each}
     {#each unknown as k (k)}
-      <p>Unknown config key (warning): {k}</p>
+      <p>Warning: config.yml has a setting this version does not recognize: {k}</p>
     {/each}
-    {#each dupes as d (d)}
-      <p role="alert">Duplicate cycle slug: {d}</p>
-    {/each}
-    {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>Config OK.</p>{/if}
+    {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>No configuration problems found.</p>{/if}
   </section>
   </section>
   {:else if $session && !isAdmin}
-    <p>Only an instance admin can use this page.</p>
+    <p>Only an admin can use this page.</p>
   {/if}
 
   {#if isAdmin}
@@ -961,7 +957,7 @@
 
     <section>
       <h3 id="admin-import" tabindex="-1">Import a set</h3>
-      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. A set that exists is replaced; the old text stays for rebasing. To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone: it must list the same documents, whose stored text is kept, and the committee's report order stays.</p>
+      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. Importing a set that already exists replaces it; its old text is kept so its proposals can still be updated. To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone. It must list the same documents; their stored text and the committee's report order are kept.</p>
       <div class="fields">
         <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
       </div>
@@ -1000,10 +996,10 @@
     <section>
       <h3 id="admin-new-term" tabindex="-1">New term</h3>
       {#if rosterFailure === "read"}
-        <p role="status">The rollover record could not be read.</p>
-        <button class="btn is-plain" disabled={busy} onclick={() => void loadPeople()}>Retry rollover record</button>
+        <p role="status">The new-term record could not be read.</p>
+        <button class="btn is-plain" disabled={busy} onclick={() => void loadPeople()}>Try again</button>
       {:else if rosterSet !== setId}
-        <p role="status">Checking the rollover record…</p>
+        <p role="status">Checking the new-term record…</p>
       {/if}
       {#key set.id}<NewTerm {set} {busy} blocked={blocked || rosterSet !== setId || rosterFailure !== null} {run} exportBackup={(pack) => exportBackup("new-term", pack)} {report}
         {signInControls} signInNeedsCheck={held > 0 || !!drift}

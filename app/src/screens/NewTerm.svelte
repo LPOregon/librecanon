@@ -133,7 +133,7 @@
   // Where the first passage is recorded (the Worker's rule): the convention in Committee settings unless it is dated after today.
   const passedAt = $derived.by(() => {
     const today = new Date().toISOString().slice(0, 10);
-    return conv && conv.date <= today ? `Recorded as passed first at ${conv.name} on ${conv.date}.` : `Recorded as passed first in ${set.config.cycle}, today: Committee settings has no convention dated on or before today.`;
+    return conv && conv.date <= today ? `Recorded as passed first at ${conv.name} on ${conv.date}.` : `Recorded as passed first in ${set.config.cycle}, dated today, because Committee settings has no convention dated today or earlier.`;
   });
   const firstPassage = (n: number) => set.proposals.find((p) => p.number === n)?.passedFirst;
   const BEHIND = { empty: "already in the published text", conflict: "conflicts with the new text", rebased: "will need Update" } as const;
@@ -271,7 +271,7 @@
             </div>
             {#if p}
               {@const now = bodyStats(p.text)}
-              <p>Pasted {plural(p.built.sourceWords, "word")}, built {p.built.builtWords}. Stored now: {plural(was.words, "word")}, {plural(was.headings, "heading")}, {plural(was.paragraphs, "paragraph")}; this text: {plural(now.words, "word")}, {plural(now.headings, "heading")}, {plural(now.paragraphs, "paragraph")}.</p>
+              <p>Pasted {plural(p.built.sourceWords, "word")}; the text to import has {p.built.builtWords}. Stored now: {plural(was.words, "word")}, {plural(was.headings, "heading")}, {plural(was.paragraphs, "paragraph")}; text to import: {plural(now.words, "word")}, {plural(now.headings, "heading")}, {plural(now.paragraphs, "paragraph")}.</p>
               {#if p.built.dropped.length}<p>Taken out: {lines(p.built.dropped)}.</p>{/if}
               {#if p.built.hyphenated.length}<p>Joined across a line end (check each is one word): {lines(p.built.hyphenated)}.</p>{/if}
               {#if p.built.repeated.length}<p>These lines repeat; take out any page header or footer: {p.built.repeated.join(" · ")}.</p>{/if}
@@ -342,14 +342,14 @@
     {/if}
   </li>
   <li>
-    <h4>Check the engine</h4>
+    <h4>Check for a newer release</h4>
     {#if closed && phase === "cleared"}
       <p>Running release: <code>{ENGINE_VERSION}</code></p>
-      <p class="help">Update the engine before the new committee starts if a newer release exists.</p>
+      <p class="help">If a newer release exists, update this site to it before the new committee starts.</p>
       {#if engineChecked}
-        <p>Done: engine checked.</p>
+        <p>Done: release checked.</p>
       {:else}
-        <button class="btn" onclick={() => remember({ ...progressOf(closed.id), engine: ENGINE_VERSION })}>Engine checked</button>
+        <button class="btn" onclick={() => remember({ ...progressOf(closed.id), engine: ENGINE_VERSION })}>Release checked</button>
       {/if}
     {/if}
   </li>
@@ -366,7 +366,7 @@
           <dd>{rule?.label}{rule?.detail ? ` · ${rule.detail}` : ""} · Basis: {rule?.basis ?? "Unspecified"}</dd>
         {/each}
         {#each set.config.documents as doc (doc.id)}
-          <dt>{doc.title} adoption thresholds (config-only import)</dt>
+          <dt>{doc.title}: votes needed to adopt (change by importing config.yml alone)</dt>
           {#each doc.amendment_rules ?? [] as rule}
             <dd>{rule.articles?.join(", ") || "All articles"}: {rule.label} · Basis: {rule.detail || "Unspecified"}</dd>
           {/each}
@@ -378,7 +378,7 @@
         <button class="btn" disabled={!rulesHash} onclick={() => remember({ ...progressOf(closed.id), rules: rulesHash })}>Rules re-confirmed</button>
       {:else if chairAssigned}
         <p>Done: rules re-confirmed and incoming chair assigned.</p>
-        <button class="btn is-plain" onclick={startAnother}>Start another rollover</button>
+        <button class="btn is-plain" onclick={startAnother}>Start another new term</button>
       {:else}
         <p>Done: rules re-confirmed. <a href="#admin-people" onclick={(e) => jump(e, "admin-people")}>Add the incoming chair in People</a>.</p>
       {/if}

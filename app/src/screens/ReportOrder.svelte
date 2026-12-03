@@ -59,7 +59,7 @@
   <button type="button" class="btn" onclick={show}>Set report order</button>
 {/if}
 <Sheet bind:open title="Set report order" footer={footer}>
-  <p class="help">The order the committee considers and presents the package. Proposals you leave out follow, by number.{#if toRatify.size} Items to ratify come first; each part keeps its own order.{/if}</p>
+  <p class="help">The order in which the committee considers and presents the package. Proposals that join the package later follow, by number.{#if toRatify.size} Items to ratify come first; each part keeps its own order.{/if}</p>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   <ul class="order">
     {#each order as id, i (id)}

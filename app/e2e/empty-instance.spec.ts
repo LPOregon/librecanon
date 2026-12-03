@@ -29,6 +29,6 @@ test("a member on an empty instance sees a plain empty state and no import path"
   await expect(page.getByRole("heading", { name: "No body of rules yet" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Import a body of rules" })).toHaveCount(0);
   await page.goto("/#/admin");
-  await expect(page.getByText("Only an instance admin can use this page.")).toBeVisible();
+  await expect(page.getByText("Only an admin can use this page.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a set" })).toHaveCount(0);
 });

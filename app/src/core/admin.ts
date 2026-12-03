@@ -9,16 +9,6 @@ export function cycleSlug(cycle: string): string {
   return cycle.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
 }
 
-/** Slugs occurring for more than one cycle (each listed once). */
-export function duplicateCycleSlugs(cycles: string[]): string[] {
-  const seen = new Map<string, number>();
-  for (const c of cycles) {
-    const s = cycleSlug(c);
-    seen.set(s, (seen.get(s) ?? 0) + 1);
-  }
-  return [...seen.entries()].filter(([, n]) => n > 1).map(([s]) => s);
-}
-
 export type StatusSpec = { id: string; applies_to: string[]; default?: boolean };
 
 /** Status-config validation: id charset, unique ids, one default per kind. */

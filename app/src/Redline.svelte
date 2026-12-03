@@ -203,7 +203,7 @@
     return o;
   })()}
   <select class="input blank-pick" aria-label={b?.label ?? name} title={b?.label ?? name} {value} onchange={(e) => scopedBlanks ? onScopedPick?.(id, name, e.currentTarget.value) : onPick?.(name, e.currentTarget.value)}>
-    <option value="" disabled>Choose a value</option>
+    <option value="" disabled>Choose an option</option>
     {#each options as c (c)}
       <option value={c}>{c}</option>
     {/each}

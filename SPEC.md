@@ -733,10 +733,10 @@ The diff against the moved base is never shown as is: the base's own change woul
 reversion by the proposal. The snapshot builder and app **rebase in memory** instead (§6, Inputs)
 and badge the result:
 
-- `rebased`: "Shown rebased onto current adopted text / #parent. Update to make this permanent."
+- `rebased`: "Shown as it would read on the adopted text / #parent as it is now. Update to make this permanent."
 - `empty`: every edit is already in the base ("Already in adopted text"). At carry-forward this
   marks a proposal adopted with nothing left, and the UI suggests closing it as "already adopted".
-- `conflict`: "Conflicts with newer adopted text / #parent: update needed." Excluded from Combine.
+- `conflict`: "Conflicts with later changes to the adopted text / #parent. Update needed." Excluded from Combine.
 
 These rebased views are hypothetical. Formal-consideration and decision views instead resolve the
 recorded `bound_rev` wording (§5); a newer base never silently replaces it. A locked item may show
@@ -1474,7 +1474,7 @@ with the reason shown in the menu.
 
 **Notice** (in Reports, decided 2026-11-19; built in #26, it is no longer in Combined's Export) is a committed-text document of the committee's package (effective placement, §5) for the
 convention call: per proposal its id, title, procedure (ordinary / exceptional / delayed effect),
-**the amendment stated formally** (RONR 57:14, §18), current text, proposed text, redline, and raw `[[blank]]` placeholders with every candidate value
+**the amendment stated formally** (RONR 57:14, §18), current text, proposed text, redline, and raw `[[blank]]` placeholders with every option
 (never substituting interactive Combined URL picks, §6). Its header notes that under RONR, floor
 amendments to a noticed bylaw amendment cannot exceed the scope of the notice, so ranges and
 alternatives the committee wants available on the floor must be in it.
@@ -2002,8 +2002,8 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
     policy, or a restore (§7). Each of these sets a marker in D1
     (`sign_in_state`: the step and since when, never an address or a fingerprint), only on an instance with the Access settings,
     since only there can a check clear it. `GET /api/members` carries it to the chair
-    or admin, so Admin shows "The sign-in list may be out of step with the committee's list since <date>. Run Check sign-in list."
-    ("An admin must confirm Check sign-in list." while a tidy is held) across reloads. Every tidy reads the whole policy, so any
+    or admin, so Admin shows "The sign-in list may have been out of step with the committee's list since <date>. Choose Check sign-in list."
+    ("An admin must choose Check sign-in list and confirm the large removal." while a tidy is held) across reloads. Every tidy reads the whole policy, so any
     tidy that holds nothing back and finds nobody missing clears it, including the one after an add or a removal. The marker is
     instance-wide: a chair sees it for drift in any set. It assumes the one committee policy is the only way in: a deployment
     that also admits members by another Access rule or policy would see `missing` that no check can clear. A marker that cannot be saved is logged with a fixed line and does not

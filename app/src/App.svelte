@@ -142,7 +142,7 @@
 </script>
 
 {#snippet who()}
-  <span class="meta">{storedName}{#if $session?.admin}{" · Administrator"}{/if}</span>
+  <span class="meta">{storedName}{#if $session?.admin}{" · Admin"}{/if}</span>
   {#if set}
     {#if myRole}
       <span class="meta">{myRole.label} in {set.config.name}.</span>
@@ -270,7 +270,7 @@
             <p>Import the first one: its <code>config.yml</code> and the documents it lists.</p>
             <p><a class="btn" href="#/admin">Import a body of rules</a></p>
           {:else}
-            <p>An administrator has not added one yet.</p>
+            <p>An admin has not added one yet.</p>
           {/if}
         {:else}
           <h1>Choose a body of rules</h1>

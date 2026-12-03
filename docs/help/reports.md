@@ -14,7 +14,7 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 These are drafts from the current record, not a published edition.
 They use only wording that is up to date with the current text.
-The chair or an administrator can update the whole package with **Update all in package**.
+The chair or an admin can update the whole package with **Update all in package**.
 
 **Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal; for anyone on the committee's list it opens at the proposal's **Report explanation**, where text for the missing heading can be proposed after the vote.
 
@@ -26,4 +26,4 @@ Either is a copy for keeping, not a published edition, and like any downloaded c
 ## Who can read the working record
 
 Earlier drafts, committee-only replies and explanation texts waiting for the chair are read only by people with a current role in this body of rules, including the members of later committees.
-They are included in an administrator's whole-site backup.
+They are included in an admin's whole-site backup.

@@ -21,7 +21,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 
 Before an edition can be published, each recommendation in the committee's package needs text under every heading the committee's template requires.
 After the vote, anyone on the committee's list can propose text for a missing heading with **Send to the committee**, and the chair accepts one proposal as written.
-That text explains the recommendation; it never changes the wording that was voted.
+That text explains the recommendation; it never changes the wording that was voted on.
 
 ## Who can read what
 

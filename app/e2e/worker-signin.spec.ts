@@ -56,7 +56,7 @@ test("signed-in non-member sees the list message, not a join link", async ({ pag
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "friend@example.org" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Friend", admin: false, roles: {} } }));
   await page.goto("/#/lpo/p/1");
-  await expect(page.getByText("You are not on this committee's list for this set; ask the chair")).toBeVisible();
+  await expect(page.getByText("You are not on this committee's list for this body of rules; ask the chair")).toBeVisible();
   await expect(page.getByRole("button", { name: "Post comment" })).toHaveCount(0);
 });
 
@@ -79,7 +79,7 @@ test("member of one set sees the list message on another set", async ({ page }) 
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "member@example.org" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { lpo: "member" } } }));
   await page.goto("/#/lp-national/p/4");
-  await expect(page.getByText("You are not on this committee's list for this set; ask the chair")).toBeVisible();
+  await expect(page.getByText("You are not on this committee's list for this body of rules; ask the chair")).toBeVisible();
 });
 
 test("tray sign-in stays on the proposal and shows the name", async ({ page }) => {

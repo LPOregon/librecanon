@@ -4,7 +4,7 @@ This screen shows the text as adopted, with the contents list beside it.
 
 ## What this text is
 
-The adopted text changes only when the organization adopts amendments and an administrator imports the officially published text at the start of a new term.
+The adopted text changes only when the organization adopts amendments and an admin imports the officially published text at the start of a new term.
 Nothing done in the app changes it: a recommended or decided proposal is still a proposal until the organization adopts it under its own rules.
 
 ## What happens in meetings

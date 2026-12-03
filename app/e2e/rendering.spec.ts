@@ -42,7 +42,7 @@ for (const view of ["Redline", "Changes only"]) {
     await page.getByRole("button", { name: "Present", exact: true }).click();
     await expect(conflict.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
     await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Seasoned members", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Exit present", exact: true }).click();
+    await page.getByRole("button", { name: "Stop presenting", exact: true }).click();
     await page.getByText("Clean", { exact: true }).click();
     await expect(page.locator(".doc")).toContainText(baseWording);
     await expect(page.locator(".doc")).not.toContainText("Attendance eligibility");

@@ -18,8 +18,8 @@ export function composedText(ids: string[], named?: Record<string, string>): str
 
 export const conflictText = (reason: ConflictReason): string => ({
   overlap: "These proposals change the same words",
-  adjacent: "These changes meet with no unchanged word between them",
-  lines: "One proposal adds, removes or splits a sentence another changes",
+  adjacent: "These changes touch, with no unchanged word between them",
+  lines: "One proposal adds, removes or splits a sentence that another changes",
   "same-sentence": "These proposals change the same sentence",
   ambiguous: "These changes could apply to more than one occurrence",
 })[reason];

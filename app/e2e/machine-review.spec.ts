@@ -118,7 +118,7 @@ test("a stale review says the wording changed; a failed one says why and offers 
 
 for (const [error, words, extra] of [
   ["review-running", "A review is already running.", {}],
-  ["review-instance-limit", "This instance’s hourly review limit is reached.", {}],
+  ["review-instance-limit", "This site’s hourly review limit is reached.", {}],
   ["review-person-limit", "You have reached your hourly review limit.", {}],
   ["review-too-large", "Too much text to review at once (212,345 of 200,000 characters).", { chars: 212345, max: 200000 }],
   ["stale", "The wording changed; reload and try again.", {}],

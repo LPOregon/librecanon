@@ -1,6 +1,6 @@
 # Admin
 
-Admin is where the chair manages the committee's people and settings, and where an administrator (marked **Instance admin** under **People**) manages the whole site.
+Admin is where the chair manages the committee's people and settings, and where an admin (marked **Instance admin** under **People**) manages the whole site.
 
 ## What happens here, and what happens elsewhere
 
@@ -13,7 +13,7 @@ The list of sections beside the page (on a phone, the **Sections** button) jumps
 ## Who uses this
 
 - A **chair** manages the people and the committee settings of their own body of rules.
-- An **administrator** manages the whole site: **Instance settings**, importing a body of rules (**Import a set**), backups and **New term**. An administrator does not need a role in a body of rules to do this.
+- An **admin** manages the whole site: **Instance settings**, importing a body of rules (**Import a set**), backups and **New term**. An admin does not need a role in a body of rules to do this.
 
 ## People
 
@@ -34,7 +34,7 @@ Printed pages, downloaded copies and published editions keep what they held.
 **Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers and recorders; a name or email address typed into proposal text, comments or documents stays visible.
 
 On every setting, committee working material, such as unfiled ideas, earlier drafts and committee-only replies, stays readable only by people with a current role in that body of rules.
-It is included in an administrator's backup.
+It is included in an admin's backup.
 
 ## Backups
 

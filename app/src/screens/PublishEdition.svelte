@@ -62,7 +62,7 @@
       });
       if (result.kind === "refused") {
         diagnostics = result.refusal.problems ?? [];
-        message = result.refusal.error === "edition-too-large" ? "This packet exceeds the storage limit. Ask an administrator to review its size."
+        message = result.refusal.error === "edition-too-large" ? "This edition is too large to store. Ask an admin to review its size."
           : result.refusal.status === 409 ? "The record changed. Review the refreshed package before confirming."
           : result.refusal.error === "publication-problems" ? "Resolve the publication problems below."
           : refusalText(result.refusal);
@@ -111,7 +111,7 @@
           <li>
             {#if problem.id}<a href={hashFor({ kind: "proposal", set: set.id, id: problem.id })}>#{problem.id}</a>{/if}
             {#if problem.code === "missing-fields"} Complete {problem.headings?.join(", ")}.
-            {:else if problem.code === "behind"} Commit the wording update.
+            {:else if problem.code === "behind"} Update it to the current text.
             {:else if problem.code === "unavailable-wording"} Exact wording could not be verified.
             {:else if problem.code === "empty-package"} The package has no recommendations.
             {:else} Review the Composite choices.{/if}

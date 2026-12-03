@@ -171,7 +171,7 @@
         {#each editionDecisionLines(p, decision) as line}<p>{line}</p>{/each}
         {#if decision.wording && decision.wording.edits !== "current"}
           {@const bound = editionBoundPassages(doc, p, decision)}
-          <h4>Wording bound to revision {decision.wording.boundRev}</h4>
+          <h4>Wording as decided: revision {decision.wording.boundRev}</h4>
           {#if bound}{#each bound as item}{@render passage(doc, item, false)}{/each}
           {:else}<p>Historical wording is unavailable.</p>{/if}
           {#each editionBlankCandidates(decision.wording.blanks) as line}<p>{line}</p>{/each}
@@ -192,9 +192,9 @@
     {#each diff.removed as id (id)}<li>#{id} {diff.cut[id] === id ? "removed from the report by placement vote" : diff.cut[id] ? `left the report with #${diff.cut[id]}` : "removed"}</li>{/each}
     {#each diff.changed as { id, reasons } (id)}<li>#{id} {reasons.join(", ")}</li>{/each}
     {#if diff.reordered}<li>Report order changed</li>{/if}
-    {#if diff.frontMatterChanged}<li>Front matter changed</li>{/if}
+    {#if diff.frontMatterChanged}<li>Edition details changed (name, date, notes, organization, committee or cycle)</li>{/if}
     {#each diff.cutNew.filter(id => !diff.removed.includes(id)) as id (id)}<li>#{id} newly removed from the report</li>{/each}
-    {#each diff.cutChanged as id (id)}<li>#{id} removal record changed</li>{/each}
+    {#each diff.cutChanged as id (id)}<li>#{id}: the record of its removal from the report changed</li>{/each}
     {#each diff.cutDropped as id (id)}<li>#{id} no longer listed as removed</li>{/each}
     {#if !diff.added.length && !diff.removed.length && !diff.changed.length && !diff.reordered && !diff.frontMatterChanged && !diff.cutNew.length && !diff.cutChanged.length && !diff.cutDropped.length}<li>No report changes</li>{/if}
   </ul>
@@ -216,7 +216,7 @@
     {#if packetDiffOpen}
       {#if packetDiff}
         <pre>{#each packetDiff as part}{#if part.removed}<del>{part.value}</del>{:else if part.added}<ins>{part.value}</ins>{:else}{part.value}{/if}{/each}</pre>
-      {:else}<p>Use the item comparisons for this report.</p>{/if}
+      {:else}<p>This report is too large to compare as a whole. Compare each proposal below instead.</p>{/if}
     {/if}
     <div class="edition-columns">
       <section><h2>{older.name}</h2><p>{editionMasthead(older)}</p>{#if older.notes}<Markdown text={older.notes} />{/if}</section>

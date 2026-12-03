@@ -235,7 +235,7 @@ def cmd_secrets(org: str, admin_name: str, run: Runner, env: Mapping[str, str], 
     if existing or restore_from:
         key = env.get("FINGERPRINT_KEY", "")
         if not key:
-            raise SetupError("this instance already has a FINGERPRINT_KEY (never rotated here: it would orphan every member); set FINGERPRINT_KEY to your stored copy to add the admin"
+            raise SetupError("this instance already has a FINGERPRINT_KEY, which this script never replaces (a new key would mean adding every member again); set FINGERPRINT_KEY to your stored copy to add the admin"
                              if existing else "--restore-key installs your stored key: set FINGERPRINT_KEY to it")
         if not KEY.fullmatch(key):
             raise SetupError("FINGERPRINT_KEY must be at least 16 characters with no spaces: check your stored copy")
@@ -417,7 +417,7 @@ def cmd_check(org: str, api: Api, run: Runner, get: Callable[[str], tuple[int, s
             return code == 302 and location.startswith(team + "/")
 
         item("Access sends an anonymous request for the roster to sign-in", lambda: to_sign_in("/api/members"))
-        item("the site's front door matches the visibility", lambda: to_sign_in("/") if private else get(f"https://{host}/")[0] == 200)
+        item("the home page asks for sign-in" if private else "the home page opens without sign-in", lambda: to_sign_in("/") if private else get(f"https://{host}/")[0] == 200)
 
         def version() -> "bool | None":
             if private:
@@ -425,7 +425,7 @@ def cmd_check(org: str, api: Api, run: Runner, get: Callable[[str], tuple[int, s
             code, body = get(f"https://{host}/api/version")
             return code == 200 and "0.0.0-local" not in body
 
-        item("engine version reported (private instances: check it signed in)", version)
+        item("the release version is reported (on a private instance, check it while signed in)", version)
     for status, text in results:
         print(f"{status:7} {text}")
     if host:

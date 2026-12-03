@@ -6,7 +6,6 @@ import {
   composeDocument,
   countProblem,
   cycleSlug,
-  duplicateCycleSlugs,
   importDocument,
   compareWarning,
   unknownKeys,
@@ -19,9 +18,6 @@ describe("cycleSlug (SPEC §11)", () => {
   });
   it("maps runs of other characters to one dash", () => {
     expect(cycleSlug("2026-27!")).toBe("2026-27-");
-  });
-  it("flags duplicate slugs", () => {
-    expect(duplicateCycleSlugs(["2027", "2026-27!", "2026-27?"])).toEqual(["2026-27-"]);
   });
 });
 

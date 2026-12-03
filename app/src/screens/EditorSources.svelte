@@ -114,7 +114,7 @@
         <li>
           <p>
             Using revision {u.pinnedRevision} of #{u.id}.
-            {u.availableRevision === u.pinnedRevision ? "Its wording here changed through a change to what it builds on." : u.state === "moved" ? `Revision ${u.availableRevision} no longer changes this passage.` : `Revision ${u.availableRevision} is available.`}
+            {u.availableRevision === u.pinnedRevision ? "Its wording here is different because the text it builds on has changed." : u.state === "moved" ? `Revision ${u.availableRevision} no longer changes this passage.` : `Revision ${u.availableRevision} is available.`}
             <button type="button" class="btn is-plain" id={`${uid}-review-${u.id}`} aria-expanded={review !== null} aria-controls={`${uid}-review-panel-${u.id}`} onclick={() => (reviewing = review ? null : { id: u.id, key: u.key })}>Review the new wording of #{u.id}</button>
           </p>
           {#if review}

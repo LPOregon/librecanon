@@ -386,7 +386,7 @@
     const others = [...new Set(mine.flatMap((x) => x.sides.map((y) => y.id).filter((id) => id !== LOCAL && id !== against?.id)))];
     const theirs = c.view.conflicts.length - mine.length;
     return [
-      mine.length > 0 ? `Your wording and ${others.map((id) => `#${id}`).join(", ") || "the target"} change the same text: untick ${others.length === 1 ? "it" : "them"}, or reword it.` : "",
+      mine.length === 0 ? "" : others.length > 0 ? `Your wording and ${others.map((id) => `#${id}`).join(", ")} change the same text: untick ${others.length === 1 ? "it" : "them"}, or reword yours.` : "Your wording conflicts with the text here: reword yours.",
       theirs > 0 ? "Choose a version under Selected changes, or reword it." : "",
     ].filter(Boolean).join(" ");
   };
@@ -751,7 +751,7 @@
       for (const b of blanks) if (texts.some((t) => t.includes(`[[${b.name}]]`))) metaBlanks[b.name] = { label: tidy(b.label) || b.name, candidates: b.options.map(tidy).filter(Boolean) };
       // An edit of only the title, the explanation or the blanks is a real change; a new proposal or an amendment must change text.
       const metaChanged = !!proposal && ((!agreeing && title.trim() !== proposal.title) || (!agreeing && JSON.stringify(written) !== JSON.stringify(proposal.body.map((s) => ({ heading: s.heading, text: s.text })))) || JSON.stringify(metaBlanks) !== JSON.stringify(Object.fromEntries(Object.entries(proposal.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }]))));
-      if (edited.length === 0 && !metaChanged && !open.idea) throw new Error("No-op: the text is unchanged.");
+      if (edited.length === 0 && !metaChanged && !open.idea) throw new Error("Nothing to save: the text is unchanged.");
       const behindTarget = proposal ? proposal.behind : parent?.behind;
       const behindId = proposal ? proposal.id : parent?.id;
       if (behindTarget?.result === "conflict") {
@@ -759,7 +759,7 @@
       }
       // The Worker hashes a parent's stored text, not the rebased text on screen, so a change under a parent that is behind is always refused.
       const behindParent = blockingParent(proposal ? ownParent(set, proposal) : parent);
-      if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an instance admin can), then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
+      if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an admin can), then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
       const name = title.trim() || (proposal ? proposal.title : parent ? `Amendment to #${parent.id}` : fallback || "Proposed change");
@@ -1172,7 +1172,7 @@
   {/if}
   <details bind:open={blanksOpen}>
     <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
-    {#if blanks.length === 0}<p class="help">A blank lets the convention choose a value. Use Make a blank in the wording.</p>{/if}
+    {#if blanks.length === 0}<p class="help">A blank lets the convention choose between options. Use Make a blank in the wording.</p>{/if}
     {#each blanks as b, i (b.name)}
       {@const lp = problemFor(`${uid}-blank-${i}-label`)}
       <fieldset class="field">

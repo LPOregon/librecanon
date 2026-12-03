@@ -102,7 +102,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
       const was = heldParsed.documents?.find((h) => h.id === d.id);
       const row = heldDocs.find((r) => r["id"] === d.id);
       if (!was || !row) list.push(`${d.id}: a new document needs its file uploaded`);
-      else if (was.file !== d.file) list.push(`${d.id}: file is ${d.file} but the stored document was uploaded as ${was.file}; a changed file name needs the files uploaded`);
+      else if (was.file !== d.file) list.push(`${d.id}: file is ${d.file} but the stored document was uploaded as ${was.file}; to change a file name, upload the files too`);
       else texts.set(d.id, { text: String(row["text"]), sha: String(row["sha"]), source: (row["source"] as string | null) ?? null, adopted: (row["adopted"] as string | null) ?? null });
     }
   } else {

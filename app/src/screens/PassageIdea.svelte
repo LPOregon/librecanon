@@ -210,10 +210,10 @@
     <Sheet bind:open={fileOpen} title="File proposal">
       {#if filing}
         <p class="help">
-          {filing.visibility === "private" ? "Signed-in instance members can read the filed wording and its author."
+          {filing.visibility === "private" ? "Only signed-in members of this site can read the filed wording and its author."
             : filing.visibility === "redacted" ? "Anyone can read the filed wording. The author’s name is hidden."
             : "Anyone can read the filed wording and its author."}
-          The title, explanation, alternatives, conditions and blank choices travel with the wording. The question, internal replies and suggestions stay within {set.config.name}.
+          The title, explanation, alternatives, conditions and blank choices are filed with the wording. The question, internal replies and suggestions stay within {set.config.name}.
         </p>
         <p>{filing.idea.title} · Revision {filing.idea.revision}</p>
         {@render draftText(filing.idea.draft)}

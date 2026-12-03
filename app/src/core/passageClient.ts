@@ -42,7 +42,7 @@ export async function savePassage(path: string, body: Record<string, unknown>, r
   const out = await saveWrite(() => send(path, body), confirmed, read);
   switch (out.kind) {
     case "saved": return "";
-    case "saved-refresh-failed": return "Saved. Retry the record read.";
+    case "saved-refresh-failed": return "Saved, but the page could not refresh. Reload to see it.";
     case "uncertain": return "The result could not be confirmed. Check the record before trying again.";
     case "refused": return refusalText(out.refusal);
     case "preflight-failed": return out.message;

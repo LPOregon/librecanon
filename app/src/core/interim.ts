@@ -32,9 +32,9 @@ export function passageText(lines: string[], empty: string): string {
 }
 
 const BEHIND = {
-  rebased: "rebased onto the current text in the snapshot",
-  conflict: "rebase conflict with affected wording unavailable",
-  empty: "rebased with no remaining change against the current text",
+  rebased: "shown as if updated to the current text",
+  conflict: "conflicts with the current text, so the wording it would change cannot be shown",
+  empty: "already fully in the current text",
 } as const;
 
 function age(generatedAt: Date, snapshotAt: string): string {
@@ -62,7 +62,7 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
     lines.push(...corrected(decision.corrections));
     if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);
     if (decision.date) lines.push(`Recorded on: ${inline(decision.date)}`);
-    if (decision.boundRev !== undefined) lines.push(`Decision bound revision ${decision.boundRev}.`);
+    if (decision.boundRev !== undefined) lines.push(`Wording as decided: revision ${decision.boundRev}.`);
     if (decision.ballot) lines.push("Ballot:\n\n" + block(decision.ballot));
     if (decision.note) lines.push("Decision note:\n\n" + block(decision.note));
   } else if (!wordingProblem) {
@@ -116,10 +116,10 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
   const report = [
     `# Interim committee record — ${inline(set.config.name)}`,
     "This record is interim and unofficial.",
-    `Generated ${generatedAt.toISOString()} from the snapshot generated ${inline(snapshot.generatedAt)} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
-    "LibreCanon attests roster names for authors, recorders, commenters, and minority-report declarers and signers from their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
+    `Generated ${generatedAt.toISOString()} from data as of ${inline(snapshot.generatedAt)} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
+    "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
   ];
-  if (snapshot.visibility === "redacted") report.push("This snapshot hides structured names and named roll calls. Free prose is preserved.");
+  if (snapshot.visibility === "redacted") report.push("This record hides the names in name fields and roll calls. Names typed into free text are not hidden.");
   const behind = set.proposals.filter((p) => p.behind !== undefined);
   report.push("## Behind the current text", behind.length
     ? behind.map((p) => `- ${proposalTitle(p)} — ${BEHIND[p.behind!.result]}`).join("\n")
@@ -162,14 +162,14 @@ function proposalRevision(p: SnapProposal) {
 /** Just the readable report as a Word document, for members who want a document and not the archive. */
 export function buildInterimReport(snapshot: Snapshot, setId: string, generatedAt = new Date()): Uint8Array<ArrayBuffer> {
   const set = snapshot.sets.find((s) => s.id === setId);
-  if (!set) throw new Error("The ruleset is missing from the snapshot.");
+  if (!set) throw new Error("The set is missing from the snapshot.");
   return markdownToDocx(reportMarkdown(snapshot, set, generatedAt));
 }
 
 /** Builds the report and the full snapshot the reader was authorized to load. */
 export async function buildInterimRecord(snapshot: Snapshot, setId: string, origin: string, generatedAt = new Date()): Promise<Uint8Array<ArrayBuffer>> {
   const set = snapshot.sets.find((s) => s.id === setId);
-  if (!set) throw new Error("The ruleset is missing from the snapshot.");
+  if (!set) throw new Error("The set is missing from the snapshot.");
   const files = {
     "report.md": reportMarkdown(snapshot, set, generatedAt),
     "snapshot.json": JSON.stringify(snapshot, null, 2) + "\n",

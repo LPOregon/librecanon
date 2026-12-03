@@ -368,7 +368,7 @@ test("a chair renames and re-roles a person from the roster without typing an em
   // Removing the last role takes the address off the sign-in list, which this local run cannot reach: said plainly, and nothing was removed.
   await page.getByRole("button", { name: "Remove Ravi Renamed" }).click();
   await page.getByRole("dialog", { name: "Remove Ravi Renamed?" }).getByRole("button", { name: "Remove from this set" }).click();
-  await expect(page.getByRole("alert")).toContainText("not set up on this instance");
+  await expect(page.getByRole("alert")).toContainText("not set up on this site");
   await page.reload();
   await expect(row("Ravi Renamed")).toBeVisible();
 });
@@ -1449,10 +1449,10 @@ statuses:
   await expect(page.getByRole("row", { name: /Incoming Chair/ })).toBeVisible();
   const handoff = await page.context().newPage();
   await handoff.goto(`/#/${set}/admin`);
-  await handoff.getByRole("button", { name: "Engine checked", exact: true }).click();
+  await handoff.getByRole("button", { name: "Release checked", exact: true }).click();
   await handoff.getByRole("button", { name: "Rules re-confirmed", exact: true }).click();
   await expect(handoff.getByText("Done: rules re-confirmed and incoming chair assigned.")).toBeVisible();
-  await handoff.getByRole("button", { name: "Start another rollover" }).click();
+  await handoff.getByRole("button", { name: "Start another new term" }).click();
   await handoff.reload();
   await expect(handoff.getByRole("button", { name: "Download a backup", exact: true })).toBeEnabled();
   await handoff.close();

@@ -61,7 +61,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
   expect(report).toContain(generatedAt.toISOString());
   expect(report).toContain("5 minutes");
   expect(report).toContain("verified sign-ins");
-  expect(report).toMatch(/#1[^\n]*rebased/);
+  expect(report).toMatch(/#1[^\n]*shown as if updated/);
   expect(report).toMatch(/#2[^\n]*conflict/);
   expect(report).toContain(snapshot.sets.find((s) => s.id === "lpo")!.documents[0]!.base.text.split("\n")[0]);
   for (const text of [

@@ -246,7 +246,7 @@ phone (< 48rem)
   before it, at every width (the bar’s gap is one `--bar-gap`), from 48 to 64rem that gap is `--s-3`, so the set name keeps room beside the nav, and below 30rem
   the wordmark shows the § mark alone (its text stays as the link’s name), so a signed-out phone bar fits.
 - **Person menu and theme** (right): initials in a 32 px outline circle when signed in, opening a
-  popover with the name (and “Administrator” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
+  popover with the name (and “Admin” when the admin flag is set), the role in the active set in plain words with one line on what it permits, Theme (`System` / `Light` / `Dark`, stored in `localStorage["librecanon/theme"]`
   and applied via `document.documentElement.dataset.theme`) and Sign out (which clears this browser's unsaved wording; SPEC §8). On a screen with no set, the Theme menu holds the name, the admin flag and Sign out; when signed out, a quiet
   theme control sits beside “Sign in”.
 - **Document title**: `document.title` updates with the route and set (`“#4.1 Heightened… · LPO — LibreCanon”`,
@@ -692,7 +692,7 @@ both views list it in two parts, each an `h2` before its first item: the passed-
 “New proposals”; with only one kind, no part heading. A passed-first proposal's page says “Passed first in <cycle>: up for ratification as
 it stands, so its wording cannot change.” as a `.meta` line under its origin, and offers **Re-file as a new first-passage proposal** in
 place of Edit, Amend and Preview wording. The Notice lists each with its procedure chip, **the amendment stated
-formally first** (RONR 57:14), then current and proposed text, the redline with raw `[[blanks]]`, and every candidate.
+formally first** (RONR 57:14), then current and proposed text, the redline with raw `[[blanks]]`, and every option.
 With nothing in the package an `.empty` block says why and offers Go to proposals; with a behind package member a
 section “Behind the current text” links each one (no button: Update is on the proposal’s page). Identify each frozen edition by
 designation and date. Readers can open the Report and Notice, compare editions, and open

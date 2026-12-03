@@ -131,7 +131,7 @@ test("a member downloads a valid interim record from the loaded snapshot while o
   expect(download.suggestedFilename()).toMatch(/^lpo-interim-record-.*\.zip$/);
   const files = readStoredZip(await readFile(await download.path()));
   expect(Object.keys(files)).toEqual(["report.md", "snapshot.json", "manifest.json"]);
-  expect(files["report.md"]).toMatch(/#2[^\n]*rebased/);
+  expect(files["report.md"]).toMatch(/#2[^\n]*shown as if updated/);
   expect(JSON.parse(files["snapshot.json"]!).revision).toBe(1234);
   expect(JSON.parse(files["manifest.json"]!).revision).toBe(1234);
 });

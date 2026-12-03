@@ -48,7 +48,7 @@ test("composed blanks keep separate picks in Redline and Clean", async ({ page }
 
 test("deletion versus rewrite names its reason", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=5,5-alt");
-  await expect(page.getByText("One proposal adds, removes or splits a sentence another changes")).toBeVisible();
+  await expect(page.getByText("One proposal adds, removes or splits a sentence that another changes")).toBeVisible();
 });
 
 // #2 and #6 are made to insert after the same line, which selection order alone breaks.
@@ -82,7 +82,7 @@ test("a single-document set shows no per-document procedure badge", async ({ pag
 test("blank pick fills the clean view", async ({ page }) => {
   await page.goto("/#/lpo/combine?sel=4.1");
   await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
-  await expect(page.getByRole("combobox", { name: /Minimum registered members/ }).locator("option").first()).toHaveText("Choose a value");
+  await expect(page.getByRole("combobox", { name: /Minimum registered members/ }).locator("option").first()).toHaveText("Choose an option");
   await page.getByRole("combobox", { name: /Minimum registered members/ }).selectOption("10");
   await expect(page).toHaveURL(/blank\.4\.1\.X=10/);
 });
@@ -254,7 +254,7 @@ test("summary line shows the word change, the state and the porcupine only on a 
   await receipt.click();
   await expect(page.getByRole("status")).toContainText("free lunch");
   await page.goto("/#/lpo/combine?sel=1&present=1");
-  await expect(page.getByRole("button", { name: "Exit present" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop presenting" })).toBeVisible();
   await expect(receipt).toHaveCount(0);
   await page.keyboard.type("tanstaafl");
   await expect(page.getByText(/There ain't no such thing as a free lunch/)).toHaveCount(0);
@@ -332,7 +332,7 @@ test("nothing selected shows the empty state and keeps the rail usable", async (
   await expect(page.getByText("Nothing selected yet.")).toBeVisible();
   // No fixture proposal is in a package status: the one action is disabled and says why.
   await expect(page.getByRole("button", { name: "Load recommended package" })).toBeDisabled();
-  await expect(page.getByText("No eligible open proposals are in a package status.")).toBeVisible();
+  await expect(page.getByText("No open proposal in the package can be selected.")).toBeVisible();
   await expect(rail(page).getByRole("checkbox")).toHaveCount(18);
   await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
   await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
@@ -415,7 +415,7 @@ test("Present hides the chrome, keeps n and p, and exits", async ({ page }) => {
   await expect(page.getByRole("group", { name: "Changes", exact: true })).toHaveCount(0);
   await page.keyboard.press("n");
   await expect(page.locator("#hunk-bylaws-0")).toBeInViewport();
-  await page.getByRole("button", { name: "Exit present" }).click();
+  await page.getByRole("button", { name: "Stop presenting" }).click();
   await expect(rail(page)).toBeVisible();
 });
 

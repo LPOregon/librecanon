@@ -1165,7 +1165,7 @@
           {/if}
           {#if !inCommittee}
             {#if $session}
-              <p class="meta">You are not on this committee's list for this set; ask the chair.</p>
+              <p class="meta">You are not on this committee's list for this body of rules; ask the chair.</p>
             {:else}
               <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}
@@ -1375,7 +1375,7 @@
     {/snippet}
     {#snippet mannerFields()}
       {#if rollError}<p class="notice" role="alert">{rollError}</p>{/if}
-      {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter how many voted yes, no or abstained, a roll call with at least one member present, or record it as decided by consensus or without objection.</p>{/if}
+      {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter a count of yes, no and abstain, a roll call with at least one member present, or choose By consensus or Without objection.</p>{/if}
       {#if manner === "consensus"}
         <p class="help">The committee agreed. No count or roll call is recorded.</p>
       {:else if manner === "tally"}
@@ -1488,16 +1488,16 @@
     {/snippet}
     <Sheet bind:open={reconsiderOpen} title="Reconsider #{proposal.id}?" footer={reconsiderFooter}>
       {#if reopenWhy}<p class="notice" role="alert">{reopenWhy}</p>{/if}
-      <p>The decision stops standing and the question is before the committee again on the same wording, as it stood before the vote. It is not a draft: amend it, decide it again, or Return to drafting when the committee agrees to reopen the wording.</p>
+      <p>The decision no longer stands, and the question is before the committee again on the wording as it stood before the vote. The proposal does not go back to draft: amend it, decide it again, or choose Return to drafting when the committee agrees to reopen the wording.</p>
       {#if reopenShown.length}<p>This also reopens the decision on {reopenShown.map((x) => `#${x.id}`).join(" and ")}, since the wording it amends changes too.</p>{/if}
       {@render drops([...ownDrops, ...aboveDrops])}
-      <p class="help">Reopen this decision when the committee agrees to. Note how it agreed.</p>
+      <p class="help">Reconsider only when the committee agrees to. Note how it agreed.</p>
       <label class="field">
         Note <input class="input" value={recNote} oninput={(e) => (recNote = e.currentTarget.value)} />
       </label>
     </Sheet>
     <Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
-      <p>The views of committee members who do not concur with the committee's decision on another proposal, in their own names. You sign it first; others may add their names.</p>
+      <p>A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another proposal. You sign it first; others may add their names.</p>
       <div class="fields">
         <ChoicePicker label="The committee's decision on" searchLabel="Find a proposal" value={mrFor}
           options={decisionChoices} placeholder="Choose a decision" onChoose={(id) => (mrFor = id)} />
@@ -1513,7 +1513,7 @@
     {/snippet}
     <Sheet bind:open={signOpen} title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${proposal.minorityReport?.for ?? ""}`} footer={signFooter}>
       <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with.</p>
-      {#if redacted}<p class="help">Names are hidden on this instance, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note with what you write below, or removes it if you leave this empty.</p>{/if}
+      {#if redacted}<p class="help">Names are hidden on this site, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note with what you write below, or removes it if you leave this empty.</p>{/if}
       <label class="field">
         What you do not agree with (optional) <input class="input" maxlength="500" value={mrNote} oninput={(e) => (mrNote = e.currentTarget.value)} />
       </label>
@@ -1640,7 +1640,7 @@
           <h3>{titleOf(doc.id)}</h3>
           <Redline base={doc.before} segments={editsOf(doc.before, doc.after).map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))} mode="changes-only" blanks={{}} titles={{}} literalBlanks />
         {/each}
-        {#if comparisonBlanks}<p>The available values for blanks changed.</p>{/if}
+        {#if comparisonBlanks}<p>The options for the blanks changed.</p>{/if}
         {#if !comparisonDocs.length && !comparisonBlanks}<p>The wording is the same in both revisions.</p>{/if}
         <button type="button" class="btn" onclick={markComparison}>Mark wording read</button>
       {/if}

@@ -40,7 +40,7 @@ test("a listed person who signs out loses their unsent wording, after one warnin
   await expect(page.getByRole("button", { name: /signed in as e2e admin/i })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: /signed in as e2e admin/i }).click();
-  await expect(page.locator("#person-menu")).toContainText("E2E Admin · Administrator"); // the name, with the admin flag named apart from the set role
+  await expect(page.locator("#person-menu")).toContainText("E2E Admin · Admin"); // the name, with the admin flag named apart from the set role
   await expect(page.locator("#person-menu")).toContainText("No role in Sign-out committee.");
   await page.keyboard.press("Escape");
   await page.evaluate(() => {
@@ -71,7 +71,7 @@ test("a listed person on a screen with no ruleset (the picker, an unknown route)
   await page.goto("/#/nowhere"); // a one-set instance skips the picker; an unknown route has no ruleset either
   await expect(page.getByRole("button", { name: /signed in as/i })).toHaveCount(0); // no person menu here: Theme is the only menu
   await page.getByRole("button", { name: "Theme" }).click();
-  await expect(page.locator("#theme-menu")).toContainText("E2E Admin · Administrator");
+  await expect(page.locator("#theme-menu")).toContainText("E2E Admin · Admin");
   await expect(page.locator("#theme-menu")).not.toContainText("No role");
   const logout = page.waitForRequest((r) => new URL(r.url()).pathname === "/cdn-cgi/access/logout");
   await page.getByRole("button", { name: "Sign out" }).click();

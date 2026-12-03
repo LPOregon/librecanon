@@ -307,7 +307,7 @@
     if (result.kind === "refused" && (result.refusal.error === "stale-suggestion" || result.refusal.error === "conflict") && opened) await refreshTarget();
     else message = result.kind === "refused" ? refusalText(result.refusal)
       : result.kind === "uncertain" ? "Check the record before trying again."
-      : result.kind === "saved-refresh-failed" ? "Saved. Retry the record read."
+      : result.kind === "saved-refresh-failed" ? "Saved, but the page could not refresh. Reload to see it."
       : result.kind === "preflight-failed" ? result.message : "";
   }
 
@@ -332,7 +332,7 @@
       } else {
         message = result.kind === "refused" ? refusalText(result.refusal)
           : result.kind === "uncertain" ? "Check the record before trying again."
-          : result.kind === "saved-refresh-failed" ? "Saved. Retry the record read."
+          : result.kind === "saved-refresh-failed" ? "Saved, but the page could not refresh. Reload to see it."
           : result.kind === "preflight-failed" ? result.message : "";
       }
     }
@@ -406,7 +406,7 @@
     {/if}
     {#if updating || stale}
       <p class="notice" role="status">{updating ? "Loading the current proposal wording."
-        : form.revision === record.revision ? `The document changed on revision ${record.revision}.`
+        : form.revision === record.revision ? "The text of this document has changed since you started."
         : `The wording moved from revision ${form.revision} to ${record.revision}.`} Your replacement is still here.</p>
       <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void refreshTarget()}>Review current wording</button>
       {#if replacement && !form.suggestion}<blockquote>{replacement}</blockquote>{/if}

@@ -118,7 +118,7 @@ export function restrictTo(sel: Selection, ids: string[]): Selection {
   return { ...sel, ids, blanks, order };
 }
 
-export const NO_PACKAGE = "No eligible open proposals are in a package status.";
+export const NO_PACKAGE = "No open proposal in the package can be selected.";
 
 /** Selectable open proposals in a package status, in proposal order. */
 export function packageIds(set: SetSnapshot): string[] {

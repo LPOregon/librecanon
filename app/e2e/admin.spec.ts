@@ -6,8 +6,8 @@ const admin = { name: "Ruth Root", admin: true, roles: {} };
 test("Admin shows validation beside the configuration and accepts versioned config", async ({ page }) => {
   await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "lpo").config.v = 1; });
   await page.goto("/#/lpo/admin");
-  await expect(page.getByText("Unknown config key (warning): v", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("Config OK.")).toBeVisible();
+  await expect(page.getByText("Warning: config.yml has a setting this version does not recognize: v", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("No configuration problems found.")).toBeVisible();
 });
 
 test("nobody signed in sees only the sign-in prompt and the configuration check", async ({ page }) => {
@@ -100,7 +100,7 @@ test("an admin removes a person from the whole instance from the confirmation, a
   await expect(page.getByLabel("Confirm a large removal")).toHaveCount(0);
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   await page.getByRole("dialog", { name: "Remove Bea Member?" }).getByRole("button", { name: "Remove entirely" }).click();
-  await expect(page.getByRole("status")).toContainText("5 sign-in address(es) are held");
+  await expect(page.getByRole("status")).toContainText("5 addresses are still on the sign-in list");
   await page.getByLabel("Confirm a large removal").check();
   await page.getByRole("button", { name: "Check sign-in list" }).click();
   await expect.poll(() => sent.map((s) => s.body)).toEqual([{ action: "remove", id: 7 }, { action: "tidy", confirm: true }]);
@@ -497,7 +497,7 @@ test("everyone listed can sign in is said when nobody is unmatched; an unconfigu
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
   await expect(page.getByRole("status")).toContainText("Everyone listed can sign in.");
   await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
-  await expect(page.getByRole("alert")).toContainText("not set up on this instance");
+  await expect(page.getByRole("alert")).toContainText("not set up on this site");
 });
 
 test("a failed sign-in list read is said plainly, clears the earlier marks, and never blocks a write", async ({ page }) => {
@@ -795,9 +795,9 @@ test("a sign-in list out of step with the committee list stays flagged until a c
   await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? (reads++, route.fulfill({ json: { people: [{ id: 7, name: "Bea Member", role: "member", admin: false }], drift } })) : route.fallback()));
   await mockWrites(page, [{ path: "/api/members", json: { ok: true, signIn: { added: false, removed: false, tidied: 0, held: 0, missing: 1 } } }]);
   await page.goto("/#/lpo/admin");
-  const banner = page.getByText("The sign-in list may be out of step with the committee's list since");
+  const banner = page.getByText("The sign-in list may have been out of step with the committee's list since");
   await expect(banner).toBeVisible();
-  await expect(banner).toContainText("Run Check sign-in list.");
+  await expect(banner).toContainText("Choose Check sign-in list.");
   const before = reads;
   drift = null;
   await page.getByRole("button", { name: "Check sign-in list" }).click();
@@ -810,7 +810,7 @@ test("a held check tells a chair that an admin must confirm it (#77)", async ({ 
   await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
   await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "held" } } }) : route.fallback()));
   await page.goto("/#/lpo/admin");
-  await expect(page.getByText("An admin must confirm Check sign-in list.")).toBeVisible();
+  await expect(page.getByText("An admin must choose Check sign-in list and confirm the large removal.")).toBeVisible();
 });
 
 test("a change refused because another is still running says to try again (#77)", async ({ page }) => {
@@ -852,7 +852,7 @@ test.describe("New term (#15)", () => {
   test("rebuilds a PDF copy, compares it with the stored text, and imports it after the shorter-text confirmation", async ({ page }) => {
     const sent = await setUp(page);
     await page.getByLabel(`Published text, ${DOC}`).fill(PDF);
-    await expect(newTerm(page).getByText("Pasted 7 words, built 7.")).toBeVisible();
+    await expect(newTerm(page).getByText("Pasted 7 words; the text to import has 7.")).toBeVisible();
     await expect(newTerm(page).getByText("Taken out: 12 (line 3).")).toBeVisible();
     await expect(page.getByLabel(`Text to import, one sentence per line, ${DOC}`)).toHaveValue(/# Libertarian Party of Oregon Bylaws\n\n## Article I – NAME\n\nThe chair shall preside.\n$/);
     await expect(page.getByLabel(`Adopted (when and by whom), ${DOC}`)).toHaveValue("2027-04-17 (2027 Convention)");
@@ -951,10 +951,10 @@ test.describe("New term (#15)", () => {
       : route.fulfill({ status: 503, json: { error: "unavailable" } }));
     await page.goto("/#/lpo/admin");
     const scope = newTerm(page);
-    await expect(scope.getByText("The rollover record could not be read.")).toBeVisible();
+    await expect(scope.getByText("The new-term record could not be read.")).toBeVisible();
     await expect(scope.getByRole("button", { name: "Download a backup", exact: true })).toBeDisabled();
     retry = true;
-    await scope.getByRole("button", { name: "Retry rollover record" }).click();
+    await scope.getByRole("button", { name: "Try again" }).click();
     await expect(scope.getByRole("button", { name: "Download cycle archive" })).toBeEnabled();
     await expect(scope.getByRole("button", { name: "Download a backup", exact: true })).toHaveCount(0);
   });
@@ -1030,7 +1030,7 @@ test.describe("New term (#15)", () => {
     await expect(scope.getByText("Done: committee roles cleared.")).toBeVisible();
     await expect(page.getByRole("row", { name: /Bea Member/ })).toHaveCount(0);
     await expect(page.getByRole("row", { name: /Ada Admin/ })).toBeVisible();
-    await scope.getByRole("button", { name: "Engine checked" }).click();
+    await scope.getByRole("button", { name: "Release checked" }).click();
     await expect(scope.getByText("Minority-report minimum", { exact: true })).toBeVisible();
     await expect(scope.getByText(/Basis: Four-fifths vote/)).toBeVisible();
     await scope.getByRole("button", { name: "Rules re-confirmed" }).click();
