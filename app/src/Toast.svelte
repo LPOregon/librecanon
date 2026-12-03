@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
 
+  /** The words are already announced where they are written: the toast is for the eye only. */
+  let { silent = false }: { silent?: boolean } = $props();
+
   const SHOW_MS = 6000; // DESIGN §7: one line, 6 s
   let text = $state("");
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -16,6 +19,6 @@
 </script>
 
 <!-- The live region exists before its text does, so screen readers announce the change. -->
-<div role="status" aria-live="polite">
+<div role={silent ? undefined : "status"} aria-live={silent ? undefined : "polite"} aria-hidden={silent || undefined}>
   {#if text}<div class="toast">{text}</div>{/if}
 </div>

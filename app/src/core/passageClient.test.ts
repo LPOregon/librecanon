@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { loadPassages, loadSuggestionActivity, SuggestionActivityDenied } from "./passageClient";
 import { activityOwner } from "./proposalActivity";
-import { loadSession, session } from "./session";
+import { loadSession, session, settleSession } from "./session";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -81,4 +81,45 @@ it("leaves suggestion drafts in place when the refusal's screen closes during ow
   reply(Response.json({ email: "e2e@example.org" }));
   await resolved;
   expect(drafts.get("librecanon:suggestion-drafts")).toBe(before);
+});
+
+// Another person signed in at Access in a second tab: this tab's read can be refused before its session check answers.
+it("a refusal that arrives while the session is being re-checked leaves the previous person's drafts alone when someone else answers", async () => {
+  const owner = "a".repeat(64);
+  const before = JSON.stringify({ [JSON.stringify([owner, "lpo", 1])]: { replacement: "Private wording" } });
+  const drafts = new Map([["librecanon:suggestion-drafts", before]]);
+  vi.stubGlobal("sessionStorage", { getItem: (name: string) => drafts.get(name), setItem: (name: string, value: string) => drafts.set(name, value) });
+  const member = { name: "Member", admin: false, roles: { lpo: "member" }, activityOwner: owner };
+  for (const read of [() => loadPassages("lpo", { number: 1 }, () => true), () => loadSuggestionActivity("lpo", [1], new AbortController().signal)]) {
+    await loadSession(async () => Response.json(member));
+    let answer!: (response: Response) => void;
+    const checking = loadSession(() => new Promise<Response>(resolve => { answer = resolve; }));
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 403 }));
+    const result = read();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    answer(Response.json({ name: "Other", admin: false, roles: {}, activityOwner: "b".repeat(64) }));
+    await checking;
+    expect(await result).toBeFalsy();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(drafts.get("librecanon:suggestion-drafts")).toBe(before);
+  }
+});
+
+// No focus, so no check in flight: another window changed who Access says is here, and this tab's next poll is refused.
+it("a refusal with no session check running asks who is here, and leaves the previous person's drafts alone when it is someone else", async () => {
+  const owner = "a".repeat(64);
+  const before = JSON.stringify({ [JSON.stringify([owner, "lpo", 1])]: { replacement: "Private wording" } });
+  const drafts = new Map([["librecanon:suggestion-drafts", before]]);
+  vi.stubGlobal("sessionStorage", { getItem: (name: string) => drafts.get(name), setItem: (name: string, value: string) => drafts.set(name, value) });
+  for (const read of [() => loadPassages("lpo", { number: 1 }, () => true), () => loadSuggestionActivity("lpo", [1], new AbortController().signal)]) {
+    await loadSession(async () => Response.json({ name: "Member", admin: false, roles: { lpo: "member" }, activityOwner: owner }));
+    vi.stubGlobal("fetch", async (url: string) => url === "/api/session"
+      ? Response.json({ name: "Other", admin: false, roles: {}, activityOwner: "b".repeat(64) })
+      : new Response(null, { status: 403 }));
+    expect(await read()).toBeFalsy();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(drafts.get("librecanon:suggestion-drafts")).toBe(before);
+    await settleSession();
+    expect(session.get()?.name).toBe("Other");
+  }
 });

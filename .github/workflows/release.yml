@@ -33,7 +33,7 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       - run: npm --prefix app ci
-      - run: npm --prefix app run build
+      - run: npm --prefix app run typecheck # `release` builds the site itself, without it
       - run: npm --prefix app run release -- "$RUNNER_TEMP/release" "librecanon-$GITHUB_REF_NAME"
         env:
           RELEASE_TAG: ${{ github.ref_name }}

@@ -1059,3 +1059,82 @@ test.describe("New term (#15)", () => {
     await expect(page.getByText("Done: the published text is the one already stored; nothing changed.")).toBeVisible();
   });
 });
+
+test("Admin has a section nav that jumps to a section and focuses its heading", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  await page.goto("/#/lpo/admin");
+  const nav = page.getByRole("navigation", { name: "Admin sections" });
+  await expect(nav.getByRole("button")).toHaveText(["People", "Committee settings", "Configuration check", "Instance settings", "Import a set", "Seed proposals", "Backup", "New term"]);
+  await nav.getByRole("button", { name: "Backup" }).click();
+  await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Backup", exact: true })).toBeInViewport();
+});
+
+test("a chair's section nav holds only the committee's sections, and a phone opens it from a button", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, { name: "Chris Chair", roles: { lpo: "chair" } });
+  await mockRoster(page, []);
+  await page.goto("/#/lpo/admin");
+  await page.getByRole("button", { name: "Sections", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Sections" });
+  await expect(sheet.getByRole("button", { name: /settings|People|check/ })).toHaveText(["People", "Committee settings", "Configuration check"]);
+  await sheet.getByRole("button", { name: "Configuration check" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Configuration check" })).toBeFocused();
+});
+
+test("a refused import is a notice brought into view, and a good one is announced in a toast", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  await mockWrites(page, [{ path: "/api/admin/import-set", status: 400, json: { error: "bad-yaml" }, times: 1 }]);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.goto("/#/lpo/admin");
+  await page.locator('input[type="file"][multiple]').setInputFiles({ name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\n") });
+  const button = page.getByRole("button", { name: "Check and import" });
+  await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await button.click();
+  const refusal = page.locator("main.admin .notice[role=alert]");
+  await expect(refusal).toBeInViewport({ ratio: 1 });
+  await button.click();
+  await expect(page.locator(".toast")).toHaveText("Set imported.");
+});
+
+test("an answer that changes nothing is written in its section and never toasted", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
+  await mockWrites(page, [{ path: "/api/members", status: 200, json: { unmatched: [{ id: 7, name: "Bea Member" }] } }]);
+  await page.goto("/#/lpo/admin");
+  await page.getByRole("button", { name: "Find people who cannot sign in" }).click();
+  await expect(page.getByText("1 person cannot sign in. Add each one's address again.")).toBeInViewport();
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
+// A file picker closing focuses the window: the session check it starts must not tear down the form the file is going into.
+test("returning from the file picker keeps the Import form, its scroll place and the chosen file while the session is checked", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
+  await page.goto("/#/lpo/admin");
+  await expect(page.getByRole("cell", { name: "Bea Member" })).toBeVisible(); // the roster arrives after the page: measure once it has
+  const input = page.locator('input[type="file"][multiple]');
+  await input.scrollIntoViewIfNeeded();
+  const field = (await input.elementHandle())!;
+  const at = await page.evaluate(() => window.scrollY);
+  const release = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  await page.route("**/api/session", async (route) => {
+    asked.resolve();
+    await release.promise;
+    await route.fallback();
+  }, { times: 1 });
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await asked.promise;
+  expect(await field.evaluate((el) => el.isConnected)).toBe(true);
+  await field.setInputFiles({ name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from("v: 2\n") });
+  const answered = page.waitForResponse("**/api/session");
+  release.resolve();
+  await answered;
+  await expect(page.getByRole("button", { name: "Check and import" })).toBeVisible();
+  expect(await field.evaluate((el: HTMLInputElement) => [el.isConnected, el.files?.length])).toEqual([true, 1]);
+  expect(await page.evaluate(() => window.scrollY)).toBe(at);
+});

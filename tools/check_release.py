@@ -34,6 +34,9 @@ def main(archive: str) -> int:
         version = json.loads((root / "package.json").read_text()).get("engine", {}).get("version")
         if not version or f'"{version}"' not in (root / "worker/index.js").read_text():
             problems.append("worker/index.js carries no engine version")
+        # The page refuses every write unless it was built as the version the Worker reports (SPEC §15, stale tabs).
+        elif not any(re.search(f"[\"'`]{re.escape(version)}[\"'`]", f.read_text("utf-8", "replace")) for f in (root / "dist/assets").glob("*.js")):
+            problems.append(f"the site in dist/ was not built as engine {version}")
     for p in problems:
         print("release:", p, file=sys.stderr)
     print("release: ok" if not problems else f"release: {len(problems)} problem(s)")

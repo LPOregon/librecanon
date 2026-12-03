@@ -1,7 +1,7 @@
 import { refusalText, saveWrite, send } from "./client";
 import { forgetPrivateActivity } from "./proposalActivity";
 import type { IdeaSelector, PassageList, PassageRecord } from "./passageIdeas";
-import { mayComment, session } from "./session";
+import { isSomeoneElse, loadSession, mayComment, session, settleSession } from "./session";
 
 type Selector = IdeaSelector | { docId: string };
 export async function loadPassages(set: string, selector: { docId: string }, current: () => boolean): Promise<PassageList | null>;
@@ -15,8 +15,16 @@ export async function loadPassages(set: string, selector: Selector, current: () 
   else if ("ideaId" in selector) params.set("idea", selector.ideaId);
   else params.set("number", String(selector.number));
   const response = await fetch(`/api/passage-ideas?${params}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(15_000) });
+  // A session check in flight may be about to say this is someone else: neither show nor forget anything under the old name before it answers.
+  await settleSession();
   if (!readCurrent()) return null;
   if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+    // Someone else's refusal forgets nothing: bring the tab up to date instead.
+    if (await isSomeoneElse(who)) {
+      void loadSession();
+      return null;
+    }
+    if (!readCurrent()) return null;
     void forgetPrivateActivity(who, set, readCurrent);
     return null;
   }
@@ -26,6 +34,7 @@ export async function loadPassages(set: string, selector: Selector, current: () 
   }
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t read the committee discussion.");
   const data = await response.json() as PassageList | PassageRecord;
+  await settleSession();
   return readCurrent() ? data : null;
 }
 
@@ -58,10 +67,23 @@ export async function loadSuggestionActivity(set: string, numbers: number[], sig
       return { error };
     }));
   }
-  const results = (await Promise.all(requests)).flatMap(batch => {
-    if ("error" in batch) throw batch.error;
-    return batch.items;
-  });
+  let results: { number: number; suggestionId: string }[];
+  try {
+    results = (await Promise.all(requests)).flatMap(batch => {
+      if ("error" in batch) throw batch.error;
+      return batch.items;
+    });
+  } catch (error) {
+    // The caller forgets private activity on a refusal: only for the person who is still signed in.
+    await settleSession();
+    if (session.get() !== who) return undefined;
+    if (error instanceof SuggestionActivityDenied && await isSomeoneElse(who!)) {
+      void loadSession();
+      return undefined;
+    }
+    throw error;
+  }
+  await settleSession();
   if (session.get() !== who || signal.aborted) return undefined;
   const byNumber = new Map<number, string[]>();
   for (const number of numbers) byNumber.set(number, []);

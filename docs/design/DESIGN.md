@@ -652,7 +652,9 @@ headed “Preview of this motion”. An Edit shows the target sentence only: it 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and
 **Instance** (the rest), each shown only to those whose role allows it, with sections
-separated by `--s-7` and `--t-title` headings. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
+separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists the sections this person has, grouped by part; below
+48rem it is a sheet opened by a “Sections” `.sel-btn`. A section's result is written under it and scrolled into view: a refusal as a
+`.notice`, a success also in a toast. In-place “Sign in” checks `/api/whoami` (`SPEC.md`
 §10). Sections cover:
 - **Members & sign-in list check:** rows with name, a plain-worded role label and what it permits (never the
   bare `chair` / `member` / `alternate` / `nonvoting` tokens; instance admin named separately), and plain action buttons

@@ -11,8 +11,8 @@ This guide is shipped inside the release archive you downloaded (`librecanon-<ve
 - **Node.js** (the current LTS; for `wrangler`, which the script installs into the unpacked folder) and **[uv](https://docs.astral.sh/uv/)**.
 - **A workers.dev subdomain.** On a new account, open Workers & Pages in the dashboard once and choose one; the script cannot.
 - **Keep secrets out of your shell history:** wherever this guide says to export a token, key or address, `read -rs NAME; export NAME` does it without writing the value down.
-- **An API token** (Cloudflare dashboard › My Profile › API Tokens › custom token) with these **account** permissions: *D1: Edit*, *Workers Scripts: Edit*, *Access: Apps and Policies: Edit*, *Access: Organizations, Identity Providers, and Groups: Edit*. Export it as `CLOUDFLARE_API_TOKEN`, and `export CLOUDFLARE_ACCOUNT_ID=...` (shown on the account's overview page). Set an expiry and delete the token when setup is done.
-- **A second, narrower token** with only the account permission *Access: Policies: Edit* (not *Apps and Policies*: this one cannot change the applications). The Worker uses it to keep the sign-in list in step with the roster. Export it as `CF_ACCESS_TOKEN` before step 2 (without it the Worker cannot change who may sign in, and roster changes are refused).
+- **An account API token named `librecanon-<org>-setup`** (Cloudflare dashboard › Manage account › Account API tokens › Create Token; you need to be a Super Administrator or hold API Token Provisioning) with the **Workers** product's **Admin** role (all Workers: creating the Worker needs it) and these **account** permissions: *D1: Edit*, *Access: Apps and Policies: Edit*, *Access: Organizations, Identity Providers, and Groups: Edit*. Do not use the legacy *Workers Scripts* permission. Export it as `CLOUDFLARE_API_TOKEN`, and `export CLOUDFLARE_ACCOUNT_ID=...` (shown on the account's overview page). Set an expiry and delete the token when setup is done.
+- **A second, narrower account API token named `librecanon-<org>-worker`** with only the account permission *Access: Policies: Edit* (not *Apps and Policies*: this one cannot change the applications). The Worker uses it to keep the sign-in list in step with the roster. Export it as `CF_ACCESS_TOKEN` before step 2 (without it the Worker cannot change who may sign in, and roster changes are refused).
 - A short lowercase name for the instance (`--org`), for example `mycommittee`.
 - The first admin's email address. Steps 2 and 3 ask for it; exporting `MEMBER_EMAIL` answers both (unset it afterwards).
 
@@ -109,7 +109,7 @@ Download a newer release, unpack it beside the old one, copy `instance.<org>.jso
 
 ## Rotating and leaving
 
-- **Setup token:** create a new one whenever you need to run the script again; delete it afterwards.
-- **The Worker's token (`CF_ACCESS_TOKEN`):** create the new one, run `npx wrangler secret put CF_ACCESS_TOKEN --config wrangler.<org>.toml` in the release folder (with `CLOUDFLARE_API_TOKEN` set), then delete the old one.
+- **Setup token (`librecanon-<org>-setup`):** create a new one whenever you need to run the script again; delete it afterwards.
+- **The Worker's token (`librecanon-<org>-worker`, `CF_ACCESS_TOKEN`):** create the new one, run `npx wrangler secret put CF_ACCESS_TOKEN --config wrangler.<org>.toml` in the release folder (with `CLOUDFLARE_API_TOKEN` set), then delete the old one.
 - **Access list:** managed in the app; Zero Trust › Access › Policies shows `librecanon-<org>-members`.
 - **Deleting the instance** is possible and the app cannot prevent it. You lose the amendment history and the permanent edition links. Build the cycle archive and a backup first, and keep them.

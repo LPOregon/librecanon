@@ -7,6 +7,7 @@
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
   import { fmtDate } from "../core/format";
   import Sheet from "../Sheet.svelte";
+  import Toast from "../Toast.svelte";
   import NewTerm from "./NewTerm.svelte";
   import type { CycleClose } from "../core/newTerm";
   import { ensureWorkerSession, session } from "../core/session";
@@ -108,6 +109,7 @@
           return null;
         default:
           notice = label;
+          toaster?.show(label);
           if (out.kind === "saved-refresh-failed") recoveryArea = where;
           // The form shows what the record says now: a restore or a save must not leave old values to be saved back over it.
           if (out.kind === "saved") refill(where);
@@ -618,7 +620,9 @@
       a.download = archive.filename;
       a.click();
       URL.revokeObjectURL(url);
-      notice = `${packageBackup ? "Cycle archive" : "Backup"} downloaded. Keep it somewhere private and outside Cloudflare.`;
+      const downloaded = `${packageBackup ? "Cycle archive" : "Backup"} downloaded.`;
+      notice = `${downloaded} Keep it somewhere private and outside Cloudflare.`;
+      toaster?.show(downloaded);
       return true;
     } catch (e) {
       if (current()) error = e instanceof Error ? e.message : "The backup could not be made.";
@@ -673,6 +677,39 @@
     }
   };
 
+  // The section nav lists what this person's page holds, under the same conditions as the sections themselves.
+  type Section = readonly [id: string, title: string];
+  const nav = $derived.by((): Array<{ part: string; items: Section[] }> => {
+    if (!isAdmin && !isChair) return [];
+    const committee: Section[] = [["admin-people", "People"], ["admin-committee", "Committee settings"], ["admin-config", "Configuration check"]];
+    const instance: Section[] = [
+      ["admin-settings", "Instance settings"],
+      ...(review || reviewState !== "none" ? [["admin-review", "Machine review"] as const] : []),
+      ["admin-import", "Import a set"], ["admin-seed", "Seed proposals"], ["admin-backup", "Backup"],
+      ...(set ? [["admin-new-term", "New term"] as const] : []),
+    ];
+    return [...(set ? [{ part: "Committee", items: committee }] : []), ...(isAdmin ? [{ part: "Instance", items: instance }] : [])];
+  });
+  let navOpen = $state(false);
+  const jump = async (id: string) => {
+    if (navOpen) {
+      navOpen = false;
+      await tick();
+    }
+    const heading = document.getElementById(id);
+    heading?.scrollIntoView({ block: "start" });
+    heading?.focus({ preventScroll: true });
+  };
+
+  // A result is said where it can be seen: scrolled into view beside its section, and a done write or download also in a toast (DESIGN §8).
+  // A warning or an instruction is only ever the notice.
+  let toaster: Toast | undefined = $state();
+  $effect(() => {
+    if (!error && !notice) return;
+    void area;
+    void tick().then(() => document.querySelector("main.admin .result")?.scrollIntoView({ block: "nearest" }));
+  });
+
   const config = $derived(set?.config);
   const statusCheck = $derived(!config ? { errors: [], warnings: [] } : validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
   const unknown = $derived(!config ? [] : unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
@@ -681,9 +718,21 @@
 
 {#snippet why(id: string)}{#if fieldErr[id]}<!-- Out of the label's name (aria-hidden), heard as the field's description when it takes focus. --><span class="error" aria-hidden="true" id={`${id}-error`}>{fieldErr[id]}</span>{/if}{/snippet}
 {#snippet report(where: string)}
-  {#if area === where && error}<p role="alert">{error}</p>{/if}
-  {#if area === where && notice}<p role="status">{notice}</p>{/if}
+  {#if area === where && error}<p class="notice result" role="alert">{error}</p>{/if}
+  {#if area === where && notice}<p class="result" role="status">{notice}</p>{/if}
   {#if area === where && problems.length}<ul>{#each problems as m, i (i)}<li>{m}</li>{/each}</ul>{/if}
+{/snippet}
+{#snippet sections(inRail: boolean)}
+  <div class="rail-body">
+    <div class="rail-list">
+      {#each nav as group (group.part)}
+        {#if inRail || nav.length > 1}<div class="label"><span>{group.part}</span></div>{/if}
+        <ol class="toc">
+          {#each group.items as [id, title] (id)}<li><button type="button" onclick={() => void jump(id)}>{title}</button></li>{/each}
+        </ol>
+      {/each}
+    </div>
+  </div>
 {/snippet}
 
 <main class="admin">
@@ -701,6 +750,9 @@
     <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
   {/if}
 
+  <div class:workspace={nav.length > 0}>
+  {#if nav.length > 0}<nav class="rail no-print" aria-label="Admin sections">{@render sections(true)}</nav>{/if}
+  <div class="column">
   {#if set}
   <section class="part">
     <h2>Committee</h2>
@@ -814,7 +866,7 @@
   {/if}
 
   <section>
-    <h3>Configuration check</h3>
+    <h3 id="admin-config" tabindex="-1">Configuration check</h3>
     {#each statusCheck.errors as m, i (i)}
       <p role="alert">{m}</p>
     {/each}
@@ -975,6 +1027,13 @@
     {/if}
     </section>
   {/if}
+  </div>
+  </div>
+  {#if nav.length > 0}
+    <button type="button" class="btn sel-btn no-print" onclick={() => (navOpen = true)}>Sections</button>
+    <Sheet bind:open={navOpen} title="Sections">{@render sections(false)}</Sheet>
+  {/if}
+  <Toast bind:this={toaster} silent />
 </main>
 
 {#snippet signInControls(where: string)}
@@ -997,6 +1056,9 @@
 <style>
   .admin { max-width: 68rem; }
   .part { margin-top: var(--s-8); }
+  .column > .part:first-child { margin-top: 0; }
+  .workspace { margin-top: var(--s-6); }
+  .result { margin-top: var(--s-3); max-width: 40rem; scroll-margin-block: var(--s-8); }
   section { margin-top: var(--s-7); }
   .part > h2 { margin-bottom: 0; }
   section h3 { margin-bottom: var(--s-5); }

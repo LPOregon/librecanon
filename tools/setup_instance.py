@@ -16,7 +16,7 @@ Run it from an unpacked release folder (never from the engine source), one step 
   setup_instance.py check    --org <slug>                    verify the finished instance
 
 Needs Node (it runs wrangler through npx) and network access.
-Environment: CLOUDFLARE_API_TOKEN (wrangler and the Access API; account permissions D1 Edit, Workers Scripts Edit,
+Environment: CLOUDFLARE_API_TOKEN (wrangler and the Access API; an account API token with the Workers product's Admin role, D1 Edit,
 Access: Apps and Policies Edit, Access: Organizations, Identity Providers, and Groups Edit), CLOUDFLARE_ACCOUNT_ID (optional if the token
 sees one account), CF_ACCESS_TOKEN (a second token with only Access: Policies Edit, which the Worker keeps the sign-in list with),
 MEMBER_EMAIL (else asked), FINGERPRINT_KEY (only when the Worker already has one, or with --restore-key).
@@ -50,7 +50,7 @@ APP_KEPT = ("session_duration", "same_site_cookie_attribute", "http_only_cookie_
             "cors_headers", "options_preflight_bypass", "custom_deny_message", "custom_deny_url", "custom_non_identity_deny_url", "custom_pages",
             "service_auth_401_redirect", "skip_interstitial", "app_launcher_visible", "logo_url", "tags",
             "allow_authenticate_via_warp", "allow_iframe", "read_service_tokens_from_header", "mfa_config")
-NEEDS = "D1 Edit, Workers Scripts Edit, Access: Apps and Policies Edit and Access: Organizations, Identity Providers, and Groups Edit"
+NEEDS = "the Workers Admin role, D1 Edit, Access: Apps and Policies Edit and Access: Organizations, Identity Providers, and Groups Edit"
 
 Runner = Callable[[list[str], "str | None", "Mapping[str, str] | None"], str]
 Api = Callable[[str, str, "dict | None"], object]

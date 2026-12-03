@@ -1,5 +1,6 @@
 // Builds the release archive an organization deploys with tools/setup_instance.py (SPEC.md §15: an instance never needs engine source).
-// Run from app/ after `npm run build`: node scripts/release.mjs <outdir> [name]. Writes <outdir>/<name>.tar.gz and SHA256SUMS.
+// Run from app/: node scripts/release.mjs <outdir> [name]. Writes <outdir>/<name>.tar.gz and SHA256SUMS. It builds the site itself, as the
+// same version as the Worker; type-checking first is the caller's job.
 // The folder holds the built site (without the demo fixture in dist/data), the prebuilt Worker with its engine version defined, the schema,
 // the bundled add-member script, the setup tool and SETUP.md; no texts, seeds or fixtures.
 import { execFileSync } from "node:child_process";
@@ -22,7 +23,8 @@ const sh = (cmd, args, cwd = app) => execFileSync(cmd, args, { cwd, stdio: "inhe
 const dir = join(out, name);
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(join(dir, "worker"), { recursive: true });
-cpSync(join(app, "dist"), join(dir, "dist"), { recursive: true });
+process.env.RELEASE_TAG = version; // vite.config.ts bakes it into the page
+sh("npx", ["vite", "build", "--outDir", join(dir, "dist"), "--emptyOutDir", "-l", "warn"]);
 rmSync(join(dir, "dist", "data"), { recursive: true, force: true }); // the demo and test fixture is never part of a site (SPEC §10)
 
 const bundle = mkdtempSync(join(tmpdir(), "librecanon-worker-"));
@@ -46,7 +48,8 @@ const setting = (key, fallback) => {
   throw new Error(`wrangler.toml has no ${key}`);
 };
 const engine = { version, compatibility_date: setting("compatibility_date"), compatibility_flags: setting("compatibility_flags", []), run_worker_first: setting("run_worker_first") };
-writeFileSync(join(dir, "package.json"), `${JSON.stringify({ private: true, type: "module", devDependencies: { wrangler: wranglerVersion }, engine }, null, 2)}\n`);
+const { allowScripts } = JSON.parse(readFileSync(join(app, "package.json"), "utf8")); // the install scripts approved here, so `npm ci` there is quiet too
+writeFileSync(join(dir, "package.json"), `${JSON.stringify({ private: true, type: "module", allowScripts, devDependencies: { wrangler: wranglerVersion }, engine }, null, 2)}\n`);
 
 // Locks wrangler's own dependencies too, at the versions tested here: the app's lockfile, pruned to what that package.json needs
 // (offline, so nothing is resolved afresh). setup_instance.py installs from it with `npm ci`.

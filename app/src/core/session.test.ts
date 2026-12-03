@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { RETURN_KEY, ensureWorkerSession, loadSession, mayComment, mayPropose, notOnList, pendingResume, session, signOut, takeReturn, whoami } from "./session";
+import { RETURN_KEY, clearBrowserSession, ensureWorkerSession, loadSession, mayComment, mayPropose, notOnList, pendingResume, session, signOut, takeReturn, whoami } from "./session";
 
 afterEach(() => {
   session.set(null);
@@ -13,6 +13,29 @@ it("loads only validated current worker identity and roles", async () => {
   }) as typeof fetch;
   await loadSession(fetchImpl);
   expect(session.get()).toEqual({ name: "Jane Doe", admin: true, roles: { lpo: "chair" } });
+});
+
+it("keeps the same rights while a lookup is pending and when the answer is unchanged", async () => {
+  const answer = () => new Response(JSON.stringify({ name: "Jane", admin: true, roles: { lpo: "chair" } }));
+  await loadSession((async () => answer()) as typeof fetch);
+  const held = session.get();
+  let finish!: (response: Response) => void;
+  const again = loadSession((() => new Promise<Response>((resolve) => { finish = resolve; })) as typeof fetch);
+  expect(session.get()).toBe(held);
+  finish(answer());
+  await again;
+  expect(session.get()).toBe(held);
+});
+
+it("replaces the rights held when the answer differs, and drops them when the lookup fails", async () => {
+  const answer = (name: string, role: string) => (async () => new Response(JSON.stringify({ name, admin: false, roles: { lpo: role } }))) as typeof fetch;
+  await loadSession(answer("Jane", "chair"));
+  await loadSession(answer("Jane", "member"));
+  expect(session.get()?.roles).toEqual({ lpo: "member" });
+  await loadSession(answer("John", "member"));
+  expect(session.get()?.name).toBe("John");
+  await loadSession((async () => { throw new Error("offline"); }) as typeof fetch);
+  expect(session.get()).toBeNull();
 });
 
 it("clears prior rights when the session is refused or malformed", async () => {
@@ -212,6 +235,16 @@ it("ensureWorkerSession does not navigate when the person is not on the list: th
   await ensureWorkerSession(fetchImpl, (url) => went.push(url));
   expect(went).toEqual([]);
   expect(notOnList.get()).toBe(true);
+});
+
+it("a sign-out while a lookup is pending is not undone by its answer", async () => {
+  session.set({ name: "Jane", admin: false, roles: { lpo: "member" } });
+  let answer!: (r: Response) => void;
+  const pending = loadSession((() => new Promise<Response>((resolve) => { answer = resolve; })) as typeof fetch);
+  clearBrowserSession(undefined, undefined);
+  answer(new Response(JSON.stringify({ name: "Jane", admin: false, roles: { lpo: "member" } })));
+  await pending;
+  expect(session.get()).toBeNull();
 });
 
 const keyed = (entries: Array<[string, string]>) => {

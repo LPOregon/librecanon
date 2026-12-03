@@ -77,7 +77,7 @@
       : "Proposals";
     document.title = `${page} · ${set.config.name} — LibreCanon`;
   });
-  // Roles come from the Worker's `/api/session`; until it answers, nothing role-gated is shown.
+  // Roles come from the Worker's `/api/session`; until its first answer nothing role-gated is shown, and a later check keeps the rights held.
   const storedName = $derived($session?.name ?? null);
   const canAdmin = $derived($session?.admin === true || (!!set && $session?.roles[set.id] === "chair"));
   // Signed in at Access but not in the tables: the banner replaces the Sign in button, which could only loop back here (SPEC §8).

@@ -31,28 +31,48 @@ export async function settleSession(): Promise<void> {
   while (pendingSession) await pendingSession;
 }
 
+// The rights held stay until the lookup answers, and an unchanged answer changes nothing: every window focus asks again (a closing file
+// picker is one), and dropping them first tore down the open form. A refused, failed or unreadable answer drops them (SPEC §8 Sign-in).
 async function readSession(fetchImpl: typeof fetch): Promise<void> {
   const current = ++requestId;
-  session.set(null);
+  const { found, unlisted } = await lookUp(fetchImpl);
+  if (current !== requestId) return;
+  // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
+  if (unlisted !== undefined) notOnList.set(unlisted);
+  // Both sides are built by lookUp, in one key order (roles sorted), so equal text means nothing changed.
+  if (JSON.stringify(found) !== JSON.stringify(session.get())) session.set(found);
+}
+
+/** True only when Access now names a different person than `who`: the cookie is shared, so another window can change it unseen. No answer is not one. */
+export async function isSomeoneElse(who: Session, fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const { found } = await lookUp(fetchImpl);
+  if (!found) return false;
+  return found.activityOwner && who.activityOwner ? found.activityOwner !== who.activityOwner : found.name !== who.name;
+}
+
+async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean }> {
+  let unlisted: boolean | undefined;
+  const none = () => ({ found: null, ...(unlisted !== undefined && { unlisted }) });
   try {
     const response = await fetchImpl("/api/session", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
-    // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
-    const refused = !response.ok && response.status === 403 && ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error === "not-on-list";
-    if (current === requestId) notOnList.set(refused);
-    if (!response.ok) return;
+    unlisted = !response.ok && response.status === 403 && ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error === "not-on-list";
+    if (!response.ok) return none();
     const value: unknown = await response.json();
-    if (!value || typeof value !== "object" || Array.isArray(value)) return;
+    if (!value || typeof value !== "object" || Array.isArray(value)) return none();
     const data = value as Record<string, unknown>;
-    if (typeof data["name"] !== "string" || typeof data["admin"] !== "boolean" || !data["roles"] || typeof data["roles"] !== "object" || Array.isArray(data["roles"])) return;
+    if (typeof data["name"] !== "string" || typeof data["admin"] !== "boolean" || !data["roles"] || typeof data["roles"] !== "object" || Array.isArray(data["roles"])) return none();
     const roles = data["roles"] as Record<string, unknown>;
-    if (!Object.entries(roles).every(([set, role]) => /^[a-z0-9][a-z0-9-]*$/.test(set) && (ROLES as readonly unknown[]).includes(role))) return;
+    if (!Object.entries(roles).every(([set, role]) => /^[a-z0-9][a-z0-9-]*$/.test(set) && (ROLES as readonly unknown[]).includes(role))) return none();
     const owner = data["activityOwner"];
-    if (current === requestId) session.set({
-      name: data["name"], admin: data["admin"], roles: roles as Record<string, string>,
-      ...(typeof owner === "string" && /^[a-f0-9]{64}$/.test(owner) && { activityOwner: owner }),
-    });
+    return {
+      unlisted,
+      found: {
+        name: data["name"], admin: data["admin"], roles: Object.fromEntries(Object.entries(roles).sort()) as Record<string, string>,
+        ...(typeof owner === "string" && /^[a-f0-9]{64}$/.test(owner) && { activityOwner: owner }),
+      },
+    };
   } catch {
-    // A failed lookup never leaves earlier browser rights active.
+    return none();
   }
 }
 

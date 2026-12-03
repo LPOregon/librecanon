@@ -8,6 +8,8 @@ Who serves on the committee, who chairs it and when a term begins are decided by
 Admin records those decisions so the app lets each person do what their role allows; it does not appoint anyone.
 The adopted text changes only when the organization adopts amendments; Admin imports the officially published result.
 
+The list of sections beside the page (on a phone, the **Sections** button) jumps to each one.
+
 ## Who uses this
 
 - A **chair** manages the people and the committee settings of their own body of rules.
