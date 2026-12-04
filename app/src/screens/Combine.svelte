@@ -2,7 +2,7 @@
   import { numberedSegments, proposalLocations } from "../core/structuralNumbering";
   import CitationWarnings from "./CitationWarnings.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
-  import { tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, ruleScope, softText, wordDelta } from "../core/compute";
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
@@ -38,7 +38,9 @@
   let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
   // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
   const cur = $derived(sel);
-  let mode = $state<RedlineMode>("changes-only"); // opens on the affected passages, not the top of the document
+  // Decided once, by how the page opened (SPEC §8): one proposal is read in context, several are compared passage by passage.
+  const single = untrack(() => !sel.present && dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids).ids.length === 1);
+  let mode = $state<RedlineMode>(single ? "redline" : "changes-only");
   let withdrawnNote = $state<string[]>([]);
   let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
   let sheetOpen = $state(false);
@@ -215,6 +217,9 @@
       const el = found && landing(found);
       if (el && el.getBoundingClientRect().top <= pad + parseFloat(getComputedStyle(el).scrollMarginTop) + 1) idx = i;
     });
+    // One proposal opens with its first change centred, short of the landing line: it counts once it is that high.
+    const first = single && idx < 0 ? document.getElementById(changeIds[0]!) : null;
+    if (first && first.getBoundingClientRect().top <= (pad + parseFloat(getComputedStyle(first).scrollMarginTop) + window.innerHeight) / 2) idx = 0;
     current = atEnd ? changeIds.length - 1 : idx;
   };
   const jump = (dir: 1 | -1) => {
@@ -241,6 +246,15 @@
       window.removeEventListener("scroll", on);
       window.removeEventListener("resize", on);
     };
+  });
+
+  onMount(() => {
+    if (!single) return;
+    void tick().then(() => {
+      const first = document.getElementById(changeIds[0] ?? "");
+      // Centred, so the heading and wording before it show; a tall change starts at the top instead.
+      first?.scrollIntoView({ block: first.offsetHeight < window.innerHeight / 3 ? "center" : "start" });
+    });
   });
 
   let tocAt = $state<{ doc: string; line: number } | null>(null);

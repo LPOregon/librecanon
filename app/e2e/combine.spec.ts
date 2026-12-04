@@ -242,9 +242,22 @@ test("a proposal that conflicts with newer text is left out and flagged", async 
   await expect(row.locator(".chip.is-warn")).toHaveText("Behind: conflict");
 });
 
-test("the view control switches Redline, Clean and Changes only", async ({ page }) => {
+test("one proposal opens in Redline at its first change, and keeps that view as more are added", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
-  // Opens on the affected passages, each under its article, not at the top of the document.
+  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+  await expect(page.locator(".doc .hunk").first()).toBeInViewport();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(page.getByRole("group", { name: "Changes", exact: true })).toContainText(/\b1 \/ \d+/);
+  const at = await page.evaluate(() => window.scrollY);
+  await rail(page).getByRole("checkbox", { name: "Select #3", exact: true }).check();
+  await expect(page).toHaveURL(/sel=2,3$/);
+  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+  expect(await page.evaluate(() => window.scrollY)).toBe(at);
+});
+
+test("the view control switches Redline, Clean and Changes only", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=2,3");
+  // Several proposals open on the affected passages, each under its article, not at the top of the document.
   await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
   await expect(page.locator(".doc h2").first()).toBeVisible();
   await expect(page.locator(".doc h2", { hasText: "Article I – Name" })).toHaveCount(0);
@@ -257,7 +270,7 @@ test("the view control switches Redline, Clean and Changes only", async ({ page 
   await expect(page.locator(".doc").getByText(/^#{2,3} /)).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Changes", exact: true })).toHaveCount(0);
   await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
-  await expect(page.locator(".doc .hunk")).toHaveCount(1);
+  await expect(page.locator(".doc .hunk")).toHaveCount(3);
   await expect(page.getByRole("group", { name: "Changes", exact: true })).toBeVisible();
 });
 

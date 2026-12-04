@@ -460,7 +460,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Convention vote guidance is labelled “Convention adoption”, never an unqualified “Required vote”. It leads with the
   configured rule `detail` as text and shows the `label` second as a chip. If the rule has no `detail`, show the chip alone.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
-- The view opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The pinned “Convention adoption” guidance first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
+- Opened with one proposal (“Read in context”; not when opened presenting) the view is Redline, scrolled to the first change; otherwise it opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The pinned “Convention adoption” guidance first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
   Print; when conflicts disable the merged-text items, one `.meta` line above them states why and Print stays enabled; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
