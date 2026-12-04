@@ -27,7 +27,7 @@ const cancel = async (res: Response) => {
 const errorName = (e: unknown) => (typeof e === "object" && e !== null && typeof (e as { name?: unknown }).name === "string" ? (e as { name: string }).name : "");
 
 /** One non-streaming chat completion. Never follows a redirect, never reads a refusal's body, and reads at most MAX_REPLY_BYTES of a success. */
-async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[], timeoutMs: number, maxTokens?: number): Promise<Outcome> {
+async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[], timeoutMs: number): Promise<Outcome> {
   const review = deps.review;
   if (!review) return { ok: false, reason: "unreachable" };
   let res: Response;
@@ -35,7 +35,7 @@ async function callModel(deps: WriteDeps, model: string, messages: ChatMessage[]
     res = await (deps.outbound ?? fetch)(`${review.baseUrl}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${review.key}` },
-      body: JSON.stringify({ model, messages, stream: false, ...(maxTokens !== undefined && { max_tokens: maxTokens }) }),
+      body: JSON.stringify({ model, messages, stream: false }),
       redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -337,6 +337,6 @@ export async function testReview(ctx: Ctx): Promise<Response> {
     model = (await db.prepare("SELECT model FROM review_settings WHERE id = 1").first<{ model: string | null }>())?.model ?? undefined;
     if (!model) return problems(400, "invalid-settings", ["model is not valid"]);
   }
-  const out = await callModel(deps, model, [{ role: "user", content: "Reply with OK." }], TEST_TIMEOUT_MS, 16);
+  const out = await callModel(deps, model, [{ role: "user", content: "Reply with OK." }], TEST_TIMEOUT_MS);
   return created(out.ok ? { connected: true, model } : { connected: false, reason: out.reason, ...(out.status !== undefined && { status: out.status }) });
 }

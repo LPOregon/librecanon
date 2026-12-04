@@ -3,7 +3,7 @@
 // validator import and restore use, and only if the stored three still equal `expected`, the values the form was read with: a stale read is a 409.
 import { validateSetConfig } from "../src/core/setConfig";
 import type { D1Statement } from "./d1";
-import { adminGuard, lost, problems } from "./admin";
+import { adminGuard, endFounding, lost, problems } from "./admin";
 import { refuse } from "./read";
 import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
 
@@ -19,9 +19,9 @@ export const mergeConfig = (held: Record<string, unknown>, patch: Record<string,
  * Changes some fields of one set's `config_json` and nothing else: the stored `fields` must equal `expected` (the values the caller read; an absent
  * key is absent), the merged config must pass the shared validator, and the row must be unchanged at commit. `by.guard` is the caller's authority
  * asserted in the batch; `by.still` asks it again after a failed batch (403 when it is gone, 409 when someone else got there first).
- * Shared by committee settings (#24) and the chair's report order (#10).
+ * Shared by committee settings (#24) and the chair's report order (#10). `by.also` is written with the change.
  */
-export async function patchConfig({ db, now }: Ctx, set: string, fields: readonly string[], expected: Record<string, unknown>, patch: Record<string, unknown>, by: { guard: D1Statement; still(): Promise<boolean> }): Promise<Response> {
+export async function patchConfig({ db, now }: Ctx, set: string, fields: readonly string[], expected: Record<string, unknown>, patch: Record<string, unknown>, by: { guard: D1Statement; also?: D1Statement[]; still(): Promise<boolean> }): Promise<Response> {
   const read = (await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>())?.config_json;
   if (read === undefined) return refuse(404, "not-found");
   const held = JSON.parse(read) as Record<string, unknown>;
@@ -35,6 +35,7 @@ export async function patchConfig({ db, now }: Ctx, set: string, fields: readonl
     by.guard,
     guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, read),
     db.prepare("UPDATE sets SET config_json = ?, updated_at = ? WHERE id = ?").bind(JSON.stringify(merged), now, set),
+    ...(by.also ?? []),
     bump(db, now),
     readVersion(db),
   ]);
@@ -50,6 +51,7 @@ export async function committeeSettings(ctx: Ctx): Promise<Response> {
   if (!sent.length) return refuse(400, "bad-request");
   return patchConfig(ctx, set, FIELDS, expected, Object.fromEntries(sent.map((k) => [k, body[k]])), {
     guard: adminGuard(db, member.fingerprint),
+    also: [endFounding(db, set)],
     still: async () => (await lost(db, member.fingerprint)).status === 409,
   });
 }

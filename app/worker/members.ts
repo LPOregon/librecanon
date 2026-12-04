@@ -5,6 +5,8 @@
 // (GET /api/members, read.ts), the only handle the browser holds. The write is one db.batch, guards first (the caller's authority and what was
 // read are re-asserted inside it). The Access policy is changed in the order that can only leave an address too many:
 //   add    → policy first, then the tables;   remove → tables first, then the policy;   both then tidy the list (bounded, below).
+// An admin may also invite a founding chair (`add` with `founding`, no set): a grant to import one new set (admin.ts). A pending grant keeps
+// a person with no role and no admin flag on the list.
 import { isCycleTermId } from "../src/core/newTerm";
 import { ROLES, isSafeName } from "../src/core/members";
 import { adminGuard } from "./admin";
@@ -16,9 +18,12 @@ import { SET_ID, adminOrChair, bump, commit, created, guard, holds, readVersion,
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
-const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], "clear-set": ["set", "expectedDataVersion", "transition"], unmatched: ["set"] };
+/** The founding right on a set ends when its holder stops chairing it (SPEC §10): it does not come back if they are made chair again. */
+const endUnchaired = (db: D1, set: string) => db.prepare("UPDATE members SET founding = NULL WHERE founding = ?1 AND fingerprint NOT IN (SELECT fingerprint FROM member_roles WHERE set_id = ?1 AND role = 'chair')").bind(set);
 
-type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; confirm?: boolean };
+const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin", "founding"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], "clear-set": ["set", "expectedDataVersion", "transition"], unmatched: ["set"] };
+
+type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; founding?: true; confirm?: boolean };
 type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; missing: number; failed?: "remove" | "tidy"; skipped?: true };
 
 function parse(b: Record<string, unknown>): Req | undefined {
@@ -37,9 +42,11 @@ function parse(b: Record<string, unknown>): Req | undefined {
   if ((b["admin"] !== undefined && typeof b["admin"] !== "boolean") || (b["confirm"] !== undefined && typeof b["confirm"] !== "boolean")) return undefined;
   if ((action === "add" || action === "rename") && !isSafeName(b["name"])) return undefined;
   if ((action === "set-role" || (action === "add" && (set !== undefined || role !== undefined))) && (set === undefined || role === undefined)) return undefined;
-  if (action === "add" && set === undefined && b["admin"] !== true) return undefined; // something to grant
+  // A founding grant stands alone: it is about a set that does not exist yet, and an admin needs none.
+  if (b["founding"] !== undefined && (b["founding"] !== true || set !== undefined || role !== undefined || b["admin"] === true)) return undefined;
+  if (action === "add" && set === undefined && b["admin"] !== true && b["founding"] !== true) return undefined; // something to grant
   if (action === "set-admin" && b["admin"] === undefined) return undefined;
-  return { action, ...(email !== undefined && { email }), ...(id !== undefined && { id: id as number }), ...(typeof b["name"] === "string" && { name: b["name"] }), ...(set !== undefined && { set: set as string }), ...(role !== undefined && { role: role as string }), ...(b["admin"] !== undefined && { admin: b["admin"] as boolean }), ...(b["confirm"] !== undefined && { confirm: b["confirm"] as boolean }) };
+  return { action, ...(email !== undefined && { email }), ...(id !== undefined && { id: id as number }), ...(typeof b["name"] === "string" && { name: b["name"] }), ...(set !== undefined && { set: set as string }), ...(role !== undefined && { role: role as string }), ...(b["admin"] !== undefined && { admin: b["admin"] as boolean }), ...(b["founding"] === true && { founding: true as const }), ...(b["confirm"] !== undefined && { confirm: b["confirm"] as boolean }) };
 }
 
 /** The tables cannot be trusted as the roster (no member, or no admin): the sign-in list is never tidied by them (SPEC §10). */
@@ -191,7 +198,8 @@ export async function members(ctx: Ctx): Promise<Response> {
         ...(transition === undefined ? [] : [guard(db, `EXISTS (SELECT 1 FROM sets WHERE ${pending})`, set, transition)]),
         ...(expected === undefined ? [] : [guard(db, "(SELECT data_version FROM instance_settings WHERE id = 1) = ?", expected)]),
         db.prepare("DELETE FROM member_roles WHERE set_id = ?").bind(set),
-        db.prepare("DELETE FROM members WHERE admin = 0 AND fingerprint NOT IN (SELECT fingerprint FROM member_roles)"),
+        endUnchaired(db, set!),
+        db.prepare("DELETE FROM members WHERE admin = 0 AND founding IS NOT '' AND fingerprint NOT IN (SELECT fingerprint FROM member_roles)"),
         db.prepare(`UPDATE sets SET new_term_json = json_set(new_term_json, '$.cleared', json('true')) WHERE id = ? AND ${uncleared}`).bind(set),
         markDriftStatement(db, "tidy", now),
         bump(db, now),
@@ -233,7 +241,7 @@ export async function members(ctx: Ctx): Promise<Response> {
   const person = byId ? "id = ?" : "fingerprint = ?";
   const [setRow, targetRow, roleRows] = (await db.batch([
     db.prepare("SELECT 1 AS ok FROM sets WHERE id = ?").bind(set ?? ""),
-    db.prepare(`SELECT fingerprint, name, admin FROM members WHERE ${person}`).bind(key),
+    db.prepare(`SELECT fingerprint, name, admin, founding FROM members WHERE ${person}`).bind(key),
     db.prepare(`SELECT set_id, role FROM member_roles WHERE fingerprint = (SELECT fingerprint FROM members WHERE ${person})`).bind(key),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const target = targetRow?.results[0];
@@ -263,6 +271,7 @@ export async function members(ctx: Ctx): Promise<Response> {
   const needsAdmin = held === "chair" || req.role === "chair" || req.admin === true || firstRole;
 
   if (action === "add") {
+    if (req.founding && target?.["admin"] === 1) return refuse(409, "already-admin"); // an admin imports any set: there is nothing to grant
     // A second, different role in the same set is a role change (set-role). The same again is a repeat, and a repeat is how a chair puts
     // an address back on the policy that a simultaneous change overwrote: the policy is always made right, the tables only if they differ.
     if (held !== undefined && held !== req.role) return refuse(409, "exists");
@@ -277,7 +286,7 @@ export async function members(ctx: Ctx): Promise<Response> {
         if (!(e instanceof AccessError)) throw e;
         return refuse(502, "sign-in-list-failed");
       }
-      const unchanged = target !== undefined && (set === undefined || held !== undefined) && (req.admin !== true || target["admin"] === 1);
+      const unchanged = target !== undefined && (set === undefined || held !== undefined) && (req.admin !== true || target["admin"] === 1) && (req.founding !== true || target["founding"] === "");
       // Once the address went onto the policy, tables that refuse it (or fail) leave it one too many until a tidy, which Admin says meanwhile.
       const tooMany = async () => {
         if (wrote) await note(ctx, "tidy");
@@ -288,9 +297,10 @@ export async function members(ctx: Ctx): Promise<Response> {
             actorGuard(set, needsAdmin),
             ...(set !== undefined ? [guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ?)", set)] : []),
             target ? guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print) : guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print),
+            ...(req.founding ? [guard(db, "NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", print)] : []),
             target
-              ? db.prepare("UPDATE members SET admin = max(admin, ?) WHERE fingerprint = ?").bind(req.admin === true ? 1 : 0, print)
-              : db.prepare("INSERT INTO members (fingerprint, name, admin, created_at) VALUES (?, ?, ?, ?)").bind(print, req.name, req.admin === true ? 1 : 0, now),
+              ? db.prepare("UPDATE members SET admin = max(admin, ?1), founding = CASE WHEN ?2 THEN '' ELSE founding END WHERE fingerprint = ?3").bind(req.admin === true ? 1 : 0, req.founding ? 1 : 0, print)
+              : db.prepare("INSERT INTO members (fingerprint, name, admin, founding, created_at) VALUES (?, ?, ?, ?, ?)").bind(print, req.name, req.admin === true ? 1 : 0, req.founding ? "" : null, now),
             ...(set !== undefined && held === undefined ? [db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)] : []),
             bump(db, now),
             readVersion(db),
@@ -307,8 +317,8 @@ export async function members(ctx: Ctx): Promise<Response> {
   if (action === "set-admin") {
     if (print === member.fingerprint && req.admin === false) return refuse(409, "self"); // the caller is an admin, so this also keeps one
     if ((target["admin"] === 1) === req.admin) return done(null); // already so: nothing to write
-    if (req.admin === false && Object.keys(roles).length === 0) return refuse(409, "no-roles"); // they would be left with no rights at all: remove them
-    const result = await commit(db, [actorGuard(undefined, true), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), ...sameId(), db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print), bump(db, now), readVersion(db)]);
+    if (req.admin === false && Object.keys(roles).length === 0 && target["founding"] !== "") return refuse(409, "no-roles"); // they would be left with no rights at all: remove them
+    const result = await commit(db, [actorGuard(undefined, true), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding IS ?)", print, target["founding"]), ...sameId(), db.prepare("UPDATE members SET admin = ? WHERE fingerprint = ?").bind(req.admin ? 1 : 0, print), bump(db, now), readVersion(db)]);
     return result.conflict ? lost(undefined, true) : done(null, result.results);
   }
   if (action === "remove" && print === member.fingerprint) return refuse(409, "self");
@@ -326,6 +336,7 @@ export async function members(ctx: Ctx): Promise<Response> {
       held === undefined
         ? db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(print, set, req.role)
         : db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ? AND set_id = ?").bind(req.role, print, set),
+      endUnchaired(db, set!),
       bump(db, now),
       readVersion(db),
     ]);
@@ -334,7 +345,7 @@ export async function members(ctx: Ctx): Promise<Response> {
 
   // remove: from one set, or (an admin) from the instance. A person left with no role and no admin flag leaves the list.
   const whole = set === undefined;
-  const gone = whole || (target["admin"] === 0 && Object.keys(roles).length === 1);
+  const gone = whole || (target["admin"] === 0 && target["founding"] !== "" && Object.keys(roles).length === 1);
   const access = signedIn();
   if (gone && !access) return refuse(503, "access-not-configured");
   // Every remove tidies the policy when Access is set up, so it holds the lease from before the commit: a refusal writes nothing.
@@ -342,11 +353,12 @@ export async function members(ctx: Ctx): Promise<Response> {
     const result = await commit(db, [
       actorGuard(set, needsAdmin),
       ...sameId(),
-      guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ?)", print, Object.keys(roles).length, print, target["admin"]),
+      guard(db, "(SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ? AND founding IS ?)", print, Object.keys(roles).length, print, target["admin"], target["founding"]),
       ...(whole ? [] : [guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, set, held)]),
       db.prepare(`DELETE FROM member_roles WHERE fingerprint = ?${whole ? "" : " AND set_id = ?"}`).bind(print, ...(whole ? [] : [set])),
       // minority_signers stay: a signature outlives the roster entry (SPEC §5).
       ...(gone ? [db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(print)] : []),
+      ...(whole ? [] : [endUnchaired(db, set!)]),
       bump(db, now),
       readVersion(db),
     ]);

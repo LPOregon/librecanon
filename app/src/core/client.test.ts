@@ -57,6 +57,15 @@ describe("send", () => {
 });
 
 describe("loadRoster", () => {
+  it("asks for the whole instance when there is no set", async () => {
+    let seen = "";
+    await loadRoster("", (async (u) => {
+      seen = String(u);
+      return new Response(JSON.stringify({ people: [] }), { headers: { "content-type": "application/json" } });
+    }) as typeof fetch);
+    expect(seen).toBe("/api/members");
+  });
+
   it("asks for the set, uncached, and returns the people the Worker lists", async () => {
     let seen = "";
     const out = await loadRoster("my set/1", (async (u) => {

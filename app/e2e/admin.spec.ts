@@ -80,6 +80,7 @@ test("a chair changes a role, renames and removes a person from the table withou
   await page.getByRole("button", { name: "Remove Bea Member" }).click();
   const sheet = page.getByRole("dialog", { name: "Remove Bea Member?" });
   await expect(sheet).toContainText("takes away Bea Member's role in");
+  await expect(sheet).toContainText("no role, admin right or unused invitation");
   await expect(sheet.getByRole("button", { name: "Remove entirely" })).toHaveCount(0); // the whole-instance removal is the admin's
   await sheet.getByRole("button", { name: "Remove from this set" }).click();
   await expect(page.getByRole("status")).toContainText("removed from this set");

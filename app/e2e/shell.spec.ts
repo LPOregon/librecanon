@@ -52,7 +52,7 @@ test("on the set picker a signed-in person has no Sign in, and the Theme menu ho
 
 test("set picker lists every set with counts", async ({ page }) => {
   await page.goto("/#/");
-  await expect(page.getByRole("heading", { name: "Choose a body of rules" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Choose a document set" })).toBeVisible();
   await expect(page.getByRole("link", { name: /The Birthday Party.*proposals/ })).toBeVisible();
 });
 

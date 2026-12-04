@@ -57,21 +57,21 @@ export async function send(path: string, body: Record<string, unknown>, fetchImp
   return { ok: false, refusal: { status: response.status, error: typeof data["error"] === "string" ? data["error"] : "refused", ...(problems && { problems }) } };
 }
 
-/** One person on the roster (GET /api/members): the id is the only handle the browser holds; role is null for a person with no role in the set (an admin's view). */
-export type Person = { id: number; name: string; admin: boolean; role: string | null };
+/** One person on the roster (GET /api/members): the id is the only handle the browser holds; role is null for a person with no role in the set (an admin's view), and `founding` marks an unused founding grant (an admin's view too). */
+export type Person = { id: number; name: string; admin: boolean; role: string | null; founding?: boolean };
 /** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10, #77). */
 export type SignInDrift = { since: string; step: string };
 export type Roster = { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose } | { ok: false; refusal: Refusal | null };
 const DRIFT_STEPS: readonly unknown[] = ["remove", "tidy", "held", "missing", "restore"];
 
 /**
- * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin. A read, so a failure is shown and the screen stays as it
+ * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin; with no set, everyone on the instance, for an admin. A read, so a failure is shown and the screen stays as it
  * was; it is never a write that might have happened. `refusal` is null when the answer could not be had at all.
  */
 export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): Promise<Roster> {
   let response: Response;
   try {
-    response = await fetchImpl(`/api/members?set=${encodeURIComponent(set)}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    response = await fetchImpl(set ? `/api/members?set=${encodeURIComponent(set)}` : "/api/members", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
   } catch {
     return { ok: false, refusal: null };
   }
@@ -228,8 +228,11 @@ const WORDS: Record<string, string> = {
   exists: "That person already has a different role in this set.",
   self: "You cannot do that to yourself.",
   "no-roles": "That person holds no role to change.",
+  "already-admin": "That person is already an instance admin, who can import any set.",
+  "set-exists": "A set with that id already exists. Choose another id in config.yml, or ask an admin to replace it.",
+  "not-empty": "This set already has proposals, so only an admin can change it from here.",
   "not-found": "That could not be found. It may have been removed.",
-  "unknown-alternative": "One of the alternatives named is not in this body of rules.",
+  "unknown-alternative": "One of the alternatives named is not in this document set.",
   "too-large": "That is too large to save.",
   decided: "It has been decided, so that cannot change.",
   folded: "It has been folded into its parent.",

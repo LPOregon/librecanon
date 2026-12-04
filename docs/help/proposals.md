@@ -1,6 +1,6 @@
 # Proposals
 
-The Proposals list shows every proposal and amendment in this body of rules (the app calls it a *set*), with its status and what it changes.
+The Proposals list shows every proposal and amendment in this document set (the app also calls it a *set*), with its status and what it changes.
 
 ## What happens here, and what happens in meetings
 
@@ -13,7 +13,7 @@ It is not a decision unless the committee made that decision in its own way.
 
 ## Roles
 
-- **Chair:** records what was considered and decided, publishes editions and manages the people in this body of rules.
+- **Chair:** records what was considered and decided, publishes editions and manages the people in this document set.
 - **Member:** proposes and amends wording, sets statuses and is counted in a vote.
 - **Alternate** and **Non-voting:** read and comment.
 

@@ -10,7 +10,7 @@
   import Toast from "../Toast.svelte";
   import NewTerm from "./NewTerm.svelte";
   import type { CycleClose } from "../core/newTerm";
-  import { ensureWorkerSession, session } from "../core/session";
+  import { ensureWorkerSession, loadSession, session } from "../core/session";
   import { recoveryFocus } from "../recoveryFocus";
   import { checkWriteRecord, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import type { SetSnapshot, Visibility } from "../core/snapshot";
@@ -33,6 +33,14 @@
   const setId = $derived(set?.id ?? "");
   const isAdmin = $derived($session?.admin === true);
   const isChair = $derived(!!set && $session?.roles[set.id] === "chair");
+  // The founding chair (SPEC §10): a pending grant imports one new set (on `#/admin`); the set it founded may be re-imported and seeded while it is empty.
+  const founding = $derived($session?.admin ? undefined : $session?.founding);
+  const founded = $derived(founding ? snap?.sets.find((s) => s.id === founding) : undefined);
+  const founderChairs = $derived(!!founded && $session?.roles[founded.id] === "chair" && (!set || set.id === founded.id));
+  const maySeed = $derived(founderChairs && founded?.proposals.length === 0);
+  const mayImport = $derived((!set && founding === "") || maySeed);
+  // Whether this page is the grant holder's at all: read from their rights alone, so a snapshot still catching up never says "only an admin".
+  const founderPage = $derived(founding !== undefined && (founding === "" || $session?.roles[founding] === "chair") && (!set || set.id === founding));
 
   let mounted = true;
   onDestroy(() => { mounted = false; });
@@ -101,6 +109,14 @@
             if (Object.keys(fieldErr).length) void tick().then(() => document.querySelector<HTMLElement>('main.admin [aria-invalid="true"]:not([readonly])')?.focus());
           }
           if (out.refusal.error === "signed-out") session.set(null);
+          // A founding chair refused here has lost the right since the page was drawn (SPEC §10): say so, and drop the controls.
+          if (out.refusal.error === "forbidden" && !isAdmin && (where === "import" || where === "seed")) {
+            error = "You can no longer import or seed this set: an admin may have changed it, or your role. Ask an admin.";
+            await loadSession();
+            void tick().then(() => {
+              if (!document.activeElement || document.activeElement === document.body) document.getElementById("admin-top")?.focus();
+            });
+          }
           return null;
         case "uncertain":
           recoveryNote = true;
@@ -133,6 +149,7 @@
         error = "The record could not be read yet. Try again.";
         return;
       }
+      if (!isAdmin) await loadSession(); // the unconfirmed write may have changed a founding chair's own rights
       // Only a settings or backup action (or a form left stale by a remount) follows the record: other recoveries keep unsaved edits.
       if (staleForm) refill("backup");
       else refill(recoveryArea);
@@ -161,8 +178,15 @@
   let name = $state("");
   let role = $state<(typeof ROLES)[number]>("member");
   let makeAdmin = $state(false);
+  // With no set there is no role to give: the invitation is a founding grant, or the admin flag.
+  const GRANTS = [
+    ["founding", "Founding chair", "May import one new document set and becomes its chair; until it has a proposal or an admin changes it, may import it again or seed it. No instance settings, backups or restore."],
+    ["admin", "Instance admin", "May do everything here: import and seed any set, change settings, back up and restore, and manage everyone."],
+  ] as const;
+  let grantKind = $state<"founding" | "admin">("founding");
   const roles = $derived(isAdmin ? (["chair", "member", "alternate", "nonvoting"] as const) : (["member", "alternate", "nonvoting"] as const));
   const words = roleWords;
+  const addLabel = $derived(set ? "Add person" : "Invite");
 
   let roster = $state<Person[] | null>(null);
   let rosterFailure = $state<"signed-out" | "read" | null>(null);
@@ -200,7 +224,7 @@
   $effect(() => {
     void setId;
     void snap?.revision;
-    if (!set || !(isAdmin || isChair)) {
+    if (!(isAdmin || isChair)) {
       rosterRead++;
       roster = null;
       drift = null;
@@ -225,11 +249,15 @@
     return missingNote(s?.missing);
   };
   const addPerson = async () => {
-    const data = await people("add", { email, name: name.trim(), set: setId, role, ...(isAdmin && makeAdmin && { admin: true }) }, "Added.");
+    const grant = set ? { set: setId, role, ...(isAdmin && makeAdmin && { admin: true }) } : grantKind === "admin" ? { admin: true } : { founding: true };
+    const data = await people("add", { email, name: name.trim(), ...grant }, "Added.");
     if (data) {
-      notice = `Added.${signInNote(data)}`;
+      // Without a set the same address may already be someone's: say what changed for them, since no new row appears.
+      const known = !set && (data["signIn"] as { added?: boolean } | undefined)?.added === false;
+      notice = `${known ? `Their address was already on the sign-in list; they ${grantKind === "admin" ? "are now an instance admin" : "may now set up a document set"}.` : "Added."}${signInNote(data)}`;
       email = name = "";
       makeAdmin = false;
+      grantKind = "founding"; // full admin is chosen each time, never carried over
       // The old row's address is not known: the same address puts that row back, a different one makes a second row beside it.
       if (repairing) notice += ` If this address differs from the one ${repairing} had before, remove the old entry for ${repairing}: it still cannot sign in.`;
       repairing = null;
@@ -251,7 +279,11 @@
     // A name is instance-wide: the Worker refuses a chair who renames someone who also sits in another committee, which the roster cannot show.
     else if (kind === "name" && error === refusalText({ status: 403, error: "forbidden" })) error = "Only an admin can rename someone who also sits on another committee.";
   };
-  const setAdmin = (p: Person, admin: boolean) => people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
+  const setAdmin = async (p: Person, admin: boolean) => {
+    const data = await people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
+    // Without a set the roles are not shown, so the refusal says what to do about it.
+    if (!data && !set && error === refusalText({ status: 409, error: "no-roles" })) error = `${p.name} holds no committee role, so removing admin would leave them nothing. Give them a role on a set's Admin page first, or remove them entirely.`;
+  };
 
   // Removal is behind a confirmation that says what it does.
   let removing = $state<Person | null>(null);
@@ -298,7 +330,7 @@
     unmatched = null;
     busy = true;
     try {
-      const out = await send("/api/members", { action: "unmatched", set: setId });
+      const out = await send("/api/members", { action: "unmatched", ...(set && { set: setId }) });
       if (!out.ok) {
         error = refusedWords(out.refusal);
         if (out.refusal.error === "signed-out") session.set(null);
@@ -322,10 +354,11 @@
     name = p.name;
     makeAdmin = isAdmin && p.admin;
     role = (roles as readonly string[]).includes(p.role ?? "") ? (p.role as typeof role) : "member";
+    grantKind = p.admin ? "admin" : "founding";
     email = "";
     area = "people";
     error = null;
-    notice = `Type ${p.name}'s address and choose Add person.${makeAdmin ? " “Also an instance admin” is already ticked, because they are one." : ""}`;
+    notice = `Type ${p.name}'s address and choose ${addLabel}.${set && makeAdmin ? " “Also an instance admin” is already ticked, because they are one." : ""}`;
     problems = [];
     emailField?.focus();
   };
@@ -565,14 +598,27 @@
     files = next;
   };
   const configName = $derived(Object.keys(files).find((n) => /^config\.ya?ml$/i.test(n)));
-  const importSet = () => {
+  /** A founding chair's import or seed changes what they may do, and can take the pressed button with it: read the rights again, keep the focus. */
+  const followGrant = async () => {
+    await loadSession();
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) document.getElementById("admin-set-up")?.focus();
+  };
+  // A finished import or seed empties its file field: a selection left there reads as the next one, and a second click would send it again.
+  let importInput: HTMLInputElement | undefined = $state();
+  let seedInput: HTMLInputElement | undefined = $state();
+  const importSet = async () => {
     if (!configName) {
       area = "import";
       error = "Choose the set's config.yml together with the document files it lists.";
-      return Promise.resolve(null);
+      return;
     }
     const { [configName]: config, ...docs } = files;
-    return run("import", "Set imported.", () => send("/api/admin/import-set", { config, files: docs }));
+    if (await run("import", "Set imported.", () => send("/api/admin/import-set", { config, files: docs }))) {
+      files = {};
+      if (importInput) importInput.value = "";
+      if (!isAdmin) await followGrant();
+    }
   };
 
   let seedYaml = $state("");
@@ -583,7 +629,9 @@
       const skipped = (data["skipped"] as unknown[] | undefined)?.length ?? 0;
       notice = `Seeded ${made} proposal(s)${skipped ? `; ${skipped} already there` : ""}.`;
       seedYaml = "";
+      if (seedInput) seedInput.value = "";
     }
+    if (data && !isAdmin) await followGrant();
   };
 
   // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
@@ -680,15 +728,17 @@
   // The section nav lists what this person's page holds, under the same conditions as the sections themselves.
   type Section = readonly [id: string, title: string];
   const nav = $derived.by((): Array<{ part: string; items: Section[] }> => {
-    if (!isAdmin && !isChair) return [];
+    const setUp: Section[] = [...(mayImport ? [["admin-import", "Import a set"] as const] : []), ...(maySeed ? [["admin-seed", "Seed proposals"] as const] : [])];
+    if (!isAdmin && !isChair) return setUp.length ? [{ part: "Set up", items: setUp }] : [];
     const committee: Section[] = [["admin-people", "People"], ["admin-committee", "Committee settings"], ["admin-config", "Configuration check"]];
     const instance: Section[] = [
+      ...(set ? [] : [["admin-people", "People"] as const]),
       ["admin-settings", "Instance settings"],
       ...(review || reviewState !== "none" ? [["admin-review", "Machine review"] as const] : []),
       ["admin-import", "Import a set"], ["admin-seed", "Seed proposals"], ["admin-backup", "Backup"],
       ...(set ? [["admin-new-term", "New term"] as const] : []),
     ];
-    return [...(set ? [{ part: "Committee", items: committee }] : []), ...(isAdmin ? [{ part: "Instance", items: instance }] : [])];
+    return [...(set ? [{ part: "Committee", items: committee }] : []), ...(isAdmin ? [{ part: "Instance", items: instance }] : []), ...(setUp.length && !isAdmin ? [{ part: "Set up", items: setUp }] : [])];
   });
   let navOpen = $state(false);
   const jump = async (id: string) => {
@@ -734,6 +784,134 @@
   </div>
 {/snippet}
 
+{#snippet cannotSignIn(p: Person)}
+  {#if unmatched?.has(p.id)}<span class="help warn">Cannot sign in: their address is not on the sign-in list.{#if !set && !p.admin && !p.founding} Add it again on the Admin page of a set they belong to.{/if}</span>{/if}
+{/snippet}
+{#snippet peopleSection()}
+    <section>
+      <h3 id="admin-people" tabindex="-1">People</h3>
+      <p class="help">{set ? `The people of ${set.config.name}, and what each may do.` : "Everyone on this instance's list. A role in an existing set is given on that set's Admin page."} Adding or removing someone here also updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records.</p>
+      {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
+      {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
+      {#if drift}<p class="notice">The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must choose Check sign-in list and confirm the large removal." : "Choose Check sign-in list."}</p>{/if}
+      {#if roster}
+        <table class="roster">
+          <thead><tr><th scope="col">Name</th>{#if set}<th scope="col">Role</th>{/if}<th scope="col">Actions</th></tr></thead>
+          <tbody>
+            {#each roster.filter((p) => p.role !== null || isAdmin) as p (p.id)}
+              <tr>
+                <th scope="row" data-label="Name">
+                  {#if editing?.id === p.id && editing.kind === "name"}
+                    <label class="field">New name <input class="input" value={draft} oninput={(e) => (draft = e.currentTarget.value)} /></label>
+                    <span class="help">Earlier records keep the name they were written with.</span>
+                  {:else}
+                    {p.name}{#if p.admin}<span class="chip">Instance admin</span>{/if}{#if p.founding}<span class="chip">Founding chair, invited</span>{/if}
+                    {#if !set}{@render cannotSignIn(p)}{/if}
+                  {/if}
+                </th>
+                {#if set}
+                <td data-label="Role">
+                  {#if editing?.id === p.id && editing.kind === "role"}
+                    <label class="field">Role for {p.name}
+                      <select class="input" value={draft} onchange={(e) => (draft = e.currentTarget.value)}>
+                        {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
+                      </select>
+                    </label>
+                  {:else if words(p.role)}
+                    <strong>{words(p.role)!.label}</strong>
+                    <span class="help">{words(p.role)!.permits}</span>
+                  {:else}
+                    <span class="help">No role in {set.config.name}.</span>
+                  {/if}
+                  {@render cannotSignIn(p)}
+                </td>
+                {/if}
+                <td data-label="Actions" class="actions">
+                  {#if editing?.id === p.id}
+                    <button class="btn" disabled={busy || blocked || (editing.kind === "name" && !draft.trim())} onclick={() => void saveEdit(p)}>Save</button>
+                    <button class="btn is-plain" disabled={busy} onclick={() => (editing = null)}>Cancel</button>
+                  {:else if mayAct(p)}
+                    {#if set}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`} onclick={() => edit(p, "role")}>{p.role === null ? "Give a role" : "Change role"}</button>{/if}
+                    <!-- Adding an address again re-grants what the row has: a role here, or without a set the admin flag or the founding grant. -->
+                    {#if unmatched?.has(p.id) && (set ? p.role !== null : p.admin || p.founding)}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Add the address of ${p.name} again`} onclick={() => addAgain(p)}>Add address again</button>{/if}
+                    <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>Rename</button>
+                    {#if isAdmin}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`} onclick={() => void setAdmin(p, !p.admin)}>{p.admin ? "Remove admin" : "Make admin"}</button>{/if}
+                    <button class="btn is-plain is-danger" disabled={busy || blocked} aria-label={`Remove ${p.name}`} onclick={() => askRemove(p)}>Remove…</button>
+                  {/if}
+                </td>
+              </tr>
+            {:else}
+              {#if set}<tr><td colspan="3"><span class="help">Nobody has a role in {set.config.name} yet. Add the first person below.</span></td></tr>{/if}
+            {/each}
+          </tbody>
+        </table>
+      {/if}
+      {@render report("people")}
+
+      <h4>{addLabel}</h4>
+      <p class="help">{set ? "Add a new person" : "Invite someone"} by email address. The address is used once to put them on the sign-in list and is never stored.</p>
+      <div class="fields">
+        <label class="field">Email <input class="input" type="email" autocomplete="off" bind:this={emailField} value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
+        <label class="field">Name <input class="input" value={name} oninput={(e) => { name = e.currentTarget.value; if (name !== repairing) repairing = null; }} /></label>
+        {#if set}
+        <label class="field">Role in {set.config.name}
+          <select class="input" value={role} onchange={(e) => (role = e.currentTarget.value as typeof role)}>
+            {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
+          </select>
+        </label>
+        {#if isAdmin}<label class="field"><span><input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin</span></label>{/if}
+        {:else}
+        <fieldset class="field">
+          <legend>What they can do</legend>
+          {#each GRANTS as [kind, label, says] (kind)}
+            <div class="choice"><input id={`grant-${kind}`} type="radio" name="grant" value={kind} checked={grantKind === kind} aria-describedby={`grant-${kind}-says`} onchange={() => (grantKind = kind)} /> <span><label for={`grant-${kind}`}><strong>{label}</strong></label> <span class="help" id={`grant-${kind}-says`}>{says}</span></span></div>
+          {/each}
+        </fieldset>
+        {/if}
+      </div>
+      <div class="actions">
+        <button class="btn" disabled={busy || blocked || !email.trim() || !name.trim()} onclick={() => void addPerson()}>{addLabel}</button>
+      </div>
+      <div class="actions">
+        <button class="btn is-plain" disabled={busy || blocked} onclick={() => void findUnmatched()}>Find people who cannot sign in</button>
+        {#if isAdmin}
+          {@render signInControls("people")}
+        {/if}
+      </div>
+    </section>
+{/snippet}
+
+{#snippet importSection()}
+    <section>
+      <h3 id="admin-import" tabindex="-1">Import a set</h3>
+      {#if isAdmin}
+      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. Importing a set that already exists replaces it; its old text is kept so its proposals can still be updated. To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone. It must list the same documents; their stored text and the committee's report order are kept.</p>
+      {:else if founded}
+      <p class="help">To correct your import, choose <code>config.yml</code> (with the id <code>{founded.id}</code>) together with every document file it lists, or alone to change only the configuration. You can do this while the set has no proposals and no admin has changed it. A document already imported cannot be dropped from the list.</p>
+      {:else}
+      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. The set must be new; its id comes from <code>config.yml</code> and cannot be changed afterwards. While it has no proposals and no admin has changed it, you can import it again to correct it.</p>
+      {/if}
+      <div class="fields">
+        <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" bind:this={importInput} disabled={busy || blocked} onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
+      </div>
+      <div class="actions"><button class="btn" disabled={busy || blocked || !configName} onclick={() => void importSet()}>Check and import</button></div>
+      {@render report("import")}
+    </section>
+{/snippet}
+{#snippet seedSection()}
+    <section>
+      <h3 id="admin-seed" tabindex="-1">Seed proposals</h3>
+      <div class="fields">
+        <label class="field">Seed file (YAML)
+          <textarea class="input" rows={8} disabled={busy || blocked} value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)}></textarea>
+        </label>
+        <label class="field">…or choose a file <input class="input" type="file" accept=".yml,.yaml" bind:this={seedInput} disabled={busy || blocked} onchange={(e) => void e.currentTarget.files?.[0]?.text().then((t) => (seedYaml = t))} /></label>
+      </div>
+      <div class="actions"><button class="btn" disabled={busy || blocked || !seedYaml.trim()} onclick={() => void seedSet()}>Check and seed</button></div>
+      {@render report("seed")}
+    </section>
+{/snippet}
+
 <main class="admin">
   <h1 id="admin-top" tabindex="-1">Admin</h1>
   {#if refreshFailed}
@@ -756,84 +934,7 @@
   <section class="part">
     <h2>Committee</h2>
   {#if isAdmin || isChair}
-    <section>
-      <h3 id="admin-people" tabindex="-1">People</h3>
-      <p class="help">The people of {set.config.name}, and what each may do. Adding or removing someone here also updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records.</p>
-      {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
-      {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
-      {#if drift}<p class="notice">The sign-in list may have been out of step with the committee's list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must choose Check sign-in list and confirm the large removal." : "Choose Check sign-in list."}</p>{/if}
-      {#if roster}
-        <table class="roster">
-          <thead><tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Actions</th></tr></thead>
-          <tbody>
-            {#each roster.filter((p) => p.role !== null || isAdmin) as p (p.id)}
-              <tr>
-                <th scope="row" data-label="Name">
-                  {#if editing?.id === p.id && editing.kind === "name"}
-                    <label class="field">New name <input class="input" value={draft} oninput={(e) => (draft = e.currentTarget.value)} /></label>
-                    <span class="help">Earlier records keep the name they were written with.</span>
-                  {:else}
-                    {p.name}{#if p.admin}<span class="chip">Instance admin</span>{/if}
-                  {/if}
-                </th>
-                <td data-label="Role">
-                  {#if editing?.id === p.id && editing.kind === "role"}
-                    <label class="field">Role for {p.name}
-                      <select class="input" value={draft} onchange={(e) => (draft = e.currentTarget.value)}>
-                        {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
-                      </select>
-                    </label>
-                  {:else if words(p.role)}
-                    <strong>{words(p.role)!.label}</strong>
-                    <span class="help">{words(p.role)!.permits}</span>
-                  {:else}
-                    <span class="help">No role in {set.config.name}.</span>
-                  {/if}
-                  {#if unmatched?.has(p.id)}<span class="help warn">Cannot sign in: their address is not on the sign-in list.</span>{/if}
-                </td>
-                <td data-label="Actions" class="actions">
-                  {#if editing?.id === p.id}
-                    <button class="btn" disabled={busy || blocked || (editing.kind === "name" && !draft.trim())} onclick={() => void saveEdit(p)}>Save</button>
-                    <button class="btn is-plain" disabled={busy} onclick={() => (editing = null)}>Cancel</button>
-                  {:else if mayAct(p)}
-                    <button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`} onclick={() => edit(p, "role")}>{p.role === null ? "Give a role" : "Change role"}</button>
-                    {#if unmatched?.has(p.id) && p.role !== null}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Add the address of ${p.name} again`} onclick={() => addAgain(p)}>Add address again</button>{/if}
-                    <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>Rename</button>
-                    {#if isAdmin}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`} onclick={() => void setAdmin(p, !p.admin)}>{p.admin ? "Remove admin" : "Make admin"}</button>{/if}
-                    <button class="btn is-plain is-danger" disabled={busy || blocked} aria-label={`Remove ${p.name}`} onclick={() => askRemove(p)}>Remove…</button>
-                  {/if}
-                </td>
-              </tr>
-            {:else}
-              <tr><td colspan="3"><span class="help">Nobody has a role in {set.config.name} yet. Add the first person below.</span></td></tr>
-            {/each}
-          </tbody>
-        </table>
-      {/if}
-      {@render report("people")}
-
-      <h4>Add person</h4>
-      <p class="help">Add a new person by email address. The address is used once to put them on the sign-in list and is never stored.</p>
-      <div class="fields">
-        <label class="field">Email <input class="input" type="email" autocomplete="off" bind:this={emailField} value={email} oninput={(e) => (email = e.currentTarget.value)} /></label>
-        <label class="field">Name <input class="input" value={name} oninput={(e) => { name = e.currentTarget.value; if (name !== repairing) repairing = null; }} /></label>
-        <label class="field">Role in {set.config.name}
-          <select class="input" value={role} onchange={(e) => (role = e.currentTarget.value as typeof role)}>
-            {#each roles as r (r)}<option value={r}>{ROLE_WORDS[r].label}</option>{/each}
-          </select>
-        </label>
-        {#if isAdmin}<label class="field"><span><input type="checkbox" checked={makeAdmin} onchange={(e) => (makeAdmin = e.currentTarget.checked)} /> Also an instance admin</span></label>{/if}
-      </div>
-      <div class="actions">
-        <button class="btn" disabled={busy || blocked || !email.trim() || !name.trim()} onclick={() => void addPerson()}>Add person</button>
-      </div>
-      <div class="actions">
-        <button class="btn is-plain" disabled={busy || blocked} onclick={() => void findUnmatched()}>Find people who cannot sign in</button>
-        {#if isAdmin}
-          {@render signInControls("people")}
-        {/if}
-      </div>
-    </section>
+    {@render peopleSection()}
 
     <section>
       <h3 id="admin-committee" tabindex="-1">Committee settings</h3>
@@ -878,13 +979,25 @@
     {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>No configuration problems found.</p>{/if}
   </section>
   </section>
-  {:else if $session && !isAdmin}
+  {:else if $session && !isAdmin && !founderPage}
     <p>Only an admin can use this page.</p>
+  {/if}
+
+  {#if !isAdmin && !founderPage}{@render report("import")}{@render report("seed")}{/if}
+
+  {#if founderPage && (mayImport || !set || area === "import" || area === "seed")}
+    <section class="part">
+      <h2 id="admin-set-up" tabindex="-1">Set up your document set</h2>
+      {#if founderChairs && founded && !set}<p>You are the chair of <a href={`#/${founded.id}`}>{founded.config.name}</a>. Add its people on its <a href={`#/${founded.id}/admin`}>Admin page</a>.</p>{/if}
+      {#if mayImport}{@render importSection()}{:else}{@render report("import")}{/if}
+      {#if maySeed}{@render seedSection()}{:else}{@render report("seed")}{/if}
+    </section>
   {/if}
 
   {#if isAdmin}
     <section class="part">
     <h2>Instance</h2>
+    {#if !set}{@render peopleSection()}{/if}
     <section>
       <h3 id="admin-settings" tabindex="-1">Instance settings</h3>
       <div class="fields" oninput={unmark} onchange={unmark}>
@@ -955,27 +1068,9 @@
     </section>
     {/if}
 
-    <section>
-      <h3 id="admin-import" tabindex="-1">Import a set</h3>
-      <p class="help">Choose the set's <code>config.yml</code> together with every document file it lists. Importing a set that already exists replaces it; its old text is kept so its proposals can still be updated. To change only the configuration (statuses, rules, titles), choose <code>config.yml</code> alone. It must list the same documents; their stored text and the committee's report order are kept.</p>
-      <div class="fields">
-        <label class="field">Files <input class="input" type="file" multiple accept=".md,.txt,.yml,.yaml" onchange={(e) => void readFiles(e.currentTarget.files)} /></label>
-      </div>
-      <div class="actions"><button class="btn" disabled={busy || blocked || !configName} onclick={() => void importSet()}>Check and import</button></div>
-      {@render report("import")}
-    </section>
+    {@render importSection()}
 
-    <section>
-      <h3 id="admin-seed" tabindex="-1">Seed proposals</h3>
-      <div class="fields">
-        <label class="field">Seed file (YAML)
-          <textarea class="input" rows={8} value={seedYaml} oninput={(e) => (seedYaml = e.currentTarget.value)}></textarea>
-        </label>
-        <label class="field">…or choose a file <input class="input" type="file" accept=".yml,.yaml" onchange={(e) => void e.currentTarget.files?.[0]?.text().then((t) => (seedYaml = t))} /></label>
-      </div>
-      <div class="actions"><button class="btn" disabled={busy || blocked || !seedYaml.trim()} onclick={() => void seedSet()}>Check and seed</button></div>
-      {@render report("seed")}
-    </section>
+    {@render seedSection()}
 
     <section>
       <h3 id="admin-backup" tabindex="-1">Backup</h3>
@@ -1039,10 +1134,10 @@
 
 <Sheet bind:open={removeOpen} title={removing ? `Remove ${removing.name}?` : "Remove"}>
   {#if removing}
-    <p><strong>Remove from this set</strong> takes away {removing.name}'s role in {set?.config.name ?? ""}. If it is their only role, they also lose their place on the sign-in list. Records they wrote keep their name.</p>
-    {#if isAdmin}<p><strong>Remove entirely</strong> takes away their role in every set{removing.admin ? " and their admin rights" : ""}, and their place on the sign-in list.</p>{/if}
+    {#if set}<p><strong>Remove from this set</strong> takes away {removing.name}'s role in {set.config.name}. If they are left with no role, admin right or unused invitation, they also lose their place on the sign-in list. Records they wrote keep their name.</p>{/if}
+    {#if isAdmin}<p><strong>Remove entirely</strong> takes away their role in every set{removing.admin ? " and their admin rights" : ""}, and their place on the sign-in list.{#if !set} Records they wrote keep their name.{/if}</p>{/if}
     <div class="actions">
-      <button class="btn is-danger" disabled={busy || blocked || removing.role === null} onclick={() => void removePerson(false)}>Remove from this set</button>
+      {#if set}<button class="btn is-danger" disabled={busy || blocked || removing.role === null} onclick={() => void removePerson(false)}>Remove from this set</button>{/if}
       {#if isAdmin}<button class="btn is-danger" disabled={busy || blocked} onclick={() => void removePerson(true)}>Remove entirely</button>{/if}
       <button class="btn is-plain" onclick={() => (removeOpen = false)}>Cancel</button>
     </div>
@@ -1064,6 +1159,8 @@
   fieldset.rule legend { font-weight: 500; }
   .choice { display: flex; gap: var(--s-3); align-items: baseline; margin-top: var(--s-3); }
   .choice .help { display: block; }
+  /* A radio is not a text box: the field sizing would drop it a line above its label. */
+  .choice input { min-height: 0; padding: 0; }
   .statuses { padding-left: var(--s-5); }
   .warn { color: var(--danger); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; }

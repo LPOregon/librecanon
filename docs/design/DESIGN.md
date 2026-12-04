@@ -269,7 +269,7 @@ phone (< 48rem)
   keeps the draft and sends nothing. Initial load and refresh keep the newest displayed
   revision if responses arrive out of order. Recovery reads the record without resubmitting
   the change (SPEC §7, #17, #18). Keep refresh local to this reader; no polling.
-- **Set picker** (`#/` with several sets): the display title “Choose a body of rules”, then
+- **Set picker** (`#/` with several sets): the display title “Choose a document set”, then
   one large row per set: name in `--t-title`, a line of counts (documents, open proposals).
 
 ## 7. Building blocks

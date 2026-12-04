@@ -21,4 +21,4 @@ Names in the change history stay, including after you leave the committee's list
 
 On a site that hides names, your name is hidden from the public, but a name or email address you type into the wording or the explanation stays visible as written.
 
-An idea that is not yet filed is visible only to people with a current role in this body of rules, including later committees.
+An idea that is not yet filed is visible only to people with a current role in this document set, including later committees.

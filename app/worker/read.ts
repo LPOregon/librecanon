@@ -309,13 +309,14 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
   if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
   // Match the existing browser storage key, scoped to this verified caller even if Access expires on the next read.
-  return ok({ name: member.name, admin: member.admin, roles: member.roles, activityOwner: await sha256Hex(who.email.toLowerCase()) });
+  return ok({ name: member.name, admin: member.admin, roles: member.roles, ...(member.founding !== null && { founding: member.founding }), activityOwner: await sha256Hex(who.email.toLowerCase()) });
 }
 
 /**
  * GET /api/members?set=<id> (SPEC §10, Roster by member id; §20): who is in a set, for the set's chair or an admin and no one else, whatever the
  * visibility. A person is `{ id, name, admin, role }`: the id is the only handle the browser gets (never a fingerprint or an address), and an
- * admin also sees the people with no role in the set (`role: null`). Always private and uncached, and not part of the snapshot.
+ * admin also sees the people with no role in the set (`role: null`) and, as `founding: true`, who holds an unused founding grant. With no
+ * `set` an admin gets everyone on the instance, every role null. Always private and uncached, and not part of the snapshot.
  */
 async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   const who = await deps.verify(request);
@@ -328,18 +329,20 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   }
   if (!member) return refuse(403, "not-on-list");
   const set = new URL(request.url).searchParams.get("set");
-  if (!member.admin && member.roles[set ?? ""] !== "chair") return refuse(403, "forbidden");
-  if (set === null || !SET_ID.test(set)) return refuse(400, "bad-request");
+  if (!member.admin && !(set !== null && member.roles[set] === "chair")) return refuse(403, "forbidden");
+  if (set !== null && !SET_ID.test(set)) return refuse(400, "bad-request");
+  // No set: the instance's list, which only an admin reaches (above). No set has the empty id, so it matches no receipt and no role.
+  const id = set ?? "";
   try {
     const [row, people, marker] = (await deps.db.batch([
-      deps.db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?").bind(member.fingerprint, set),
-      deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(set),
+      deps.db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?").bind(member.fingerprint, id),
+      deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, m.founding AS founding, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(id),
       driftStatement(deps.db),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
-    if (!row?.results.length) return refuse(404, "not-found");
-    const stored = row.results[0]?.["receipt"];
+    if (set !== null && !row?.results.length) return refuse(404, "not-found");
+    const stored = row?.results[0]?.["receipt"];
     const newTerm = member.admin && typeof stored === "string" ? cycleCloseOf(JSON.parse(stored)) : undefined;
-    const list = (people?.results ?? []).filter((p) => member.admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]) }));
+    const list = (people?.results ?? []).filter((p) => member.admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]), ...(member.admin && p["admin"] !== 1 && p["founding"] === "" && { founding: true }) }));
     // Whether the sign-in list may be out of step with the tables (#77): instance-wide, a time and a step, never who.
     return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), ...(newTerm && { newTerm }) }), { headers: PRIVATE });
   } catch {

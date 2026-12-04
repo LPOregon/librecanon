@@ -151,6 +151,7 @@
       <span class="meta">No role in {set.config.name}.</span>
     {/if}
   {/if}
+  {#if !$session?.admin && $session?.founding === ""}<a href="#/admin">Import your document set</a>{/if}
 {/snippet}
 <svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
@@ -265,15 +266,18 @@
     {:else if r.kind === "picker"}
       <main>
         {#if snap.sets.length === 0}
-          <h1>No body of rules yet</h1>
+          <h1>No documents yet</h1>
           {#if $session?.admin}
-            <p>Import the first one: its <code>config.yml</code> and the documents it lists.</p>
-            <p><a class="btn" href="#/admin">Import a body of rules</a></p>
+            <p>Import the first set of documents (bylaws, a platform or rules): its <code>config.yml</code> and the files it lists. Or invite its chair to do that.</p>
+            <p><a class="btn" href="#/admin">Invite people or import documents</a></p>
+          {:else if $session?.founding === ""}
+            <p>You are invited to set up a set of documents (bylaws, a platform or rules): import its <code>config.yml</code> and the files it lists, and you become its chair.</p>
+            <p><a class="btn" href="#/admin">Import documents</a></p>
           {:else}
-            <p>An admin has not added one yet.</p>
+            <p>An admin has not added any yet.</p>
           {/if}
         {:else}
-          <h1>Choose a body of rules</h1>
+          <h1>Choose a document set</h1>
         {/if}
         {#if snap.sets.length > 0}
         <ul class="picker">
@@ -293,6 +297,7 @@
         </ul>
         {/if}
         {#if snap.sets.length > 0 && $session?.admin}<p><a href="#/admin">Instance admin</a></p>{/if}
+        {#if snap.sets.length > 0 && !$session?.admin && $session?.founding === ""}<p><a href="#/admin">Import your document set</a></p>{/if}
       </main>
     {:else if r.kind === "instance"}
       <Admin set={null} />

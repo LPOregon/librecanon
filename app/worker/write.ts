@@ -6,7 +6,7 @@
 import { isSafeName } from "../src/core/members";
 import { privately, refuse } from "./read";
 import { MAY, memberOf, commit, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
-import { importDocument, importSet, seed } from "./admin";
+import { importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
 import { exportArchive, MAX_BACKUP_BYTES, restore } from "./backup";
 import { committeeSettings } from "./committee";
 import { newTerm } from "./newTerm";
@@ -110,12 +110,12 @@ const ROUTES: Route[] = [
   { path: /^\/api\/status$/, keys: ["set", "number", "event", "status", "note", "ballot", "date", "tally", "roll", "withoutObjection", "consensus", "asAmended", "expectedRev", "reconsidersEventId", "reopens"], maxBytes: 50_000, run: status },
   // Admin only. A set's documents are at most ~1 MB each; a seed names edits, not texts.
   { path: /^\/api\/admin\/import-document$/, keys: ["set", "doc", "expectedSha", "text"], maxBytes: 1_100_000, admin: true, run: importDocument },
-  { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, run: importSet },
+  { path: /^\/api\/admin\/import-set$/, keys: ["config", "files"], maxBytes: 5_000_000, admin: true, founder: mayFoundImport, run: importSet },
   { path: /^\/api\/admin\/committee-settings$/, keys: ["set", "expected", "cycle", "convention", "committee_rules"], maxBytes: 20_000, admin: true, run: committeeSettings },
   { path: /^\/api\/admin\/new-term$/, keys: ["set", "expectedDataVersion", "expected", "cycle", "convention", "committee_rules", "rows"], maxBytes: 200_000, admin: true, run: newTerm },
-  { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, run: seed },
+  { path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, founder: mayFoundSeed, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
-  { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "confirm", "expectedDataVersion", "transition"], maxBytes: 10_000, run: members },
+  { path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "founding", "confirm", "expectedDataVersion", "transition"], maxBytes: 10_000, run: members },
   { path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "note"], maxBytes: 10_000, run: minorityReport },
   { path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   // Members and chairs of the proposal's set: the handler checks the role (#70).
@@ -174,7 +174,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   }
 
   // An admin route is for admins: anyone else is refused before the body is read, so they cannot make the Worker buffer or parse it.
-  if (route.admin && !member.admin) return refuse(403, "forbidden");
+  if (route.admin && !member.admin && !route.founder?.(member)) return refuse(403, "forbidden");
 
   const body = await readJson(request, route.keys, route.maxBytes);
   if (body instanceof Response) return body;

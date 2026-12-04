@@ -17,7 +17,7 @@ import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
-import { byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
+import { SET_ID, byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
 
 const BACKUP_FORMAT = "librecanon-backup";
 export const MAX_BACKUP_BYTES = 10_000_000;
@@ -47,7 +47,7 @@ export const TABLES: Record<string, Table> = {
   sets: { sql: "sets", pk: ["id"], cols: { id: "t", sort_order: "i", config_json: "t", new_term_json: "t?", updated_at: "t" } },
   documents: { sql: "documents", pk: ["set_id", "id"], cols: { set_id: "t", id: "t", sort_order: "i", title: "t", kind: "t?", source: "t?", adopted: "t?", amendment_rules_json: "t", default_rule_json: "t?", text: "t", sha: "t" } },
   baseTexts: { sql: "base_texts", pk: ["set_id", "doc_id", "sha"], cols: { set_id: "t", doc_id: "t", sha: "t", text: "t" } },
-  members: { sql: "members", pk: ["fingerprint"], order: ["id"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t" } },
+  members: { sql: "members", pk: ["fingerprint"], order: ["id"], cols: { id: "i", fingerprint: "t", name: "t", admin: "i", created_at: "t", founding: "t?" } },
   memberRoles: { sql: "member_roles", pk: ["fingerprint", "set_id"], cols: { fingerprint: "t", set_id: "t", role: "t" } },
   proposals: { sql: "proposals", pk: ["set_id", "id"], order: ["number"], cols: { set_id: "t", id: "t", number: "i?", filed_rev: "i?", cycle: "t", parent_id: "t?", proposer_fingerprint: "t?", proposer_name: "t", status_id: "t", state: "t", lock_state: "t", current_rev: "i", passed_first: "t?", created_at: "t", updated_at: "t" } },
   proposalRevisions: {
@@ -265,6 +265,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     if (memberIds.has(m["id"])) bad(`members[${i}]: id ${str(m, "id")} is used twice`);
     memberIds.add(m["id"]);
     named(`members[${i}]: name`, m["name"]);
+    if (m["founding"] !== null && m["founding"] !== "" && !SET_ID.test(str(m, "founding"))) bad(`members[${i}]: founding is not empty or a set id`);
     fingerprints.add(str(m, "fingerprint"));
   }
   for (const [i, r] of R("memberRoles").entries()) {

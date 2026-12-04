@@ -7,7 +7,8 @@ import type { SelectionHit } from "./edit/selection";
 import { hashFor, parseHash } from "./route";
 import { ROLES } from "./members";
 
-export type Session = { name: string; admin: boolean; roles: Record<string, string>; activityOwner?: string };
+/** `founding`: the founding-chair grant (SPEC §10): "" may import one new set, a set id may replace or seed that set while it is empty. */
+export type Session = { name: string; admin: boolean; roles: Record<string, string>; founding?: string; activityOwner?: string };
 export const session = atom<Session | null>(null);
 /** Signed in at Access but not in the committee's tables (`403 not-on-list`): the app shows a standing banner, never a dead Sign in (SPEC §8). */
 export const notOnList = atom<boolean>(false);
@@ -64,10 +65,12 @@ async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null;
     const roles = data["roles"] as Record<string, unknown>;
     if (!Object.entries(roles).every(([set, role]) => /^[a-z0-9][a-z0-9-]*$/.test(set) && (ROLES as readonly unknown[]).includes(role))) return none();
     const owner = data["activityOwner"];
+    const founding = data["founding"];
     return {
       unlisted,
       found: {
         name: data["name"], admin: data["admin"], roles: Object.fromEntries(Object.entries(roles).sort()) as Record<string, string>,
+        ...(typeof founding === "string" && /^(?:[a-z0-9][a-z0-9-]*)?$/.test(founding) && { founding }),
         ...(typeof owner === "string" && /^[a-f0-9]{64}$/.test(owner) && { activityOwner: owner }),
       },
     };

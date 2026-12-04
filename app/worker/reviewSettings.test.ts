@@ -38,7 +38,16 @@ const row = () => t.db.prepare("SELECT * FROM review_settings").first<Record<str
 const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
 
 describe("endpoint(REVIEW_BASE_URL, REVIEW_API_KEY)", () => {
-  it("takes an https base ending in /v1 and a printable key", () => {
+  // Providers name their OpenAI-compatible base differently, and their docs often end it with a slash: no path shape is required.
+  it.each([
+    ["https://generativelanguage.googleapis.com/v1beta/openai/", "https://generativelanguage.googleapis.com/v1beta/openai"],
+    ["https://llm.example.com/api/paas/v4", "https://llm.example.com/api/paas/v4"],
+    ["https://llm.example.com/v1/", "https://llm.example.com/v1"],
+    ["https://llm.example.com/", "https://llm.example.com"],
+  ])("takes any https base path, dropping a final slash: %s", (url, baseUrl) => {
+    expect(endpoint(url, "k")).toEqual({ baseUrl, key: "k" });
+  });
+  it("takes an https base and a printable key", () => {
     expect(endpoint("https://llm.example.com/v1", "k")).toEqual({ baseUrl: "https://llm.example.com/v1", key: "k" });
     expect(endpoint("https://LLM.example.com:8443/openai/v1", SECRET)).toEqual({ baseUrl: "https://llm.example.com:8443/openai/v1", key: SECRET });
   });
@@ -50,8 +59,7 @@ describe("endpoint(REVIEW_BASE_URL, REVIEW_API_KEY)", () => {
     ["fragment", "https://llm.example.com/v1#x", "k"],
     ["userinfo", "https://u:p@llm.example.com/v1", "k"],
     ["double slash", "https://llm.example.com//v1", "k"],
-    ["not /v1", "https://llm.example.com/v2", "k"],
-    ["trailing slash", "https://llm.example.com/v1/", "k"],
+    ["the whole request address", "https://llm.example.com/v1/chat/completions", "k"],
     ["over 500 characters", `https://llm.example.com/${"a".repeat(500)}/v1`, "k"],
     ["no key", "https://llm.example.com/v1", undefined],
     ["empty key", "https://llm.example.com/v1", ""],

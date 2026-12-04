@@ -1120,7 +1120,7 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty 
    never given to a later person, so a stale roster page cannot act on someone new), `fingerprint TEXT
    NOT NULL UNIQUE` (64-char hex HMAC-SHA-256 of lower-cased email under `env.FINGERPRINT_KEY`, the key
    `member_roles` joins on; **raw email is never stored in D1**), `name` (validated by `isSafeName`,
-   §10), `admin` (`0 | 1`), `created_at`. A backup carries `id` like every column; a restore keeps the
+   §10), `admin` (`0 | 1`), `created_at`, `founding` (the founding-chair grant, §10: `NULL`, empty or a set id). A backup carries `id` like every column; a restore keeps the
    archive's ids (a positive whole number, none twice) and a person added afterwards is still given a higher one.
 6. **`member_roles`**: `PRIMARY KEY (fingerprint, set_id)`, `role` (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
 7. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER UNIQUE`, `filed_rev INTEGER DEFAULT 1`, `cycle`, `parent_id`,
@@ -1448,7 +1448,7 @@ may remember a selection in memory for the same ruleset only.
    with “Exact wording not recorded”. An unresolved binding shows “Exact wording unavailable”.
    An item with no standing decision shows “No standing decision recorded”. These items appear
    without wording in the Report, Notice and interim download and are outside the stated Notice scope.
-7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set: only the Instance part, so an empty instance can import its first set; hence the set id `admin` is reserved) — the committee's list (add, remove, change roles: the chair for
+7. **Admin** `#/<set>/admin`, and `#/admin` (the same page without a set: only the Instance part, which then begins with the instance's people, so an empty instance can invite a founding chair or another admin (with no set there is no role to give) and import its first set; the holder of a founding grant (§10) sees there only **Import a set** while the grant is pending, and **Import a set** and **Seed proposals** here and on that set's page while the set they founded has no filed proposal and no admin has changed it; hence the set id `admin` is reserved) — the committee's list (add, remove, change roles: the chair for
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
    rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
@@ -1488,7 +1488,7 @@ containing a proposal that is behind (rebased only in memory) and link each such
 Reports. The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
-Set picker at `#/` once there is more than one set. With no sets, an admin sees "No body of rules yet" and a link to `#/admin`; anyone else sees a plain empty state.
+Set picker at `#/` once there is more than one set. With no sets, an admin sees "No documents yet" and a link to `#/admin` to invite people or import documents; a holder of a pending founding grant (§10) a link to import documents, also in the person menu and the picker once sets exist; anyone else sees a plain empty state. Screens call a set a "document set": it may be bylaws, rules or a platform.
 
 ### Easter eggs
 
@@ -1902,7 +1902,7 @@ application's audience tag either way).
 on every visibility, need only a verified Access token, and answer the caller alone, so every answer is
 `Cache-Control: private, no-store` with no `ETag`. `/api/whoami` returns `{ email }` for any verified caller,
 listed or not. `/api/session` looks the caller up by fingerprint in `members` and `member_roles`, fresh on
-every request, and returns `{ name, admin, roles, activityOwner }`. The activity owner is the browser's
+every request, and returns `{ name, admin, roles, activityOwner }`, with `founding` for a holder of a founding grant (below). The activity owner is the browser's
 existing SHA-256 key for the verified caller's lowercase email, used only to scope local activity and suggestion
 drafts. Keeping it in the session lets the browser clear the right account's data if Access refuses a passage
 read after that session expires. The route can also return `403 not-on-list`, `500 not-configured` (no fingerprint
@@ -1915,7 +1915,7 @@ on write routes too. Every other `/api/*` path the Worker does not serve is `404
 ### Members and roles
 
 The D1 `members` table lists each person: a numeric `id` (the browser's only handle on them), a display `name`, a unique fingerprint,
-an optional instance-wide `admin` flag; `member_roles` holds their role per set.
+an optional instance-wide `admin` flag and an optional `founding` grant; `member_roles` holds their role per set.
 
 - **No email address is ever stored in D1 or backups**, in any visibility mode. Cloudflare
   Access holds the emails (it must, as the sign-in list). The Worker hashes the verified email
@@ -1937,7 +1937,21 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   | `alternate`, `nonvoting` | view and comment, and supply a report explanation after the vote for the chair to accept (§5, #65). Two names, one set of permissions: an alternate, or a non-voting member. Neither counts toward a quorum or a vote (a vote cannot be transferred, RONR 45:70; the president, ex officio, is not counted for a quorum, 50:16) unless the organization's rules say otherwise |
   | `member` | also propose, amend, edit an unlocked draft, set ordinary statuses and record decision statuses not reserved by `roles`, declare and sign a minority report (and withdraw their own declaration or signature), and be listed in a roll call |
   | `chair` | also record formal consideration and its committee-authorized release, record the decision statuses the config reserves, publish an edition, and add, remove, rename and change the role of people in this set (alternate, nonvoting, member), and set the report order (§5) |
-  | `admin` (instance-wide flag) | assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
+  | `admin` (instance-wide flag) | invite a founding chair (below), assign the chair and the admin flag, change any role in any set, import, change configuration, start a new term, export and restore; no committee rights unless also given a role |
+
+- **The founding chair** (decided 2026-12-03). An admin invites someone to set up a document set without making them an admin:
+  `add {email, name, founding: true}`, with no set, role or admin flag, sets `members.founding` to `""` (pending), also on
+  a person already listed. A pending grant allows one `import-set` of a set that does not exist (`409 set-exists`); the same
+  transaction makes the holder its `chair` and sets `founding` to that set id. While they chair it and it holds no filed
+  proposal, they may also `import-set` it again to correct it (the same rules as an admin's import) and `seed` it
+  (`409 not-empty` afterwards). Nothing else opens: no other admin route, no other set. Every such write re-asserts the
+  grant, and that the set is still empty, inside the batch. An admin's change to that set (`import-set`, `committee-settings`,
+  `import-document`, `new-term`) sets `founding` back to `NULL` in the same batch (decided 2026-12-03): the founder stays
+  chair, and their next upload cannot undo it. So does their ceasing to chair it (`set-role`, `remove` from the set,
+  `clear-set`): being made its chair again does not bring the right back. A pending grant keeps a person with no role and no
+  admin flag on the list (removal from a set, `set-admin false`, `clear-set`); removing them from the instance ends it.
+  Inviting someone who is already an admin is `409 already-admin` (re-asserted in the transaction), and inviting a holder of a used grant starts it
+  over, ending their rights on the set it named. The roster marks pending rows (`founding: true`) for an admin only, never an admin's row. Backups carry the column and restore checks it.
 
   There is no reader role. On a `public` instance anyone views without signing in; on a
   `private` one only the people in these tables get in. The Worker checks the role for the set
@@ -2017,7 +2031,7 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
 
   - **`POST /api/members {action, ...}`** is the one endpoint (chair or admin; what the request alone decides is refused before anything is
     written, and an add that loses a race after its policy step leaves an address too many). A new person is named by `email`, which is lower-cased, fingerprinted and dropped: no address is stored, logged or
-    returned, and fingerprints never leave the Worker. A person already on the roster is named by that `email` or by their roster `id` (exactly one of the two; the roster is below). Actions: `add {email, name, set?, role?, admin?}`, `remove {email|id, set?}`,
+    returned, and fingerprints never leave the Worker. A person already on the roster is named by that `email` or by their roster `id` (exactly one of the two; the roster is below). Actions: `add {email, name, set?, role?, admin?, founding?}`, `remove {email|id, set?}`,
     `set-role {email|id, set, role}`, `set-admin {email|id, admin}`, `rename {id, name}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
     `alternate`, `nonvoting` and `member`; the chair role, the admin flag, a removal from the whole instance, another set and
     another chair are the **admin's**. `add` always makes sure the address is on the policy, so repeating an add is how an address
@@ -2049,9 +2063,9 @@ an optional instance-wide `admin` flag; `member_roles` holds their role per set.
   column (§7); the fingerprint stays unique
   and stays the key `member_roles` joins on. The id is the only handle the browser gets:
   fingerprints and emails still never leave the Worker. **`GET /api/members?set=<id>`** (the chair
-  of that set, or an admin) returns `{ people: [{ id, name, admin, role }], drift: null | { since, step } }` for the set's people (`drift` is
+  of that set, or an admin) returns `{ people: [{ id, name, admin, role, founding? }], drift: null | { since, step } }` for the set's people (`drift` is
   the sign-in list's out-of-step marker, above) (an admin may also list people with
-  no role in the set, `role: null`; `400` without a valid `set`, `404` for an admin naming a set that is not there), served as a read like the sign-in routes, `private,
+  no role in the set, `role: null`; without `set` an admin gets everyone on the instance, all with `role: null`, and anyone else is refused; `400` for a malformed `set`, `404` for an admin naming a set that is not there), served as a read like the sign-in routes, `private,
   no-store`, never edge-cached and never in the snapshot, refused for everyone else whatever the
   visibility (§20). `set-role`, `set-admin` and `remove` accept `id` in place of `email`, and a
   new `rename {id, name}` (`isSafeName`) joins them, all under the authority rules above. A name is
@@ -2166,7 +2180,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
   4. build the **cycle archive** (below) with the 1-click Admin export, and store the file
      outside Cloudflare;
   5. clear the set's roles (`POST /api/members {action: "clear-set", set, expectedDataVersion?, transition?}`, admin only). Under the sign-in lease, D1 removes the
-     set's roles and then removes roster entries with neither another role nor the instance admin flag. The Access list follows D1.
+     set's roles and then removes roster entries with no other role, no instance admin flag and no pending founding grant. The Access list follows D1.
      New term supplies the close receipt ID and archive revision. The same transaction marks the receipt cleared so a retry cannot
      remove the incoming committee's roles (`409 term-advanced`). If the record changed before the first clear, download the archive
      again (`409 archive-changed`).
@@ -2540,7 +2554,8 @@ reason and keeps the previous state. An admin's change never touches secrets or 
   follows the same rule for the archive's visibility. The response is
   `{ ok, settings, dataVersion }` with the stored values.
 - **Machine review** (#70, §20; off by default). The endpoint is set in Cloudflare, not here, as two Worker secrets:
-  `REVIEW_BASE_URL` (an `https:` URL of at most 500 characters, no user, password, query or fragment, whose path ends in `/v1`; a
+  `REVIEW_BASE_URL` (an `https:` URL of at most 500 characters, no user, password, query or fragment, with any path without `//`,
+  a final slash dropped, since providers name their OpenAI-compatible base differently; a
   secret, not a plain variable, because a `wrangler deploy` replaces plain variables with `wrangler.toml`'s and would drop it) and
   `REVIEW_API_KEY` (1–1,000 printable ASCII characters, no space). Either missing or malformed means not set up,
   and review cannot be turned on. Changing the provider therefore needs Cloudflare-account access, not only an admin sign-in.
@@ -2787,7 +2802,7 @@ built as that one version (a page of another version refuses every write), and `
    admin's fingerprint (the Access JWT settings follow in step 3). A database with no admin refuses all writes;
    keep a copy of the fingerprint key where the organization controls it, since losing it means
    re-entering every member's email. Optional: to allow machine review (§15 Instance configuration, §20), set the
-   `REVIEW_BASE_URL` secret (an OpenAI-compatible `https://…/v1` base: `wrangler secret put REVIEW_BASE_URL`, so a deploy keeps
+   `REVIEW_BASE_URL` secret (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`: `wrangler secret put REVIEW_BASE_URL`, so a deploy keeps
    it) and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
 3. `access` creates the Access application for the site with emailed codes as the sign-in method (enabling One-time PIN if the account lacks it; the session length and methods set on an existing application by hand are kept), and the
    committee policy the Worker keeps in step with the members tables (one policy per instance; it refuses a policy another application uses). On a `public` or `redacted` instance,
@@ -3411,9 +3426,9 @@ from the current `schema.sql`.
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. A refused private read clears this storage only after asking `/api/session` who is signed in, and never when it names someone else; a missing one (`404`) waits for any check in flight (§8 Sign-in). |
-| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). Closing the cycle (`new-term`, admin only) is one transaction bound to the `data_version` its list was read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes nothing if anything changed since; it never changes an adopted text or a recorded decision. |
+| Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. The one exception is the founding grant (§10): it imports one set that does not exist, then replaces or seeds that set only while its holder chairs it, it has no filed proposal and no admin has changed it (an admin's change, or losing the chair, ends the grant for good), re-asserted inside each batch, and must never reach another set or any instance-wide setting. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). Closing the cycle (`new-term`, admin only) is one transaction bound to the `data_version` its list was read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes nothing if anything changed since; it never changes an adopted text or a recorded decision. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). |
-| Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base ending in `/v1` with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
+| Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -3536,7 +3551,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   (§10). A restore is a privileged change of identity trust: it replaces `members`, roles and admin flags
   with the archive's, which is why it refuses an archive that leaves its caller without admin.
 - **The roster read (built in #22)** is a new disclosure surface: names,
-  roles and admin flags of one set, to that set's chair or an admin only, by a member id that is
+  roles and admin flags of one set, to that set's chair or an admin only (an admin may also read the whole list, and alone sees which rows hold an unused founding grant), by a member id that is
   not the fingerprint, uncached and outside the snapshot, closed on every visibility. For a
   designated recorder (#64), expose only the set-scoped seat and member choices needed to
   transcribe the roll. Recheck the grant on read and write. Keep administrative roster fields
@@ -3590,7 +3605,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   response. Validate configuration and imports before committing their changes.
 - **Machine review (#70)** spends the provider account's money and the Worker's time. Bounds:
   - one review in flight per proposal, where a run past its deadline stops blocking and reads back as a timed-out failure so the UI never stays stuck;
-  - one instance-wide hourly pool and a per-person hourly cap, both set by the admin, which every review counts against (the admin's `review-test` is not counted: it caps `max_tokens` at 16, uses a 15 s timeout, and is rate-limited only where the `WRITE_LIMIT` binding exists);
+  - one instance-wide hourly pool and a per-person hourly cap, both set by the admin, which every review counts against (the admin's `review-test` is not counted: it sends a one-line prompt and, like a review, no token limit, since providers name that setting differently and some refuse the other name; it uses a 15 s timeout, and is rate-limited only where the `WRITE_LIMIT` binding exists);
   - a fixed handful of D1 queries per review (Workers Free allows 50 per request), whatever the size of the set;
   - a prompt-size cap (refused, never truncated);
   - the generic `WRITE_LIMIT` on `POST` routes when that binding exists (never on `GET /api/review` or `GET /api/admin/review`).
@@ -3615,7 +3630,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   of the set's or an admin's, and only that field of the config changes (§5, §15). Both re-assert the caller's role inside the batch.
 - The Worker requires a JSON POST and a same-origin `Origin` for writes and the admin archive download.
   A supplied `Sec-Fetch-Site` must be `same-origin` or `none`. The Worker checks the method and origin
-  before Access and D1 membership checks. The admin flag is checked before the body on admin routes.
+  before Access and D1 membership checks. The admin flag (or, on `import-set` and `seed`, a founding grant, §10) is checked before the body on admin routes.
   Set and proposal authorization follows body validation on routes that take those targets in JSON.
 - The renderer is the boundary against script injection: untrusted Markdown must not execute
   script, which could act as the signed-in member through `/api/*`.

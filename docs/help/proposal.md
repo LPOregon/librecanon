@@ -25,7 +25,7 @@ That text explains the recommendation; it never changes the wording that was vot
 
 ## Who can read what
 
-Ideas that are not yet filed, earlier drafts, committee-only replies, wording suggestions and explanation texts waiting for the chair are read only by people with a current role in this body of rules.
+Ideas that are not yet filed, earlier drafts, committee-only replies, wording suggestions and explanation texts waiting for the chair are read only by people with a current role in this document set.
 They are the committee's working record, not one person's private notes.
 After a new term, the next committee reads them too, and the cycle archive downloaded at the new term keeps all of them.
 

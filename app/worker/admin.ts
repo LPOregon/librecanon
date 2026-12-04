@@ -1,5 +1,5 @@
-// The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it. Admin only: `members.admin = 1`,
-// asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
+// The admin endpoints of the Worker (SPEC.md §7, §10, §12, §15): import a set, seed it. Admin (`members.admin = 1`), or the holder of a
+// founding-chair grant within it (§10); asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
 // Each is one db.batch, guards first; a request refused by a check made beforehand changes nothing, and a lost race fails whole.
 import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
 import { deriveState, type EventKind, type StatusConfig } from "../src/core/deriveState";
@@ -11,7 +11,7 @@ import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
 import { planSeed } from "./seed";
 import { revisionRow } from "./propose";
-import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
+import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
 
 const MAX_FILE = 1_000_000; // bytes: a D1 row holds at most 2 MB
 
@@ -20,6 +20,24 @@ export const problems = (status: number, error: string, list: string[]): Respons
 
 const isAdmin = (db: D1, fingerprint: string) => db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ? AND admin = 1").bind(fingerprint).first().then((r) => r !== null);
 export const adminGuard = (db: D1, fingerprint: string) => guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", fingerprint);
+/** A founding grant not yet used: the holder may import one new set. */
+const pendingGrant = (fingerprint: string): [string, unknown[]] => ["EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding = '')", [fingerprint]];
+/** The founder of `set`, still its chair: while it holds no filed proposal they may replace their import and seed it. */
+const foundedBy = (fingerprint: string, set: string): [string, unknown[]] => [
+  "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding = ?) AND EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = 'chair')",
+  [fingerprint, set, fingerprint, set],
+];
+/** An admin's change to a set ends its founder's right to replace or seed it (SPEC §10): their next upload must not undo it. */
+export const endFounding = (db: D1, set: string) => db.prepare("UPDATE members SET founding = NULL WHERE founding = ?").bind(set);
+const chairsFounded = (m: Ctx["member"]) => !!m.founding && m.roles[m.founding] === "chair";
+/** Who, short of an admin, may reach each route (refused before the body is read); the handler holds them to their one set. */
+export const mayFoundImport = (m: Ctx["member"]) => m.founding === "" || chairsFounded(m);
+export const mayFoundSeed = chairsFounded;
+/** After a failed batch of a founding chair's: their right is gone (403), what barred them has happened (409, named), or something else moved (409). */
+const lostGrant = async (db: D1, grant: [string, unknown[]], barred: [string, unknown[]], code: string) =>
+  !(await holds(db, grant)) ? refuse(403, "forbidden") : refuse(409, (await holds(db, barred)) ? code : "conflict");
+const hasFiled = (set: string): [string, unknown[]] => ["EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND number IS NOT NULL)", [set]];
+
 /** After a failed batch: the admin was demoted during the request (403), or someone else changed what it relied on (409). */
 export const lost = async (db: D1, fingerprint: string) => ((await isAdmin(db, fingerprint)) ? refuse(409, "conflict") : refuse(403, "forbidden"));
 
@@ -65,6 +83,9 @@ type DocConfig = { id: string; file: string; title: string; kind?: string; amend
 
 /** POST /api/admin/import-set {config, files}: a set's `config.yml` as text, and each document it lists as `files[<file>]`. Creates the set or replaces its config and documents. */
 export async function importSet({ db, member, body, now }: Ctx): Promise<Response> {
+  // Someone who is not an admin reached here on a founding grant: a pending one imports a set that does not exist; a used one only replaces the set it made.
+  const founder = !member.admin;
+  const pending = founder && member.founding === "";
   const files = body["files"];
   if (typeof body["config"] !== "string" || body["config"].length > 200_000 || !isObj(files)) return refuse(400, "bad-request");
   const parsed = parseYaml(body["config"]);
@@ -74,6 +95,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   const config = checked.config;
   const set = config.id;
   if (!SET_ID.test(set)) return refuse(400, "bad-request");
+  if (founder && !pending && member.founding !== set) return refuse(403, "forbidden");
   const docs = config.documents as DocConfig[];
   const statusIds = (config.statuses as Array<{ id: string }>).map((s) => s.id);
 
@@ -86,10 +108,12 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
+  if (pending && heldConfig !== undefined) return refuse(409, "set-exists");
   const heldParsed = heldConfig === undefined ? undefined : (JSON.parse(heldConfig) as { documents?: DocConfig[]; report_order?: unknown });
   const heldDocs = existingDocs?.results ?? [];
   const proposalRows = proposals?.results ?? [];
   const eventRows = events?.results ?? [];
+  if (founder && proposalRows.length) return refuse(409, "not-empty"); // the proposal-count guard below holds it at none
   // No files for a set that exists: the config alone. It must list the same documents under the same file names, and each text is the stored one.
   const configOnly = heldParsed !== undefined && Object.keys(files).length === 0;
   // The chair's report order is kept unless the uploaded config sets one (SPEC §15).
@@ -132,8 +156,9 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   if (list.length) return problems(400, "invalid-set", list);
   const before = new Map(heldDocs.map((r) => [String(r["id"]), String(r["sha"])]));
 
+  const grant = pending ? pendingGrant(member.fingerprint) : foundedBy(member.fingerprint, set);
   const done = await commit(db, [
-    adminGuard(db, member.fingerprint),
+    founder ? guard(db, grant[0], ...grant[1]) : adminGuard(db, member.fingerprint),
     // What the checks above read, still as read: the config (another import landed), the events and the proposals (a decision or an item arrived).
     guard(db, heldConfig === undefined ? "NOT EXISTS (SELECT 1 FROM sets WHERE id = ?)" : "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, ...(heldConfig === undefined ? [] : [heldConfig])),
     // A config-only import writes back the texts it read: each must still be that text (an import that changed only a text leaves the config as it was).
@@ -155,10 +180,18 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
         ...(configOnly ? [] : [db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, d.id, t.sha, t.text)]),
       ];
     }),
+    // The founding chair takes the chair of the set they made, and the grant names it from now on.
+    ...(pending
+      ? [
+          db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, 'chair')").bind(member.fingerprint, set),
+          db.prepare("UPDATE members SET founding = ? WHERE fingerprint = ?").bind(set, member.fingerprint),
+        ]
+      : []),
+    ...(founder ? [] : [endFounding(db, set)]),
     bump(db, now),
     readVersion(db),
   ]);
-  if (done.conflict) return lost(db, member.fingerprint);
+  if (done.conflict) return !founder ? lost(db, member.fingerprint) : pending ? lostGrant(db, grant, ["EXISTS (SELECT 1 FROM sets WHERE id = ?)", [set]], "set-exists") : lostGrant(db, grant, hasFiled(set), "not-empty");
   return created({
     set,
     documents: docs.map((d) => ({ id: d.id, sha: texts.get(d.id)!.sha, changed: before.get(d.id) !== texts.get(d.id)!.sha })),
@@ -175,6 +208,8 @@ export async function seed(ctx: Ctx): Promise<Response> {
   if (!isObj(parsed)) return refuse(400, "bad-yaml");
   const set = parsed["set"];
   if (typeof set !== "string" || !SET_ID.test(set)) return refuse(400, "bad-request");
+  const founder = !member.admin;
+  if (founder && member.founding !== set) return refuse(403, "forbidden");
 
   const [setRow, docs, ids] = (await db.batch([
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
@@ -183,6 +218,7 @@ export async function seed(ctx: Ctx): Promise<Response> {
   ])) as Array<{ results: Array<Record<string, string>> }>;
   const configJson = setRow?.results[0]?.["config_json"];
   if (configJson === undefined) return refuse(404, "not-found"); // import the set first
+  if (founder && ids?.results.length) return refuse(409, "not-empty");
   const config = JSON.parse(configJson) as { cycle: string; statuses: never; template: never; documents: Array<{ id: string }> };
   const adopted = new Map((docs?.results ?? []).map((d) => [String(d["id"]), String(d["text"])]));
   const shas = new Map((docs?.results ?? []).map((d) => [String(d["id"]), String(d["sha"])]));
@@ -191,8 +227,10 @@ export async function seed(ctx: Ctx): Promise<Response> {
   if (errors.length) return problems(400, "invalid-seed", errors);
   if (!plan.length) return created({ set, proposals: [], skipped, dataVersion: null });
 
+  const grant = foundedBy(member.fingerprint, set);
   const done = await commit(db, [
-    adminGuard(db, member.fingerprint),
+    founder ? guard(db, grant[0], ...grant[1]) : adminGuard(db, member.fingerprint),
+    ...(founder ? [guard(db, "NOT EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND number IS NOT NULL)", set)] : []),
     // The base the plan was built on: the set's config and every adopted text must be as they were read, and each text kept by hash so a rebase can find it.
     guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, configJson),
     ...[...shas].map(([doc, sha]) =>
@@ -211,7 +249,7 @@ export async function seed(ctx: Ctx): Promise<Response> {
     db.prepare("SELECT id, number FROM proposals WHERE set_id = ? AND number IS NOT NULL ORDER BY number").bind(set),
     readVersion(db),
   ]);
-  if (done.conflict) return lost(db, member.fingerprint);
+  if (done.conflict) return founder ? lostGrant(db, grant, hasFiled(set), "not-empty") : lost(db, member.fingerprint);
   const n = done.results.length;
   const wanted = new Set(plan.map((p) => p.id));
   return created({
@@ -244,6 +282,7 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
     db.prepare("UPDATE documents SET text = ?, sha = ?, source = ?, adopted = ? WHERE set_id = ? AND id = ?").bind(text, sha, front.source, front.adopted, set, doc),
     // The old text is already here by its hash; the new one joins it, so a proposal on either can be rebased (SPEC §6, §7).
     db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, doc, sha, text),
+    endFounding(db, set),
     bump(db, now),
     readVersion(db),
   ]);

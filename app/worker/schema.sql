@@ -60,7 +60,9 @@ CREATE TABLE members (
   fingerprint TEXT NOT NULL UNIQUE CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^0-9a-f]*'),
   name TEXT NOT NULL,
   admin INTEGER NOT NULL DEFAULT 0 CHECK (admin IN (0, 1)),
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- The founding-chair grant (SPEC §10): NULL none; '' may import one new set; a set id: imported that set, may replace or seed it while it has no filed proposal.
+  founding TEXT CHECK (founding IS NULL OR founding = '' OR (founding GLOB '[a-z0-9]*' AND founding NOT GLOB '*[^a-z0-9-]*'))
 ) STRICT;
 
 CREATE TABLE member_roles (

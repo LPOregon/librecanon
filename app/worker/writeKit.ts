@@ -13,20 +13,21 @@ export type WriteDeps = ReadDeps & {
   /** Work that may finish after the response (`ctx.waitUntil`): an automatic machine review (#70). Absent in tests unless given. */
   background?(work: Promise<unknown>): void;
 };
-export type Member = { fingerprint: string; name: string; admin: boolean; roles: Record<string, string> };
+/** `founding`: the founding-chair grant (SPEC §10), as stored: null none, "" pending, else the set it founded. */
+export type Member = { fingerprint: string; name: string; admin: boolean; founding: string | null; roles: Record<string, string> };
 
 /** The member with this fingerprint, with their roles, read fresh from D1; undefined when they are not on the list. Throws when D1 fails. */
 export async function memberOf(db: D1, print: string): Promise<Member | undefined> {
   const [row, roles] = (await db.batch([
-    db.prepare("SELECT name, admin FROM members WHERE fingerprint = ?").bind(print),
+    db.prepare("SELECT name, admin, founding FROM members WHERE fingerprint = ?").bind(print),
     db.prepare("SELECT set_id, role FROM member_roles WHERE fingerprint = ?").bind(print),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const m = row?.results[0];
-  return m ? { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) } : undefined;
+  return m ? { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, founding: m["founding"] === null ? null : String(m["founding"]), roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) } : undefined;
 }
 export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
-/** `admin`: only an admin may call the route. The request is refused before its body is read. */
-export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
+/** `admin`: only an admin may call the route, or whoever `founder` lets through on a founding grant (its handler decides what). Others are refused before the body is read. */
+export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; founder?: (member: Member) => boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */

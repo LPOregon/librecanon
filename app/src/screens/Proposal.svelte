@@ -1165,7 +1165,7 @@
           {/if}
           {#if !inCommittee}
             {#if $session}
-              <p class="meta">You are not on this committee's list for this body of rules; ask the chair.</p>
+              <p class="meta">You are not on this committee's list for this document set; ask the chair.</p>
             {:else}
               <button type="button" class="btn is-plain" onclick={() => void ensureWorkerSession()}>Sign in</button>
             {/if}

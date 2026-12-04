@@ -15,6 +15,16 @@ it("loads only validated current worker identity and roles", async () => {
   expect(session.get()).toEqual({ name: "Jane Doe", admin: true, roles: { "birthday-party": "chair" } });
 });
 
+it("keeps a founding grant, pending or spent, and drops one that is not a set id", async () => {
+  const answer = (founding: unknown) => (async () => new Response(JSON.stringify({ name: "Fran", admin: false, roles: {}, founding }))) as typeof fetch;
+  await loadSession(answer(""));
+  expect(session.get()?.founding).toBe("");
+  await loadSession(answer("mini"));
+  expect(session.get()?.founding).toBe("mini");
+  await loadSession(answer("Not A Set"));
+  expect(session.get()).toEqual({ name: "Fran", admin: false, roles: {} });
+});
+
 it("keeps the same rights while a lookup is pending and when the answer is unchanged", async () => {
   const answer = () => new Response(JSON.stringify({ name: "Jane", admin: true, roles: { "birthday-party": "chair" } }));
   await loadSession((async () => answer()) as typeof fetch);

@@ -58,8 +58,10 @@ test("a person who is not on the list is refused by the Worker, not by the page"
 test("an admin on an empty instance imports the first set from the app", async ({ page }) => {
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/");
-  await expect(page.getByRole("heading", { name: "No body of rules yet" })).toBeVisible();
-  await page.getByRole("link", { name: "Import a body of rules" }).click();
+  await expect(page.getByRole("heading", { name: "No documents yet" })).toBeVisible();
+  await page.getByRole("link", { name: "Invite people or import documents" }).click();
+  // The instance's list is read without a set.
+  await expect(page.getByRole("row", { name: /E2E Admin/ })).toBeVisible();
   await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/birthday-party/config.yml"), resolve(root, "texts/birthday-party/bylaws.md")]);
   await page.getByRole("button", { name: "Check and import" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toContainText("Set imported.");
@@ -1465,4 +1467,53 @@ statuses:
   expect((await (await request.get(policyUrl)).json()).result.include).toContainEqual({ email: { email: "incoming@e2e.example" } });
   await page.goto(`/#/${set}/text/bylaws`);
   await expect(page.getByText("Vier.", { exact: true })).toBeVisible();
+});
+
+// ---- the founding chair (#16): one new set, its chair, and its first seed, and nothing else on the instance ----
+test("a founding chair imports a new set from the app, becomes its chair and seeds it", async ({ page, request }) => {
+  const FOUNDER = "founder@e2e.example";
+  sql(`INSERT INTO members (fingerprint, name, admin, founding, created_at) VALUES ('${fingerprint(FOUNDER)}', 'Fran Founder', 0, '', '2026-12-03T00:00:00Z')`);
+  const config = `v: 2
+id: founded
+name: Founded Committee
+short: FC
+cycle: "2027"
+documents:
+  - { id: platform, file: platform.md, title: Platform, kind: Platform }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+  await as(page, FOUNDER);
+  await page.goto("/#/admin");
+  await expect(page.getByRole("heading", { name: "Instance settings" })).toHaveCount(0);
+  await page.locator('input[type="file"][multiple]').setInputFiles([
+    { name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from(config) },
+    { name: "platform.md", mimeType: "text/markdown", buffer: Buffer.from("# Platform\n\nWe like cake.\n") },
+  ]);
+  await page.getByRole("button", { name: "Check and import" }).click();
+  await expect(page.getByRole("link", { name: "Founded Committee" })).toBeVisible();
+  // The wrong file went up: the founding chair corrects it themselves while nothing rests on it.
+  await page.locator('input[type="file"][multiple]').setInputFiles([
+    { name: "config.yml", mimeType: "text/yaml", buffer: Buffer.from(config) },
+    { name: "platform.md", mimeType: "text/markdown", buffer: Buffer.from("# Platform\n\nWe love cake.\n") },
+  ]);
+  await page.getByRole("button", { name: "Check and import" }).click();
+  await expect.poll(async () => (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json()).sets.find((s: { id: string }) => s.id === "founded").documents[0].base.text).toContain("We love cake.");
+  await page.getByLabel("Seed file (YAML)").fill(`set: founded
+proposals:
+  - id: "F1"
+    title: Pie too
+    justification: Cake alone is not enough.
+    edits:
+      - { find: "We love cake.", replace: "We love cake and pie." }
+`);
+  await page.getByRole("button", { name: "Check and seed" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Seeded 1 proposal(s)." }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Seed proposals" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Import a set" })).toHaveCount(0);
+  expect(await (await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json()).toMatchObject({ admin: false, roles: { founded: "chair" }, founding: "founded" });
+  expect((await post(request, FOUNDER, "/api/admin/export", {})).status()).toBe(403);
 });

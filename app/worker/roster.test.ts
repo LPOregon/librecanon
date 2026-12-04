@@ -121,8 +121,32 @@ describe("GET /api/members", () => {
     }
   });
 
-  it("is a bad request without a valid set, and not found for an admin naming a set that is not there", async () => {
-    expect((await read("/api/members", ROOT)).status).toBe(400);
+  it("lists everyone to an admin who names no set, with no roles, on an empty instance too", async () => {
+    const list = await people("/api/members", ROOT);
+    expect(list.map((p) => [p["name"], p["role"]])).toEqual([["Alex Alternate", null], ["Chris Chair", null], ["Olive Other", null], ["Pat Member", null], ["Ruth Root", null]]);
+    for (const p of list) expect(Object.keys(p).sort()).toEqual(["admin", "id", "name", "role"]);
+    await t.reset();
+    await addMember(t.db, { fingerprint: await fp(ROOT), name: "Ruth Root", admin: true });
+    expect((await people("/api/members", ROOT)).map((p) => p["name"])).toEqual(["Ruth Root"]);
+  });
+
+  it("carries the sign-in marker on the list without a set, and no set's new-term receipt", async () => {
+    await t.db.prepare("UPDATE sign_in_state SET drift_step = 'missing', drift_since = '2026-11-01T00:00:00.000Z' WHERE id = 1").run();
+    const body = await json(await read("/api/members", ROOT));
+    expect(body["drift"]).toEqual({ since: "2026-11-01T00:00:00.000Z", step: "missing" });
+    expect(body).not.toHaveProperty("newTerm");
+  });
+
+  it("refuses the list without a set to everyone but an admin, whatever the visibility", async () => {
+    for (const visibility of ["private", "redacted", "public"]) {
+      await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
+      for (const who of [CHAIR, OTHER_CHAIR, PAT, ALT, "stranger@example.org"]) expect((await read("/api/members", who)).status).toBe(403);
+      expect((await read("/api/members")).status).toBe(401);
+    }
+  });
+
+  it("is a bad request with a malformed set, and not found for an admin naming a set that is not there", async () => {
+    expect((await read("/api/members?set=", ROOT)).status).toBe(400);
     expect((await read("/api/members?set=Not%20A%20Set", ROOT)).status).toBe(400);
     expect((await read("/api/members?set=nowhere", ROOT)).status).toBe(404);
   });

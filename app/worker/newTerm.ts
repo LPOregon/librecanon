@@ -14,7 +14,7 @@ import { cycleProposals } from "../src/core/select";
 import { validateSetConfig } from "../src/core/setConfig";
 import type { D1Statement } from "./d1";
 import { backupSizeGuard, MAX_ROW } from "./backup";
-import { adminGuard, lost, problems } from "./admin";
+import { adminGuard, lost, problems, endFounding } from "./admin";
 import { FIELDS, canon, mergeConfig } from "./committee";
 import { refuse } from "./read";
 import { assembleSnapshot } from "./snapshot";
@@ -163,6 +163,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     db.prepare("UPDATE sets SET config_json = ?, new_term_json = ?, updated_at = ? WHERE id = ?").bind(configJson, archiveJson, now, set),
     // Machine reviews of the finished cycle do not carry into the new term (#70 cross-note).
     db.prepare("DELETE FROM reviews WHERE set_id = ?").bind(set),
+    endFounding(db, set),
     bump(db, now),
     backupSizeGuard(db, now),
     readVersion(db),

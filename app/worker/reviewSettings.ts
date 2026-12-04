@@ -21,8 +21,10 @@ export function endpoint(baseUrl: unknown, key: unknown): ReviewEndpoint | undef
     return undefined;
   }
   if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) return undefined;
-  if (!u.pathname.endsWith("/v1") || u.pathname.includes("//")) return undefined;
-  return { baseUrl: `${u.origin}${u.pathname}`, key };
+  const path = u.pathname.replace(/\/$/, "");
+  // The base, not the request address: the Worker appends /chat/completions itself.
+  if (u.pathname.includes("//") || path.endsWith("/chat/completions")) return undefined;
+  return { baseUrl: `${u.origin}${path}`, key };
 }
 
 /** The host reviews would be sent to, or null when Cloudflare has no endpoint. */

@@ -466,7 +466,8 @@ describe("POST /api/admin/review-test", () => {
     const res = await call("/api/admin/review-test", { model: "try-me" }, ADMIN, on());
     expect(res.status).toBe(201);
     expect(await json(res)).toEqual({ ok: true, connected: true, model: "try-me" });
-    expect(sent().body).toMatchObject({ model: "try-me", stream: false, max_tokens: 16, messages: [{ role: "user", content: "Reply with OK." }] });
+    // Nothing but what every chat-completions service takes: a token limit goes by different names, and some refuse the other one.
+    expect(sent().body).toEqual({ model: "try-me", stream: false, messages: [{ role: "user", content: "Reply with OK." }] });
     expect(await rows()).toEqual([]);
   });
   it("falls back to the saved model, and reports a refusal with its status and nothing else", async () => {

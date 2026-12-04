@@ -12,15 +12,24 @@ The list of sections beside the page (on a phone, the **Sections** button) jumps
 
 ## Who uses this
 
-- A **chair** manages the people and the committee settings of their own body of rules.
-- An **admin** manages the whole site: **Instance settings**, importing a body of rules (**Import a set**), backups and **New term**. An admin does not need a role in a body of rules to do this.
+- A **chair** manages the people and the committee settings of their own document set.
+- An **admin** manages the whole site: **Instance settings**, importing a document set (**Import a set**), backups and **New term**. An admin does not need a role in a document set to do this.
+- A **founding chair**, invited by an admin, sets up one new document set and chairs it (below).
 
 ## People
 
-Adding a person gives them a role in this body of rules, tied to the email address they sign in with.
+Adding a person gives them a role in this document set, tied to the email address they sign in with.
 The committee's record keeps only a fingerprint of the address. The address itself is on the site's sign-in list in Cloudflare, which only the person who runs the site's Cloudflare account can see.
 
-Removing a person ends their role in this body of rules at once.
+On the instance's own Admin page, outside any set, **People** invites someone as one of two things.
+A **founding chair** can import one new document set and becomes its chair; while it has no proposals they can import it again to correct it, or seed its starting proposals.
+That ends when an admin changes the set (an import, committee settings or a new term), after which they stay its chair.
+It also ends for good if they stop being its chair.
+They get no site settings, backups or restore.
+An **instance admin** can do everything.
+Roles in a set that already exists are given on that set's Admin page.
+
+Removing a person ends their role in this document set at once.
 If the sign-in list falls out of step with the committee's list, Admin says so until **Check sign-in list** finds that they match.
 
 Names in the change history stay after a person leaves the committee's list, and a minority report keeps its signatures.
@@ -33,7 +42,7 @@ Printed pages, downloaded copies and published editions keep what they held.
 **Public** lets anyone read it, names included.
 **Redacted** lets anyone read it but hides the names in authors, commenters, voters, signers and recorders; a name or email address typed into proposal text, comments or documents stays visible.
 
-On every setting, committee working material, such as unfiled ideas, earlier drafts and committee-only replies, stays readable only by people with a current role in that body of rules.
+On every setting, committee working material, such as unfiled ideas, earlier drafts and committee-only replies, stays readable only by people with a current role in that document set.
 It is included in an admin's backup.
 
 ## Backups

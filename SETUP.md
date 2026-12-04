@@ -58,7 +58,7 @@ Zero Trust › Integrations › Identity providers › Add › Passkeys (auto-pr
 
 ### Machine review (optional)
 
-For an OpenAI-compatible reviewer, in the release folder (so `npx` uses the wrangler installed there): `npx wrangler secret put REVIEW_BASE_URL --config wrangler.mycommittee.toml` (an `https://…/v1` base), and the same for `REVIEW_API_KEY`; an admin then turns it on in Admin. Use `secret put` so a deploy keeps them.
+For an OpenAI-compatible reviewer, in the release folder (so `npx` uses the wrangler installed there): `npx wrangler secret put REVIEW_BASE_URL --config wrangler.mycommittee.toml` (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`), and the same for `REVIEW_API_KEY`; an admin then turns it on in Admin. Use `secret put` so a deploy keeps them.
 
 ## After the script: in the app
 

@@ -23,7 +23,7 @@ type Env = {
   CF_ACCESS_POLICY_ID?: string;
   /** Cloudflare's rate-limiting binding for the per-person write limit (SPEC §10); absent means no limit. */
   WRITE_LIMIT?: { limit(options: { key: string }): Promise<{ success: boolean }> };
-  /** The machine-review endpoint (#70, SPEC §15, §20): two Worker secrets, an https base ending in /v1 and its bearer key (secrets, so a deploy that replaces plain variables keeps them). Unset means review cannot be turned on. */
+  /** The machine-review endpoint (#70, SPEC §15, §20): two Worker secrets, the provider's OpenAI-compatible https base and its bearer key (secrets, so a deploy that replaces plain variables keeps them). Unset means review cannot be turned on. */
   REVIEW_BASE_URL?: string;
   REVIEW_API_KEY?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
