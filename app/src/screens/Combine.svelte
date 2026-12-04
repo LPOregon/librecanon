@@ -3,7 +3,7 @@
   import CitationWarnings from "./CitationWarnings.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { tick } from "svelte";
-  import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, softText, wordDelta } from "../core/compute";
+  import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, ruleScope, softText, wordDelta } from "../core/compute";
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -38,7 +38,7 @@
   let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
   // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
   const cur = $derived(sel);
-  let mode = $state<RedlineMode>("redline");
+  let mode = $state<RedlineMode>("changes-only"); // opens on the affected passages, not the top of the document
   let withdrawnNote = $state<string[]>([]);
   let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
   let sheetOpen = $state(false);
@@ -130,11 +130,18 @@
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
       const touched = articlesTouched(base, edits);
       const locations = proposalLocations(base, numbering, mergeIds.map(id => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]));
-      return { def: d, base, result: r, numbering, segments, locations, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
+      return { def: d, base, edits, result: r, numbering, segments, locations, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
     }),
   );
   const worst = $derived(docs.map((d) => d.proc).filter((proc) => proc.label).sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0]);
   const rule = $derived(worst ? ruleLines(worst) : { primary: "" });
+  // Which changes the pinned adoption rule answers for.
+  const ruleFor = $derived(
+    docs
+      .filter((d) => d.proc.label === worst?.label && d.edits.length > 0)
+      .map((d) => (docs.length > 1 ? `${docTitle(set, d.def.id)}: ` : "") + ruleScope(set, d.def.id, d.base, d.edits).join(", "))
+      .join("; "),
+  );
   const baseAll = $derived(docs.map((d) => d.def.base.text).join("\n"));
   const mergedAll = $derived(
     docs.every((d) => d.merged) ? docs.map((d) => d.merged!.join("\n")).join("\n") : null,
@@ -189,6 +196,12 @@
   const present = $derived(!!cur.present);
   const jumpable = $derived(!present && mode !== "clean" && changeIds.length > 0);
 
+  /** Where to scroll for a change: the first of the headings printed above it, so they stay on screen. */
+  const landing = (el: Element): Element => {
+    while (el.previousElementSibling?.matches(".context-head")) el = el.previousElementSibling;
+    return el;
+  };
+
   // Change jumper. A hunk is "current" once it has reached the landing line, which is the page's scroll padding plus its own scroll margin.
   // shortcut: reads layout on every scroll event; fine for tens of hunks, throttle if a document gets hundreds.
   const track = () => {
@@ -198,7 +211,8 @@
     const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     let idx = -1;
     changeIds.forEach((id, i) => {
-      const el = document.getElementById(id);
+      const found = document.getElementById(id);
+      const el = found && landing(found);
       if (el && el.getBoundingClientRect().top <= pad + parseFloat(getComputedStyle(el).scrollMarginTop) + 1) idx = i;
     });
     current = atEnd ? changeIds.length - 1 : idx;
@@ -206,7 +220,8 @@
   const jump = (dir: 1 | -1) => {
     if (!jumpable) return;
     const next = Math.min(Math.max(current + dir, 0), changeIds.length - 1);
-    document.getElementById(changeIds[next]!)?.scrollIntoView({ block: "start" });
+    const el = document.getElementById(changeIds[next]!);
+    if (el) landing(el).scrollIntoView({ block: "start" });
     current = next;
   };
 
@@ -242,6 +257,13 @@
       const change = [...section.querySelectorAll<HTMLElement>(".doc [data-base-start]")].find(
         (el) => Number(el.dataset.baseStart) <= line && line < Number(el.dataset.baseEnd),
       );
+      // Changes only shows an article or section by its changes: the first one under the heading stands for it.
+      if (!change && mode === "changes-only") {
+        const lines = docs.find((d) => d.def.id === doc)!.base;
+        const level = (l: string) => /^#+(?= )/.exec(l)?.[0].length ?? 9;
+        const end = lines.findIndex((l, i) => i > line && level(l) <= level(lines[line]!));
+        return [...section.querySelectorAll<HTMLElement>(".doc .hunk")].find((el) => Number(el.dataset.baseStart) >= line && (end < 0 || Number(el.dataset.baseStart) < end));
+      }
       // Clean replacements render their text through a display: contents wrapper.
       return change?.matches(".changed") ? change.querySelector<HTMLElement>(":scope > :first-child") : change;
     };
@@ -254,7 +276,7 @@
     target ??= section.querySelector<HTMLElement>(".doc-title");
     if (!target) return;
     target.tabIndex = -1;
-    target.scrollIntoView({ block: "start" });
+    landing(target).scrollIntoView({ block: "start" });
     target.focus({ preventScroll: true });
     tocAt = { doc, line };
   };
@@ -284,12 +306,12 @@
       const cur2 = hunkIds.findIndex((id) => {
         const el = document.getElementById(id);
         if (!el) return false;
-        const r = el.getBoundingClientRect();
+        const r = landing(el).getBoundingClientRect();
         return r.top >= -2 && r.top < window.innerHeight / 2;
       });
       const next = e.key === "n" ? (cur2 < 0 ? 0 : cur2 + 1) : cur2 - 1;
       const el = document.getElementById(hunkIds[Math.min(Math.max(next, 0), hunkIds.length - 1)]!);
-      el?.scrollIntoView({ block: "start" });
+      if (el) landing(el).scrollIntoView({ block: "start" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -432,6 +454,7 @@
       <div class="rail-foot">
         {#if worst && rule.primary}
           <div class="label"><span>Convention adoption</span></div>
+          {#if ruleFor}<p class="meta">For the changes to {ruleFor}</p>{/if}
           {#if rule.secondary}
             <p>{rule.primary}</p>
             <p class="meta"><ProcBadge label={rule.secondary} warn={!!worst.exceptional} /></p>

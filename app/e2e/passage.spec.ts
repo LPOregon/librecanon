@@ -346,6 +346,7 @@ test("Amend from Combined carries the selection and leaves Combined alone", asyn
 test("Propose from Combined carries blank picks", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/combine?sel=4.1&blank.4.1.X=10");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
@@ -358,6 +359,7 @@ test("an unpicked borrowed blank blocks Save", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/combine?sel=4.1");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
@@ -371,6 +373,7 @@ test("a restored draft from Combined keeps the typing and offers the selection",
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/combine?sel=3");
   const open = async () => {
+    await page.getByRole("radio", { name: "Redline" }).check({ force: true });
     await selectSentence(page, L246);
     await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
     return page.getByRole("dialog", { name: "Propose a change" });

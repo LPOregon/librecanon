@@ -90,6 +90,7 @@ test("text no open proposal touches offers Propose a change and no Comment", asy
 test("a selection from adopted text into changed text resolves to the hunk, not nothing", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/combine?sel=4.2");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await expect(async () => {
     await page.evaluate(() => {
       const hunk = document.querySelector(".doc .hunk")!;

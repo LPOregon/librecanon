@@ -156,22 +156,35 @@ for (const view of ["Redline", "Changes only"]) {
 test("gap button collapses and expands unchanged sections", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2,3");
   await page.getByRole("radio", { name: "Changes only" }).check({ force: true });
-  const gap = page.locator(".doc button.gap");
-  await expect(gap).toHaveCount(1);
+  const gaps = page.locator(".doc button.gap");
+  await expect(gaps).toHaveCount(3); // before the first change, between the two, after the last
+  const gap = gaps.nth(1);
   await expect(gap).toContainText(/\d+ unchanged sections?|unchanged text/);
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toHaveCount(0);
   await gap.click();
-  await expect(page.locator(".doc button.gap")).toHaveCount(0);
+  await expect(gaps).toHaveCount(2);
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toBeVisible();
 });
 
 test("gap stays expanded when the selection changes", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2,3");
   await page.getByText("Changes only", { exact: true }).click();
-  await page.locator(".doc button.gap").click();
+  await page.locator(".doc button.gap").nth(1).click();
   await rail(page).getByRole("checkbox", { name: "Select #4.1", exact: true }).check();
   await expect(page).toHaveURL(/sel=2,3,4\.1$/);
   await expect(page.getByRole("heading", { name: /Article VIII/ })).toBeVisible();
+});
+
+test("changes under the same headings print them once, and Contents stays in Changes only", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.1,4.2");
+  const headings = await page.locator(".doc .context-head").allInnerTexts();
+  expect(headings.length).toBeGreaterThan(0);
+  expect(headings.filter((h, i) => h === headings[i - 1])).toEqual([]);
+  expect(await page.locator(".doc h2.context-head").count()).toBeLessThan(await page.locator(".doc .hunk").count());
+  await rail(page).getByRole("button", { name: /^Article XI\b/ }).click();
+  await expect(page.locator(".doc .hunk:focus")).toHaveCount(1);
+  await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
+  await expect(page.locator(".doc .context-head").first()).toBeInViewport();
 });
 
 test("base headings render as headings in redline view", async ({ page }) => {
@@ -231,7 +244,12 @@ test("a proposal that conflicts with newer text is left out and flagged", async 
 
 test("the view control switches Redline, Clean and Changes only", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
-  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+  // Opens on the affected passages, each under its article, not at the top of the document.
+  await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
+  await expect(page.locator(".doc h2").first()).toBeVisible();
+  await expect(page.locator(".doc h2", { hasText: "Article I – Name" })).toHaveCount(0);
+  await expect(rail(page).getByText(/^For the changes to Art\. /)).toBeVisible();
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await expect(page.locator(".doc ins").first()).toBeVisible();
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
   await expect(page.locator(".doc ins")).toHaveCount(0);
@@ -288,6 +306,7 @@ test("typing tanstaafl shows the free-lunch toast", async ({ page }) => {
 
 test("the conflicts link jumps to the first conflict", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   const block = page.locator(".doc .conflict").first();
   await expect(block).not.toBeInViewport();
   const jump = page.getByRole("button", { name: /Jump to conflict in/ });
@@ -336,7 +355,7 @@ test("nothing selected shows the empty state and keeps the rail usable", async (
   await expect(rail(page).getByRole("checkbox")).toHaveCount(18);
   await expect(page.getByRole("radio", { name: "Redline" })).toHaveCount(0);
   await rail(page).getByRole("checkbox", { name: "Select #2", exact: true }).check();
-  await expect(page.getByRole("radio", { name: "Redline" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
 });
 
 test("Share copies the link and says so", async ({ page, context }) => {
@@ -441,6 +460,7 @@ test("Combined selection passes exact captured rule text to editor", async ({ pa
   const { signIn } = await import("./helpers");
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/combine?sel=2");
+  await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   const quoted = await page.locator(".doc p").first().evaluate(el => {
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -587,8 +607,9 @@ test("the rail leads with the vote rule under Convention adoption", async ({ pag
   const foot = rail(page);
   await expect(foot.getByText("Convention adoption")).toBeVisible();
   const lines = foot.locator(".rail-foot > p");
-  await expect(lines.nth(0)).toContainText("Two-thirds vote at two successive annual conventions");
-  await expect(lines.nth(1).locator(".chip")).toHaveText("Ordinary procedure");
+  await expect(lines.nth(0)).toHaveText(/^For the changes to Art\. [IVXLC]+/);
+  await expect(lines.nth(1)).toContainText("Two-thirds vote at two successive annual conventions");
+  await expect(lines.nth(2).locator(".chip")).toHaveText("Ordinary procedure");
 });
 
 test("contents focus an unchanged heading below the toolbar, on desktop and on a phone", async ({ page }) => {

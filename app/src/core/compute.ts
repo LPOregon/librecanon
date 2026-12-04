@@ -130,6 +130,14 @@ export function procedureFor(
   return { label: doc?.default_rule?.label ?? "", detail: doc?.default_rule?.detail };
 }
 
+/** The articles a document's adoption rule answers for, in document order: those that triggered an exceptional rule, else all touched. */
+export function ruleScope(set: SetSnapshot, docId: string, base: string[], edits: Edit[]): string[] {
+  const touched = [...new Set(articlesTouched(base, [...edits].sort((a, b) => a[0] - b[0] || a[1] - b[1])).map((t) => t.article))];
+  const rules = set.config.documents.find((d) => d.id === docId)?.amendment_rules ?? [];
+  const listed = rules.find((r) => r.articles?.some((a) => touched.includes(a)))?.articles;
+  return touched.filter((a) => !listed || listed.includes(a)).map((article) => (article ? shortCite({ article, section: "" }) : "the opening text"));
+}
+
 /** The vote rule as the reader should see it: the configured `detail` (the actual rule) first, the `label` secondary; the label alone when there is no `detail`. */
 export function ruleLines(proc: { label: string; detail?: string }): { primary: string; secondary?: string } {
   return proc.detail ? { primary: proc.detail, secondary: proc.label } : { primary: proc.label };

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { composedText, conflictText, articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, statusChipOf, wordDelta } from "./compute";
+import { composedText, conflictText, articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, ruleScope, statusChipOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -263,4 +263,16 @@ it("keeps an adopted citation on review when a multiline edit retains it", async
     { ...p, id: "B", edits: { bylaws: [[2, 4, ["Review the process. See Sec. 4.", "Updated sentence."]]] } },
   ];
   expect(combineSet(set, ["A", "B"]).citations[0]).toMatchObject({ sourceLine: 2, targetLine: 4, to: "§5" });
+});
+
+describe("ruleScope", () => {
+  const base = ["Opening.", "## Article VII – Board", "a", "## Article XVIII – Amendment", "b"];
+  const set = { config: { documents: [{ id: "d", amendment_rules: [{ label: "Exceptional", articles: ["XVIII"] }] }] } } as unknown as SetSnapshot;
+  it("lists touched articles in document order, and only the triggering ones under an exceptional rule", () => {
+    expect(ruleScope(set, "other", base, [[4, 5, ["B"]], [2, 3, ["A"]]])).toEqual(["Art. VII", "Art. XVIII"]);
+    expect(ruleScope(set, "d", base, [[4, 5, ["B"]], [2, 3, ["A"]]])).toEqual(["Art. XVIII"]);
+  });
+  it("names an edit before the first article", () => {
+    expect(ruleScope(set, "d", base, [[0, 1, ["O"]]])).toEqual(["the opening text"]);
+  });
 });

@@ -367,7 +367,7 @@ carrying `data-line` spans for selection (SPEC §4, §9). A copy-link control fo
   column; each hunk's note sits there, top-aligned with it: id (link), short title, any
   composition review note, and for a blank the candidate picker. Below 52rem the note is a single line above the hunk. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
 - Unchanged text between hunks in “Changes only” collapses to a centred hairline with
-  “· 14 unchanged sections ·” as a button that expands it.
+  “· 14 unchanged sections ·” as a button that expands it. Outside a proposal’s own views, the text before the first change and after the last collapses the same way.
 - **Blank** (`[[X]]`): a dotted-underline slot in the text showing the chosen value in sans
   600, or the blank's name in `--ink-3` if none is chosen; the picker lives in the margin note,
   using plain human text for its unpicked option (`Choose…` or the unbracketed label, full label
@@ -460,6 +460,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Convention vote guidance is labelled “Convention adoption”, never an unqualified “Required vote”. It leads with the
   configured rule `detail` as text and shows the `label` second as a chip. If the rule has no `detail`, show the chip alone.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
+- The view opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The pinned “Convention adoption” guidance first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
   Print; when conflicts disable the merged-text items, one `.meta` line above them states why and Print stays enabled; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any

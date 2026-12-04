@@ -942,7 +942,8 @@ ins::before { content: " Inserted: "; }
 }
 /* html's scroll-padding-top already clears the top bar; this clears the sticky toolbar under it. */
 .hunk,
-.conflict {
+.conflict,
+.context-head {
   scroll-margin-top: var(--tools-h);
 }
 .hunk > .note {

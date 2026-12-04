@@ -125,6 +125,26 @@
     });
   });
 
+  /** Changes only: whether the run at `pieces[i]` is a gap with a button. The runs before the first and after the last change are left off the proposal's own views. */
+  const isGap = (i: number): boolean => {
+    const p = pieces[i];
+    if (p?.kind !== "base" || proposed) return false;
+    if ((i === 0 || i === pieces.length - 1) && (proposalView || visibleRanges)) return false;
+    return base.slice(Math.max(p.start, body), p.end).some((l) => l.trim() !== "" && !l.startsWith("# "));
+  };
+
+  /** The article and section headings above a change that starts partway into them. */
+  const contextOf = (h: Hunk): string[] =>
+    (proposed ? proposedHeadingContext(base, segments, h.baseStart) : headingContext(base, h.baseStart)).filter((line) => h.baseStart === h.baseEnd || !base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### ")));
+
+  /** Changes only prints them once: not again for the next change under the same ones, nor under an expanded gap that has just shown them. */
+  const needsHeadings = (i: number): boolean => {
+    const here = pieces[i], above = pieces[i - 1];
+    if (here?.kind !== "hunk" || (above?.kind === "base" && isGap(i - 1) && expanded.has(above.start))) return false;
+    const before = above?.kind === "hunk" ? above : pieces[i - 2];
+    return before?.kind !== "hunk" || contextOf(before.hunk).join("\n") !== contextOf(here.hunk).join("\n");
+  };
+
   const hunkIds = (h: Hunk): string[] => [
     ...new Set(h.segments.flatMap((s) => (s.kind === "conflict" ? s.sides.map((side) => side.id) : s.from))),
   ];
@@ -274,10 +294,10 @@
   </div>
 {/snippet}
 
-{#snippet hunkBlock(h: Hunk, index: number)}
-  {#if proposalView}
-    {#each (proposed ? proposedHeadingContext(base, segments, h.baseStart) : headingContext(base, h.baseStart)).filter((line) => h.baseStart === h.baseEnd || !base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### "))) as line, i (i)}
-      {#if line.startsWith("### ")}<h3>{line.slice(4)}</h3>{:else}<h2>{line.slice(3)}</h2>{/if}
+{#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
+  {#if headed}
+    {#each contextOf(h) as line, i (i)}
+      {#if line.startsWith("### ")}<h3 class="context-head">{line.slice(4)}</h3>{:else}<h2 class="context-head">{line.slice(3)}</h2>{/if}
     {/each}
   {/if}
   <div class="hunk" data-composed={h.segments.some((s) => s.kind === "edit" && s.composed) ? "" : undefined} class:conflict-only={h.segments.every((s) => s.kind === "conflict")} id={idPrefix ? `${idPrefix}-${index}` : undefined} data-base-start={h.baseStart} data-base-end={h.baseEnd} data-parent-relative={parentRelative ? "" : undefined} data-owners={hunkIds(h).join(" ")} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
@@ -311,13 +331,13 @@
   {:else if mode === "changes-only"}
     {#each pieces as piece, i (piece.kind + ":" + i)}
       {#if piece.kind === "hunk"}
-        {@render hunkBlock(piece.hunk, piece.index)}
-      {:else if !proposed && i > 0 && i < pieces.length - 1 && !isBlankRun(piece.start, piece.end)}
+        {@render hunkBlock(piece.hunk, piece.index, needsHeadings(i))}
+      {:else if isGap(i)}
         {#if expanded.has(piece.start)}
           {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
         {:else}
           <button type="button" class="gap btn is-plain" onclick={() => (expanded = new Set(expanded).add(piece.start))}>
-            · {gapLabel(piece.start, piece.end)} ·
+            · {gapLabel(Math.max(piece.start, body), piece.end)} ·
           </button>
         {/if}
       {/if}
