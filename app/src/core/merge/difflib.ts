@@ -9,29 +9,6 @@ export type Edit = [i1: number, i2: number, rep: string[]];
 
 type Block = [i: number, j: number, size: number];
 
-function longestMatch(a: string[], b2j: Map<string, number[]>, alo: number, ahi: number, blo: number, bhi: number): Block {
-  let besti = alo;
-  let bestj = blo;
-  let bestsize = 0;
-  let j2len = new Map<number, number>();
-  for (let i = alo; i < ahi; i++) {
-    const newj2len = new Map<number, number>();
-    for (const j of b2j.get(a[i]!) ?? []) {
-      if (j < blo) continue;
-      if (j >= bhi) break;
-      const k = (j2len.get(j - 1) ?? 0) + 1;
-      newj2len.set(j, k);
-      if (k > bestsize) {
-        besti = i - k + 1;
-        bestj = j - k + 1;
-        bestsize = k;
-      }
-    }
-    j2len = newj2len;
-  }
-  return [besti, bestj, bestsize];
-}
-
 function matchingBlocks(a: string[], b: string[]): Block[] {
   const b2j = new Map<string, number[]>();
   b.forEach((line, j) => {
@@ -40,11 +17,58 @@ function matchingBlocks(a: string[], b: string[]): Block[] {
     else b2j.set(line, [j]);
   });
 
+  const lengths = new Uint32Array(b.length + 1);
+  const rows = new Float64Array(lengths.length);
+  let stamp = 0;
+  function longestMatch(alo: number, ahi: number, blo: number, bhi: number): Block {
+    let besti = alo;
+    let bestj = blo;
+    let bestsize = 0;
+    stamp++; // Separate subranges so their runs can never join.
+    for (let i = alo; i < ahi; i++) {
+      stamp++;
+      const positions = b2j.get(a[i]!);
+      if (!positions) continue;
+      let rowSize = 0;
+      let rowEnd = 0;
+      // Find the exclusive upper bound only when the last position exceeds the range.
+      let end = positions.length;
+      if (positions[end - 1]! >= bhi) {
+        let lo = 0;
+        while (lo < end) {
+          const mid = lo + Math.floor((end - lo) / 2);
+          if (positions[mid]! < bhi) lo = mid + 1;
+          else end = mid;
+        }
+      }
+      // Descending order preserves predecessor slots. A skipped row advances the
+      // stamp without writing any lengths, so subsequent runs start over.
+      for (let n = end - 1; n >= 0; n--) {
+        const j = positions[n]!;
+        if (j < blo) break;
+        const size = (rows[j] === stamp - 1 ? lengths[j]! : 0) + 1;
+        lengths[j + 1] = size;
+        rows[j + 1] = stamp;
+        // Python prefers the earliest matching position within the earliest row.
+        if (size >= rowSize) {
+          rowSize = size;
+          rowEnd = j;
+        }
+      }
+      if (rowSize > bestsize) {
+        besti = i - rowSize + 1;
+        bestj = rowEnd - rowSize + 1;
+        bestsize = rowSize;
+      }
+    }
+    return [besti, bestj, bestsize];
+  }
+
   const found: Block[] = [];
   const queue: Array<[number, number, number, number]> = [[0, a.length, 0, b.length]];
   while (queue.length) {
     const [alo, ahi, blo, bhi] = queue.pop()!;
-    const [i, j, k] = longestMatch(a, b2j, alo, ahi, blo, bhi);
+    const [i, j, k] = longestMatch(alo, ahi, blo, bhi);
     if (!k) continue;
     found.push([i, j, k]);
     if (alo < i && blo < j) queue.push([alo, i, blo, j]);

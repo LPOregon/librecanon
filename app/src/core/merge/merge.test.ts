@@ -19,6 +19,20 @@ const sets = [
   { name: "lp-national-2026", texts: "texts/lp-national", fixtures: "fixtures/lp-national-2026" },
 ];
 
+describe("editsOf", () => {
+  // Exact non-equal opcodes from Python SequenceMatcher(autojunk=False).
+  it.each<[string[], string[], Edit[]]>([
+    [["a"], ["a", "", "a"], [[1, 1, ["", "a"]]]],
+    [["a", "x", "a"], ["a"], [[1, 3, []]]],
+    [["", "", "a", "", "", "b"], ["", "a", "", "b"], [[0, 1, []], [4, 5, []]]],
+    [["a", "x", "b"], ["a", "b"], [[1, 2, []]]],
+    [["left", "x", "anchor", "one", "two", "y", "tail"], ["left", "z", "anchor", "one", "two", "w", "tail"], [[1, 2, ["z"]], [5, 6, ["w"]]]],
+    [["x", "a", "x", "b", "x"], ["x", "b", "x", "a", "x"], [[0, 0, ["x", "b"]], [3, 5, []]]],
+  ])("matches Python edit ranges for %j against %j", (base, side, expected) => {
+    expect(editsOf(base, side)).toEqual(expected);
+  });
+});
+
 for (const set of sets) {
   describe(set.name, () => {
     const manifest: Manifest = JSON.parse(read(`${set.fixtures}/combos.json`));
