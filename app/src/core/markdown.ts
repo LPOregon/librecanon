@@ -14,3 +14,6 @@ export function isSafeHref(href: string | undefined): boolean {
   if (http.test(value)) return true;
   return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(value);
 }
+
+/** Markdown that is downloaded and may be opened elsewhere: each `<` is escaped, so member prose cannot introduce raw HTML (#96 U6). Backslashes before it are doubled, so `\<` cannot turn the escape into a literal backslash. */
+export const withoutRawHtml = (text: string): string => text.replace(/(\\*)</g, "$1$1\\<");

@@ -104,6 +104,19 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect((await fold(2)).status).toBe(201);
   });
 
+  it("refuses when the set's statuses stop enabling fold between its check and its commit, and lets another settings change through", async () => {
+    await stack();
+    const config = async (statuses: unknown) => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'birthday-party'").bind(JSON.stringify({ cycle: "2027", name: "Renamed", statuses })).run());
+    const READ = (sql: string) => sql.startsWith("SELECT config_json FROM sets");
+    const out = STATUSES.map((x) => (x.id === "adopted" ? { ...x, enables_fold: false } : x));
+    const res = await fold(2, {}, CHAIR, deps({ db: afterRead(READ, () => config(out)) }));
+    expect(await json(res)).toEqual({ error: "not-adopted" });
+    expect(await count("proposal_revisions")).toBe(2);
+    expect(await prop("A.a1")).toMatchObject({ state: "open" });
+    await config(STATUSES);
+    expect((await fold(2, {}, CHAIR, deps({ db: afterRead(READ, () => config(STATUSES)) }))).status).toBe(201);
+  });
+
   it("adds a document the parent did not change, written on that document's adopted text", async () => {
     await seed();
     await propose([await change("bylaws", PARENT, BASE)]);

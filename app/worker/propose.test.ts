@@ -91,6 +91,26 @@ const version = async () => (await one<{ v: number }>("SELECT data_version AS v 
 const lockIt = (id: string, lock: string) => t.db.prepare("UPDATE proposals SET lock_state = ? WHERE set_id = 'birthday-party' AND id = ?").bind(lock, id).run();
 const setState = (id: string, state: string) => t.db.prepare("UPDATE proposals SET state = ? WHERE set_id = 'birthday-party' AND id = ?").bind(state, id).run();
 
+describe("a filing that overlaps a term close (#96 O1)", () => {
+  it("is not stored open in the old cycle: it looks again and files under the cycle the set is in now", async () => {
+    await seed();
+    const close = async () => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'birthday-party'").bind(JSON.stringify({ cycle: "2028", name: "Renamed", statuses: STATUSES })).run());
+    const raced = await call("/api/propose", { set: "birthday-party", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes: [await change("bylaws", BASE.replace("One.", "Uno."))] }, PAT, deps({ db: afterRead("SELECT config_json FROM sets", close) }));
+    expect(raced.status).toBe(201);
+    expect((await one<{ cycle: string }>("SELECT cycle FROM proposals")).cycle).toBe("2028");
+  });
+});
+
+describe("a filing that overlaps a change of default status (#96 O1)", () => {
+  it("looks again and files under the status the set now starts with", async () => {
+    await seed();
+    const reorder = async () => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'birthday-party'").bind(JSON.stringify({ cycle: "2027", statuses: [{ id: "opened", label: "Opened", applies_to: ["proposal"], default: true }, ...STATUSES.filter((x) => x.id !== "discussing")] })).run());
+    const res = await call("/api/propose", { set: "birthday-party", title: "Move it", sections: [{ heading: "Justification", text: "Because." }], changes: [await change("bylaws", BASE.replace("One.", "Uno."))] }, PAT, deps({ db: afterRead("SELECT config_json FROM sets", reorder) }));
+    expect(res.status).toBe(201);
+    expect((await one<{ status_id: string }>("SELECT status_id FROM proposals")).status_id).toBe("opened");
+  });
+});
+
 describe("POST /api/propose", () => {
   it("opens a proposal: next working letter and number, default status, attested author, one transaction", async () => {
     await seed();
@@ -519,6 +539,37 @@ describe("POST /api/proposal/<n>/withdraw", () => {
     expect(res.status).toBe(403);
     expect(await one("SELECT state FROM proposals")).toEqual({ state: "open" });
     expect(await count("status_events")).toBe(0);
+  });
+
+  it("writes nothing when another member's proposal holds the number by the commit (#96 O3): the author's right was judged on the old one", async () => {
+    await made();
+    const swap = async () => void (await t.db.prepare("UPDATE proposals SET proposer_fingerprint = ? WHERE set_id = 'birthday-party'").bind(await fingerprint(LEE, KEY)).run());
+    const READ = "FROM proposals WHERE set_id = ? AND number = ?";
+    const res = await call("/api/proposal/1/withdraw", { set: "birthday-party", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead(READ, swap) }));
+    expect(res.status).toBe(403);
+    expect(await one("SELECT state FROM proposals")).toEqual({ state: "open" });
+    expect(await count("status_events")).toBe(0);
+    await t.db.prepare("UPDATE proposals SET state = 'withdrawn', proposer_fingerprint = ?").bind(await fingerprint(PAT, KEY)).run();
+    const again = await call("/api/proposal/1/withdraw", { set: "birthday-party", expectedRev: 1, action: "restore" }, PAT, deps({ db: afterRead(READ, swap) }));
+    expect(again.status).toBe(403);
+    expect(await one("SELECT state FROM proposals")).toEqual({ state: "withdrawn" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("writes nothing when the proposal's status changed between a withdrawal's check and its commit (#96 O3)", async () => {
+    await made();
+    const move = async () => void (await t.db.prepare("UPDATE proposals SET status_id = 'adopted' WHERE set_id = 'birthday-party'").run());
+    const res = await call("/api/proposal/1/withdraw", { set: "birthday-party", expectedRev: 1, action: "withdraw" }, PAT, deps({ db: afterRead("FROM proposals WHERE set_id = ? AND number = ?", move) }));
+    expect(res.status).not.toBe(201);
+    expect(await one("SELECT state FROM proposals")).toEqual({ state: "open" });
+    expect(await count("status_events")).toBe(0);
+  });
+
+  it("writes no revision when the author changed between an edit's check and its commit (#96 O3)", async () => {
+    await made();
+    const swap = async () => void (await t.db.prepare("UPDATE proposals SET proposer_fingerprint = ? WHERE set_id = 'birthday-party'").bind(await fingerprint(LEE, KEY)).run());
+    expect((await edit(1, {}, PAT, deps({ db: afterRead(EDIT_ROW_READ, swap) }))).status).toBe(403);
+    expect(await count("proposal_revisions")).toBe(1);
   });
 
   describe("the cascade to amendments", () => {

@@ -28,7 +28,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
   const date = now.slice(0, 10);
 
-  const check = async (): Promise<Response | { row: Amendment; parent: Parent; bases: Bases; own: Change[]; merged: Change[] }> => {
+  const check = async (): Promise<Response | { row: Amendment; parent: Parent; bases: Bases; own: Change[]; merged: Change[]; configJson: string }> => {
     const row = await db.prepare(`SELECT p.id, p.parent_id, p.state, p.lock_state, p.status_id, p.current_rev, r.changes_json FROM proposals p ${REVISION} WHERE p.set_id = ? AND p.number = ?`).bind(set, Number(numberText)).first<Amendment>();
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
     if (row.parent_id === null) return refuse(400, "not-an-amendment");
@@ -66,13 +66,13 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     const had = JSON.parse(parent.changes_json) as Change[];
     const merged = had.map((c) => (folded.has(c.docId) ? { ...c, text: folded.get(c.docId)! } : c));
     for (const [docId, text] of folded) if (!had.some((c) => c.docId === docId) && text !== bases.text.get(docId)) merged.push({ docId, baseSha: parentBases.expected.get(docId)!, text });
-    return { row, parent, bases, own, merged };
+    return { row, parent, bases, own, merged, configJson: cfg!.config_json };
   };
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const checked = await check();
     if (checked instanceof Response) return checked;
-    const { row, parent, bases, own, merged } = checked;
+    const { row, parent, bases, own, merged, configJson } = checked;
     const next = parent.current_rev + 1;
     const draft: Draft = {
       title: parent.title,
@@ -84,6 +84,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     };
     const done = await commit(db, [
       roleGuard(db, member.fingerprint, set, ["chair"]),
+      guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, configJson), // the statuses it was judged by; other settings may change
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ? AND lock_state = 'decided' AND status_id = ?)", set, row.id, row.current_rev, row.status_id),
       // The parent still open, undecided and at the revision it was read at; and every ancestor above it, and the adopted documents, as the merge saw them.
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ? AND lock_state <> 'decided' AND passed_first IS NULL)", set, parent.id, parent.current_rev),

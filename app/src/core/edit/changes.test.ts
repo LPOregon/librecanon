@@ -43,7 +43,7 @@ describe("wordChanges", () => {
 });
 
 describe("filedBy", () => {
-  const filed = [{ before: "30", after: "50" }];
+  const filed = [{ before: "30", after: "50", n: 0 }];
   it("a filed change is still filed after the member edits right next to it", () => {
     const next = wordChanges(CURRENT, "Members shall receive 50 dias’ notice by mail.");
     // The edit beside "30 -> 50" folds the two into one change; it must not count as a fresh, unfiled one.
@@ -55,5 +55,11 @@ describe("filedBy", () => {
     expect(filedBy(timing!, filed)).toBe(true);
     expect(filedBy(delivery!, filed)).toBe(false);
     expect(filedBy(timing!, [])).toBe(false);
+  });
+  it("the same change in two places is filed separately", () => {
+    const [first, second] = wordChanges("Pay 30 dues. Give 30 notice.", "Pay 50 dues. Give 50 notice.");
+    const filedFirst = [{ before: "30", after: "50", n: 0 }];
+    expect(filedBy(first!, filedFirst)).toBe(true);
+    expect(filedBy(second!, filedFirst)).toBe(false);
   });
 });

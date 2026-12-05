@@ -70,6 +70,12 @@ describe("wordingOf", () => {
     expect(w).toBe("Intro sentence.\n(a) First part of a long item. Second part follows.\n(b) Next item.");
     expect(linesOfWording(w)).toEqual(["Intro sentence.", "(a) First part of a long item. Second part follows.", "(b) Next item."]);
   });
+  it("consecutive Markdown bullets and table rows stay separate lines and round-trip unchanged (#96 E2)", () => {
+    const lines = ["Intro.", "- One. Two.", "- Three.", "", "| a | b |", "|---|---|", "| 1 | 2 |", "> Quoted. Twice."];
+    const w = wordingOf(lines, 0, lines.length);
+    expect(w).toBe("Intro.\n- One. Two.\n- Three.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n> Quoted. Twice.");
+    expect(linesOfWording(w)).toEqual(lines);
+  });
   it("a partial range gives only that wording", () => {
     expect(wordingOf(["A one.", "A two.", "", "B one."], 1, 2)).toBe("A two.");
   });

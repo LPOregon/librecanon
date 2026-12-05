@@ -5,7 +5,6 @@
     mapEditBlanks,
     bodyStart,
     groupHunks,
-    headingContext,
     insertionContext,
     mergedBlankValue,
     lineParts,
@@ -134,9 +133,9 @@
     return base.slice(Math.max(p.start, body), p.end).some((l) => l.trim() !== "" && !l.startsWith("# "));
   };
 
-  /** The article and section headings above a change that starts partway into them. */
+  /** The article and section headings above a change that starts partway into them, numbered as earlier changes leave them (#96 H1). */
   const contextOf = (h: Hunk): string[] =>
-    (proposed ? proposedHeadingContext(base, segments, h.baseStart) : headingContext(base, h.baseStart)).filter((line) => h.baseStart === h.baseEnd || !base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### ")));
+    proposedHeadingContext(base, segments, h.baseStart).filter((line) => h.baseStart === h.baseEnd || !base[h.baseStart]?.startsWith("## ") && !(base[h.baseStart]?.startsWith("### ") && line.startsWith("### ")));
 
   /** Changes only prints them once: not again for the next change under the same ones, nor under an expanded gap that has just shown them. */
   const needsHeadings = (i: number): boolean => {

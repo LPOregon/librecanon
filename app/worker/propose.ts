@@ -221,6 +221,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
     const origin = source ? `Re-filed from #${refiledFrom as number} (${source.id})` : null;
     const done = await commitStored(ctx, [
       roleGuard(db, member.fingerprint, set, MAY.propose),
+      guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.cycle') IS json_extract(?, '$.cycle') AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, setRow.config_json, setRow.config_json), // the cycle and default status it is filed under: a term close lands first, or this looks again
       ...(offer?.guards ?? []),
       ...(offer ? [] : baseGuards(db, set, draft.changes, bases)),
       ...(parent ? [guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND passed_first IS NULL)", set, parent.id)] : []),
@@ -280,7 +281,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const roles = MAY.propose;
   const done = await commitStored(ctx, [
     roleGuard(db, member.fingerprint, set, roles),
-    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL)", set, row.id, row.current_rev),
+    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL AND proposer_fingerprint IS ?)", set, row.id, row.current_rev, row.proposer_fingerprint), // the author the right was judged on
     ...baseGuards(db, set, draft.changes, bases),
     revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),

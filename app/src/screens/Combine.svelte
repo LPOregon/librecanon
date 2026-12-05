@@ -7,6 +7,7 @@
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
+  import { withoutRawHtml } from "../core/markdown";
   import { bodyStart, fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../core/redline";
   import { closeSelection, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
   import { session } from "../core/session";
@@ -383,7 +384,7 @@
       return `- Citation in ${source} refers to ${target}. ${w.to ? `Its target becomes ${w.to}.` : "Its target is deleted."}`;
     });
     const warnings = citations.length ? `\n\n## Citations to review\n\n${citations.join("\n")}` : "";
-    return `${illustrationNotice}\n\n# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`;
+    return withoutRawHtml(`${illustrationNotice}\n\n# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`);
   };
   const staleNote = "Update or drop proposals that conflict with the current text before exporting merged wording.";
   const mergedReason = $derived(

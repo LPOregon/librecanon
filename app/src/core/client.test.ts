@@ -150,6 +150,8 @@ describe("refusalText", () => {
   it("speaks plainly for a known code and never repeats an unknown one", () => {
     expect(refusalText({ status: 409, error: "locked" })).toMatch(/consideration/);
     expect(refusalText({ status: 409, error: "sign-in-busy" })).toBe("Another change to the sign-in list is still running. Try again in a minute.");
+    expect(refusalText({ status: 400, error: "bad-yaml" })).toMatch(/aliases/);
+    expect(refusalText({ status: 400, error: "bad-request" })).toMatch(/text-direction/);
     expect(refusalText({ status: 418, error: "<script>" })).toBe("The change was refused (418).");
   });
 });

@@ -620,6 +620,24 @@ describe("the sign-in list is tidied after a change, and on demand", () => {
     expect(access.emails).toContain(STALE);
   });
 
+  it("writes nothing when the caller is demoted while the policy is being read (#96 O5)", async () => {
+    access.emails.push(STALE);
+    const demote = async () => void (await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE fingerprint = ?").bind(await fp(CHAIR)).run());
+    access.gate = { then: (resolve: () => void) => void demote().then(resolve) } as unknown as Promise<void>;
+    const res = await act({ action: "tidy" }, CHAIR);
+    expect(res.status).toBe(403);
+    expect(access.log).toEqual(["read"]);
+    expect(access.emails).toContain(STALE);
+  });
+
+  it("takes the sign-in lease at the time it is taken, not at the start of the request (#96 R1)", async () => {
+    const ticks = ["2026-12-05T10:00:00.000Z", "2026-12-05T10:00:30.000Z"];
+    let held: unknown;
+    access.gate = { then: (resolve: () => void) => void t.db.prepare("SELECT lease_until FROM sign_in_state").first().then((r) => ((held = r?.["lease_until"]), resolve())) } as unknown as Promise<void>;
+    expect((await act({ action: "tidy" }, CHAIR, withAccess({ now: () => ticks.shift() ?? "2026-12-05T10:00:30.000Z" }))).status).toBe(201);
+    expect(held).toBe("2026-12-05T10:01:30.000Z");
+  });
+
   it("is refused (503) when the Access settings are not there", async () => {
     const res = await act({ action: "tidy" }, CHAIR, deps());
     expect([res.status, await json(res)]).toEqual([503, { error: "access-not-configured" }]);

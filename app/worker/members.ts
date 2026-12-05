@@ -14,7 +14,7 @@ import { AccessError, type AccessClient } from "./access";
 import type { D1, D1Statement } from "./d1";
 import { refuse } from "./read";
 import { clearDrift, markDrift, markDriftStatement, withLease, type DriftStep } from "./signInState";
-import { SET_ID, adminOrChair, bump, commit, created, guard, holds, readVersion, type Ctx } from "./writeKit";
+import { SET_ID, adminOrChair, bump, adminOrAnyChair, clockOf, commit, created, guard, holds, readVersion, type Ctx } from "./writeKit";
 
 // No space, quote, bracket or control or invisible character (\p{C}: NUL, zero-width space, soft hyphen), so a lookalike address cannot pass.
 const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"',;:\\()[\]\p{C}]+$/u;
@@ -51,6 +51,7 @@ function parse(b: Record<string, unknown>): Req | undefined {
 
 /** The tables cannot be trusted as the roster (no member, or no admin): the sign-in list is never tidied by them (SPEC §10). */
 class TablesInvalid extends Error {}
+class Demoted extends Error {}
 async function assertTables(db: D1): Promise<void> {
   const count = await db.prepare("SELECT count(*) AS n, coalesce(sum(admin), 0) AS admins FROM members").first<{ n: number; admins: number }>();
   if (!count || count.n < 1 || count.admins < 1) throw new TablesInvalid();
@@ -83,7 +84,7 @@ async function note(ctx: Ctx, step: DriftStep | null): Promise<void> {
  * `explicit` is out is held for an admin's confirmation (SPEC §10); and puts `ensure` (the person just added) back if a simultaneous
  * change to the policy overwrote it. Never runs on doubtful tables.
  */
-async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a fingerprint */, confirmed: boolean, ensure: string | null = null): Promise<Pick<SignIn, "removed" | "tidied" | "held" | "missing">> {
+async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a fingerprint */, confirmed: boolean, ensure: string | null = null, authority?: [string, unknown[]]): Promise<Pick<SignIn, "removed" | "tidied" | "held" | "missing">> {
   await assertTables(ctx.db);
   const emails = await access.read();
   const known = new Set((await ctx.db.prepare("SELECT fingerprint FROM members").all<{ fingerprint: string }>()).results.map((r) => r.fingerprint));
@@ -99,6 +100,8 @@ async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a
     else stale.push(e);
   }
   const held = !confirmed && stale.length * 2 > emails.length - (removed ? 1 : 0);
+  // The caller of an on-demand tidy may have been demoted while the list was read: the right is asked again just before the write (#96 O5). Access's own write is outside D1, so a gap of one request remains.
+  if (authority && !(await holds(ctx.db, authority))) throw new Demoted();
   const restored = ensure !== null && !has(emails, ensure);
   const left = [...kept, ...(held ? stale : []), ...(restored ? [ensure] : [])];
   if (restored || left.length !== emails.length) {
@@ -123,7 +126,7 @@ async function tidy(ctx: Ctx, access: AccessClient, explicit: string | null /* a
  * has no version check, and two overlapping read-then-write edits would lose one. Refused before anything is written when another holds it.
  */
 async function leased(ctx: Ctx, work: () => Promise<Response>): Promise<Response> {
-  const out = await withLease(ctx.db, ctx.now, work);
+  const out = await withLease(ctx.db, clockOf(ctx), work);
   return out === "busy" ? refuse(409, "sign-in-busy") : out;
 }
 
@@ -172,8 +175,10 @@ export async function members(ctx: Ctx): Promise<Response> {
     if (!access) return refuse(503, "access-not-configured");
     return leased(ctx, async () => {
       try {
-        return done({ added: false, ...(await tidy(ctx, access, null, req.confirm === true)) });
+        const confirmed = req.confirm === true;
+        return done({ added: false, ...(await tidy(ctx, access, null, confirmed, null, confirmed ? may(undefined, true) : adminOrAnyChair(member.fingerprint))) });
       } catch (e) {
+        if (e instanceof Demoted) return forbidden();
         if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");
         if (!(e instanceof AccessError)) throw e;
         return refuse(502, "sign-in-list-failed");

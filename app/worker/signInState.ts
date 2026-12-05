@@ -23,12 +23,12 @@ export async function releaseLease(db: D1, holder: string): Promise<void> {
 }
 
 /**
- * Runs `work` holding the lease, or answers "busy" without running it. The lease is let go however `work` ends; a release that fails is
+ * Runs `work` holding the lease (`clock` is read when it is taken), or answers "busy" without running it. The lease is let go however `work` ends; a release that fails is
  * logged with a fixed line and never turns a finished change into a failure (the time running out frees it).
  */
-export async function withLease<T>(db: D1, now: string, work: () => Promise<T>): Promise<T | "busy"> {
+export async function withLease<T>(db: D1, clock: () => string, work: () => Promise<T>): Promise<T | "busy"> {
   const holder = crypto.randomUUID();
-  if (!(await acquireLease(db, holder, now))) return "busy";
+  if (!(await acquireLease(db, holder, clock()))) return "busy"; // timed from here, not from the start of the request (#96 R1)
   try {
     return await work();
   } finally {

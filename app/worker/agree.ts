@@ -37,6 +37,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
 
   let folding: string[] = [];
+  let configJson = "";
   const check = async (): Promise<Response | { row: Row; draft: Draft; bases: Bases; lastEvent: number }> => {
     const row = await db
       .prepare("SELECT p.id, p.parent_id, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?")
@@ -52,6 +53,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     // The statuses whose adoption enables a fold (SPEC §5), from the set's own configuration, read afresh with each check.
     const config = await db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set).first<{ config_json: string }>();
     if (!config) return refuse(404, "not-found");
+    configJson = config.config_json;
     try {
       folding = ((JSON.parse(config.config_json) as { statuses: Array<{ id: string; enables_fold?: boolean }> }).statuses).filter((d) => d.enables_fold === true).map((d) => d.id);
     } catch {
@@ -96,6 +98,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = ? AND current_rev = ? AND passed_first IS NULL)", set, row.id, row.lock_state, row.current_rev),
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, lastEvent),
     guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id),
+    guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, configJson), // the statuses that decide which adopted amendments must be folded first
     ...(folding.length > 0 ? [guard(db, `NOT EXISTS (${adoptedChild(folding)})`, set, row.id, ...folding)] : []),
     ...baseGuards(db, set, draft.changes, bases),
     ...(suggestionId === undefined ? [] : [guard(db, "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND proposal_id = ? AND reviewed_at IS NULL AND offered_id IS NULL)", set, suggestionId, row.id)]),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { editionCutLines, editionDecisionLines, editionDecisions, editionPlacementLabelOf, editionPlacementLines } from "./editionOutput";
-import type { Correction, FrozenProposal, PlacementEntry, StatusEntry } from "./snapshot";
+import { editionCutLines, editionDecisionLines, editionDecisions, editionOutput, editionPlacementLabelOf, editionPlacementLines } from "./editionOutput";
+import type { Correction, EditionDoc, FrozenProposal, PlacementEntry, StatusEntry } from "./snapshot";
 
 const roll = (votes: string) => votes.split(" ").map((v, i) => ({ member: `M${i + 1}`, vote: v as "yes" | "no" }));
 const fix = (id: string, tally: Correction["tally"], extra: Partial<Correction> = {}): Correction =>
@@ -108,5 +108,21 @@ describe("an edition's vote history (SPEC §5, §18)", () => {
     const p = { ...owner([old, standing], "4", [failed]), body: [], edits: {} } as unknown as FrozenProposal;
     expect(editionPlacementLabelOf(p, failed)).toBe("Placement vote on an earlier decision of 2026-03-01 (7–2–0)");
     expect(editionDecisions(p).map(e => e.id)).toEqual(["1", "4"]);
+  });
+});
+
+describe("an edition's Markdown download (#96 U6)", () => {
+  const composite = { name: "Report <img src=x onerror=1>", slug: "draft-1", designation: "draft", organization: "Org", committee: "Cttee", cycle: "2026", date: "2026-03-01", documents: [{ id: "d", title: "Doc" }], composite: { included: true, ids: ["1"] }, compositeTexts: { d: "Pay <script>x</script> dues." } } as unknown as EditionDoc;
+  it("doubles backslashes before a `<`, so a typed `\\<` cannot cancel the escape", () => {
+    const c = { ...composite, compositeTexts: { d: "A \\<b>x\\\\<i>" } } as unknown as EditionDoc;
+    const md = editionOutput(c, "composite", true);
+    expect(md).toContain("A \\\\\\<b>x");
+    expect(md).toContain("\\\\\\\\\\<i>");
+  });
+  it("carries no raw HTML in Markdown and leaves plain text alone", () => {
+    const md = editionOutput(composite, "composite", true);
+    expect(md).not.toMatch(/(^|[^\\])</);
+    expect(md).toContain("Pay \\<script>x\\</script> dues.");
+    expect(editionOutput(composite, "composite", false)).toContain("<script>");
   });
 });

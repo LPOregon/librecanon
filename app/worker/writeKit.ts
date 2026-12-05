@@ -43,6 +43,8 @@ export const created = (body: Record<string, unknown>): Response => new Response
 /** A statement that fails the whole batch when `condition` is not true. */
 export const guard = (db: D1, condition: string, ...params: unknown[]): D1Statement =>
   db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE abs(-9223372036854775808) END AS ok`).bind(...params);
+/** The time now, for what must be timed from when it happens and not from the start of the request (a lease). */
+export const clockOf = (ctx: Ctx): (() => string) => () => ctx.deps.now?.() ?? new Date().toISOString();
 /** Every write raises data_version: it keys the edge cache and the snapshot's revision (SPEC §7). */
 export const bump = (db: D1, now: string): D1Statement => db.prepare("UPDATE instance_settings SET data_version = data_version + 1, updated_at = ? WHERE id = 1").bind(now);
 export const readVersion = (db: D1): D1Statement => db.prepare("SELECT data_version AS dataVersion FROM instance_settings WHERE id = 1");
@@ -105,6 +107,11 @@ export const roleGuard = (db: D1, fingerprint: string, set: string, roles: reado
 export const adminOrChair = (fingerprint: string, set: string): [string, unknown[]] => [
   "(EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = 'chair'))",
   [fingerprint, fingerprint, set],
+];
+/** "Admin, or the chair of any set" (an on-demand tidy): the same kind of condition as `adminOrChair`. */
+export const adminOrAnyChair: (fingerprint: string) => [string, unknown[]] = (fingerprint) => [
+  "(EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND role = 'chair'))",
+  [fingerprint, fingerprint],
 ];
 /** Does a condition from this file (`[sql, params]`) hold now? */
 export const holds = async (db: D1, [sql, params]: [string, unknown[]]): Promise<boolean> => (await db.prepare(`SELECT CASE WHEN ${sql} THEN 1 ELSE 0 END AS ok`).bind(...params).first<{ ok: number }>())?.ok === 1;

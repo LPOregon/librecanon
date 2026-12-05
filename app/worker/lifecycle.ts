@@ -61,7 +61,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const statements = withdrawing
     ? [
         roleGuard(db, member.fingerprint, set, roles),
-        guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND state = 'open' AND lock_state = 'draft')", set, row.id, row.current_rev),
+        guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND state = 'open' AND lock_state = 'draft' AND proposer_fingerprint IS ? AND status_id = ?)", set, row.id, row.current_rev, row.proposer_fingerprint, row.status_id),
         guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id),
         event("withdraw"),
         // Each open, unlocked amendment below gets its own event, then is withdrawn. Events first: they read the state the update changes.
@@ -76,7 +76,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
       ]
     : [
         roleGuard(db, member.fingerprint, set, roles),
-        guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND state = 'withdrawn')", set, row.id, row.current_rev),
+        guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND state = 'withdrawn' AND proposer_fingerprint IS ? AND status_id = ?)", set, row.id, row.current_rev, row.proposer_fingerprint, row.status_id), // the same item the right and the event were judged on, not another that holds the number after a backup restore
         guard(db, `NOT EXISTS (${CLOSED_ABOVE})`, set, row.id),
         event("restore"),
         setState("open"),

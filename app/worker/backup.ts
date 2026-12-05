@@ -18,7 +18,7 @@ import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
-import { HIDDEN, SET_ID, byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
+import { HIDDEN, SET_ID, byteLength, clockOf, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
 
 export const MAX_BACKUP_BYTES = 10_000_000;
 // Admin adds this field when a restore would open the destination to a wider audience.
@@ -670,7 +670,7 @@ export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisib
 
 /** POST /api/admin/restore <archive>: replaces everything the instance holds with the archive, or nothing. */
 export async function restore(ctx: Ctx): Promise<Response> {
-  const { db, member, body, now } = ctx;
+  const { db, member, body } = ctx;
   // Read through a batch, as the other admin handlers do, so the race tests see it as the handler's first read.
   const liveRow = ((await db.batch([db.prepare("SELECT data_version, visibility FROM instance_settings WHERE id = 1")])) as Array<{ results: Row[] }>)[0]?.results[0];
   const live = liveRow?.["data_version"];
@@ -717,7 +717,7 @@ export async function restore(ctx: Ctx): Promise<Response> {
       if (e instanceof Error && /constraint|TOOBIG|too big/i.test(e.message)) return "schema" as const;
       throw e;
     });
-  const done = ctx.deps.access ? await withLease(db, now, write) : await write();
+  const done = ctx.deps.access ? await withLease(db, clockOf(ctx), write) : await write();
   if (done === "busy") return refuse(409, "sign-in-busy");
   if (done === "schema") return problems(400, "invalid-archive", ["a row breaks a rule of the database schema, so nothing was restored"]);
   if (done.conflict) return lost(db, member.fingerprint);

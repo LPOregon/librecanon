@@ -217,6 +217,25 @@ describe("POST /api/proposal/<n>/agree", () => {
       expect(await prop()).toMatchObject({ current_rev: 1 });
     });
 
+    it("is refused whole when the set's statuses begin enabling fold after the check, so an adopted amendment now has to be folded first", async () => {
+      await draft();
+      expect((await propose(TWO.replace("Two.", "Zwei."), TWO, { parent: 1 }, LEE)).status).toBe(201);
+      expect((await call("/api/status", { set: "birthday-party", number: 2, event: "status", status: "adopted", expectedRev: 1, consensus: true }, CHAIR)).status).toBe(201);
+      const config = async (statuses: unknown) => void (await t.db.prepare("UPDATE sets SET config_json = ? WHERE id = 'birthday-party'").bind(JSON.stringify({ cycle: "2027", name: "Renamed", statuses })).run());
+      await config(STATUSES.map((x) => (x.id === "adopted" ? { ...x, enables_fold: false } : x)));
+      const enabled = afterRead((sql) => sql.startsWith("SELECT config_json FROM sets"), () => config(STATUSES));
+      expect(await json(await agree(1, await wording(), CHAIR, deps({ db: enabled })))).toEqual({ error: "amendment-adopted" });
+      expect(await count("proposal_revisions")).toBe(2);
+      expect(await prop()).toMatchObject({ current_rev: 1 });
+    });
+
+    it("still goes through when only the set's name changes after the check (#96 O2: only its statuses are asserted)", async () => {
+      await pending();
+      const rename = async () => void (await t.db.prepare("UPDATE sets SET config_json = json_set(config_json, '$.name', 'Renamed') WHERE id = 'birthday-party'").run());
+      const res = await agree(1, await wording(), CHAIR, deps({ db: afterRead((sql) => sql.startsWith("SELECT config_json FROM sets"), rename) }));
+      expect(res.status, await res.clone().text()).toBe(201);
+    });
+
     it("is refused whole when the item is released to drafting after the check (409 conflict: the lock it was judged against is gone)", async () => {
       await pending();
       const released = afterRead(LAST_READ, async () => void (await call("/api/status", { set: "birthday-party", number: 1, event: "return_to_drafting", note: "Back to the author" }, CHAIR)));

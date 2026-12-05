@@ -1,6 +1,6 @@
 // The sign-in list's operational row (SPEC §10): the lease that serializes Access policy edits and the out-of-step marker. Real local D1.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { acquireLease, clearDrift, LEASE_MS, markDrift, readDrift, releaseLease } from "./signInState";
+import { acquireLease, clearDrift, LEASE_MS, markDrift, readDrift, releaseLease, withLease } from "./signInState";
 import { openTestDb, type TestDb } from "./testdb";
 
 let t: TestDb;
@@ -26,6 +26,11 @@ describe("the lease", () => {
     expect(LEASE_MS).toBe(60_000);
     expect(await acquireLease(t.db, "b", later(LEASE_MS))).toBe(true);
     expect((await row())?.["lease_holder"]).toBe("b");
+  });
+
+  it("is timed from when it is taken, not from the start of the request (#96 R1)", async () => {
+    const times = [later(5_000), later(5_000)];
+    expect(await withLease(t.db, () => times.shift()!, async () => (await row())?.["lease_until"])).toBe(later(5_000 + LEASE_MS));
   });
 
   it("compares whole instants, with or without milliseconds", async () => {

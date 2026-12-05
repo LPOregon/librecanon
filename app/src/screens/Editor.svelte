@@ -45,7 +45,7 @@
   import CitationWarnings from "./CitationWarnings.svelte";
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
-  import { applyChanges, filedBy, wordChanges, type WordChange } from "../core/edit/changes";
+  import { applyChanges, filedBy, filedEntry, wordChanges, type WordChange } from "../core/edit/changes";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import { blockingParent, buildFileText, draftKey, editChanges, newChanges, ownParent, thirdDegreeWarning, workingText } from "../core/edit/draft";
   import { editorPreviewContext, type PreviewScope } from "../core/edit/context";
@@ -67,7 +67,7 @@
    */
   type Passage = { key: number; seed: Seed; kind: "wording" | "section"; text: string | null; from: string; span: [number, number] | null; filed: Filed[]; heading: string; initial: string; draft: string };
   /** A word-level piece of this passage already filed in an earlier motion from this editor, and the proposal it went into. */
-  type Filed = { before: string; after: string; id: string };
+  type Filed = { before: string; after: string; n: number; id: string };
   type Conflict = Extract<Segment, { kind: "conflict" }>;
 
   let {
@@ -154,7 +154,7 @@
         text: String((v as { text?: unknown }).text ?? ""),
         // A span that does not fit the text it was written on is not trusted: the passage falls back to its own lines.
         ...(Array.isArray(span) && span.length === 2 && span.every((n) => Number.isInteger(n) && n >= 0) && span[0] <= span[1] && span[1] <= lines && { span: [span[0], span[1]] as [number, number] }),
-        filed: Array.isArray(filed) ? filed.flatMap((f): Filed[] => (f && typeof f.before === "string" && typeof f.after === "string" && typeof f.id === "string" ? [{ before: f.before, after: f.after, id: f.id }] : [])) : [],
+        filed: Array.isArray(filed) ? filed.flatMap((f): Filed[] => (f && typeof f.before === "string" && typeof f.after === "string" && Number.isInteger(f.n) && f.n >= 0 && typeof f.id === "string" ? [{ before: f.before, after: f.after, n: f.n, id: f.id }] : [])) : [],
       };
     } catch {
       return null;
@@ -260,7 +260,7 @@
   // filed in an earlier motion from this editor stays out of the next one.
   let included = $state<Record<number, Record<string, boolean>>>({});
   // Filed pieces are matched by content, because typing next to a filed change gives it a new key.
-  const filedIdOf = (p: Passage, c: WordChange): string | undefined => (filedBy(c, p.filed) ? p.filed.find((f) => c.parts.some((x) => x.before === f.before && x.after === f.after))!.id : undefined);
+  const filedIdOf = (p: Passage, c: WordChange): string | undefined => filedEntry(c, p.filed)?.id;
   const isIncluded = (p: Passage, c: WordChange): boolean => filedIdOf(p, c) === undefined && (included[p.key]?.[c.key] ?? true);
   const wordingPassages = $derived(ordered.filter((p) => p.kind === "wording"));
   // Typing replaces `passages` on every keystroke, so everything that merges is built from this string, which only changes when a
@@ -861,7 +861,7 @@
       if (filedId === undefined) return false;
       // The new sections this motion filed are done: gone from the editor, drafts included. The wording passages stay.
       for (const gone of sectionsFiled) forget(gone);
-      passages = passages.filter((p) => !sectionsFiled.includes(p)).map((p) => ({ ...p, filed: [...p.filed, ...filing.filter((f) => f.passage === p.key).map((f) => ({ before: f.before, after: f.after, id: filedId! }))] }));
+      passages = passages.filter((p) => !sectionsFiled.includes(p)).map((p) => ({ ...p, filed: [...p.filed, ...filing.filter((f) => f.passage === p.key).map((f) => ({ before: f.before, after: f.after, n: f.n, id: filedId! }))] }));
       passages.forEach(persist);
       included = {};
       title = "";

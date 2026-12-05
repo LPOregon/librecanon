@@ -1,6 +1,6 @@
 // Admin pure logic: the configuration check the Admin screen shows beside a set (SPEC.md §§11/15). The Worker validates every upload itself. No Svelte.
 import { INVISIBLE, ODD_SPACE } from "./edit/paste";
-import { ITEM, splitSentences } from "./edit/split";
+import { ITEM, MD_BLOCK, splitSentences } from "./edit/split";
 import { inputProblems } from "./merge/blank-lines";
 import { bodyStart } from "./redline";
 
@@ -62,8 +62,6 @@ const LETTER_ITEM = /^[a-z]\.\s+[A-Z“"(]/;
 const NUMBER_ITEM = /^\d+\.\s/;
 const SENTENCE_END = /[.:;?!”"]$/;
 const MD_HEADING = /^#{1,6} /;
-// Markdown block lines that stand alone in a Markdown source: list bullets, table rows, quotes.
-const MD_BLOCK = /^([-*+] |\||> ?)/;
 // A soft hyphen at a line end marks a word the PDF broke there; it stays as this private mark until the lines are joined.
 const SOFT_BREAK = "\uE000";
 // What follows a heading's number: nothing, a separator, or a name or title. Lowercase ("shall not be amended", "of Article IV") is a sentence.

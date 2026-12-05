@@ -7,8 +7,8 @@ export type WordChange = {
   key: string;
   before: string;
   after: string;
-  /** The pieces that were folded into this change (words separated only by whitespace): what a filed motion is matched against. */
-  parts: Array<{ before: string; after: string }>;
+  /** The pieces that were folded into this change (words separated only by whitespace): what a filed motion is matched against. `n` is which of the identical pieces in the passage it is. */
+  parts: Array<{ before: string; after: string; n: number }>;
   /** Up to three unchanged words either side, for showing the change in place. */
   lead: string;
   tail: string;
@@ -49,15 +49,22 @@ const words = (text: string, n: number, end: "start" | "end"): string => {
 export function wordChanges(current: string, working: string): WordChange[] {
   const all = units(current, working);
   const seen = new Map<string, number>();
+  const seenParts = new Map<string, number>();
   const out: WordChange[] = [];
   all.forEach((u, i) => {
     if (!("before" in u)) return;
     const pair = `${u.before}\u0000${u.after}`;
     const n = seen.get(pair) ?? 0;
     seen.set(pair, n + 1);
+    const parts = u.parts.map((x) => {
+      const k = `${x.before}\u0000${x.after}`;
+      const m = seenParts.get(k) ?? 0;
+      seenParts.set(k, m + 1);
+      return { ...x, n: m };
+    });
     const prev = all[i - 1];
     const next = all[i + 1];
-    out.push({ key: `${pair}\u0000${n}`, before: u.before, after: u.after, parts: u.parts, lead: prev && "same" in prev ? words(prev.same, 3, "end") : "", tail: next && "same" in next ? words(next.same, 3, "start") : "" });
+    out.push({ key: `${pair}\u0000${n}`, before: u.before, after: u.after, parts, lead: prev && "same" in prev ? words(prev.same, 3, "end") : "", tail: next && "same" in next ? words(next.same, 3, "start") : "" });
   });
   return out;
 }
@@ -75,7 +82,9 @@ export function applyChanges(current: string, working: string, include: (c: Word
 
 /**
  * True when a change contains something already filed in an earlier motion. A later edit right beside a filed change folds the two into
- * one change with a new key; matching the pieces keeps the filed part from going into the next motion.
+ * one change with a new key; matching the pieces (and which identical one, `n`) keeps the filed part from going into the next motion.
+ * shortcut: `n` counts identical pieces in text order, so a new identical edit placed before a filed one, or the removal of an earlier unfiled identical one, shifts it; upgrade to anchoring on context if that bites.
  */
-export const filedBy = (c: WordChange, filed: ReadonlyArray<{ before: string; after: string }>): boolean =>
-  c.parts.some((part) => filed.some((f) => f.before === part.before && f.after === part.after));
+export const filedEntry = <F extends { before: string; after: string; n: number }>(c: WordChange, filed: ReadonlyArray<F>): F | undefined =>
+  filed.find((f) => c.parts.some((part) => f.before === part.before && f.after === part.after && f.n === part.n));
+export const filedBy = (c: WordChange, filed: ReadonlyArray<{ before: string; after: string; n: number }>): boolean => filedEntry(c, filed) !== undefined;

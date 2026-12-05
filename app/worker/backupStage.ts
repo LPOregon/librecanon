@@ -8,7 +8,7 @@ import { deleteValidationIndex, ensureValidationIndex, startValidation, validate
 import type { D1, D1Statement } from "./d1";
 import { withLease } from "./signInState";
 import { refuse } from "./read";
-import { commit, created, guard, isObj, type Ctx } from "./writeKit";
+import { clockOf, commit, created, guard, isObj, type Ctx } from "./writeKit";
 
 export const MAX_CHUNK_BYTES = MAX_ENCODED_BACKUP_ROW + 16_384;
 const IDLE_MS = 30 * 60_000;
@@ -315,7 +315,7 @@ export async function stageFinish(ctx: Ctx): Promise<Response> {
     db.prepare('UPDATE ' + STAGE + " SET phase = 'done', result = ?, settings = NULL, expires = ? WHERE id = 1")
       .bind(JSON.stringify(result), Date.parse(now) + IDLE_MS),
   ]);
-  const finished = ctx.deps.access ? await withLease(db, now, write) : await write();
+  const finished = ctx.deps.access ? await withLease(db, clockOf(ctx), write) : await write();
   if (finished === "busy") return refuse(409, "sign-in-busy");
   if (finished?.status === 409) {
     const current = await load(ctx);

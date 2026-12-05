@@ -4,6 +4,7 @@ import { hashFor } from "./route";
 import { formalStatement } from "./notice";
 import { packageParts, type ReportPassage } from "./report";
 import { fmtLocalDate } from "./format";
+import { withoutRawHtml } from "./markdown";
 import { insertionParagraph } from "./redline";
 import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal } from "./snapshot";
 
@@ -176,6 +177,7 @@ export const editionLinks = (e: EditionDoc, browserUrl: string) => {
 export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolean, browserUrl?: string): string {
   const heading = (text: string, level: number) => markdown ? `${"#".repeat(level)} ${text}` : text;
   const lines: string[] = [heading(e.name, 1), editionMasthead(e)];
+  const done = () => { const out = lines.join("\n\n") + "\n"; return markdown ? withoutRawHtml(out) : out; };
   const warn = editionWarning(e, view);
   if (warn) lines.push(warn);
   if (e.notes) lines.push(e.notes);
@@ -186,7 +188,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
       lines.push(heading(doc.title, 2), e.compositeTexts[doc.id] ?? "");
       for (const badge of e.compositeBadges?.[doc.id] ?? []) lines.push(`Line ${badge.line + 1}: ${badge.ids.map(id => "#" + id).join(", ")}`);
     }
-    return lines.join("\n\n") + "\n";
+    return done();
   }
   lines.push(heading(view === "notice" ? "Notice of proposed amendments" : view === "supplement" ? "Supplement changes" : "Committee Report", 2));
   if (view === "notice") lines.push("Scope of notice: the committee’s proposed amendments and alternatives listed below.");
@@ -263,5 +265,5 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
     lines.push(heading("Removed from the report", 2));
     for (const item of cut) lines.push(heading(`#${item.id} — ${item.title}`, 3), ...editionCutLines(item));
   }
-  return lines.join("\n\n") + "\n";
+  return done();
 }

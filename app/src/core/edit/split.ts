@@ -13,8 +13,11 @@ export function isShortItem(line: string): boolean {
   return ITEM.test(line) && line.length < 200;
 }
 
-/** Lines that are never joined into a flowing paragraph nor re-split: headings and short list items. */
-const isStandalone = (line: string): boolean => HEADING_LINE.test(line) || isShortItem(line);
+/** Markdown block lines that stand alone in a Markdown source: list bullets, table rows, quotes (the importer keeps each whole). */
+export const MD_BLOCK = /^([-*+] |\||> ?)/;
+
+/** Lines that are never joined into a flowing paragraph nor re-split: headings, Markdown block lines and short list items. */
+const isStandalone = (line: string): boolean => HEADING_LINE.test(line) || MD_BLOCK.test(line) || isShortItem(line);
 
 /** Split a paragraph into one-sentence-per-line lines (SPEC §4). */
 export function splitSentences(par: string): string[] {
@@ -46,7 +49,7 @@ export function normalizeBody(lines: string[]): string[] {
 
 /**
  * The wording field's text for source lines `[start, end)`: consecutive sentence lines flow into one paragraph; blank lines separate
- * paragraphs; headings and short list items keep their own line. The inverse of what `spliceRange` rebuilds.
+ * paragraphs; headings, Markdown block lines and short list items keep their own line. The inverse of what `spliceRange` rebuilds.
  */
 export function wordingOf(lines: readonly string[], start: number, end: number): string {
   const out: string[] = [];
@@ -55,7 +58,7 @@ export function wordingOf(lines: readonly string[], start: number, end: number):
     if (l.trim() === "") {
       out.push("");
       open = false;
-    } else if (HEADING_LINE.test(l)) {
+    } else if (HEADING_LINE.test(l) || MD_BLOCK.test(l)) {
       out.push(l);
       open = false;
     } else if (ITEM.test(l)) {
