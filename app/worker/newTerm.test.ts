@@ -393,8 +393,8 @@ describe("new-term: what a close records", () => {
     const size = new DataView(await zip.slice(0, 30).arrayBuffer()).getUint32(18, true);
     expect(await restoreBackup(new File([zip.slice(start, start + size)], "backup.json"), false, signal, fetchImpl)).toMatchObject({ ok: true });
     expect(most).toBeLessThanOrEqual(45);
-    // 600 comments and 30 more proposals with their histories: a few steps per table, not a step per few rows.
-    expect(requests).toBeLessThan(90);
+    // Few D1 calls per step keep it near the CPU allowance; the whole transfer stays a few hundred requests at most.
+    expect(requests).toBeLessThan(250);
   }, 120_000);
 
   it("preserves large escaped historical values during rollover", async () => {

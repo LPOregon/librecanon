@@ -96,7 +96,7 @@ it("repeats an unanswered step before finish, and gives up without calling the r
   expect(await restored(once.send)).toMatchObject({ outcome: { ok: true } });
   const never = server((step) => step === "validate" ? unavailable() : undefined);
   expect(await restored(never.send)).toMatchObject({ outcome: { ok: false, refusal: { error: "backup-interrupted" } } });
-  expect(never.counts).toMatchObject({ validate: 4, cancel: 1 });
+  expect(never.counts).toMatchObject({ validate: 6, cancel: 1 });
   expect(never.counts.finish).toBeUndefined();
 });
 

@@ -1325,6 +1325,9 @@ retries the read only. Each screen owns its draft, focus and feedback.
   `restore/chunk`, `restore/validate`) are not counted against an admin's per-person limit (§10), and each stays
   under Workers Free's 50 D1 queries (a batch counting as one). A large record takes a few minutes, and any write
   meanwhile cancels the run, so it is made at a quiet time.
+  Measured 2026-12-05 on Workers Free (temporary instance, invented data up to 27 MB of JSON; `wrangler tail`, which
+  drops lines under load): the repeated steps' median CPU was 5–8 ms, 41 of 596 recorded requests were over the 10 ms
+  allowance (at most 21 ms), and none was stopped.
   The legacy `POST /api/admin/restore` takes the archive itself as its body, at most 10 MB. Both restores validate the
   archive before replacing live rows: each row's columns and types and size (under a database row's
   2 MB); that each `*_json` column parses **and has the shape its readers take for granted** (sections, blanks,

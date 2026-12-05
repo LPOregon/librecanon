@@ -15,14 +15,18 @@ import { editionDoc } from "./read";
 import { SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
 
 const REVISION_INDEX = "backup_validation_revisions";
-/** Rows checked per step. A step must stay under Workers Free's 50 D1 queries (a batch is one), so a table's count falls with what each row looks up; the page is also bounded in bytes. Tables whose rows load whole texts beyond the page are kept lower, for CPU. */
+/**
+ * Rows checked per step, bounded in bytes too. Each D1 call a row makes costs about a millisecond of Worker CPU against Workers Free's
+ * 10 (measured live, #96), so a table that looks something up per row takes few rows; one that does not takes many.
+ */
 const STEP_ROWS: Record<BackupTable, number> = {
-  sets: 4, documents: 16, baseTexts: 24, members: 256, memberRoles: 32, proposals: 8, proposalRevisions: 32, passageIdeas: 8,
-  passageSuggestions: 4, minorityReports: 32, minoritySigners: 32, comments: 256, statusEvents: 32, reportRationales: 32, editions: 8,
+  sets: 4, documents: 8, baseTexts: 8, members: 256, memberRoles: 8, proposals: 4, proposalRevisions: 8, passageIdeas: 8,
+  passageSuggestions: 3, minorityReports: 8, minoritySigners: 8, comments: 128, statusEvents: 8, reportRationales: 8, editions: 4,
 };
-const INDEX_ROWS = 64;
-const INDEX_CHANGES = 64; // revision hashes worked out and written per step
-const CLOSED_ROWS = 8; // a cycle receipt's closed proposals per step, up to three queries each
+const INDEX_ROWS = 32;
+const INDEX_CHANGES = 32; // revision hashes worked out and written per step
+const CLOSED_ROWS = 3; // a cycle receipt's closed proposals per step, up to three calls each
+
 type Position = { table: number; after: string | null };
 export type ValidationCursor = Position & {
   changeOffset?: number;

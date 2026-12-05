@@ -2,7 +2,7 @@ import { BACKUP_FIELDS, BACKUP_FORMAT, BACKUP_PAGE_BYTES, BACKUP_PAGE_ITEMS, BAC
 import { refusalText, type Outcome, type Refusal, WriteUncertain } from "./client";
 import { BACKUP_FORMAT_V } from "./snapshot";
 
-const ATTEMPTS = 4; // per step, waiting 1, 2 then 4 seconds
+const ATTEMPTS = 6; // per step, waiting 1, 2, 4, 8 then 16 seconds: Workers Free stops the odd step for CPU
 const LEASE_WAITS = 8; // a sign-in check holds its lease for at most a minute
 const encoder = new TextEncoder();
 
@@ -167,7 +167,8 @@ export async function restoreBackup(file: File, confirmOpen: boolean, signal: Ab
       for await (const item of readBackup(file)) {
         signal.throwIfAborted();
         const size = encoder.encode(JSON.stringify(item)).length + 1;
-        if (bytes + size > BACKUP_PAGE_BYTES || items.length >= BACKUP_PAGE_ITEMS) await flush();
+        // Half an export page: staging a row costs the Worker more than reading one.
+        if (bytes + size > BACKUP_PAGE_BYTES / 2 || items.length >= BACKUP_PAGE_ITEMS / 2) await flush();
         items.push(item);
         bytes += size;
       }
