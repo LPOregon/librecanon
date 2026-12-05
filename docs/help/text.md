@@ -14,7 +14,7 @@ Adoption happens only as the organization's rules provide, usually by a vote of 
 
 ## Starting from the text
 
-Select words in the text to **Propose a change** to that passage, or **Ask a question** about it before you have wording.
+Select words in the text to **Suggest wording** for that passage, or **Comment** on it before you have wording.
 A question, like any idea not yet filed, is visible only to people with a current role in this document set, including the members of later committees.
 
 ## Scope of notice

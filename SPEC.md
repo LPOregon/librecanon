@@ -97,6 +97,42 @@ consulting a separate document. #25 settled the editing surface (§9 In place on
 filing. To take part of an offered amendment separately, record agreed wording and file the rest as
 its own proposal, or offer an amendment striking the disputed part (§5).
 
+### Document first (decided 2026-12-05; #119)
+
+A shared document wins a newcomer's first minute: they land on the text, see every change and
+comment where it applies, and click to type. LibreCanon must match that minute before its own
+advantage can be seen, then show the advantage at once. Proposals that formally collide are
+uncommon, so the advantage shown is not conflict handling. It is two things a shared document
+cannot do: every comment is filed under the proposal it is about, and a reader can see the text
+with this change and that one made but not a third.
+
+- **Land on the document.** Opening a set lands on its adopted text, not on the proposal list (§8).
+- **One click shows a change in the text.** Each open proposal sits in the margin beside the
+  section it changes, with a **Show change** toggle that redlines it in place (§8 Text).
+- **What-if in place.** Any set of changes can be shown together and any one taken out again, each
+  with one click, and the text reads as it would with exactly those made. Where shown changes do
+  collide, the passage shows each version (#106); this is the exception, not the pitch.
+- **Comments are organized by proposal.** A margin card opens its proposal's comments beside the
+  passage, apart from the comments on every other proposal.
+- **Any passage takes a comment** (§9 Highlight to edit).
+- **Two actions first, the rest one step behind.** A member always sees Comment and one way to
+  change the wording; every other action stays reachable under **More** (§9 Highlight to edit).
+- **No new engine work.** These reuse the merge, the selection and the redline. Proposals stays
+  the index and Combined the full what-if workspace.
+
+Not goals: live co-typing or cursors (a proposal is one person's wording, and keeping proposals
+apart is the point), and threaded replies (#114).
+
+**First-minute test.** On the public fixture, from landing: one click shows a change in the text;
+two more show a second and a third; one more takes the second out, and the text reads with the
+first and third only; one click on a card shows that proposal's comments and no other's; selecting
+a sentence reaches a comment box in two actions. A Playwright spec holds this (§13).
+
+**Stop rule.** The simulated comparison (#39) is repeated against an actual shared document
+holding the same proposals, scored by task. If LibreCanon still loses on reading the text with some
+changes made and others not, and on finding what was said about one proposal, narrow the product to a chair's tool
+that takes proposals in from the committee's document (#119).
+
 ## 2. Decisions already made
 
 | Decision | Choice |
@@ -1488,9 +1524,20 @@ may remember a selection in memory for the same ruleset only.
    never prints, and nothing shows while review is off, on a closed proposal, or to someone the Worker refuses.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
-   Label the reading surface “Adopted text”; each section lists open proposals touching it.
+   This is the screen a set opens on (decided 2026-12-05; #119).
+   Label the reading surface “Adopted text”; each section lists open proposals touching it, each as
+   a margin card: `#id` (a link to the proposal), title, status, comment count and a **Show change**
+   toggle; the comment count opens that proposal's comments in place under the card, read-only (they
+   are already in the snapshot), with a **Comment** link to the proposal's comment field: posting
+   stays on the Proposal screen, which owns drafts and unconfirmed sends. Toggling redlines that proposal in place without leaving the screen or moving the scroll
+   position. Shown changes are the remembered selection Proposals and Combined use; while any is
+   shown, **Open in Combined** carries that selection there. With nothing shown the screen is the
+   plain adopted text. Where shown changes hard-conflict, the passage shows each version under its
+   proposal with **Show this one** (#106). Below the margin breakpoint the cards sit under the
+   section heading. Under the title, one orientation sentence says what the text is, how many
+   proposals would change it, and that selecting text proposes or comments (#115).
    The status line under the title counts only those still to be decided: not amendments, not decided items.
-   Highlight-to-edit starts new proposals here. The route `#/<set>/text/<doc>?line=N` opens a section
+   Highlight-to-edit starts new wording here (**Suggest wording**, §9). The route `#/<set>/text/<doc>?line=N` opens a section
    (citations link with it); a visible copy-link control is deferred (decided 2026-11-14; DESIGN §8).
 5. **Sign-in** (in place) — The browser asks `/api/session` at load and again whenever the window regains focus. The rights held
    stay until it answers (30 s at most) and an unchanged answer changes nothing, so an open form survives a closing file picker; a
@@ -1569,7 +1616,7 @@ containing a proposal that is behind (rebased only in memory) and link each such
 Reports. The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
-Set picker at `#/` once there is more than one set. With no sets, an admin sees "No documents yet" and a link to `#/admin` to invite people or import documents; a holder of a pending founding grant (§10) a link to import documents, also in the person menu and the picker once sets exist; anyone else sees a plain empty state. Screens call a set a "document set": it may be bylaws, rules or a platform.
+Set picker at `#/` once there is more than one set. Opening a set (from the picker, the wordmark, the set name, or `#/` with one set) lands on its document, `#/<set>/text`; the navigation lists the document first, then Proposals, Combined, Reports and Admin; routes are unchanged (decided 2026-12-05; #119). With no sets, an admin sees "No documents yet" and a link to `#/admin` to invite people or import documents; a holder of a pending founding grant (§10) a link to import documents, also in the person menu and the picker once sets exist; anyone else sees a plain empty state. Screens call a set a "document set": it may be bylaws, rules or a platform.
 
 ### Easter eggs
 
@@ -1625,7 +1672,7 @@ blank of the draft, of a selected proposal or of the target is a Save problem ("
 blank"), so typed or pasted double brackets are never filed as an undefined blank; single
 brackets are ordinary wording.
 
-**In place on Text** (decided 2026-11-29; #25). **Propose a change** from a selection in Text
+**In place on Text** (decided 2026-11-29; #25). **Suggest wording** (formerly Propose a change; #119) from a selection in Text
 opens the same editor where the selected paragraphs sat in the document: the paragraphs it covers
 are hidden, the wording field comes first with the motion's preview directly under it, and Cancel
 or Escape restores them and returns focus to the first. The selection's line range, the draft
@@ -1740,14 +1787,30 @@ member to choose wording or reconcile in the wording field.
 ### Highlight to edit
 
 - Selecting text in any document view opens a small popover:
-  - in the **Bylaws** view, or on unchanged text elsewhere: **Propose a change**, and **Comment on
+  - in the **Bylaws** view, or on unchanged text elsewhere: **Suggest wording**, and **Comment on
     #x** for each open proposal whose changes overlap the selected lines (a choice when several do),
     quoting the adopted wording. A comment belongs to a proposal (`comments.proposal_id`), so
-    text no open proposal touches offers Propose a change only (decided 2026-11-19; #9);
+    text no open proposal touches has no proposal to attach one to (decided 2026-11-19; #9). There,
+    **Comment** opens the passage question sheet (Comments, below) with its title prefilled from the
+    citation, and the section action reads **Comment on this section** (decided 2026-12-05; #119);
   - on text a proposal changed (provenance from §6) or on a Proposal page: **Amend #x**,
     **Comment**.
   The action decides what is created: a new proposal (based on the adopted text) or an amendment (based on
   that proposal's current revision). Show the third-degree warning (§5) when it applies.
+  **Two actions first (decided 2026-12-05; #119).** The popover, and the action list on a Proposal
+  page, lead with two actions and put the rest under **More**; this governs the order above.
+  - **Comment**, on any text.
+  - **Suggest wording**, the lightest way to change the wording there: on adopted text it saves
+    an idea (Comments, Save now, justify at filing); on a proposal's wording it goes to its author.
+    Neither asks for explanation fields.
+  - **More** holds **Amend #x** and, for a chair, the status and decision actions. The suggestion
+    sheet still offers Amend after saving (#114). Where a chair's decision is the gold action
+    (DESIGN §8), it stays outside More.
+  Nothing is removed and no action depends on role to be reachable: role decides only what shows
+  first. Status chips show to everyone. Procedure badges, package controls and blank choices show
+  by default to chairs; members reach them in Combined.
+  A new idea's or proposal's title is prefilled from the place ("Change to Art. VII §4"), editable;
+  required explanation fields stay required to file (Progressive disclosure, below).
 - Rendered rule sentences carry their 0-based source-line index (decided 2026-11-15), so
   highlight-to-edit passes an explicit `[startLine, endLine]` range in `docId` (expanded to the
   enclosing paragraph or intersected paragraphs, including multi-paragraph selections) rather
@@ -1761,7 +1824,7 @@ member to choose wording or reconcile in the wording field.
   explanation sections and blank-management controls use labelled native `details` / `summary`,
   not a wizard. All configured sections remain available and their content is preserved.
   Open optional sections containing existing content, and blank controls when the draft uses
-  blanks; validation opens any section containing an error. Required fields are never hidden.
+  blanks; validation opens any section containing an error. Fields required to save are never hidden; fields required only to file appear at filing (Comments, Save now, justify at filing).
   Working ids stay automatic (§5). **Make a blank** (Start a proposal, above) creates the blank; the
   stored form is `[[name]]`.
 - **Save** re-splits each changed paragraph into sentence lines and normalizes blank lines (§4),
@@ -1785,8 +1848,8 @@ member to choose wording or reconcile in the wording field.
 
 ### Comments
 
-**Passage questions.** In Text, select adopted wording or use the section action to open **Ask a
-question**. The dialog names the ruleset membership that can read it. Save a title, question and
+**Passage questions.** In Text, select adopted wording or use the section action to open the question
+sheet (**Comment**, or **Comment on this section**; #119). The dialog names the ruleset membership that can read it. Save a title, question and
 zero-based, end-exclusive range pinned to the adopted SHA. The title and stable private link are
 discoverable on another signed-in device. The author or chair can resolve the thread. **Show
 resolved** on Text finds it again with its replies and attribution. A changed adopted base keeps
@@ -1797,6 +1860,17 @@ the original excerpt and asks the author to select a current passage.
 checks both, then assigns the working letter and formal number atomically. The private link,
 attributed replies and suggestions remain available to the committee. Only filed revisions can
 reach the ordinary snapshot and the formal proposal workflow.
+
+**Save now, justify at filing (decided 2026-12-05; #119).** A small edit must cost no more than a
+shared document's suggestion: select, type, save. On adopted text the wording action therefore
+saves an idea: the editor opens with the wording only, its title prefilled from the place, and
+**Save** asks for nothing else. The explanation fields the set's template requires are required
+to file, not to save: **File proposal**, by the author or a chair, shows them, with one-tap
+reasons above the first required field that fill it in and stay editable ("Fixes a typo",
+"Clarifies the wording", "Corrects a reference"). A quiet **File as a proposal now** in the editor
+discloses the same fields for a member who wants to file at once. Visibility does not change:
+an unfiled idea shows, as a margin card labelled **Idea** with Show change, only to the ruleset
+membership that can read it today, and never reaches the ordinary snapshot (§20).
 
 **Suggestions (#59).** Comment-capable members start from a highlight in proposed wording or
 the **Suggest wording** button. On a proposal, the button identifies the proposal and starts

@@ -38,6 +38,11 @@ dashboard with text in it. Three decisions carry the whole design:
 3. **Marginalia.** What a change is and who proposed it sits in the margin beside the text,
    the way a scholar annotates a page, not in boxes that interrupt it.
 
+The hero is also the front door (decided 2026-12-05; #119). A newcomer arrives on the text, as
+they would in a shared document, and the first thing the margin offers is to show a proposed
+change in it. A list, a form or a new word must never stand between a first-time reader and the
+text.
+
 Tests for any screen: squint at it. You should see one column of text, at most one primary gold
 button on the active layer, and quiet grey around them. Boxes inside boxes are wrong.
 
@@ -210,7 +215,7 @@ One shell wraps every screen (`App.svelte`).
 ```
 desktop / tablet (≥ 48rem)
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ LibreCanon Birthday Party ▾ │ Proposals  Combined  Text  Reports │  MS ▾ │  56px, --paper, hairline below
+│ LibreCanon Birthday Party ▾ │ Text  Proposals  Combined  Reports │  MS ▾ │  56px, --paper, hairline below
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
 │   screen (max 90rem, gutters --s-5 … --s-7)                              │
@@ -232,7 +237,7 @@ phone (< 48rem)
 - **Set switcher** (`.set-name` when multiple sets exist): quiet chrome in `--ink-2` with no
   resting underline on any viewport (`--ink` on hover), so only `aria-current="page"` carries a
   gold rule in the header.
-- **Nav items**: Proposals, Combined, Text (labelled by the document `kind` when the set has
+- **Nav items** (the document first: it is where a set opens, #119): Text, Proposals, Combined (Text is labelled by the document `kind` when the set has
   one document), Reports (always present, including before the first edition; SPEC §8), Admin (only when the person's role allows). Sans 500,
   `--ink-2`; the current item is `--ink` with a 2 px gold rule beneath (desktop) or a gold bar
   above the icon (phone). Use `aria-current="page"`.
@@ -599,13 +604,29 @@ contents (every article's sections rendered inside native `<details>` / `<summar
 the scrolled article while letting any other article's sections open in place for a 1-click jump;
 the current heading marked with the gold bar as you scroll, by scroll position against the same
 landing line a jump uses, not `IntersectionObserver`), the `.doc`, and in the margin beside each
-section the ids of the open proposals that touch it (withdrawn and closed ones do not count).
+section a card for each open proposal that touches it (withdrawn and closed ones do not count):
+the `#id` in mono, the title in `--ink-2`, its status chip, a comment count, and a plain
+“Show change” toggle (`aria-pressed`). No border or fill: a card is marginalia, separated from the
+next by space. Toggled on, the proposal is redlined in place with the usual margin attribution, the
+card takes the gold bar (a person marked it), and one plain “Open in Combined” link appears under
+the title. The comment count is a disclosure: it opens that proposal's comments under the card (the Comment
+block, newest last, read-only, then a plain “Comment” link to the proposal's comment field), so a reader sees what was said about this change and
+nothing else. Nothing moves when a change is shown: keep the scroll position. Where shown changes
+collide, the passage uses `.conflict` with each version under its proposal and “Show this one”.
+Below the margin breakpoint the cards sit under the section heading. This is the screen a set
+opens on (#119): under the title, one `.meta` orientation sentence (#115), no panel.
 Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
-the title; no switch for one. Selecting text offers “Propose a change” to eligible members
+the title; no switch for one. Selecting text offers “Suggest wording” to eligible members
 or “Sign in to propose” to a signed-out reader, and “Comment on #x” when the selection overlaps an
 open proposal's changes (a choice when several do). Quoted comments belong to a specific proposal,
-so text no open proposal touches offers no Comment.
-This screen must be the most restful: no toolbar beyond the document switch. There is no
+so on text no open proposal touches “Comment” opens the question sheet, its title prefilled (#119).
+Every selection popover and the Proposal action list lead with two actions: “Comment” and the
+lightest wording change, “Suggest wording” (on adopted text it saves an idea with nothing but the
+wording; the editor's primary is “Save”, with a plain “File as a proposal now” that discloses the
+filing fields and one-tap reason chips; an unfiled idea's margin card carries the label “Idea”). Everything else sits under one plain “More” menu (`popover`), never a third button; a
+chair's gold decision stays outside it. Role changes what shows first, never what is reachable
+(SPEC §9; #119).
+With no change shown this screen must be the most restful: no toolbar beyond the document switch. There is no
 find-in-text field (decided 2026-11-14): the whole document is on the page, so the browser's own
 Find works. Consecutive source sentences flow as normal `<p>` paragraphs with `data-line` spans
 so highlight-to-edit resolves exact source-line ranges across sentence and paragraph boundaries
@@ -613,7 +634,7 @@ so highlight-to-edit resolves exact source-line ranges across sentence and parag
 `.sel-btn` above `--nav-h`. Hanging section numbers are not drawn (each organization numbers differently). A shareable link
 to one section is wanted: the route form `#/<set>/text/<doc>?line=N` exists, and a copy-link control is a later small slice.
 
-**Editor** (sheet/dialog) — job: change words safely. Title “Propose a change to Art. V §2”.
+**Editor** (sheet/dialog) — job: change words safely. Title “Suggest wording for Art. V §2”; saving an idea, the primary is “Save” and the filing fields and “Propose” appear only after “File as a proposal now” (#119).
 The quoted passage in serif on `--surface`; the edit area is a serif textarea at reading size
 (people are writing rule text); the selected changes and the change review, then a live redline
 preview of the motion (in a pane that scrolls on its own); then title, justification (sans fields); footer: Cancel (plain) and “Propose” (primary),
@@ -627,7 +648,7 @@ same set. Keep one title and explanation; review all changed passages grouped un
 headings before saving. Each document has one shared draft, including when a passage is revisited.
 Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
 
-**In place (Text)** (SPEC §9, decided 2026-11-29; #25). From a selection in Text, Propose a change
+**In place (Text)** (SPEC §9, decided 2026-11-29; #25). From a selection in Text, Suggest wording
 opens the same editor in the document column where the selected paragraphs sat, not in a sheet: a
 `--surface` panel with a `--line-strong` hairline and `--r-2` radius, its title as a `.label` with a
 Close icon button, then the wording field, the preview directly under it, the selected changes, and
