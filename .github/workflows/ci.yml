@@ -9,8 +9,9 @@ on:
   workflow_call: # release.yml runs the same checks before publishing a tag
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # every commit on main keeps a verdict
+  # Group runs per PR. Each other run gets its own group so a newer push cannot replace a pending run.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The jobs run in parallel on separate runners (a private repository's runner has 2 vCPUs, so one serial job took ~14 minutes).
@@ -129,19 +130,28 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Dependabot's pull requests merge themselves once every job above has passed. The gate is the job dependency: GitHub rulesets are
-  # unavailable on a private free repository, so a required check cannot do this yet; keep `test` required when it can (#16).
-  # Merges made with GITHUB_TOKEN do not start deploy.yml: the sandbox picks the update up on the next push.
+  deploy:
+    needs: [static, unit, e2e, e2e-backend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  # Dependabot's pull requests merge once every test job has passed. GitHub rejects the merge if the PR head moved.
+  # GITHUB_TOKEN merges do not trigger push CI; the sandbox picks up the update on the next main push that passes CI.
   automerge:
     needs: [static, unit, e2e, e2e-backend]
-    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
       - name: Merge the Dependabot pull request
-        run: gh pr merge --squash "$PR_URL"
+        run: gh pr merge --squash --match-head-commit "${PR_HEAD_SHA:?Missing pull request head SHA}" "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

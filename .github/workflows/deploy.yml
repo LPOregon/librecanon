@@ -1,11 +1,12 @@
 name: Deploy sandbox
 
-# Every push to main builds the release archive and deploys it to the dev/test instance the way an organization would
-# (tools/setup_instance.py, SETUP.md): the sandbox is an ordinary instance, set up once with the three steps. Its ids (no secrets) are the
-# repository variable SANDBOX_INSTANCE_JSON (the contents of its instance.sandbox.json). Nothing here reads or writes proposals.
+# CI calls this for a main push after all checks pass. The sandbox is an ordinary instance, set up once with the
+# three steps in SETUP.md. SANDBOX_INSTANCE_JSON holds the contents of its instance.sandbox.json (ids only).
 on:
-  push:
-    branches: [main]
+  workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
 
 concurrency:
   group: deploy
@@ -19,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -36,9 +37,18 @@ jobs:
         working-directory: ${{ runner.temp }}/release/librecanon-sandbox
         run: |
           printf '%s' "$INSTANCE_JSON" > instance.sandbox.json
+          if ! main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha // empty') || [ -z "$main_sha" ]; then
+            echo "::error::Could not read the current main commit"
+            exit 1
+          fi
+          if [ "$main_sha" != "$GITHUB_SHA" ]; then
+            echo "::notice::Skipping sandbox deployment: main moved to $main_sha"
+            exit 0
+          fi
           uv run setup_instance.py deploy --org sandbox
         env:
           INSTANCE_JSON: ${{ vars.SANDBOX_INSTANCE_JSON }}
+          GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       - name: Sandbox instance not set up yet

@@ -150,7 +150,7 @@ app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY 
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
 app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty-three STRICT tables, §7, §10)
-.github/workflows/deploy.yml    build (with typecheck) + deploy workflow (§15)
+.github/workflows/deploy.yml    build (with typecheck) + sandbox deploy after CI (§15)
 ```
 
 In a deployed instance, the D1 `documents` table holds the **currently adopted** text of each
@@ -2555,12 +2555,12 @@ writes chooses the engine version.
   publishes `librecanon-<version>.tar.gz` and its checksum, built by `.github/workflows/release.yml`) with
   `tools/setup_instance.py` from its own terminal and its own Cloudflare account: no GitHub account,
   repository or secret of the engine's is involved, and nobody approves it (§20).
-  In this repository a `push` to `main` deploys the **dev instance** the same way (Dev/test instance
-  below); there is no production deployment of the engine itself.
+  In this repository a `push` to `main` can deploy the **dev instance** the same way after CI passes
+  (Dev/test instance below); there is no production deployment of the engine itself.
 - Reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
   in-app (§18), and backups are 1-click Admin downloads (§11). The engine repository's workflows are
-  `ci.yml` (tests), `release.yml` (a `v*` tag builds and publishes the release archive) and
-  `deploy.yml` (a `push` to `main` builds the archive and deploys the dev instance); an instance runs none of them.
+  `ci.yml` (tests and the sandbox deployment gate), `release.yml` (a `v*` tag builds and publishes the release archive) and
+  `deploy.yml` (called by CI after the checks pass on a `main` push); an instance runs none of them.
 
 Provisioning (none of it in git): the account, Zero Trust, its workers.dev subdomain and the API tokens are made in the Cloudflare
 dashboard; `tools/setup_instance.py` makes the rest from the release archive. That is: a Cloudflare account used for
@@ -2882,10 +2882,11 @@ national fixture. A dev database holds fixture data only, never a real committee
 **Deployment.** The shared dev site is an ordinary instance (slug `sandbox`: Worker
 `librecanon-sandbox`, its own D1 database, Access application, sign-in policy and `FINGERPRINT_KEY`),
 set up once with the three steps of `tools/setup_instance.py` from a release archive, exactly as an
-organization would. `app/wrangler.toml` holds no instance's ids. Every push to `main` builds the
-archive, checks it (`tools/check_release.py`) and runs `setup_instance.py deploy` against it; the
-instance's ids (no secrets) are the repository variable `SANDBOX_INSTANCE_JSON`, and the deploy
-token serves this deployment alone. A push therefore exercises the path an organization follows.
+organization would. `app/wrangler.toml` holds no instance's ids. When all CI checks pass on a push to
+`main`, the deployment workflow builds the archive from the tested commit and validates it with
+`tools/check_release.py`. It checks the live `main` ref immediately before `setup_instance.py deploy`
+and skips deployment if `main` has moved. The instance's ids (no secrets) are the repository variable
+`SANDBOX_INSTANCE_JSON`, and the deploy token serves this deployment alone.
 
 **Dev-only allowances.**
 
@@ -2928,7 +2929,7 @@ and exports belong to that organization.
 - **Document size on Workers Free (decided 2026-12-04, #97):** keep each adopted document to about 600 lines (one sentence per
   line) and split a longer rulebook into several documents. Past that, the first write in a fresh isolate that has to diff the
   document goes over the plan's 10 ms of CPU. This is guidance: the app sets no limit and shows no warning.
-  Measured 2026-12-04 with the stored snapshot (#97; local workerd process CPU including its D1 emulator, 202 proposals, 337- and 600-line documents, 0, 2 and 12 amendments under the edited proposal): full private read and first read after a write, warm medians 2.1–2.3 ms; warm medians for a comment 2.9–3.1 ms, a filing 4.4–4.8, a vote 5.2–5.5 and a parent edit 4.1–8.3, with 4 of 33 parent edits over 10 ms (the most 12.9) at 600 lines and 12 amendments and no other warm write over; the first edit in a fresh isolate 8.3–12.9 ms; a public or redacted edge miss served from the stored body 2.9–3.8 ms median; a rebuild when the body is stale 52–79 ms, as assembly cost before. A patched write writes about 8–11 D1 rows; a rebuild writes about two rows per proposal. Deployed Workers CPU is still to be captured.
+  Measured 2026-12-04 with the stored snapshot (#97; local workerd process CPU including its D1 emulator, 202 proposals, 337- and 600-line documents, 0, 2 and 12 amendments under the edited proposal): full private read and first read after a write, warm medians 2.1–2.3 ms; warm medians for a comment 2.9–3.1 ms, a filing 4.4–4.8, a vote 5.2–5.5 and a parent edit 4.1–8.3, with 4 of 33 parent edits over 10 ms (the most 12.9) at 600 lines and 12 amendments and no other warm write over; the first edit in a fresh isolate 8.3–12.9 ms; a public or redacted edge miss served from the stored body 2.9–3.8 ms median; a rebuild when the body is stale 52–79 ms, as assembly cost before. A patched write writes about 8–11 D1 rows; a rebuild writes about two rows per proposal. Deployed sandbox (small public fixtures, 2026-12-04): full reads, including the first after a write, 1–8 ms (13–33 ms before), a rebuild 27 ms; writes 3–33 ms (comment 3, vote 9, filing 9–24, edit 9–33), 7 of 11 over 10 ms, all succeeded. Occasional write overruns are accepted; revisit if the Worker reports `exceededCpu`. Larger documents are unmeasured on deployed Workers.
 - **Records:** decisions and comments live in D1 history; Reports › Report adds a
   per-proposal log (decisions with dates and recorders) for committees that must publish one.
 
@@ -3559,8 +3560,8 @@ the documented bounds; it cannot retract downloaded records or previously public
   event rows. Independent archives (§11) preserve a copy outside those operators’ control
   when held by a separate custodian.
 - **Deploy credentials reach the Worker itself.** Whoever can deploy the site Worker (via
-  `wrangler deploy` or `.github/workflows/deploy.yml`, which a `push` to `main` runs for the dev
-  instance, using `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
+  `wrangler deploy` or `.github/workflows/deploy.yml`, which CI calls for the dev instance after a
+  `main` push passes its checks, using `CLOUDFLARE_API_TOKEN`) can run any code as it, and that code can read every Worker secret: the
   fingerprint key and the Access-policies token. Scope `CLOUDFLARE_API_TOKEN` to the instance's own
   Workers with an expiry (≤ 1 year), install from the lockfile (`npm ci`), and keep Cloudflare and
   GitHub write access restricted to the operators (or place `CLOUDFLARE_API_TOKEN` in a `main`-only
@@ -3592,7 +3593,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 - Unpublished committee fixtures also live in the private development repository. Worker
   access checks cannot protect Git history, build artifacts or copies already downloaded.
   Before public release, replace the fixtures, remove their history and verify the release
-  artifacts as required by §15. A push to main deploys the sandbox; no workflow deploys anything
+  artifacts as required by §15. Only a tested `main` push can deploy the sandbox; no workflow deploys anything
   else, and an organization's instance is deployed from its own account, never by the engine repository.
 - Public and redacted visibility open the snapshot, version and edition read routes.
   Session, writes, roster administration and full export retain their own gates. Redaction
