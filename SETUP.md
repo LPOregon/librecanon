@@ -64,7 +64,7 @@ For an OpenAI-compatible reviewer, in the release folder (so `npx` uses the wran
 
 Everything else is in Admin:
 
-1. Import the bylaws document(s) and the set configuration.
+1. Import the bylaws document(s) and the set configuration. On the Workers Free plan, keep each document to about 600 lines (one sentence per line) and split a longer rulebook into several documents.
 2. Set the cycle and convention date, and the minority-report minimum (the page shows where your bylaws mention it; confirm the number).
 3. Assign the chair; the chair adds the members and shares the site link.
 4. **Try the sign-in list once with the Zero Trust policy page open:** add a test member in Admin, watch the address appear on the `librecanon-<org>-members` policy; remove them and watch it go. The script cannot do this for you.
@@ -76,6 +76,7 @@ Everything else is in Admin:
 - **Restoring into a new instance** (disaster recovery, or a restore test): an archive loads only under the `FINGERPRINT_KEY` it was made with. Run the three steps, but enter your stored copy with `read -rs FINGERPRINT_KEY; export FINGERPRINT_KEY` and run `secrets` with `--restore-key <archive>.json`; give it the address of someone who is an admin **in the archive** (the step checks the key and address against it). Then sign in, restore, and use Admin › **Find people who cannot sign in**: the archive holds no addresses, so only the one given to `access` is on the new sign-in list. A restore test is a second copy of the real record: keep it private and delete it afterwards.
 - After each convention: Admin › New term, and download the cycle archive before clearing roles.
 - Keep `FINGERPRINT_KEY` in a different place from the archives, with a second person who knows where.
+- **If you ever change rows by hand** in the D1 console or with `wrangler d1 execute` (say, to remove a comment), run `UPDATE instance_settings SET data_version = data_version + 1` **after** the change. Stored and cached copies of the record follow that number, so without it people keep seeing the old content. Never lower the number.
 
 ## Handover page (fill this in and keep it with the organization)
 

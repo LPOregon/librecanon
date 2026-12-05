@@ -1,6 +1,7 @@
 // Framework-neutral app state: nanostores atoms, read through `$atom` in Svelte. This module never imports Svelte.
 // The snapshot is the Worker's `GET /api/snapshot`; a write is followed by `refreshSnapshot()`, never by patching it by hand.
 import { atom } from "nanostores";
+import { noteVersion } from "./passageUpdates";
 import { hashFor, parseHash, type Route } from "./route";
 import type { Selection } from "./select";
 import { loadSnapshot, type Snapshot } from "./snapshot";
@@ -100,6 +101,7 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnap
   const accepted = snapshot.get();
   if (accepted && fresh.revision < accepted.revision) return accepted;
   snapshot.set(fresh);
+  noteVersion(fresh.revision);
   heldSeq = mine;
   accessRefused.set(false);
   // An accepted read is the "check the record" an open recovery asks for (SPEC §7), unless a write is in flight or the recovery
@@ -142,6 +144,7 @@ export async function readPassively(loader: (held?: Snapshot) => Promise<Snapsho
     generation++;
   }
   snapshot.set(fresh);
+  noteVersion(fresh.revision);
   heldSeq = mine;
   return "updated";
 }

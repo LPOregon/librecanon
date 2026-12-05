@@ -362,3 +362,36 @@ CREATE TABLE review_usage (
   window_start TEXT NOT NULL,
   count INTEGER NOT NULL CHECK (count >= 1)
 ) STRICT;
+
+-- The stored snapshot (SPEC §7, §10, §20; #97). All three tables are derived from the ones above and can be dropped at any time: they are
+-- never archived, and a restore clears them. The body is the private (unredacted) snapshot, served only while `revision` equals
+-- instance_settings.data_version, `visibility` its visibility and `engine` the running build. A write that patches it does so in its own
+-- batch; any other write leaves it behind, and the next read rebuilds it.
+CREATE TABLE snapshot_body (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  engine TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  visibility TEXT NOT NULL,
+  body TEXT NOT NULL
+) STRICT;
+
+-- Where each filed proposal sits in that body (a JSON path), rewritten with it.
+CREATE TABLE snapshot_paths (
+  set_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  path TEXT NOT NULL,
+  PRIMARY KEY (set_id, id)
+) STRICT, WITHOUT ROWID;
+
+-- An amendment revision's edits against the parent wording it was written on, so a parent edit need not diff every amendment again.
+-- `eol`: whether its text ends in a newline. A revision never changes, so a row is never out of date.
+CREATE TABLE snapshot_edits (
+  set_id TEXT NOT NULL,
+  proposal_id TEXT NOT NULL,
+  rev INTEGER NOT NULL,
+  doc_id TEXT NOT NULL,
+  edits_json TEXT NOT NULL,
+  eol INTEGER NOT NULL CHECK (eol IN (0, 1)),
+  PRIMARY KEY (set_id, proposal_id, rev, doc_id),
+  FOREIGN KEY (set_id, proposal_id, rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE ON DELETE CASCADE
+) STRICT, WITHOUT ROWID;

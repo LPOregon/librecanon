@@ -6,13 +6,14 @@ import { editionBaseShas } from "../src/core/edition";
 import { sha256Hex } from "../src/core/hash";
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type VersionInfo, type Visibility } from "../src/core/snapshot";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type Snapshot, type VersionInfo, type Visibility } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
 import { readReview } from "./review";
 import { adminReviewRead } from "./reviewSettings";
 import { assembleSnapshot } from "./snapshot";
+import { PLACEHOLDER_ENGINE, readStored, storeSnapshot, storingEngine } from "./storedBody";
 import { PROPOSAL_ID } from "./propose";
 import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
 import { driftOf, driftStatement } from "./signInState";
@@ -216,8 +217,6 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
   };
 }
 
-const PLACEHOLDER_ENGINE = "0.0.0-local";
-
 /**
  * A snapshot or edition for a reader the gate let through. Private responses are never stored; an unchanged snapshot can
  * answer 304 after authorization. The edge cache keys open responses by the hostname, engine and format versions,
@@ -415,10 +414,27 @@ async function respond(request: Request, deps: ReadDeps): Promise<Response | nul
       return { body: JSON.stringify(visibility === "redacted" ? redactEdition(doc) : doc), revision: Number(s["data_version"]), visibility };
     });
   }
-  return serve(request, deps, allowed, "snapshot", async () => {
-    const snapshot = await assembleSnapshot(deps.db, deps.now ? { now: deps.now } : {});
-    return { body: JSON.stringify(snapshot.visibility === "redacted" ? redactSnapshot(snapshot) : snapshot), revision: snapshot.revision, visibility: snapshot.visibility };
-  });
+  return serve(request, deps, allowed, "snapshot", () => snapshotBody(deps));
+}
+
+/** The snapshot as this read serves it: the stored body while it is current (SPEC §7), else assembled from D1, and stored for the next read. */
+async function snapshotBody(deps: ReadDeps): Promise<Built> {
+  const engine = storingEngine(deps);
+  const now = (deps.now ?? (() => new Date().toISOString()))();
+  // A body that cannot be read is no body: the read assembles.
+  const stored = engine ? await readStored(deps.db, engine).catch(() => null) : null;
+  if (stored) {
+    // Current, so as of this read, as an assembled one is. The first `generatedAt` in the text is the snapshot's own.
+    const body = stored.body.replace(/"generatedAt":"[^"]*"/, () => `"generatedAt":${JSON.stringify(now)}`);
+    return { ...stored, body: stored.visibility === "redacted" ? JSON.stringify(redactSnapshot(JSON.parse(body) as Snapshot)) : body };
+  }
+  const snapshot = await assembleSnapshot(deps.db, { now: () => now });
+  const full = engine || snapshot.visibility !== "redacted" ? JSON.stringify(snapshot) : "";
+  if (engine) {
+    console.log("read: stored snapshot stale, assembled"); // watched on a deployed instance: a patched write that stops patching shows here
+    await storeSnapshot(deps.db, engine, full, snapshot.revision, snapshot.visibility).catch(() => console.error("read: snapshot not stored"));
+  }
+  return { body: snapshot.visibility === "redacted" ? JSON.stringify(redactSnapshot(snapshot)) : full, revision: snapshot.revision, visibility: snapshot.visibility };
 }
 
 /** The response for `/api/snapshot`, `/api/version`, `/api/editions/<set>/<slug>` or a sign-in route (`/api/whoami`, `/api/session`, `/api/login`), or null for any other path. HEAD is GET without the body. */

@@ -54,4 +54,16 @@ export const afterBatch = (db: D1, n: number, action: () => Promise<unknown>): D
   };
 };
 
+/** A stand-in for the edge cache that records what happens to it; the Cache API itself is the platform's, the SQL is real. */
+export const fakeCache = () => {
+  const store = new Map<string, { body: string; headers: Headers }>();
+  const log = { matches: 0, puts: 0 };
+  return {
+    store, log,
+    cache: {
+      match: async (key: string) => (log.matches++, store.has(key) ? new Response(store.get(key)!.body) : undefined),
+      put: async (key: string, res: Response) => (log.puts++, void store.set(key, { body: await res.text(), headers: new Headers(res.headers) })),
+    },
+  };
+};
 export const json = async (res: Response) => JSON.parse(await res.text()) as Record<string, unknown>;

@@ -2,7 +2,7 @@
 // single transaction, so a concurrent write can never leave a proposal pointing at a revision the read missed.
 import { rebaseProposal } from "../src/core/compute";
 import { branding as parseBranding, organization as parseOrganization } from "../src/core/instanceSettings";
-import { editsOf } from "../src/core/merge/difflib";
+import { editsOf, type Edit } from "../src/core/merge/difflib";
 import { splitlines } from "../src/core/merge/merge";
 import { SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
 import { appliedRationales } from "../src/core/report";
@@ -10,16 +10,23 @@ import type { AcceptedRationale, ConsiderationEntry, Correction, PlacementEntry,
 import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
+export type Change = { docId: string; baseSha: string; text: string };
+/** A set's adopted texts by document id. */
+export type Adopted = Map<string, { text: string; sha: string }>;
 const s = (v: unknown): string => String(v);
 const opt = <T>(v: unknown, f: (x: string) => T): T | undefined => (v === null || v === undefined ? undefined : f(s(v)));
 const json = (v: unknown): unknown => JSON.parse(s(v));
+
+/** Subqueries over `proposals p`: the revision whose wording readers see, and when it last changed (SPEC §7). A patch of the stored snapshot asks them again. */
+export const WORDING_REV = "(SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json))))";
+export const REVISED_AT = "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
 
 const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha FROM documents ORDER BY set_id, sort_order, id",
-  "SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, (SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json)))) AS wording_rev, (SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree')) AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number",
+  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${REVISED_AT} AS revised_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   "SELECT id, set_id, proposal_id, author_name, quote, body, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id",
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -47,7 +54,7 @@ const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]
   return m;
 };
 
-function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
+export function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
   return {
     id: s(r["id"]),
     status: s(r["status_id"]),
@@ -81,7 +88,7 @@ function correctionOf(r: Row): Correction {
 }
 
 /** A placement vote: what was asked, the placement, whether it carried, the decision it concerned, and how it was decided. */
-function placementEntryOf(r: Row, corrections: Correction[] | undefined): PlacementEntry {
+export function placementEntryOf(r: Row, corrections: Correction[] | undefined): PlacementEntry {
   return {
     id: s(r["id"]),
     decision: s(r["target_event_id"]),
@@ -103,7 +110,7 @@ function placementEntryOf(r: Row, corrections: Correction[] | undefined): Placem
 
 const when = (r: Row): string => s(r["recorded_date"] ?? r["created_at"]);
 
-function considerationEntry(r: Row, wording: Wording | undefined, fromWording: Wording | undefined): ConsiderationEntry {
+export function considerationEntry(r: Row, wording: Wording | undefined, fromWording: Wording | undefined): ConsiderationEntry {
   const kind = r["event_kind"];
   const action = kind === "return_to_drafting" ? "release" : kind === "agree" ? "agree" : "begin";
   const authorization = action === "release" || r["note"] != null ? { authorization: s(r["note"]) } : {};
@@ -129,6 +136,139 @@ const known = <T extends object>(raw: unknown, check: (v: unknown) => T | undefi
   return v && Object.keys(v).length ? v : undefined;
 };
 
+/** What a proposal reads once its ancestors and it apply: each document's text, the documents in conflict, and what each rebase found. */
+export type Effective = { texts: Map<string, string>; conflicted: Set<string>; results: Array<"rebased" | "conflict" | "empty"> };
+type Based = { docId: string; baseSha: string };
+type Rebasing<C extends Based> = {
+  /** The change's own text; `base` is the text it was written on. */
+  own(c: C, base: string): string | Promise<string>;
+  /** The text `c.baseSha` names, once the base has moved on; undefined when it cannot be found. */
+  old(c: C): Promise<string | undefined>;
+  rebase(c: C, old: string, base: string): { result: Effective["results"][number]; text: string | null } | Promise<{ result: Effective["results"][number]; text: string | null }>;
+};
+
+/**
+ * `changes` applied over what the parent reads (`above`; absent for a top-level proposal): its own text, or, when the base it was
+ * written on has moved on (SPEC §5, behind), that text rebased onto the parent's effective text (SPEC §6, Inputs).
+ */
+export async function layered<C extends Based>(above: Effective | undefined, adopted: Adopted, changes: C[], how: Rebasing<C>): Promise<Effective> {
+  const texts = new Map(above?.texts);
+  // An amendment whose parent is behind is behind too, with the parent's worst result: its parent's conflict is
+  // its own, and a parent whose changes are all in the adopted text leaves the amendment rebased, not empty.
+  const conflicted = new Set(above?.conflicted);
+  const results: Effective["results"] = (above?.results ?? []).map((r) => (r === "empty" ? "rebased" : r));
+  for (const c of changes) {
+    if (conflicted.has(c.docId)) continue;
+    const inherited = above?.texts.get(c.docId);
+    const base = inherited ?? adopted.get(c.docId)?.text ?? "";
+    if ((inherited !== undefined ? await sha256Hex(inherited) : adopted.get(c.docId)?.sha) === c.baseSha) {
+      texts.set(c.docId, await how.own(c, base));
+      continue;
+    }
+    const old = await how.old(c);
+    const rebased = old === undefined ? undefined : await how.rebase(c, old, base);
+    results.push(rebased?.result ?? "conflict");
+    if (!rebased || rebased.result === "conflict") conflicted.add(c.docId);
+    texts.set(c.docId, rebased?.text ?? base);
+  }
+  return { texts, conflicted, results };
+}
+
+export const diffTexts = (base: string, text: string): Edit[] => editsOf(splitlines(base), splitlines(text));
+
+/** Every edit is against the adopted text, ancestors' changes included (SPEC §6, §7): that is what Combine merges. */
+export const editsAgainst = (eff: Effective, adopted: Adopted, diff = diffTexts): SnapProposal["edits"] =>
+  // fromEntries, not assignment: a document id of "__proto__" must stay an ordinary key.
+  Object.fromEntries([...eff.texts].map(([docId, text]) => [docId, eff.conflicted.has(docId) ? [] : diff(adopted.get(docId)?.text ?? "", text)]));
+
+export const behindOf = (parentId: unknown, results: Effective["results"]): SnapProposal["behind"] => {
+  const result = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
+  return result && { onto: parentId == null ? "adopted" : s(parentId), result };
+};
+
+/**
+ * The wording revision `boundRev` had (SPEC §5): "current" when `current` (the revision readers see of a top-level proposal that is not behind);
+ * otherwise the edits it carried against the base it was written on, whose text goes to `keep` unless it is a current document. Never the current wording.
+ */
+export async function revisionWording(
+  rev: { boundRev: number; changes: Change[]; blanks: Wording["blanks"] },
+  current: boolean,
+  adopted: Adopted,
+  textOf: (c: Change) => Promise<string | undefined>,
+  keep: (sha: string, text: string) => void,
+  diff: (c: Change, base: string) => Edit[] = (c, base) => diffTexts(base, c.text),
+): Promise<Wording> {
+  const { boundRev, changes, blanks } = rev;
+  const baseShas = Object.fromEntries(changes.map((c) => [c.docId, c.baseSha]));
+  if (current) return { boundRev, baseShas, blanks, edits: "current" };
+  const out: Array<[string, { baseSha: string; edits: Edit[] }]> = [];
+  for (const c of changes) {
+    const held = adopted.get(c.docId);
+    const base = held?.sha === c.baseSha ? held.text : await textOf(c);
+    if (base === undefined) return { boundRev, baseShas, blanks, edits: null };
+    if (held?.sha !== c.baseSha) keep(c.baseSha, base);
+    out.push([c.docId, { baseSha: c.baseSha, edits: diff(c, base) }]);
+  }
+  return { boundRev, baseShas, blanks, edits: Object.fromEntries(out) };
+}
+
+// `commentPatch` (stored.ts) builds the same object in SQL: keep the two alike.
+const commentOf = (c: Row): SnapComment => ({ id: Number(c["id"]), by: s(c["author_name"]), createdAt: s(c["created_at"]), ...(c["quote"] != null && { quote: s(c["quote"]) }), body: s(c["body"]) });
+
+type EntryParts = {
+  depth: number;
+  edits: SnapProposal["edits"];
+  behind?: SnapProposal["behind"];
+  events?: Row[];
+  wordings?: Map<Row, Wording | undefined>;
+  fromWordings?: Map<Row, Wording | undefined>;
+  rationales?: Row[];
+  minority?: SnapProposal["minorityReport"];
+  comments?: Row[];
+};
+
+/** One proposal of the snapshot from its row (joined to its current revision) and what was worked out about it. */
+export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
+  const state = s(p["state"]);
+  const entries = parts.events ?? [];
+  const correctionsOf = group(entries.filter((e) => e["event_kind"] === "correction"), (e) => s(e["target_event_id"]));
+  const corrected = (e: Row) => { const list = correctionsOf.get(s(e["id"])); return list ? { corrections: list.map(correctionOf) } : {}; };
+  const placements = entries.filter((e) => e["event_kind"] === "placement");
+  return {
+    id: s(p["id"]),
+    title: s(p["title"]),
+    number: Number(p["number"]),
+    state: state === "withdrawn" ? "withdrawn" : state === "open" ? "open" : "closed",
+    ...(state === "folded" && { folded: true }),
+    author: s(p["proposer_name"]),
+    cycle: s(p["cycle"]),
+    status: s(p["status_id"]),
+    statusHistory: entries.filter((e) => e["event_kind"] === "status").map((e) => ({ ...statusEntry(e, parts.wordings?.get(e)), ...corrected(e) })),
+    considerationHistory: entries.filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map((e) => considerationEntry(e, parts.wordings?.get(e), parts.fromWordings?.get(e))),
+    stateHistory: entries.filter((e) => ["withdraw", "restore", "fold", "cycle-closed"].includes(s(e["event_kind"]))).map(stateEvent),
+    ...(placements.length > 0 && { placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))) }),
+    ...(parts.rationales && { rationales: parts.rationales.map((r): AcceptedRationale => ({ id: s(r["id"]), heading: s(r["heading"]), text: s(r["text"]), decision: s(r["decision_id"]), revision: Number(r["bound_rev"]), acceptedBy: s(r["acceptor_name"]), acceptedAt: s(r["accepted_at"]) })) }),
+    ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
+    ...opt(p["origin_text"], (origin) => ({ origin })),
+    ...opt(p["passed_first"], (passedFirst) => ({ passedFirst })),
+    ...(parts.minority && { minorityReport: parts.minority }),
+    revision: Number(p["current_rev"]),
+    wordingRevision: Number(p["wording_rev"] ?? p["current_rev"]),
+    ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
+    ...opt(p["parent_id"], (parentId) => ({ parentId })),
+    depth: parts.depth,
+    alternatives: json(p["alternatives_json"]) as string[],
+    ...opt(p["condition_text"], (condition) => ({ condition })),
+    locked: p["lock_state"] !== "draft",
+    blanks: json(p["blanks_json"]) as SnapProposal["blanks"],
+    body: json(p["sections_json"]) as SnapProposal["body"],
+    edits: parts.edits,
+    ...(parts.behind && { behind: parts.behind }),
+    comments: (parts.comments ?? []).map(commentOf),
+    updatedAt: s(p["updated_at"]),
+  };
+}
+
 export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}): Promise<Snapshot> {
   const out = (await db.batch(QUERIES.map((q) => db.prepare(q)))) as Array<{ results: Row[] }>;
   const [settings, sets, documents, proposals, comments, events, editions, oldBases, parentRevisions, signers, reports, boundRows, rationales] = out.map((o) => o.results) as [Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[], Row[]];
@@ -147,7 +287,6 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const editionsBySet = group(editions, (r) => s(r["set_id"]));
   const byId = new Map(proposals.map((p) => [`${s(p["set_id"])}/${s(p["id"])}`, p]));
 
-  type Change = { docId: string; baseSha: string; text: string };
   // Parse each stored list of changes once, and hash each text once: a stack of amendments asks again and again.
   const parsed = new WeakMap<Row, Change[]>();
   const changesOf = (row: Row): Change[] => parsed.get(row) ?? (parsed.set(row, json(row["changes_json"]) as Change[]), parsed.get(row)!);
@@ -177,49 +316,25 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
     const setId = s(setRow["id"]);
     const docs = docsBySet.get(setId) ?? [];
     const adopted = new Map(docs.map((d) => [s(d["id"]), { text: s(d["text"]), sha: s(d["sha"]) }]));
-    type Effective = { texts: Map<string, string>; conflicted: Set<string>; results: Array<"rebased" | "conflict" | "empty"> };
     const effectives = new Map<string, Promise<Effective>>();
-    /**
-     * What each document reads once this proposal and its ancestors are applied (SPEC §6, Inputs): its own text, or,
-     * when the base it was written on has moved on (SPEC §5, behind), that text rebased onto the parent's effective text.
-     */
+    /** What each document reads once this proposal and its ancestors are applied. */
     const effective = (p: Row, seen: string[] = []): Promise<Effective> => {
       const id = s(p["id"]);
       let got = effectives.get(id);
       if (!got) {
         got = (async (): Promise<Effective> => {
           const parent = p["parent_id"] != null && !seen.includes(s(p["parent_id"])) ? byId.get(`${setId}/${s(p["parent_id"])}`) : undefined;
-          const above = parent ? await effective(parent, [...seen, id]) : undefined;
-          const texts = new Map(above?.texts);
-          // An amendment whose parent is behind is behind too, with the parent's worst result: its parent's conflict is
-          // its own, and a parent whose changes are all in the adopted text leaves the amendment rebased, not empty.
-          const conflicted = new Set(above?.conflicted);
-          const results: Effective["results"] = (above?.results ?? []).map((r) => (r === "empty" ? "rebased" : r));
-          for (const c of changesOf(p)) {
-            if (conflicted.has(c.docId)) continue;
-            const inherited = above?.texts.get(c.docId);
-            const base = inherited ?? adopted.get(c.docId)?.text ?? "";
-            if ((inherited !== undefined ? await sha256Hex(inherited) : adopted.get(c.docId)?.sha) === c.baseSha) {
-              texts.set(c.docId, c.text);
-              continue;
-            }
-            const old = await textAt(setId, p["parent_id"], c.docId, c.baseSha);
-            const rebased = old === undefined ? undefined : rebaseProposal(old, base, c.text);
-            results.push(rebased?.result ?? "conflict");
-            if (!rebased || rebased.result === "conflict") conflicted.add(c.docId);
-            texts.set(c.docId, rebased?.text ?? base);
-          }
-          return { texts, conflicted, results };
+          return layered(parent ? await effective(parent, [...seen, id]) : undefined, adopted, changesOf(p), {
+            own: (c) => c.text,
+            old: (c) => textAt(setId, p["parent_id"], c.docId, c.baseSha),
+            rebase: (c, old, base) => rebaseProposal(old, base, c.text),
+          });
         })();
         effectives.set(id, got);
       }
       return got;
     };
     const baseTexts = new Map<string, string>();
-    /**
-     * The wording revision `boundRev` of `p` had (SPEC §5): "current" when that is the revision readers see of a top-level proposal that is not behind; otherwise the
-     * edits it carried against the base it was written on, whose text goes into `baseTexts` unless it is a current document. Never the current wording.
-     */
     const memo = new Map<string, Promise<Wording | undefined>>();
     const wordingOf = (p: Row, boundRev: number, behind: boolean): Promise<Wording | undefined> => {
       const k = `${s(p["id"])}/${boundRev}`;
@@ -228,74 +343,33 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
     const resolveWording = async (p: Row, boundRev: number, behind: boolean): Promise<Wording | undefined> => {
       const row = boundBy.get(`${setId}/${s(p["id"])}/${boundRev}`);
       if (!row) return undefined;
-      const changes = changesOf(row);
-      const baseShas = Object.fromEntries(changes.map((c) => [c.docId, c.baseSha]));
-      const blanks = json(row["blanks_json"]) as Wording["blanks"];
       // An amendment's current edits are its effective text (its parent's changes included, SPEC §7), not what its decision bound: always explicit.
-      if (p["parent_id"] == null && boundRev === Number(p["current_rev"]) && !behind) return { boundRev, baseShas, blanks, edits: "current" };
-      const out: Array<[string, { baseSha: string; edits: Array<[number, number, string[]]> }]> = [];
-      for (const c of changes) {
-        const current = adopted.get(c.docId);
-        const base = current?.sha === c.baseSha ? current.text : await textAt(setId, p["parent_id"], c.docId, c.baseSha);
-        if (base === undefined) return { boundRev, baseShas, blanks, edits: null };
-        if (current?.sha !== c.baseSha) baseTexts.set(c.baseSha, base);
-        out.push([c.docId, { baseSha: c.baseSha, edits: editsOf(splitlines(base), splitlines(c.text)) }]);
-      }
-      return { boundRev, baseShas, blanks, edits: Object.fromEntries(out) };
+      return revisionWording({ boundRev, changes: changesOf(row), blanks: json(row["blanks_json"]) as Wording["blanks"] }, p["parent_id"] == null && boundRev === Number(p["current_rev"]) && !behind, adopted,
+        (c) => textAt(setId, p["parent_id"], c.docId, c.baseSha), (sha, text) => void baseTexts.set(sha, text));
     };
     const proposalSnapshots = await Promise.all((proposalsBySet.get(setId) ?? []).map(async (p): Promise<SnapProposal> => {
       const key = `${setId}/${s(p["id"])}`;
-      const state = s(p["state"]);
       const eff = await effective(p);
-      const results = eff.results;
-      // Every edit is against the adopted text, ancestors' changes included (SPEC §6, §7): that is what Combine merges.
-      // fromEntries, not assignment: a document id of "__proto__" must stay an ordinary key.
-      const edits: SnapProposal["edits"] = Object.fromEntries([...eff.texts].map(([docId, text]) => [docId, eff.conflicted.has(docId) ? [] : editsOf(splitlines(adopted.get(docId)?.text ?? ""), splitlines(text))]));
-      const behind = results.includes("conflict") ? "conflict" : results.includes("rebased") ? "rebased" : results[0];
-      const entries = eventsBy.get(key) ?? [];
+      const behind = behindOf(p["parent_id"], eff.results);
+      const events = eventsBy.get(key) ?? [];
       const wordings = new Map<Row, Wording | undefined>();
       const fromWordings = new Map<Row, Wording | undefined>();
-      const correctionsOf = group(entries.filter((e) => e["event_kind"] === "correction"), (e) => s(e["target_event_id"]));
-      const corrected = (e: Row) => { const list = correctionsOf.get(s(e["id"])); return list ? { corrections: list.map(correctionOf) } : {}; };
-      const placements = entries.filter((e) => e["event_kind"] === "placement");
-      for (const e of entries) {
+      for (const e of events) {
         if (e["event_kind"] === "placement") continue; // its wording is the decision's: never resolved twice
         if (e["bound_rev"] != null) wordings.set(e, await wordingOf(p, Number(e["bound_rev"]), behind !== undefined));
         if (e["from_rev"] != null) fromWordings.set(e, await wordingOf(p, Number(e["from_rev"]), behind !== undefined));
       }
-      return {
-        id: s(p["id"]),
-        title: s(p["title"]),
-        number: Number(p["number"]),
-        state: state === "withdrawn" ? "withdrawn" : state === "open" ? "open" : "closed",
-        ...(state === "folded" && { folded: true }),
-        author: s(p["proposer_name"]),
-        cycle: s(p["cycle"]),
-        status: s(p["status_id"]),
-        statusHistory: entries.filter((e) => e["event_kind"] === "status").map((e) => ({ ...statusEntry(e, wordings.get(e)), ...corrected(e) })),
-        considerationHistory: entries.filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"]))).map((e) => considerationEntry(e, wordings.get(e), fromWordings.get(e))),
-        stateHistory: entries.filter((e) => ["withdraw", "restore", "fold", "cycle-closed"].includes(s(e["event_kind"]))).map(stateEvent),
-        ...(placements.length > 0 && { placementHistory: placements.map((e) => placementEntryOf(e, correctionsOf.get(s(e["id"]))?.map(correctionOf))) }),
-        ...(rationalesBy.has(key) && { rationales: rationalesBy.get(key)!.map((r): AcceptedRationale => ({ id: s(r["id"]), heading: s(r["heading"]), text: s(r["text"]), decision: s(r["decision_id"]), revision: Number(r["bound_rev"]), acceptedBy: s(r["acceptor_name"]), acceptedAt: s(r["accepted_at"]) })) }),
-        ...opt(p["report_number"], (reportNumber) => ({ reportNumber })),
-        ...opt(p["origin_text"], (origin) => ({ origin })),
-        ...opt(p["passed_first"], (passedFirst) => ({ passedFirst })),
-        ...(reportBy.has(key) && { minorityReport: minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) }),
-        revision: Number(p["current_rev"]),
-        wordingRevision: Number(p["wording_rev"] ?? p["current_rev"]),
-        ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
-        ...opt(p["parent_id"], (parentId) => ({ parentId })),
+      return proposalEntry(p, {
         depth: depthOf(setId, p),
-        alternatives: json(p["alternatives_json"]) as string[],
-        ...opt(p["condition_text"], (condition) => ({ condition })),
-        locked: p["lock_state"] !== "draft",
-        blanks: json(p["blanks_json"]) as SnapProposal["blanks"],
-        body: json(p["sections_json"]) as SnapProposal["body"],
-        edits,
-        ...(behind && { behind: { onto: p["parent_id"] == null ? "adopted" : s(p["parent_id"]), result: behind } }),
-        comments: (commentsBy.get(key) ?? []).map((c): SnapComment => ({ id: Number(c["id"]), by: s(c["author_name"]), createdAt: s(c["created_at"]), ...(c["quote"] != null && { quote: s(c["quote"]) }), body: s(c["body"]) })),
-        updatedAt: s(p["updated_at"]),
-      };
+        edits: editsAgainst(eff, adopted),
+        behind,
+        events,
+        wordings,
+        fromWordings,
+        rationales: rationalesBy.get(key),
+        minority: reportBy.has(key) ? minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) : undefined,
+        comments: commentsBy.get(key),
+      });
     }));
     const config = json(setRow["config_json"]) as SetSnapshot["config"];
     // Only the acceptances the Report uses reach the public record (SPEC §5, §20): none for a reconsidered decision, a heading no

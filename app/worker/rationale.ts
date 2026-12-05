@@ -8,6 +8,7 @@ import type { RationaleRecord, RationaleState, TemplateEntry } from "../src/core
 import type { D1, D1Statement } from "./d1";
 import { eventsOf, proposalOf, type Event } from "./placement";
 import { privately, refuse, type ReadDeps } from "./read";
+import { commitStored, revisionOnly } from "./stored";
 import { MAY, SET_ID, bump, commit, created, guard, mayDo, oneLine, readVersion, roleGuard, roleStill, text, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
@@ -115,7 +116,7 @@ export async function submitRationale(ctx: Ctx, [numberText]: string[]): Promise
     .prepare("INSERT INTO report_rationales (set_id, proposal_id, decision_id, bound_rev, heading, text, submitter_fingerprint, submitter_name, submitted_at, previous_accepted_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(set, c.row.id, decision, revision, heading, words, member.fingerprint, member.name, now, expected === 0 ? null : expected);
   const statements = [...guards(ctx, set, MAY.comment, c, heading, expected), insert, bump(db, now), readVersion(db)];
-  const done = await commit(db, statements);
+  const done = await commitStored(ctx, statements, revisionOnly(ctx)); // unaccepted text is committee-only: the snapshot is unchanged
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, MAY.comment))) return refuse(403, "forbidden");
     const again = await check();

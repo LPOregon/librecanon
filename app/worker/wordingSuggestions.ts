@@ -9,6 +9,7 @@ import { baseGuards, baseRefusal, chainBases, MAX_TEXT, revisionRow, type Draft 
 import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
+import { wordingPatch } from "./stored";
 import { LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
@@ -115,7 +116,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
     revisionRow(db, set, target.id, revision, "edit", ctx, draft, { origin: target.origin_text, report: target.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(revision, now, set, target.id),
     resolve(revision),
-  ], { suggestionId, revision });
+  ], { suggestionId, revision }, target.number === null ? undefined : wordingPatch(ctx, set, target.id, draft));
   // Accepting on a filed draft changes its wording: an automatic review follows, as for an edit (#70).
   if (saved.status === 201 && target.number !== null) scheduleAutoReview(ctx, set, target.number, revision);
   return saved;

@@ -7,6 +7,7 @@ import type { TemplateEntry } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { refuse } from "./read";
 import { castIn, countedOf, decisionDate, rollOf, rosterNames, tallyOf, type Roll, type Tally } from "./status";
+import { commitStored, placementPatch } from "./stored";
 import { bump, commit, created, guard, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
@@ -89,9 +90,14 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
   if (checked instanceof Response) return checked;
   const { row, configJson, standing, status, lastEvent } = checked;
   const counted = countedOf(manner.tally, manner.roll);
+  const event = {
+    event_kind: "placement", bound_rev: row.current_rev, recorder_name: member.name, recorded_date: date, note: note ?? null, ballot: ballot ?? null,
+    tally_json: counted ? JSON.stringify(counted) : null, roll_json: manner.roll ? JSON.stringify(manner.roll) : null, without_objection: manner.withoutObjection ? 1 : 0, consensus: manner.consensus ? 1 : 0,
+    target_event_id: standing, placement: body["placement"], carried: carried ? 1 : 0, question, created_at: now,
+  };
   const record = db
     .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, target_event_id, placement, carried, question, created_at) VALUES (?, ?, ?, 'placement', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(set, row.id, status, row.current_rev, member.fingerprint, member.name, date, note ?? null, ballot ?? null, counted ? JSON.stringify(counted) : null, manner.roll ? JSON.stringify(manner.roll) : null, manner.withoutObjection ? 1 : 0, manner.consensus ? 1 : 0, standing, body["placement"], carried ? 1 : 0, question, now);
+    .bind(set, row.id, status, event.bound_rev, member.fingerprint, event.recorder_name, event.recorded_date, event.note, event.ballot, event.tally_json, event.roll_json, event.without_objection, event.consensus, event.target_event_id, event.placement, event.carried, event.question, event.created_at);
   const statements = [
     roleGuard(db, member.fingerprint, set, ["chair"]),
     guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, configJson), // the statuses it was judged by; other settings may change
@@ -102,7 +108,7 @@ export async function placement(ctx: Ctx, [numberText]: string[]): Promise<Respo
     bump(db, now),
     readVersion(db),
   ];
-  const done = await commit(db, statements);
+  const done = await commitStored(ctx, statements, placementPatch(ctx, set, row.id, event));
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
     const again = await check();

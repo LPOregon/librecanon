@@ -16,9 +16,9 @@ type Row = {
   title: string; sections_json: string; blanks_json: string; alternatives_json: string; condition_text: string | null; origin_text: string | null; report_number: string | null; changes_json: string;
 };
 
-/** The text a document had when `sha` was its hash: an earlier adopted text, or a revision of one of the ancestors. Undefined when it is neither. */
-export async function textAt(db: D1, set: string, doc: string, sha: string, bases: Bases): Promise<string | undefined> {
-  const adopted = await db.prepare("SELECT text FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?").bind(set, doc, sha).first<{ text: string }>();
+/** The text a document had when `sha` was its hash: an earlier adopted text (unless `ancestorsOnly`), or a revision of one of the ancestors. Undefined when it is neither. */
+export async function textAt(db: D1, set: string, doc: string, sha: string, bases: { chain: ReadonlyArray<{ id: string }> }, ancestorsOnly = false): Promise<string | undefined> {
+  const adopted = ancestorsOnly ? null : await db.prepare("SELECT text FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?").bind(set, doc, sha).first<{ text: string }>();
   if (adopted) return adopted.text;
   // One ancestor at a time, newest revision first, and only this document's text: a long stack of large revisions is not read whole.
   for (const a of bases.chain) {

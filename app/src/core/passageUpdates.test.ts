@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { watchPassage, type WatchEnv } from "./passageUpdates";
+import { noteVersion, watchPassage, type WatchEnv } from "./passageUpdates";
 
 function env() {
   let visible = true;
   let online = true;
   const wake = new Set<() => void>();
-  const e: WatchEnv = { visible: () => visible, online: () => online, listen: (fn) => (wake.add(fn), () => wake.delete(fn)) };
-  return { e, set: (v: boolean, o: boolean) => { visible = v; online = o; wake.forEach((f) => f()); }, listeners: () => wake.size };
+  const focused = new Set<() => void>();
+  const e: WatchEnv = { visible: () => visible, online: () => online, listen: (back, focus) => (wake.add(back), focused.add(focus), () => void (wake.delete(back), focused.delete(focus))) };
+  return { e, set: (v: boolean, o: boolean) => { visible = v; online = o; wake.forEach((f) => f()); }, focus: () => focused.forEach((f) => f()), listeners: () => wake.size + focused.size };
 }
 const deferred = () => {
   let resolve!: () => void;
@@ -89,5 +90,53 @@ describe("watchPassage", () => {
     watchPassage(read, e);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("focus on the window brings a backed-off watcher to 10 s without reading at once", async () => {
+    const read = vi.fn(async () => {});
+    const { e, focus } = env();
+    const stop = watchPassage(read, e);
+    await vi.advanceTimersByTimeAsync(900_000);
+    read.mockClear();
+    focus();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(read).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(read).toHaveBeenCalledTimes(1);
+    // At 10 s already: focus does not put the next read off.
+    await vi.advanceTimersByTimeAsync(5_000);
+    focus();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it("backs off after five quiet minutes, doubling to 60 s, and a newer data_version or a return brings 10 s back", async () => {
+    const read = vi.fn(async () => {});
+    const { e, set } = env();
+    const stop = watchPassage(read, e);
+    const readsAfter = async (ms: number) => {
+      read.mockClear();
+      await vi.advanceTimersByTimeAsync(ms);
+      return read.mock.calls.length;
+    };
+    expect(await readsAfter(300_000)).toBe(30);
+    expect(await readsAfter(20_000)).toBe(1);
+    expect(await readsAfter(40_000)).toBe(1);
+    expect(await readsAfter(60_000)).toBe(1);
+    expect(await readsAfter(600_000)).toBe(10);
+    // A newer version cuts the long wait short; the same or an older one does not.
+    noteVersion(7);
+    expect(await readsAfter(10_000)).toBe(1);
+    await vi.advanceTimersByTimeAsync(900_000);
+    noteVersion(7);
+    noteVersion(6);
+    expect(await readsAfter(10_000)).toBe(0);
+    // A return to the tab reads at once and polls at 10 s again.
+    read.mockClear();
+    set(true, true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(read).toHaveBeenCalledTimes(2);
+    stop();
   });
 });

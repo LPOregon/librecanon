@@ -6,7 +6,8 @@ import { baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Base
 import { refuse } from "./read";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { decisionDate } from "./status";
-import { bump, commit, created, guard, isObj, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { commitStored, wordingPatch } from "./stored";
+import { bump, created, guard, isObj, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
 
@@ -85,9 +86,10 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   if (checked instanceof Response) return checked;
   const { row, draft, bases, lastEvent } = checked;
   const rev = row.current_rev + 1;
+  const event = { event_kind: "agree", bound_rev: rev, from_rev: row.current_rev, recorder_name: member.name, recorded_date: date, note: note ?? null, created_at: now };
   const record = db
     .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, from_rev, recorder_fingerprint, recorder_name, recorded_date, note, created_at) VALUES (?, ?, ?, 'agree', ?, ?, ?, ?, ?, ?, ?)")
-    .bind(set, row.id, row.status_id, rev, row.current_rev, member.fingerprint, member.name, date, note ?? null, now);
+    .bind(set, row.id, row.status_id, event.bound_rev, event.from_rev, member.fingerprint, event.recorder_name, event.recorded_date, event.note, event.created_at);
   const statements = [
     roleGuard(db, member.fingerprint, set, ["chair"]),
     // Nothing landed since the check: no decision, release, edit or second agreement, no amendment under consideration, no base that moved.
@@ -104,7 +106,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
     bump(db, now),
     readVersion(db),
   ];
-  const done = await commit(db, statements);
+  const done = await commitStored(ctx, statements, wordingPatch(ctx, set, row.id, draft, event));
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
     const again = await check();

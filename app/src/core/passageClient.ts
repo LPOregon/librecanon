@@ -1,4 +1,5 @@
 import { refusalText, saveWrite, send } from "./client";
+import { noteVersion } from "./passageUpdates";
 import { forgetPrivateActivity } from "./proposalActivity";
 import type { IdeaSelector, PassageList, PassageRecord } from "./passageIdeas";
 import { isSomeoneElse, loadSession, mayComment, session, settleSession } from "./session";
@@ -34,6 +35,7 @@ export async function loadPassages(set: string, selector: Selector, current: () 
   }
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw new Error("Couldn’t read the committee discussion.");
   const data = await response.json() as PassageList | PassageRecord;
+  noteVersion(data.dataVersion);
   await settleSession();
   return readCurrent() ? data : null;
 }

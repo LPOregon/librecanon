@@ -101,7 +101,7 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: twenty `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts (§7, §10, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: twenty-three `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts, plus the derived stored snapshot (§7, §10, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
@@ -116,7 +116,7 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 | Merge | Three-way merge with same-sentence composition in the browser and Worker (§6). |
 | Reference implementation | `tools/check_seed.py` (Python). The TypeScript merge must reproduce its results on `fixtures/`. |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No UI framework required. |
-| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request; an open passage editor then re-reads it every 10 seconds (§9 Shared revisions, cost in #55). Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
+| Slow devices | Viewers may be on old devices with spotty connections. Target: ≤ 100 KB gzipped JS on first load — a target, not a veto. A modern UI that costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G; judge each addition on that test. The snapshot is fetched once and shown before any other request; an open passage editor then re-reads it every 10 seconds, less often once the record has been quiet (§9 Shared revisions, cost in #55). Measure with `vite build` on every release and record the number. Don't use the standard AI design playbook; think about the end user. Decided 2026-11-12: design quality comes first. The application must be of award-winning quality, and the slow-device concessions give way where they conflict with that: self-hosted webfonts and designed motion are allowed (§8). What does not give way: the shell paints before the snapshot or any font arrives, text is readable in a fallback font at once (`font-display: swap`, no layout shift), and no third-party UI asset request is made (§10). Fonts and CSS do not count against the JS target; fonts have their own budget of 200 KB woff2. Measured 2026-11-21 (`vite build`, #11): JS 361.40 KB raw / 118.06 KB gzipped (over the 100 KB target, accepted under the rule above); CSS 36.63 KB raw / 8.39 KB gzipped; woff2 fonts 149.25 KB total (under 200 KB). |
 
 ## 3. Repo layout
 
@@ -149,7 +149,7 @@ app/                            the Vite + Svelte 5 app; `src/core/` is framewor
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty-three STRICT tables, §7, §10)
 .github/workflows/deploy.yml    build (with typecheck) + deploy workflow (§15)
 ```
 
@@ -962,7 +962,46 @@ including when one proposal holds most of the comments or events.
   so open tabs can detect engine or schema updates before writing.
 - Static `data/snapshot.json` and `data/version.json` files are retained only for offline, demo and
   published-archive builds, never for live data (§10).
-Shape (per set):
+
+**The stored snapshot (decided 2026-12-04, #97).** Assembling on every full read does not fit
+Workers Free's 10 ms of CPU, so D1 keeps the private (unredacted) snapshot body
+(`snapshot_body`) and the Worker serves it while it is current: its revision equals
+`data_version`, its visibility the instance's and its engine the running build's id (the
+release tag, else the commit: two builds under one id, such as uncommitted changes, would
+share a body). `generatedAt` is set to the time of the read, so the response is what an
+assembly at that moment would give.
+A `redacted` reader gets the stored body redacted as it is served.
+
+- **Fallback.** A read that finds no current body assembles it as above, serves it, and stores
+  it, guarded on `data_version` being unchanged, logging one line without content. A body too
+  large for a D1 row (2 MB) is not stored; reads assemble. While the engine version is the
+  unset placeholder nothing is stored or served from the store.
+- **Patches.** The writes made during a meeting bring a current body up to date in their own
+  batch, after the version bump: comments; status, decision, consideration, release and
+  reconsideration; placement votes; filing a proposal, amendment or idea; edits, agreed wording
+  and accepted suggestions (the proposal and every amendment below it); and, moving only the
+  revision, the committee-only passage, suggestion, reply and unaccepted-rationale writes.
+  Every other write only bumps `data_version`, and the next read rebuilds. A patch applies only
+  to the body one revision before its write and, where it read the database first, only if
+  that body has not moved since. A patch may also decline: a status write on an item holding an
+  accepted rationale, an unusually deep search for earlier texts, or more reads than the
+  request can spare of Workers Free's 50 D1 queries (a batch counting as one). A request
+  prepares at most one patch, so a write retried after a conflict commits without it.
+- **A write never depends on the body.** If preparing a patch fails, the write commits without
+  it. If the batch with the patch fails with a database error, which proves it rolled back, the
+  Worker commits the write once without the patch. A failure of unknown outcome is not retried
+  (§20). A CPU-limit termination cannot be caught.
+- **Parity.** Patched values are worked out with the assembler's own functions (comments are
+  the exception, rebuilt in SQL so the batch can read them back), and `worker/stored.test.ts`
+  holds every patched route, and a seeded random sequence of writes, to a fresh assembly.
+- **Edit lists.** `snapshot_edits` keeps each amendment revision's edits against the text it
+  was written on, so a parent edit diffs the parent's change once and no amendment again.
+- **Manual changes.** The body, the `ETag` and the edge-cache key follow `data_version`, not the
+  rows: **after** changing rows by hand in D1, raise `instance_settings.data_version` (raised
+  first, a read in between stores the old rows as current). Deleting the `snapshot_body` row is
+  not enough: browsers and the edge would keep the old copy. Never lower `data_version`.
+
+**Snapshot shape** (per set):
 
 ```ts
 type Snapshot = {
@@ -1096,7 +1135,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty-three `STRICT` tables with
 `FOREIGN KEY` enforcement enabled:
 
 1. **`instance_settings`** (singleton row `id = 1`): `visibility` (`'private' | 'public' | 'redacted'`),
@@ -1170,8 +1209,7 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty 
     roster name the Worker attested when the person signed), optional `note` (what they do not agree with, RONR 51:71; 1 to 500
     characters), `created_at`. The snapshot lists `{ name, note? }` per signature in the order made (names are not unique), never the
     fingerprint. A backup carries the table (`minoritySigners`) and a restore checks each row's report, fingerprint, name and note.
-
-13a. **`report_rationales`** (§5, #65): `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `decision_id` (the
+14. **`report_rationales`** (§5, #65): `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `decision_id` (the
     `status_events` decision it is bound to), `bound_rev` (that decision's voted revision, a foreign key to `proposal_revisions`),
     `heading`, `text` (never updated), `submitter_fingerprint` and `submitter_name`, `submitted_at`, `previous_accepted_id` (the
     acceptance it would replace, an earlier row; null for the first), and `acceptor_fingerprint`, `acceptor_name`, `accepted_at`
@@ -1180,31 +1218,38 @@ One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty 
     top-level), that its decision is a decision of that proposal and its revision is the one voted, the text and names, the acceptor
     fields together, that `previous_accepted_id` names an earlier acceptance for the same decision and heading, and that no two
     acceptances replace the same one. A stale row is history.
-14. **`passage_ideas`** holds the stable private UUID, its proposal key, the original adopted
+15. **`passage_ideas`** holds the stable private UUID, its proposal key, the original adopted
     `(doc_id, base_sha, start_line, end_line)`, question and attested resolution. Earlier adopted
     hashes remain in `base_texts`, so the original passage stays readable after import.
-15. **`passage_suggestions`** holds the submission UUID, target key and revision, exact source
+16. **`passage_suggestions`** holds the submission UUID, target key and revision, exact source
     range and hash, source excerpt, replacement and attested author. A phrase range has two
     UTF-16 column offsets within its first and last source lines. Whole-line ranges omit both
     offsets. A review binds the acting name,
     date and applied revision, if any. A pending amendment offer links to the new amendment.
-16. **`review_settings`** (singleton row `id = 1`, #70, §20): `enabled` (`0 | 1`, default `0`), `confirmed_host` (the endpoint host
+17. **`review_settings`** (singleton row `id = 1`, #70, §20): `enabled` (`0 | 1`, default `0`), `confirmed_host` (the endpoint host
     the admin agreed to send text to), `model`, `instructions`, `mode` (`'button' | 'auto'`), `hourly_limit` (1–500, default 20),
     `person_hourly_limit` (1–100, default 5), and the instance's hourly counter `window_start`, `window_count`. A `CHECK` keeps it
     off unless `model` and `confirmed_host` are set. The endpoint address and key are Cloudflare settings (`REVIEW_BASE_URL`,
     `REVIEW_API_KEY`, §15), never stored here.
-17. **`reviews`** (#70): `PRIMARY KEY (set_id, number)`, the latest machine review of one filed proposal (`number` ≥ 1); `set_id`
+18. **`reviews`** (#70): `PRIMARY KEY (set_id, number)`, the latest machine review of one filed proposal (`number` ≥ 1); `set_id`
     cascades on delete. `state` (`'running' | 'done' | 'failed'`), `run_id`, `model`,
     `revs_json` (`{"<number>": rev}`: what was reviewed), `text` (the reply as plain text, or the failure reason), `started_at`,
     `deadline_at`, `finished_at` (null exactly while running), `kept_json` (only while an automatic run holds the row: the finished
     review it replaces, restored if that run fails or is abandoned). Advisory only: read by `GET /api/review` and by the review runs
     themselves (the in-flight lease and the kept review), never by the snapshot, an edition or a report.
-18. **`review_usage`** (#70): `fingerprint` (64-char hex, as in `members`; no foreign key), `window_start`, `count`: each person's
+19. **`review_usage`** (#70): `fingerprint` (64-char hex, as in `members`; no foreign key), `window_start`, `count`: each person's
     machine reviews in the current hour.
-19. **`sign_in_state`** (singleton row `id = 1`, #77, §10 "The sign-in list follows the tables"): `lease_holder`, `lease_until`
+20. **`sign_in_state`** (singleton row `id = 1`, #77, §10 "The sign-in list follows the tables"): `lease_holder`, `lease_until`
     (the lease that lets one request at a time read and rewrite the Access policy) and `drift_since`, `drift_step`
     (`'remove' | 'tidy' | 'held' | 'missing' | 'restore'`: the sign-in list may be out of step with the members tables). No address
     and no fingerprint. Operational state: not in the archive, and a restore only sets its marker.
+21. **`snapshot_body`** (singleton row `id = 1`, #97, "The stored snapshot" above): `engine`, `revision`, `visibility`, `body`
+    (the private snapshot JSON).
+22. **`snapshot_paths`**: `PRIMARY KEY (set_id, id)`, each filed proposal's JSON path in that body, rewritten with it.
+23. **`snapshot_edits`**: `PRIMARY KEY (set_id, proposal_id, rev, doc_id)`, an amendment revision's `edits_json` against its
+    base text and `eol` (its text ends in a newline). Cascades with its revision.
+
+    Tables 21–23 are derived: any may be emptied at any time, none is in the archive, and a restore clears them.
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
@@ -1253,7 +1298,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   private passage record and the first filed revision. `instanceSettings` is the one row, the other
   tables are lists of rows, and each row has exactly the table's columns under their own names (a test
   keeps the archive's columns equal to the schema's). It holds fingerprints, never an email address.
-  The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
+  The derived snapshot tables (#97) are not in the archive, and a restore empties them. The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
   leaves `review_settings` as it is (unless the archive closes an open instance to `private`, which turns machine review off and clears
   `confirmed_host` until an admin confirms the private-instance warning). Nor is `sign_in_state` (#77): a restore keeps its lease and,
   when the Access settings are there, sets its out-of-step marker (`restore`) in the same batch.
@@ -1627,7 +1672,10 @@ member to choose wording or reconcile in the wording field.
   and until none is open there is no clean wording. In **Edit** and **Amend**, **Compare with adopted wording** shows the adopted lines
   the passage covers. Declared alternatives ticked together warn once, in Combined's words (§5).
 - **Shared revisions (#49).** While the editor is open it reads `GET /api/snapshot` every 10 seconds while the tab is visible and the
-  browser online, and at once on return, one read at a time. It sends the held snapshot's validator when available
+  browser online, and at once on return, one read at a time. After 5 minutes in which no read
+  showed a new `data_version` the wait doubles up to 60 seconds; a new one (anyone's change, or the member's own save), the window
+  gaining focus or a return brings it back to 10 seconds. This only spaces reads out; it never refuses one (#97). The same schedule drives every passive read (the committee discussion,
+  report explanations, machine review). It sends the held snapshot's validator when available
   and carries nothing about the passage, the selection or the draft.
   A ticked proposal is **pinned** at the revision (and effective inputs: edits, blanks, lineage) it was ticked at, in memory only. A newer
   revision, or an upstream change to its effective edits, is offered as **Review revision N** with the old and new wording over the
@@ -1640,8 +1688,8 @@ member to choose wording or reconcile in the wording field.
   ("Your access has ended."), while the member's draft stays in this browser (§20). A conflict
   choice belongs to the wording of its sides, so a side revised in place reopens it; a rewording settles only the conflicts the member
   had in front of them while typing, so a source that joins or a revision that is accepted later reopens its conflict.
-  **Cost (#55):** about 360 requests per open editor-hour. An unchanged private poll reads the
-  settings and membership rows; a changed snapshot is assembled and returned in the same request (§7, §16).
+  **Cost (#55):** about 360 requests per active editor-hour, about 60 per idle one. An unchanged private poll reads the
+  settings and membership rows; a changed snapshot is returned in the same request, from the stored body when it is current (§7, §16).
 - **Which wording goes in this motion.** Under **In this motion** the editor names the target ("This motion proposes a change to the
   adopted text.", "This motion amends #x.", "This revises #x.") and, once there are two changes to tell apart, lists each change
   from the target's wording to the member's, word by word, each with **Include in this motion** (ticked by default; an Edit offers no such choice, because it replaces the proposal's whole revision). Filed changes are remembered with the draft, so a reload does not offer them again, and a proposal this editor just filed is not offered back as a source. The preview
@@ -1862,7 +1910,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/src/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: twenty tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage: twenty-three tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -2877,6 +2925,10 @@ and exports belong to that organization.
   the refreshed snapshot. Use these measurements to decide whether per-ruleset delivery
   warrants changing the snapshot API.
   Measured 2026-12-01 (`worker/scale.test.ts`, local D1, node 24, #16): a 1,590-line text plus a 200-line second document, 202 proposals (every fifth amends both documents; two rivals rewrite one sentence and combine as a conflict), 1,000 comments (400 on one proposal), 300 events: assembly 300 ms, snapshot 281 KB, combining 30 proposals 2 ms. These are wall-clock times on a laptop, with D1 time and JavaScript time mixed: they show the interface is fast, not that the Workers Free plan's 10 ms CPU per invocation (D1 waits do not count), 50 queries per invocation, or D1's 5M reads and 100K writes per day are met. Those, and write-to-display time, are still unmeasured and need the deployed sandbox (§16 below stays open).
+- **Document size on Workers Free (decided 2026-12-04, #97):** keep each adopted document to about 600 lines (one sentence per
+  line) and split a longer rulebook into several documents. Past that, the first write in a fresh isolate that has to diff the
+  document goes over the plan's 10 ms of CPU. This is guidance: the app sets no limit and shows no warning.
+  Measured 2026-12-04 with the stored snapshot (#97; local workerd process CPU including its D1 emulator, 202 proposals, 337- and 600-line documents, 0, 2 and 12 amendments under the edited proposal): full private read and first read after a write, warm medians 2.1–2.3 ms; warm medians for a comment 2.9–3.1 ms, a filing 4.4–4.8, a vote 5.2–5.5 and a parent edit 4.1–8.3, with 4 of 33 parent edits over 10 ms (the most 12.9) at 600 lines and 12 amendments and no other warm write over; the first edit in a fresh isolate 8.3–12.9 ms; a public or redacted edge miss served from the stored body 2.9–3.8 ms median; a rebuild when the body is stale 52–79 ms, as assembly cost before. A patched write writes about 8–11 D1 rows; a rebuild writes about two rows per proposal. Deployed Workers CPU is still to be captured.
 - **Records:** decisions and comments live in D1 history; Reports › Report adds a
   per-proposal log (decisions with dates and recorders) for committees that must publish one.
 
@@ -3423,6 +3475,7 @@ from the current `schema.sql`.
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. D1 changes for a write commit atomically. Access-policy updates are separate external operations (§10); a stale `expectedRev` aborts with `409` and keeps the member's draft. |
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy, explicit partial failures, the lease that serializes policy edits and the out-of-step marker (no address or fingerprint in it; #77); private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
+| D1 records → stored snapshot (#97) | The stored body is the full private record in the same database as its sources. It is served only after the same gate as an assembly, redacted with the allowlist for `redacted`, only while its revision, visibility and engine match, and never copied anywhere else: not into the archive, a log line or a shared cache (the open edge cache holds only the response already allowed). A restore empties it. A write never depends on it, and a write of unknown outcome is never repeated to get around it (§7). |
 | Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. A refused private read clears this storage only after asking `/api/session` who is signed in, and never when it names someone else; a missing one (`404`) waits for any check in flight (§8 Sign-in). |
@@ -3591,8 +3644,8 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 - A public/redacted cache hit or successful conditional read costs one settings-row lookup.
   A successful private conditional read adds identity verification and a current membership
-  lookup. Cache misses and unconditional or changed private snapshot reads assemble the full
-  snapshot. Measure assembly, payload and refresh cost (§15).
+  lookup. Cache misses and unconditional or changed private snapshot reads cost one stored-body
+  row while it is current (§7), and otherwise assemble the full snapshot. Measure assembly, payload and refresh cost (§15).
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
   `WRITE_LIMIT` binding applies per fingerprint to writes and admin export; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
   gives 429; limiter failure gives 503. The Wrangler config that `tools/setup_instance.py` writes binds it

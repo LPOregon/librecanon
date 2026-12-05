@@ -7,6 +7,7 @@ import type { D1, D1Statement } from "./d1";
 import { gate, handleRead, type ReadDeps } from "./read";
 import { addComment, addEdition, addMember, addProposal, addSet, addStatusEvent, frozenV2, setDocument } from "./seedD1";
 import { openTestDb, type TestDb } from "./testdb";
+import { fakeCache } from "./testkit";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -187,22 +188,17 @@ describe("failing closed", () => {
   });
 });
 
-/** A stand-in for the edge cache that records what happens to it; the Cache API itself is the platform's, the SQL is real. */
-const fakeCache = () => {
-  const store = new Map<string, { body: string; headers: Headers }>();
-  const log = { matches: 0, puts: 0 };
-  return {
-    store, log,
-    cache: {
-      match: async (key: string) => (log.matches++, store.has(key) ? new Response(store.get(key)!.body) : undefined),
-      put: async (key: string, res: Response) => (log.puts++, void store.set(key, { body: await res.text(), headers: new Headers(res.headers) })),
-    },
-  };
-};
-/** Counts how the database is used: batches (snapshot builds) and the one-row settings reads. */
+/** Counts how the database is used: snapshot assemblies and the one-row settings reads. */
 const counting = () => {
-  const n = { batches: 0, settings: 0 };
-  const db: D1 = { prepare: (sql) => (sql.includes("visibility FROM instance_settings") && n.settings++, t.db.prepare(sql)), batch: (s) => (n.batches++, t.db.batch(s)) };
+  const n = { builds: 0, settings: 0 };
+  const db: D1 = {
+    prepare: (sql) => {
+      if (sql.includes("config_json FROM sets ORDER BY")) n.builds++;
+      if (sql.includes("visibility FROM instance_settings")) n.settings++;
+      return t.db.prepare(sql);
+    },
+    batch: (s) => t.db.batch(s),
+  };
   return { db, n };
 };
 
@@ -246,9 +242,9 @@ describe("an open instance", () => {
     const c = fakeCache();
     const { db, n } = counting();
     const first = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
-    expect(n).toEqual({ batches: 1, settings: 1 });
+    expect(n).toEqual({ builds: 1, settings: 1 });
     const second = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
-    expect(n).toEqual({ batches: 1, settings: 2 });
+    expect(n).toEqual({ builds: 1, settings: 2 });
     expect(second).toBe(first);
     expect(c.log.puts).toBe(1);
   });
@@ -264,7 +260,7 @@ describe("an open instance", () => {
     expect(await res.text()).toBe("");
     expect(res.headers.get("etag")).toBe(etag);
     expect(res.headers.get("cache-control")).toBe("no-cache");
-    expect(n.batches).toBe(0);
+    expect(n.builds).toBe(0);
     expect(c.log).toEqual(before);
     expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": `W/"stale", ${etag}` } }), deps({ cache: c.cache })))?.status).toBe(304);
     expect((await handleRead(anonymous("/api/snapshot", { headers: { "if-none-match": 'W/"stale"' } }), deps({ cache: c.cache })))?.status).toBe(200);
@@ -289,7 +285,7 @@ describe("an open instance", () => {
     const { db, n } = counting();
     await handleRead(anonymous(), deps({ db, cache: c.cache, engine: "engine-a" }));
     await handleRead(anonymous(), deps({ db, cache: c.cache, engine: "engine-b" }));
-    expect(n.batches).toBe(2);
+    expect(n.builds).toBe(2);
     expect(new Set(c.store.keys()).size).toBe(2);
   });
 
@@ -300,7 +296,7 @@ describe("an open instance", () => {
     const plain = await (await handleRead(anonymous(), deps({ db, cache: c.cache })))!.text();
     const noisy = await (await handleRead(anonymous("/api/snapshot?x=1&y=2", { headers: { cookie: "a=b", authorization: "Bearer x", "x-email": ME, "cf-access-jwt-assertion": "whatever" } }), deps({ db, cache: c.cache })))!.text();
     expect(noisy).toBe(plain);
-    expect(n.batches).toBe(1);
+    expect(n.builds).toBe(1);
     expect([...c.store.keys()].every((k) => !k.includes("x=1") && !k.includes(ME))).toBe(true);
   });
 
@@ -370,7 +366,7 @@ describe("an open instance", () => {
     const c = fakeCache();
     const { db, n } = counting();
     for (const host of ["https://dev.example.org", "https://example.org"]) await handleRead(new Request(`${host}/api/snapshot`), deps({ db, cache: c.cache }));
-    expect(n.batches).toBe(2);
+    expect(n.builds).toBe(1); // the second hostname's miss is served from the stored body
     expect(c.store.size).toBe(2);
   });
 

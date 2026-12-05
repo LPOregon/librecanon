@@ -11,7 +11,8 @@ import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
-import { LINE_BREAKS, MAY, bump, byteLength, commit, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { commitStored, filingPatch, wordingPatch } from "./stored";
+import { LINE_BREAKS, MAY, bump, byteLength, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const MAX_TITLE = 120;
 const MAX_SECTIONS = 10;
@@ -217,7 +218,8 @@ export async function propose(ctx: Ctx): Promise<Response> {
     } catch {
       return refuse(500, "bad-config"); // a set with no default status for this kind cannot take a new item
     }
-    const done = await commit(db, [
+    const origin = source ? `Re-filed from #${refiledFrom as number} (${source.id})` : null;
+    const done = await commitStored(ctx, [
       roleGuard(db, member.fingerprint, set, MAY.propose),
       ...(offer?.guards ?? []),
       ...(offer ? [] : baseGuards(db, set, draft.changes, bases)),
@@ -226,12 +228,12 @@ export async function propose(ctx: Ctx): Promise<Response> {
       db
         .prepare("INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, created_at, updated_at) VALUES (?, ?, (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), ?, ?, ?, ?, ?, 'open', 'draft', 1, ?, ?)")
         .bind(set, id, cycle, parent?.id ?? null, member.fingerprint, member.name, status, now, now),
-      revisionRow(db, set, id, 1, "create", ctx, draft, { origin: source ? `Re-filed from #${refiledFrom as number} (${source.id})` : null, report: null }),
+      revisionRow(db, set, id, 1, "create", ctx, draft, { origin, report: null }),
       ...(offer ? [offer.link(id)] : []),
       bump(db, now),
       db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id),
       readVersion(db),
-    ]);
+    ], filingPatch(ctx, { set, id, parent: parent?.id ?? null, rev: 1, cycle, status, proposer: member.name, origin, draft }));
     if (done.conflict) {
       // Removed or demoted during the request: refused. Otherwise someone else took the letter or number, or the base moved: look again.
       if (!(await roleStill(db, member.fingerprint, set, MAY.propose))) return refuse(403, "forbidden");
@@ -276,7 +278,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const { row, bases } = first;
   const rev = row.current_rev + 1;
   const roles = MAY.propose;
-  const done = await commit(db, [
+  const done = await commitStored(ctx, [
     roleGuard(db, member.fingerprint, set, roles),
     guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL)", set, row.id, row.current_rev),
     ...baseGuards(db, set, draft.changes, bases),
@@ -284,7 +286,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),
     bump(db, now),
     readVersion(db),
-  ]);
+  ], wordingPatch(ctx, set, row.id, draft));
   if (done.conflict) {
     // Lost a race: say why, from what is there now.
     if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");

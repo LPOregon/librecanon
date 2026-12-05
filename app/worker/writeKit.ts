@@ -25,9 +25,9 @@ export async function memberOf(db: D1, print: string): Promise<Member | undefine
   const m = row?.results[0];
   return m ? { fingerprint: print, name: String(m["name"]), admin: m["admin"] === 1, founding: m["founding"] === null ? null : String(m["founding"]), roles: Object.fromEntries((roles?.results ?? []).map((r) => [String(r["set_id"]), String(r["role"])])) } : undefined;
 }
-export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string };
+export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string; route?: string; queries?: () => number };
 /** `admin`: only an admin may call the route, or whoever `founder` lets through on a founding grant (its handler decides what). Others are refused before the body is read. */
-export type Route = { path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; founder?: (member: Member) => boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
+export type Route = { label: string; path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; founder?: (member: Member) => boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */
@@ -56,6 +56,31 @@ export async function commit(db: D1, statements: D1Statement[]): Promise<{ confl
     if (/integer overflow|UNIQUE constraint/i.test(message)) return { conflict: true };
     throw e;
   }
+}
+
+const RAW_STMT = new WeakMap<D1Statement, D1Statement>();
+/** The underlying statement behind wrappers, so `batch` passes the D1's own statements. */
+function unwrapStmt(s: D1Statement): D1Statement {
+  let cur = s;
+  for (let next = RAW_STMT.get(cur); next !== undefined; next = RAW_STMT.get(cur)) cur = next;
+  return cur;
+}
+/** Counts the queries made through it as D1 limits them (a batch is one), while passing the underlying D1's own statements to `batch`. */
+export function meteredDb(db: D1, onQuery: (queries: number) => void): D1 {
+  const wrap = (stmt: D1Statement): D1Statement => {
+    const wrapped: D1Statement = {
+      bind: (...values: unknown[]) => wrap(stmt.bind(...values)),
+      first: <T = Record<string, unknown>>(): Promise<T | null> => (onQuery(1), stmt.first<T>()),
+      all: <T = Record<string, unknown>>(): Promise<{ results: T[] }> => (onQuery(1), stmt.all<T>()),
+      run: (): Promise<unknown> => (onQuery(1), stmt.run()),
+    };
+    RAW_STMT.set(wrapped, stmt);
+    return wrapped;
+  };
+  return {
+    prepare: (sql: string) => wrap(db.prepare(sql)),
+    batch: (statements: D1Statement[]) => (onQuery(1), db.batch(statements.map(unwrapStmt))),
+  };
 }
 
 /** Bytes of the text in UTF-8: what D1 limits (a row holds 2 MB), where `length` counts UTF-16 units. */

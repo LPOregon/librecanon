@@ -9,7 +9,8 @@ import { textAt } from "./rebase";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
 import type { D1 } from "./d1";
-import { bump, commit, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { commitStored, statusPatch, type Recorded } from "./stored";
+import { bump, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 export type Tally = { yes: number; no: number; abstain: number };
 export type Roll = Array<{ member: string; vote: string }>;
@@ -238,10 +239,16 @@ export async function status(ctx: Ctx): Promise<Response> {
     if (checked instanceof Response) return checked;
     const { plan: p } = checked;
     const { row } = p;
-    const rolls = req.roll !== undefined;
+    // The rows as written: the stored snapshot's patch builds its entries from them.
+    const event = {
+      status_id: p.statusId, event_kind: req.event, bound_rev: p.boundRev, recorder_name: member.name, recorded_date: req.date, note: req.note ?? null, ballot: req.ballot ?? null,
+      tally_json: p.tally ? JSON.stringify(p.tally) : null, roll_json: req.roll ? JSON.stringify(req.roll) : null, without_objection: req.withoutObjection ? 1 : 0, consensus: req.consensus ? 1 : 0,
+      as_amended: p.asAmended ? 1 : 0, reconsiders_event_id: p.reconsiders, created_at: now,
+    };
     const record = db
       .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(set, row.id, p.statusId, req.event, p.boundRev, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, p.tally ? JSON.stringify(p.tally) : null, rolls ? JSON.stringify(req.roll) : null, req.withoutObjection ? 1 : 0, req.consensus ? 1 : 0, p.asAmended ? 1 : 0, p.reconsiders, now);
+      .bind(set, row.id, event.status_id, event.event_kind, event.bound_rev, member.fingerprint, event.recorder_name, event.recorded_date, event.note, event.ballot, event.tally_json, event.roll_json, event.without_objection, event.consensus, event.as_amended, event.reconsiders_event_id, event.created_at);
+    const reopened: Recorded[] = p.above.flatMap((a) => (a.reopen ? [{ id: a.id, next: a.reopen.next, event: { status_id: a.reopen.statusId, event_kind: "status", recorder_name: member.name, recorded_date: req.date, note: req.note ?? null, ballot: req.ballot ?? null, reconsiders_event_id: a.reopen.reconsiders, created_at: now } }] : []));
     const statements = [
       roleGuard(db, member.fingerprint, set, p.roles),
       // The statuses it was judged by are still the set's (other settings may change): a status no longer `decided` stops a decision standing without an event.
@@ -255,15 +262,15 @@ export async function status(ctx: Ctx): Promise<Response> {
       ...(p.decides ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
       record,
       db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(p.next.status, p.next.lock, now, set, row.id),
-      ...p.above.flatMap((a) => (a.reopen ? [
+      ...reopened.flatMap(({ id, next, event: e }) => [
         db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, note, ballot, reconsiders_event_id, created_at) VALUES (?, ?, ?, 'status', ?, ?, ?, ?, ?, ?, ?)")
-          .bind(set, a.id, a.reopen.statusId, member.fingerprint, member.name, req.date, req.note ?? null, req.ballot ?? null, a.reopen.reconsiders, now),
-        db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(a.reopen.next.status, a.reopen.next.lock, now, set, a.id),
-      ] : [])),
+          .bind(set, id, e["status_id"], member.fingerprint, e["recorder_name"], e["recorded_date"], e["note"], e["ballot"], e["reconsiders_event_id"], now),
+        db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(next.status, next.lock, now, set, id),
+      ]),
       bump(db, now),
       readVersion(db),
     ];
-    const done = await commit(db, statements);
+    const done = await commitStored(ctx, statements, statusPatch(ctx, set, row, { id: row.id, next: p.next, event }, reopened));
     if (done.conflict) {
       if (!(await roleStill(db, member.fingerprint, set, p.roles))) return refuse(403, "forbidden");
       continue; // the check now sees what landed and refuses with its reason, or the write goes through on the new state

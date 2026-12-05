@@ -636,6 +636,9 @@ export async function restore(ctx: Ctx): Promise<Response> {
       // not the archive's, so it stays as it is.
       ...(ctx.deps.access ? [markDriftStatement(db, "restore", now)] : []),
       ...(settings["visibility"] === "private" && liveRow["visibility"] !== "private" ? [db.prepare("UPDATE review_settings SET enabled = 0, confirmed_host = NULL WHERE id = 1")] : []),
+      // The stored snapshot is derived from what is being replaced (#97): dropped, not left to age out. Its edit lists go with their revisions.
+      db.prepare("DELETE FROM snapshot_body"),
+      db.prepare("DELETE FROM snapshot_paths"),
       ...[...NAMES].reverse().map((k) => db.prepare(`DELETE FROM ${t(k).sql}`)),
       db
         .prepare("UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1")

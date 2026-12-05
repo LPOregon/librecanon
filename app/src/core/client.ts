@@ -3,6 +3,7 @@ import { cycleCloseOf, type CycleClose } from "./newTerm";
 // as the only credential. Plain data, no Svelte. A write whose result cannot be known is never reported as a refusal and never
 // repeated for the caller (SPEC §20): `send` throws `WriteUncertain`, `saveWrite` turns it into an `uncertain` outcome, and the screen
 // tells the person to check the record before trying again.
+import { noteVersion } from "./passageUpdates";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
 import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
@@ -101,6 +102,7 @@ export async function loadRationales(set: string, number: number, fetchImpl: typ
   if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the committee’s report explanations.");
   const data: unknown = await response.json();
   if (!isObj(data) || !Array.isArray(data["rationales"]) || !Array.isArray(data["headings"]) || !isObj(data["current"])) throw new Error("Couldn’t read the committee’s report explanations.");
+  noteVersion(Number(data["dataVersion"]));
   return data as RationaleView;
 }
 

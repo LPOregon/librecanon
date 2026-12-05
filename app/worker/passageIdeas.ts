@@ -6,7 +6,8 @@ import type { D1, D1Statement } from "./d1";
 import { alternativesRefusal, baseGuards, baseRefusal, chainBases, parseDraft, revisionRow, type Draft } from "./propose";
 import { privately, refuse, type ReadDeps } from "./read";
 import { scheduleAutoReview } from "./review";
-import { MAY, SET_ID, bump, commit, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, text, type Ctx } from "./writeKit";
+import { commitStored, filingPatch, revisionOnly, type Patch } from "./stored";
+import { MAY, SET_ID, bump, created, guard, isObj, mayDo, oneLine, readVersion, roleGuard, roleStill, text, type Ctx } from "./writeKit";
 
 const HEX_SHA = /^[0-9a-f]{64}$/;
 const NUMBER = /^[1-9]\d{0,9}$/;
@@ -213,10 +214,11 @@ export const targetGuard = (db: D1, set: string, row: PassageTarget) => guard(db
   `EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.current_rev = ? AND p.state = ? AND p.lock_state = ? AND p.proposer_fingerprint IS ? AND p.passed_first IS ? AND (p.lock_state <> 'considering' OR ${PENDING_EVENT} = ?))`,
   set, row.id, row.current_rev, row.state, row.lock_state, row.proposer_fingerprint, row.passed_first, row.pending_event);
 
-export async function finishWrite(ctx: Ctx, set: string, may: keyof typeof MAY, statements: D1Statement[], data: Record<string, unknown>): Promise<Response> {
-  const out = await commit(ctx.db, [
+/** A committee-only write: unless `patch` says otherwise, it changes nothing the snapshot shows. */
+export async function finishWrite(ctx: Ctx, set: string, may: keyof typeof MAY, statements: D1Statement[], data: Record<string, unknown>, patch: Patch = revisionOnly(ctx)): Promise<Response> {
+  const out = await commitStored(ctx, [
     roleGuard(ctx.db, ctx.member.fingerprint, set, MAY[may]), ...statements, bump(ctx.db, ctx.now), readVersion(ctx.db),
-  ]);
+  ], patch);
   if (out.conflict) return await roleStill(ctx.db, ctx.member.fingerprint, set, MAY[may]) ? refuse(409, "conflict") : refuse(403, "forbidden");
   return created({ ...data, dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"] });
 }
@@ -310,7 +312,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const used = await db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ id: string }>();
     const id = nextLetter(used.results.map((r) => r.id));
     const revision = row.rev + 1;
-    const out = await commit(db, [
+    const out = await commitStored(ctx, [
       roleGuard(db, member.fingerprint, set, MAY.propose), targetGuard(db, set, row), configGuard(db, set, config.raw),
       guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility),
       ...baseGuards(db, set, draft.changes, bases),
@@ -318,7 +320,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
         .bind(id, revision, revision, config.cycle, config.status, now, set, row.id),
       revisionRow(db, set, id, revision, "file", ctx, draft, { origin: null, report: null }),
       bump(db, now), db.prepare("SELECT number FROM proposals WHERE set_id = ? AND id = ?").bind(set, id), readVersion(db),
-    ]);
+    ], filingPatch(ctx, { set, id, parent: null, rev: revision, cycle: config.cycle, status: config.status, proposer: row.proposer_name, origin: null, draft }));
     if (!out.conflict) {
       const number = out.results.at(-2)?.results?.[0]?.["number"];
       scheduleAutoReview(ctx, set, Number(number), revision);
