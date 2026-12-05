@@ -11,7 +11,7 @@
   import { tick, untrack } from "svelte";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
-  import { loadRoster, refusalText, saveWrite, send, type Outcome, type Person } from "../core/client";
+  import { loadRoster, refusalText, saveWrite, type WriteRequest, type Person } from "../core/client";
   import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
@@ -25,7 +25,7 @@
   import { selectionActions } from "../popoverActions";
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
-  import { ensureWorkerSession, mayComment, mayPropose, session } from "../core/session";
+  import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../core/session";
   import { fmtDate, fmtDateTime, fmtRelative } from "../core/format";
   import { mergeEdits, splitlines } from "../core/merge/merge";
   import { editsOf } from "../core/merge/difflib";
@@ -151,6 +151,7 @@
   let declareOpen = $state(false);
   let signOpen = $state(false);
   let mrFor = $state("");
+  let mrSeen = $state.raw<SnapProposal>();
   let mrNote = $state("");
   let busy = $state(false);
   // Reset on open, not on close: the submit closes the sheet before its write reads these fields.
@@ -329,7 +330,7 @@
   const children = $derived(p ? set.proposals.filter((q) => q.parentId === p.id) : []);
   const unpicked = $derived(p ? Object.entries(p.blanks).filter(([name]) => !displayDocs.some((d) => d.result.segments.some((s) => s.kind === "edit" && s.lines.some((line) => line.includes(`[[${name}]]`))))) : []);
   const kind = $derived(p ? (p.parentId ? "amendment" : "proposal") : "proposal");
-  const eligibleAll = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind) && (!s.roles || (role !== undefined && s.roles.includes(role)))));
+  const eligibleAll = $derived(set.config.statuses.filter((s) => s.applies_to.includes(kind) && (!p?.minorityReport || s.in_package !== true) && (!s.roles || (role !== undefined && s.roles.includes(role)))));
   const eligible = $derived(eligibleAll.filter((s) => s.decided !== true));
   const eligibleDecided = $derived(eligibleAll.filter((s) => s.decided === true));
   const standing = $derived(p ? standingDecision(set, p) : null);
@@ -367,7 +368,10 @@
   const isAuthor = $derived(!!p && proposing && (redacted || $session?.name === p.author));
   const parentBehind = $derived(p ? ownParent(set, p)?.behind !== undefined : false);
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
-  const statusId = $derived(stId ?? (decisionOpen ? eligibleDecided[0]?.id : eligible.some((s) => s.id === p?.status) ? p?.status : eligible[0]?.id));
+  const statusOptions = $derived(decisionOpen ? eligibleDecided : eligible);
+  const statusId = $derived(stId === null
+    ? (!decisionOpen && eligible.some((s) => s.id === p?.status) ? p?.status : statusOptions[0]?.id)
+    : statusOptions.find((s) => s.id === stId)?.id);
 
   /** Location line: same expressions as the Proposals row, for this one proposal. */
   const touchedText = $derived(
@@ -393,12 +397,15 @@
   const maySign = $derived(!!minority && (redacted || mySignature === undefined));
   // An import's declaration has no declarer, so no one may withdraw it in the app.
   const declaredByMe = $derived(!!record && record.declaredBy !== undefined && (redacted || (record.declaredBy === $session?.name && record.signers.every((s) => s.name === $session?.name))));
+  const mrChanged = $derived(!mrSeen || !p || mrSeen.number !== p.number || mrSeen.revision !== p.revision || mrSeen.minorityReport?.for !== p.minorityReport?.for);
   const openDeclare = () => {
+    mrSeen = p;
     mrFor = forChoices[0]?.id ?? "";
     mrNote = "";
     declareOpen = true;
   };
   const openSign = () => {
+    mrSeen = p;
     mrNote = mySignature?.note ?? "";
     signOpen = true;
   };
@@ -420,8 +427,10 @@
     // Wording one convention passed is ratified as it stands (SPEC §5): no edit, amendment or agreed wording; it can be re-filed as a new proposal.
     const passedFirst = proposal.passedFirst !== undefined;
     // A child cannot be updated while its parent is behind (SPEC §5).
-    const update: Action | undefined = (isAuthor || isChair || $session?.admin) && open && (!proposal.locked || (passedFirst && decidedLock)) && proposal.behind?.result === "rebased" && !parentBehind
-      ? { label: "Update to the current text", zone: 2, run: () => void act("Updated.", () => send(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) }
+    // A declared minority report keeps the words its signers signed (SPEC §5): no update, edit or recorded wording.
+    const frozen = record !== null;
+    const update: Action | undefined = !frozen && (isAuthor || isChair || $session?.admin) && open && (!proposal.locked || (passedFirst && decidedLock)) && proposal.behind?.result === "rebased" && !parentBehind
+      ? { label: "Update to the current text", zone: 2, run: () => void act("Updated.", (post) => post(`/api/proposal/${proposal.number}/rebase`, { set: set.id, expectedRev: proposal.revision })) }
       : undefined;
     if (!inCommittee) return update ? [update] : [];
     // Sign is a member's primary action on a minority report they have not signed (DESIGN §8).
@@ -429,15 +438,15 @@
     const list: Action[] = [{ label: "Comment", zone: 2, primary: !chairDecides && !signFirst, run: focusComment }];
     if (proposing && open && minority !== null && maySign) list.push({ label: "Sign", zone: 2, primary: signFirst, run: openSign });
     if (proposing && open && minority !== null && !redacted && mySignature !== undefined) list.push({ label: "Change my note", zone: 2, run: openSign });
-    if (mayUnsign) list.push({ label: "Withdraw my signature", zone: 2, run: () => void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" })) });
-    if (proposing && declaredByMe) list.push({ label: "Withdraw the declaration", zone: 2, run: () => void act("Declaration withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" })) });
-    if (proposing && open && rule?.allowed && !proposal.minorityReport && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
+    if (mayUnsign) list.push({ label: "Withdraw my signature", zone: 2, run: () => void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", (post) => post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" })) });
+    if (proposing && declaredByMe) list.push({ label: "Withdraw the declaration", zone: 2, run: () => void act("Declaration withdrawn.", (post) => post(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" })) });
+    if (proposing && open && rule?.allowed && !proposal.minorityReport && statusDef(proposal.status)?.in_package !== true && proposal.parentId === undefined && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
     if (canAmend) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
     if (proposing && open && passedFirst) list.push({ label: "Re-file as a new first-passage proposal", zone: 2, run: () => { fresh = { passages: docs.flatMap((d) => changedSeeds(set, proposal, d.def.id)), sources: { ids: [proposal.id], blanks: {} }, refiledFrom: proposal.number }; } });
     // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is a stage action named for that.
-    const records = isChair && !decidedLock;
+    const records = isChair && !decidedLock && !frozen;
     if (proposing && open && !passedFirst) list.push({ label: records ? "Record agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
-    if (isAuthor && open && !proposal.locked && !passedFirst) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
+    if (isAuthor && open && !proposal.locked && !passedFirst && !frozen) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
     if (isChair && open && standing) list.push({ label: "Reconsider", zone: 1, run: openReconsider });
@@ -451,7 +460,7 @@
     } });
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
     if (update) list.push(update);
-    if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
+    if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open && !ownParent(set, proposal)?.minorityReport) {
       list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => askFold(proposal) });
     }
     if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", zone: 2, danger: true, run: () => { wdAction = "withdraw"; wdNote = ""; withdrawOpen = true; } });
@@ -502,7 +511,7 @@
    * says why; a result that cannot be known is never repeated for them. True when the Worker accepted it.
    */
   let lastRefusal: string | null = null; // the code of the last refused write, for an action that answers one refusal itself
-  const act = async (label: string, request: () => Promise<Outcome>): Promise<boolean> => {
+  const act = async (label: string, request: WriteRequest): Promise<boolean> => {
     error = null;
     lastRefusal = null;
     busy = true;
@@ -561,19 +570,21 @@
   };
 
   const submitStatus = (proposal: { number: number; revision: number }) => {
+    const status = statusId;
+    if (!status) return;
     statusOpen = false;
     const tally =
       stYes.trim() !== "" || stNo.trim() !== "" || stAbs.trim() !== ""
         ? { yes: Number(stYes) || 0, no: Number(stNo) || 0, abstain: Number(stAbs) || 0 }
         : undefined;
     // A decision binds the revision on screen; an ordinary status carries none (SPEC §5).
-    void act("Status recorded.", () =>
-      send("/api/status", {
+    void act("Status recorded.", (post) =>
+      post("/api/status", {
         set: set.id,
         number: proposal.number,
         event: "status",
-        status: statusId!,
-        ...(statusDef(statusId!)?.decided === true && { expectedRev: proposal.revision }),
+        status,
+        ...(statusDef(status)?.decided === true && { expectedRev: proposal.revision }),
         ...(stDate.trim() && { date: stDate.trim() }),
         ...(stNote.trim() && { note: stNote.trim() }),
         ...(stBallot.trim() && { ballot: stBallot.trim() }),
@@ -590,7 +601,7 @@
     : { tally: { yes: Number(stYes), no: Number(stNo), abstain: stAbs.trim() === "" ? 0 : Number(stAbs) } };
   const submitFold = async (child: SnapProposal) => {
     foldOpen = false;
-    const ok = await act(`Folded into #${child.parentId}.`, () => send(`/api/proposal/${child.number}/fold`, { set: set.id, expectedRev: child.revision }));
+    const ok = await act(`Folded into #${child.parentId}.`, (post) => post(`/api/proposal/${child.number}/fold`, { set: set.id, expectedRev: child.revision }));
     if (!decisionOpen) return;
     if (ok) stAmended = true;
     // The way back from an unknown or unread result is on the page, so the sheet gives way to it, keeping its draft.
@@ -611,8 +622,8 @@
     const status = statusId!; // read before the sheet closes: the default status follows which sheet is open
     decisionOpen = false;
     const count = voteCount();
-    void act("Decision recorded.", () =>
-      send("/api/status", {
+    void act("Decision recorded.", (post) =>
+      post("/api/status", {
         set: set.id,
         number: proposal.number,
         event: "status",
@@ -631,8 +642,8 @@
   const submitPlacement = (proposal: SnapProposal) => {
     placeOpen = false;
     const target = placeTarget;
-    void act("Placement vote recorded.", () =>
-      send(`/api/proposal/${proposal.number}/placement`, {
+    void act("Placement vote recorded.", (post) =>
+      post(`/api/proposal/${proposal.number}/placement`, {
         set: set.id,
         decision: target.decision,
         expectedRev: target.revision,
@@ -654,8 +665,8 @@
   const submitCorrection = (proposal: { number: number }) => {
     const target = correcting!;
     correctOpen = false;
-    void act("Count corrected.", () =>
-      send(`/api/proposal/${proposal.number}/correction`, {
+    void act("Count corrected.", (post) =>
+      post(`/api/proposal/${proposal.number}/correction`, {
         set: set.id,
         corrects: Number(target.id),
         expected: target.expected,
@@ -670,7 +681,7 @@
   const submitConsider = async (proposal: { number: number; revision: number }, note?: string) => {
     considerOpen = false;
     const reopens = reopenShown.map((x) => x.decision);
-    const ok = await act("Marked under consideration.", () => send("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision, ...(note !== undefined && { note }), reopens }));
+    const ok = await act("Marked under consideration.", (post) => post("/api/status", { set: set.id, number: proposal.number, event: "consider", expectedRev: proposal.revision, ...(note !== undefined && { note }), reopens }));
     if (ok) conNote = "";
     // A decision above landed, or was replaced, after this page was read: show the decisions it reopens now and ask again. Any other refusal keeps its own message.
     else if ((note === undefined && lastRefusal === "parent-decided") || lastRefusal === "reopen-changed") {
@@ -690,7 +701,7 @@
     reconsiderOpen = false;
     const reopens = reopenShown.map((x) => x.decision);
     const target = recTarget;
-    await act("Reconsidered.", () => send("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: target, note: recNote.trim(), reopens }));
+    await act("Reconsidered.", (post) => post("/api/status", { set: set.id, number: proposal.number, event: "status", reconsidersEventId: target, note: recNote.trim(), reopens }));
     if (lastRefusal !== "reopen-changed") return;
     // Show the decisions that stand now for a fresh confirmation; the note is kept.
     const why = error;
@@ -717,33 +728,35 @@
     return true;
   };
 
-  const submitDeclare = (proposal: { number: number }) => {
-    declareOpen = false;
-    void act(`Declared the minority report for #${mrFor}.`, () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "declare", for: mrFor, ...(mrNote.trim() && { note: mrNote.trim() }) }));
-  };
-
-  const submitSign = (proposal: { number: number }) => {
-    signOpen = false;
-    void act("Signed.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "sign", ...(mrNote.trim() && { note: mrNote.trim() }) }));
+  const submitMinority = (action: "declare" | "sign") => {
+    const seen = mrSeen;
+    const target = action === "declare" ? mrFor : seen?.minorityReport?.for;
+    if (mrChanged || !seen || !target) return;
+    const note = mrNote.trim();
+    declareOpen = signOpen = false;
+    void act(action === "declare" ? `Declared the minority report for #${target}.` : "Signed.", (post) =>
+      post(`/api/proposal/${seen.number}/minority-report`, { set: set.id, action, for: target, rev: seen.revision, ...(note && { note }) }));
   };
 
   const submitRelease = (proposal: { number: number }) => {
     releaseOpen = false;
-    void act("Returned to drafting.", () => send("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", note: relNote.trim() }));
+    void act("Returned to drafting.", (post) => post("/api/status", { set: set.id, number: proposal.number, event: "return_to_drafting", note: relNote.trim() }));
   };
 
   async function submitComment(number: number) {
+    const epoch = sessionEpoch();
     error = null;
     busy = true;
     patchCommentForm(set.id, number, { mode: "sending", refreshPending: false });
     // What was posted is fixed at the click; text typed while it is in flight is kept, not wiped or sent.
     const body = commentBody.trim();
     try {
-      const out = await saveWrite(() => send("/api/comment", { set: set.id, number, body }), (data) => {
+      const out = await saveWrite((post) => post("/api/comment", { set: set.id, number, body }), (data) => {
         if (typeof data["id"] === "number") void markOwnActivity(set.id, number, "comments", data["id"]);
         const form = getCommentForm(set.id, number);
         if (form.body.trim() === body) form.body = commentBody = "";
       });
+      if (epoch !== sessionEpoch()) return;
       patchCommentForm(set.id, number, { mode: out.kind === "uncertain" ? "uncertain" : "idle", refreshPending: out.kind === "saved-refresh-failed" });
       if (out.kind === "preflight-failed") error = out.message;
       else if (out.kind === "refused") {
@@ -751,6 +764,7 @@
         if (out.refusal.error === "signed-out") session.set(null);
       }
     } catch (e) {
+      if (epoch !== sessionEpoch()) return;
       patchCommentForm(set.id, number, { mode: "idle" });
       error = e instanceof Error ? e.message : "Comment failed.";
     } finally {
@@ -1507,7 +1521,7 @@
                 <li>
                   <a href={hashFor({ kind: "proposal", set: set.id, id: c.id })}>#{c.id}</a> {c.title}
                   <span class="meta" id={`fold-state-${c.number}`}>· {ready ? `${labelById(c.status)}, not folded` : "not decided, so it cannot be folded yet"}</span>
-                  {#if isChair}<button type="button" class="btn is-plain" aria-label={`Fold #${c.id}`} aria-describedby={`fold-state-${c.number}`} disabled={!ready || busy || blocked} onclick={() => askFold(c)}>Fold</button>{/if}
+                  {#if isChair && !proposal.minorityReport}<button type="button" class="btn is-plain" aria-label={`Fold #${c.id}`} aria-describedby={`fold-state-${c.number}`} disabled={!ready || busy || blocked} onclick={() => askFold(c)}>Fold</button>{/if}
                 </li>
               {/each}
             </ul>
@@ -1558,7 +1572,7 @@
     </Sheet>
     {#snippet foldFooter()}
       <button type="button" class="btn is-plain" onclick={() => (foldOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !folding} onclick={() => void submitFold(folding!)}>Fold into #{folding?.parentId}</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !folding || !!ownParent(set, folding)?.minorityReport} onclick={() => void submitFold(folding!)}>Fold into #{folding?.parentId}</button>
     {/snippet}
     <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
       <div class="fields">
@@ -1615,6 +1629,7 @@
       </label>
     </Sheet>
     <Sheet bind:open={declareOpen} title="Declare #{proposal.id} a minority report" footer={declareFooter}>
+      {#if mrChanged}<p class="notice" role="status">The wording changed. Close this form and read the proposal again.</p>{/if}
       <p>A minority report gives the views, in their own names, of committee members who do not concur with the committee's decision on another proposal. You sign it first; others may add their names.</p>
       <div class="fields">
         <ChoicePicker label="The committee's decision on" searchLabel="Find a proposal" value={mrFor}
@@ -1627,9 +1642,10 @@
     </Sheet>
     {#snippet declareFooter()}
       <button type="button" class="btn is-plain" onclick={() => (declareOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !forChoices.some((choice) => choice.id === mrFor)} onclick={() => submitDeclare(proposal)}>Declare</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || mrChanged || statusDef(proposal.status)?.in_package === true || !forChoices.some((choice) => choice.id === mrFor)} onclick={() => submitMinority("declare")}>Declare</button>
     {/snippet}
-    <Sheet bind:open={signOpen} title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${proposal.minorityReport?.for ?? ""}`} footer={signFooter}>
+    <Sheet bind:open={signOpen} title={mySignature !== undefined ? "Change my note" : `Sign the minority report on #${mrSeen?.minorityReport?.for ?? ""}`} footer={signFooter}>
+      {#if mrChanged}<p class="notice" role="status">The report changed. Close this form and read it again.</p>{/if}
       <p>You sign in your own name. Anyone who agrees with most of it may sign and say what they do not agree with.</p>
       {#if redacted}<p class="help">Names are hidden on this site, so your earlier note cannot be shown here. If you have signed already, signing again replaces your note with what you write below, or removes it if you leave this empty.</p>{/if}
       <label class="field">
@@ -1639,7 +1655,7 @@
     </Sheet>
     {#snippet signFooter()}
       <button type="button" class="btn is-plain" onclick={() => (signOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked} onclick={() => submitSign(proposal)}>{mySignature !== undefined ? "Save" : "Sign"}</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || mrChanged || !minority} onclick={() => submitMinority("sign")}>{mySignature !== undefined ? "Save" : "Sign"}</button>
     {/snippet}
     <Sheet bind:open={considerOpen} title="Mark #{proposal.id} under consideration?" footer={considerFooter}>
       {#if reopenWhy}<p class="notice" role="alert">{reopenWhy}</p>{/if}
@@ -1706,7 +1722,7 @@
         disabled={busy || blocked || (!isAuthor && !wdNote.trim())}
         onclick={() => {
           withdrawOpen = false;
-          void act(wdAction === "restore" ? "Restored." : "Withdrawn.", () => send(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: wdAction, expectedRev: proposal.revision, ...(wdNote.trim() && { note: wdNote.trim() }) }));
+          void act(wdAction === "restore" ? "Restored." : "Withdrawn.", (post) => post(`/api/proposal/${proposal.number}/withdraw`, { set: set.id, action: wdAction, expectedRev: proposal.revision, ...(wdNote.trim() && { note: wdNote.trim() }) }));
         }}
       >
         {wdAction === "restore" ? "Restore" : "Withdraw"} #{proposal.id}

@@ -276,12 +276,12 @@ export function checkVersion(deployed: VersionInfo): boolean {
  * The instance's snapshot: `/api/snapshot` on a deployed instance. A static demo or test build has no Worker, so a missing or
  * non-JSON answer falls back to its `./data/snapshot.json`; a refusal or a failure of the Worker never does (that file is fixture data).
  */
-async function published(api: string, fixture: string, headers?: HeadersInit): Promise<{ res: Response; apiTag?: string | null }> {
+async function published(api: string, fixture: string, headers?: HeadersInit, credentials?: RequestCredentials): Promise<{ res: Response; apiTag?: string | null }> {
   // A read that never answers must not hold the whole app's writes off (SPEC §7 recovery): time out as a failed read.
   // The Worker never redirects these reads, so a redirect is Access sending an expired session to its login (#73). Followed, it would
   // fail CORS as a TypeError (a network blip); unfollowed it is an `opaqueredirect` (status 0) and never falls back to the fixture.
   // A static demo host must therefore answer a missing `/api/*` with a 404 or HTML, never a redirect.
-  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers, redirect: "manual" });
+  const res = await fetch(api, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers, redirect: "manual", ...(credentials && { credentials }) });
   const json = (res.headers.get("content-type") ?? "").includes("json");
   if (res.status === 404 || (res.ok && !json)) {
     return { res: await fetch(fixture, { cache: "no-store", signal: AbortSignal.timeout(20_000) }) };
@@ -296,9 +296,9 @@ export function isWorkerSnapshot(value: Snapshot | null): boolean {
   return value !== null && workerSnapshots.has(value);
 }
 
-export async function loadSnapshot(held?: Snapshot): Promise<Snapshot> {
+export async function loadSnapshot(held?: Snapshot, credentials?: RequestCredentials): Promise<Snapshot> {
   const tag = held && snapshotTags.get(held);
-  const { res, apiTag } = await published("/api/snapshot", "./data/snapshot.json", tag ? { "if-none-match": tag } : undefined);
+  const { res, apiTag } = await published("/api/snapshot", "./data/snapshot.json", tag ? { "if-none-match": tag } : undefined, credentials);
   if (res.status === 304 && held && tag) return held;
   if (res.type === "opaqueredirect" || res.status === 401 || res.status === 403) throw new SnapshotRefused(res.status);
   if (!res.ok) throw new Error(`snapshot fetch: ${res.status}`);

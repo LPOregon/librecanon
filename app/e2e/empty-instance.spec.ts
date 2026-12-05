@@ -131,7 +131,7 @@ test("a founding chair whose right an admin has ended is told so, and the contro
   await mockWrites(page, [{ path: "/api/admin/seed", status: 403, json: { error: "forbidden" } }]);
   await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Seed file (YAML)").fill("set: birthday-party");
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Fran Founder", admin: false, roles: { "birthday-party": "chair" } } }));
+  await signIn(page, { name: "Fran Founder", roles: { "birthday-party": "chair" } });
   await page.getByRole("button", { name: "Check and seed" }).click();
   await expect(page.getByRole("alert")).toContainText("You can no longer import or seed this set");
   await expect(page.getByRole("heading", { name: "Seed proposals" })).toHaveCount(0);

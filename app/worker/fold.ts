@@ -9,7 +9,7 @@ import type { StatusConfig } from "../src/core/deriveState";
 import { restage } from "./rebase";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
-import { bump, commit, created, guard, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { bump, commit, created, guard, isDeclared, NOT_DECLARED, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const ATTEMPTS = 5;
 type Amendment = { id: string; parent_id: string | null; state: string; lock_state: string; status_id: string; current_rev: number; changes_json: string };
@@ -40,6 +40,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
       .first<Parent>();
     if (!parent || parent.state !== "open") return refuse(409, "parent-closed");
     if (parent.passed_first !== null) return refuse(409, "passed-first");
+    if (await isDeclared(db, set, parent.id)) return refuse(409, "minority-report");
     if (parent.lock_state === "decided") return refuse(409, "parent-decided");
     const bases = await chainBases(db, set, row.parent_id, true);
     if (bases.chain.some((a) => a.state !== "open")) return refuse(409, "parent-closed");
@@ -87,7 +88,7 @@ export async function fold(ctx: Ctx, [numberText]: string[]): Promise<Response> 
       guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, configJson), // the statuses it was judged by; other settings may change
       guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ? AND lock_state = 'decided' AND status_id = ?)", set, row.id, row.current_rev, row.status_id),
       // The parent still open, undecided and at the revision it was read at; and every ancestor above it, and the adopted documents, as the merge saw them.
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ? AND lock_state <> 'decided' AND passed_first IS NULL)", set, parent.id, parent.current_rev),
+      guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND current_rev = ? AND lock_state <> 'decided' AND passed_first IS NULL AND ${NOT_DECLARED})`, set, parent.id, parent.current_rev),
       guard(db, "NOT EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND parent_id = ? AND state = 'open')", set, row.id),
       ...baseGuards(db, set, own, bases),
       revisionRow(db, set, parent.id, next, "fold", ctx, draft, { origin: parent.origin_text, report: parent.report_number }),

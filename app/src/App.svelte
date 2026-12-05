@@ -20,7 +20,7 @@
   import { checkVersion, loadVersion } from "./core/snapshot";
   import { SnapshotRefused } from "./core/snapshotRefused";
   import { readSuggestionDrafts } from "./core/edit/suggestionDraft";
-  import { DRAFT_PREFIX } from "./core/edit/draft";
+  import { ownedDraftPrefix, signoutClears } from "./core/edit/draft";
   import { clearBrowserSession, ensureWorkerSession, SIGNOUT_KEY, loadSession, notOnList, pendingResume, session, settleSession, signOut, takeReturn } from "./core/session";
   const themeOptions: { value: Theme; label: string }[] = [
     { value: "system", label: "System" },
@@ -33,7 +33,11 @@
   // A choice made in another tab applies here too.
   const onStorage = (event: StorageEvent) => {
     if (event.key === THEME_KEY || event.key === null) theme = readTheme(safeStorage());
-    if (event.key === SIGNOUT_KEY && event.newValue) clearBrowserSession();
+    if (event.key === SIGNOUT_KEY && event.newValue) {
+      clearBrowserSession(null);
+      failed = false;
+      void refreshSnapshot().catch(() => {});
+    }
   };
   let failed = $state(false);
   let online = $state(typeof navigator !== "undefined" ? navigator.onLine : true);
@@ -115,8 +119,11 @@
   const unlisted = $derived($notOnList);
   /** Sign out discards unsent wording (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
   function leave() {
+    const mine = ownedDraftPrefix($session?.activityOwner);
     let drafts = Object.keys(readSuggestionDrafts()).length > 0;
-    try { drafts ||= Object.keys(localStorage).some((k) => k.startsWith(DRAFT_PREFIX)); } catch { /* none to lose */ }
+    try {
+      drafts ||= Object.keys(localStorage).some((k) => signoutClears(k, mine));
+    } catch { /* none to lose */ }
     if (!drafts || confirm("Signing out discards your unsaved wording.")) signOut();
   }
   // The signed-in person's role in the active set, in plain words; null on the picker, where no set is active.

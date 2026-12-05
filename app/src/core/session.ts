@@ -1,6 +1,6 @@
-import { setPrivateRecovery, writeRecovery } from "./state";
+import { forgetRecord, refreshSnapshot, resumeRecordAccess, setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
-import { DRAFT_PREFIX } from "./edit/draft";
+import { ownedDraftPrefix, signoutClears } from "./edit/draft";
 import { ACTIVITY_PREFIX } from "./proposalActivity";
 import { SUGGESTION_DRAFTS } from "./edit/suggestionDraft";
 import type { SelectionHit } from "./edit/selection";
@@ -16,6 +16,10 @@ export const notOnList = atom<boolean>(false);
 export const SIGNOUT_KEY = "librecanon:sign-out";
 let signedOutInBrowser = false;
 let requestId = 0;
+let epoch = 0;
+let lastOwner: string | undefined;
+/** A save that began before sign-out or an account switch must not touch the next session (#96 W2). */
+export const sessionEpoch = (): number => epoch;
 let pendingSession: Promise<void> | undefined;
 
 export function loadSession(fetchImpl: typeof fetch = fetch): Promise<void> {
@@ -38,10 +42,19 @@ async function readSession(fetchImpl: typeof fetch): Promise<void> {
   const current = ++requestId;
   const { found, unlisted } = await lookUp(fetchImpl);
   if (current !== requestId) return;
+  if (found) {
+    const owner = found.activityOwner ?? found.name;
+    if (lastOwner !== undefined && owner !== lastOwner) {
+      clearTabSession();
+      resetSessionState();
+    }
+    lastOwner = owner;
+  }
   // Only an answer decides the banner (it stays up through a pending or failed lookup, so a window focus does not make it flicker).
   if (unlisted !== undefined) notOnList.set(unlisted);
   // Both sides are built by lookUp, in one key order (roles sorted), so equal text means nothing changed.
   if (JSON.stringify(found) !== JSON.stringify(session.get())) session.set(found);
+  if (found && resumeRecordAccess()) void refreshSnapshot().catch(() => {});
 }
 
 /** True only when Access now names a different person than `who`: the cookie is shared, so another window can change it unseen. No answer is not one. */
@@ -161,11 +174,14 @@ export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (
     if (resume?.passage && onOrigin()) pendingResume.set(resume);
     return;
   }
+  const started = sessionEpoch();
   signedOutInBrowser = false;
-  if (await whoami(fetchImpl)) {
+  const email = await whoami(fetchImpl);
+  if (started !== sessionEpoch()) return;
+  if (email) {
     await loadSession(fetchImpl);
     await settleSession();
-    if (resume && session.get()?.name && onOrigin()) pendingResume.set(resume);
+    if (started === sessionEpoch() && resume && session.get()?.name && onOrigin()) pendingResume.set(resume);
     return;
   }
   if (!onOrigin()) return;
@@ -178,27 +194,40 @@ export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (
 type DraftStorage = Pick<Storage, "length" | "key" | "removeItem">;
 type TabStorage = Pick<Storage, "removeItem">;
 
-/** A sibling tab receives the sign-out event and clears its own tab-local drafts. */
+function clearTabSession(tab: TabStorage | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage): void {
+  try {
+    tab?.removeItem(RETURN_KEY);
+    tab?.removeItem(SUGGESTION_DRAFTS);
+  } catch { /* storage can be blocked */ }
+}
+
+function resetSessionState(): void {
+  epoch++;
+  pendingResume.set(null);
+  setPrivateRecovery();
+  writeRecovery.set(null);
+  forgetRecord();
+}
+
+/** Sibling tabs pass null for shared storage: only the tab that initiated sign-out owns that cleanup. */
 export function clearBrowserSession(
-  local: DraftStorage | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
+  local: DraftStorage | null | undefined = typeof localStorage === "undefined" ? undefined : localStorage,
   tab: TabStorage | undefined = typeof sessionStorage === "undefined" ? undefined : sessionStorage,
 ): void {
   signedOutInBrowser = true;
   requestId++;
+  // Only this sign-in's drafts go (#96 S1): a lapse without sign-out leaves another person's drafts under their own prefix, and sign-out keeps them for their return.
+  const mine = ownedDraftPrefix(session.get()?.activityOwner);
   try {
     if (local) for (const k of Array.from({ length: local.length }, (_, i) => local.key(i))) {
-      if (k?.startsWith(DRAFT_PREFIX) || (k?.startsWith(ACTIVITY_PREFIX) && !k.startsWith(`${ACTIVITY_PREFIX}public:`))) local.removeItem(k);
+      if (k && (signoutClears(k, mine) || (k.startsWith(ACTIVITY_PREFIX) && !k.startsWith(`${ACTIVITY_PREFIX}public:`)))) local.removeItem(k);
     }
   } catch { /* nothing more can be forgotten */ }
-  try {
-    tab?.removeItem(RETURN_KEY);
-    tab?.removeItem(SUGGESTION_DRAFTS);
-  } catch { /* as above */ }
-  pendingResume.set(null);
+  clearTabSession(tab);
+  lastOwner = undefined;
   session.set(null);
-  setPrivateRecovery();
-  writeRecovery.set(null);
   notOnList.set(false);
+  resetSessionState();
 }
 
 /** Same-tab cleanup happens before the top-level Access logout. */

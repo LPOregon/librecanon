@@ -4,6 +4,7 @@
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
 import { BACKUP_FIELDS, BACKUP_TABLES } from "../src/core/backupFile";
+import { sha256Hex } from "../src/core/hash";
 import { isSafeName } from "../src/core/members";
 import { privately, refuse } from "./read";
 import { MAY, memberOf, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, meteredDb, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
@@ -121,7 +122,7 @@ const ROUTES: Route[] = [
   { label: "admin-seed", path: /^\/api\/admin\/seed$/, keys: ["seed"], maxBytes: 1_300_000, admin: true, founder: mayFoundSeed, run: seed },
   // Chairs and admins: the handler decides who may do what (an admin route would refuse chairs).
   { label: "members", path: /^\/api\/members$/, keys: ["action", "email", "id", "name", "set", "role", "admin", "founding", "confirm", "expectedDataVersion", "transition"], maxBytes: 10_000, run: members },
-  { label: "minority-report", path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "note"], maxBytes: 10_000, run: minorityReport },
+  { label: "minority-report", path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/, keys: ["set", "action", "for", "rev", "note"], maxBytes: 10_000, run: minorityReport },
   { label: "report-order", path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
   // Members and chairs of the proposal's set: the handler checks the role (#70).
   { label: "review", path: /^\/api\/review$/, keys: ["set", "number", "expectedRev"], maxBytes: 2_000, run: postReview },
@@ -165,6 +166,9 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   } catch {
     return refuse(500, "not-configured");
   }
+  // The browser names who it began the save as (#96 W1): Access may now name someone else (shared cookie), and the record must not be theirs.
+  const began = request.headers.get("x-librecanon-owner");
+  if (began !== null && began !== (await sha256Hex(who.email.toLowerCase()))) return refuse(409, "identity-changed");
   let usedQueries = 0;
   const db = meteredDb(deps.db, (n) => { usedQueries += n; });
   let member: Member | undefined;

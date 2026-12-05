@@ -1,4 +1,5 @@
 // The committee's report endpoints (SPEC §5, §10, §20; #10): the package's consideration order, and signing a minority report.
+import { type StatusConfig } from "../src/core/deriveState";
 import { minorityRule } from "../src/core/instanceSettings";
 import { ROLES } from "../src/core/members";
 import { patchConfig } from "./committee";
@@ -27,10 +28,10 @@ type Row = Record<string, unknown>;
 const ACTIONS = ["sign", "unsign", "declare", "undeclare"] as const;
 
 /**
- * POST /api/proposal/<n>/minority-report {set, action, for?, note?} (SPEC §5, §10, §20; RONR 51:64-71).
- * - `declare {for, note?}`: a member or chair declares proposal <n> the minority report for the decided top-level proposal `for`, and is its first signer.
+ * POST /api/proposal/<n>/minority-report {set, action, for?, rev?, note?} (SPEC §5, §10, §20; RONR 51:64-71).
+ * - `declare {for, rev, note?}`: a member or chair declares proposal <n> the minority report for the decided top-level proposal `for`, and is its first signer.
  * - `undeclare`: the declarer, once no one else's name is on it; their own signature goes with it.
- * - `sign {note?}` / `unsign`: the caller's own signature, never a name in the request; `note` is what they do not agree with (51:71), replaced by signing again.
+ * - `sign {for, rev, note?}` / `unsign`: the caller's own signature, never a name in the request; `note` is what they do not agree with (51:71), replaced by signing again.
  * The report is its signers' own (51:66): no one, the chair included, removes another's name or withdraws a report they did not declare.
  * Allowed after the text is locked. `declare` and `sign` are refused where the effective rule (the set's over the instance's) bars minority reports.
  */
@@ -38,7 +39,10 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   const { set, action, note } = body;
   const forId = body["for"];
   if (typeof set !== "string" || !SET_ID.test(set) || !ACTIONS.includes(action as (typeof ACTIONS)[number])) return refuse(400, "bad-request");
-  if (action === "declare" ? !(typeof forId === "string" && PROPOSAL_ID.test(forId)) : forId !== undefined) return refuse(400, "bad-request");
+  if (action === "declare" || action === "sign" ? !(typeof forId === "string" && PROPOSAL_ID.test(forId)) : forId !== undefined) return refuse(400, "bad-request");
+  // A signature (the declarer's included) is for the revision the signer saw: the wording it signed (#96 U2).
+  const seen = body["rev"];
+  if (action === "sign" || action === "declare" ? !Number.isSafeInteger(seen) || (seen as number) < 1 : seen !== undefined) return refuse(400, "bad-request");
   if (note !== undefined && ((action !== "declare" && action !== "sign") || oneLine(note, 500) === undefined)) return refuse(400, "bad-request");
   const noteText = typeof note === "string" ? note : null;
   // Before anything about the proposal is read: someone with no part in this set learns nothing about it.
@@ -47,8 +51,9 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   if (!roles.includes(member.roles[set] ?? "")) return refuse(403, "forbidden");
 
   const number = Number(params[0]);
+  const proposalQuery = db.prepare("SELECT p.id, p.state, p.current_rev, p.parent_id, p.status_id, m.proposal_id IS NOT NULL AS carries, m.for_id, m.declarer_fingerprint, EXISTS (SELECT 1 FROM minority_reports a WHERE a.set_id = p.set_id AND a.for_id = p.id) AS answered FROM proposals p LEFT JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.number = ?").bind(set, number);
   const [proposalRows, configRows, instanceRows, signedRows, forRows] = (await db.batch([
-    db.prepare("SELECT p.id, p.state, m.proposal_id IS NOT NULL AS carries, m.for_id, m.declarer_fingerprint, EXISTS (SELECT 1 FROM minority_reports a WHERE a.set_id = p.set_id AND a.for_id = p.id) AS answered FROM proposals p LEFT JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.number = ?").bind(set, number),
+    proposalQuery,
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
     db.prepare("SELECT minority_report_json FROM instance_settings WHERE id = 1"),
     db.prepare("SELECT fingerprint, note FROM minority_signers WHERE set_id = ? AND proposal_id = (SELECT id FROM proposals WHERE set_id = ? AND number = ?)").bind(set, set, number),
@@ -72,14 +77,20 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     // A minority report never answers, and is never answered by, another minority report.
     if (proposal["answered"] === 1) return refuse(409, "already-answered");
     if (proposal["state"] !== "open") return refuse(409, "not-open");
+    // An amendment's effective wording follows its parent's, which stays editable: only a top-level proposal can be frozen.
+    if (proposal["parent_id"] !== null) return refuse(409, "bad-substitute");
+    if (proposal["current_rev"] !== seen) return refuse(409, "stale-report");
     const target = forRows?.results[0];
     // An open top-level proposal of the set, not this one, and not itself a minority report (two proposals never answer each other).
     if (!target || target["id"] === proposalId || target["parent_id"] !== null || target["state"] !== "open" || target["declared"] === 1) return refuse(409, "bad-target");
     if (target["lock_state"] !== "decided") return refuse(409, "not-decided");
     if (!allowed) return refuse(409, "not-permitted");
+    // A minority report is not the committee's report: a standing recommendation is, so it cannot be one (#96 U3). Reconsider it first.
+    const statuses = (JSON.parse(configJson) as { statuses: StatusConfig[] }).statuses;
+    if (statuses.find((s) => s.id === proposal["status_id"])?.["in_package"] === true) return refuse(409, "in-package");
     statements = [
       // The substitute still open and undeclared, the target still a decided top-level proposal, and the rules that decided `allowed`.
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open') AND NOT EXISTS (SELECT 1 FROM minority_reports WHERE set_id = ? AND (proposal_id = ? OR for_id = ?))", set, proposalId, set, proposalId, proposalId),
+      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND parent_id IS NULL AND current_rev = ? AND status_id = ?) AND NOT EXISTS (SELECT 1 FROM minority_reports WHERE set_id = ? AND (proposal_id = ? OR for_id = ?))", set, proposalId, seen, proposal["status_id"], set, proposalId, proposalId),
       guard(db, "EXISTS (SELECT 1 FROM proposals p WHERE p.set_id = ? AND p.id = ? AND p.parent_id IS NULL AND p.state = 'open' AND p.lock_state = 'decided' AND NOT EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id))", set, forId),
       rulesAsRead,
       db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(set, proposalId, forId, member.fingerprint, member.name, now),
@@ -98,8 +109,10 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     ];
   } else {
     if (!carries) return refuse(409, "not-minority-report");
+    if (action === "sign" && proposal["parent_id"] !== null) return refuse(409, "bad-substitute");
     const print = member.fingerprint;
     const mine = signed.find((r) => r["fingerprint"] === print);
+    if (action === "sign" && (proposal["for_id"] !== forId || proposal["current_rev"] !== seen)) return refuse(409, "stale-report");
     if (action === "sign" ? mine !== undefined && (mine["note"] ?? null) === noteText : mine === undefined) return created({ dataVersion: null }); // already so: nothing to write
     if (action === "sign") {
       if (!allowed) return refuse(409, "not-permitted");
@@ -107,7 +120,7 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     }
     statements = [
       // What was read, still as read: the proposal (open to sign, and still a minority report), and the rules that decided `allowed`.
-      guard(db, "EXISTS (SELECT 1 FROM proposals p JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.id = ? AND (? <> 'sign' OR p.state = 'open'))", set, proposalId, action),
+      guard(db, "EXISTS (SELECT 1 FROM proposals p JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.id = ? AND (? <> 'sign' OR (p.state = 'open' AND p.parent_id IS NULL AND p.current_rev = ? AND m.for_id = ?)))", set, proposalId, action, seen ?? null, forId ?? null),
       ...(action === "sign" ? [rulesAsRead] : []),
       action === "sign"
         ? db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (set_id, proposal_id, fingerprint) DO UPDATE SET note = excluded.note").bind(set, proposalId, print, member.name, noteText, now)
@@ -116,6 +129,15 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   }
 
   const done = await commit(db, [roleGuard(db, member.fingerprint, set, roles), ...statements, bump(db, now), readVersion(db)]);
-  if (done.conflict) return (await roleStill(db, member.fingerprint, set, roles)) ? refuse(409, "conflict") : refuse(403, "forbidden");
+  if (done.conflict) {
+    if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
+    if (action === "declare" || action === "sign") {
+      const latest = await proposalQuery.first<Row>();
+      if (!latest || latest["id"] !== proposalId || latest["current_rev"] !== seen || (action === "sign" && latest["for_id"] !== forId)) {
+        return refuse(409, "stale-report");
+      }
+    }
+    return refuse(409, "conflict");
+  }
   return created({ dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
 }

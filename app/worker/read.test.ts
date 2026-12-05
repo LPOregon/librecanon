@@ -4,7 +4,7 @@ import { sha256Hex } from "../src/core/hash";
 import { fingerprint } from "../src/core/members";
 import { CONFIG_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V } from "../src/core/snapshot";
 import type { D1, D1Statement } from "./d1";
-import { gate, handleRead, type ReadDeps } from "./read";
+import { editionDoc, gate, handleRead, type ReadDeps } from "./read";
 import { addComment, addEdition, addMember, addProposal, addSet, addStatusEvent, frozenV2, setDocument } from "./seedD1";
 import { openTestDb, type TestDb } from "./testdb";
 import { fakeCache } from "./testkit";
@@ -595,6 +595,27 @@ describe("GET /api/editions/<set>/<slug>", () => {
     await addEdition(t.db, { slug: "bad-3", frozen: frozen({ statusHistory: [{ id: "1", status: "recommended", corrections: [{ id: "2", reason: "r", source: "s", by: "b", date: "d", recordedAt: "t" }] }] }) });
     await addEdition(t.db, { slug: "bad-4", frozen: frozen({ placementHistory: [{ id: "1", decision: "0", question: "Q", placement: "cut", carried: true, boundRev: 1, by: "b", corrections: [{ id: "2", tally: { yes: "x" } }] }] }) });
     for (const slug of ["bad-1", "bad-2", "bad-3", "bad-4"]) expect((await handleRead(edition("birthday-party", slug), deps()))!.status).not.toBe(200);
+  });
+
+  it("projects stored frozen fields for anonymous readers and validates the same keys on restore", async () => {
+    await addSet(t.db);
+    await setVisibility("public");
+    const proposal = {
+      id: "C", title: "T", number: 3, author: "A", cycle: "2027", status: "recommended", revision: 1, edits: {},
+      body: [{ heading: "H", text: "T", extra: 1 }],
+      passages: [{ doc: "bylaws", current: [], proposed: [], statement: "s", extra: 1 }],
+      blanks: { b: { label: "L", candidates: [], extra: 1 } },
+      statusHistory: [{ id: "1", status: "recommended", by: "Recorder", extra: 1 }], considerationHistory: [],
+      rationales: [{ id: "1", heading: "H", text: "Reason", decision: "1", revision: 1, acceptedBy: "Chair", acceptedAt: "now", extra: 1 }],
+    };
+    const frozen = { ...frozenV2(), package: ["C"], composite: { included: false, reason: "None" }, proposals: [proposal] };
+    await addEdition(t.db, { slug: "stored-fields", frozen });
+    const response = (await handleRead(edition("birthday-party", "stored-fields"), deps()))!;
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain('"extra"');
+    expect(JSON.parse(text).proposals[0]).toMatchObject({ author: "A", rationales: [{ acceptedBy: "Chair" }], statusHistory: [{ by: "Recorder" }] });
+    expect(() => editionDoc({ snapshot_json: JSON.stringify(frozen) }, "birthday-party", "stored-fields", true)).toThrow("unsupported nested fields");
   });
 
   it("reads frozen historical bases and masthead after the live document and organization change", async () => {

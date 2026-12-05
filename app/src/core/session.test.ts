@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { RETURN_KEY, clearBrowserSession, ensureWorkerSession, loadSession, mayComment, mayPropose, notOnList, pendingResume, session, signOut, takeReturn, whoami } from "./session";
+import { RETURN_KEY, clearBrowserSession, ensureWorkerSession, loadSession, mayComment, mayPropose, notOnList, pendingResume, session, sessionEpoch, signOut, takeReturn, whoami } from "./session";
+import { getCommentForm, writeRecovery } from "./state";
 
 afterEach(() => {
   session.set(null);
@@ -46,6 +47,19 @@ it("replaces the rights held when the answer differs, and drops them when the lo
   expect(session.get()?.name).toBe("John");
   await loadSession((async () => { throw new Error("offline"); }) as typeof fetch);
   expect(session.get()).toBeNull();
+});
+
+it("a verified account switch clears the prior person's unsent comment and pending save, even with the same display name", async () => {
+  const answer = (owner: string): typeof fetch => async () => Response.json({ name: "Jane", admin: true, roles: {}, activityOwner: owner.repeat(64) });
+  await loadSession(answer("a"));
+  const epoch = sessionEpoch();
+  getCommentForm("set", 1).body = "Jane A's unsent text";
+  writeRecovery.set("pending");
+  await loadSession(answer("b"));
+  expect(session.get()?.activityOwner).toBe("b".repeat(64));
+  expect(sessionEpoch()).toBeGreaterThan(epoch);
+  expect(getCommentForm("set", 1).body).toBe("");
+  expect(writeRecovery.get()).toBeNull();
 });
 
 it("clears prior rights when the session is refused or malformed", async () => {
@@ -156,8 +170,7 @@ it("reads a passage intent once and discards invalid coordinates", () => {
 });
 
 it("already signed in at Access: the selection is handed on in place", async () => {
-  session.set(null);
-  pendingResume.set(null);
+  clearBrowserSession(null);
   const fetchImpl = (async (input: unknown) => (String(input) === "/api/whoami" ? new Response(JSON.stringify({ email: "a@example.org" })) : new Response(JSON.stringify({ name: "A", admin: false, roles: { "birthday-party": "member" } })))) as typeof fetch;
   const resume = { set: "birthday-party" };
   await ensureWorkerSession(fetchImpl, () => {}, resume);
@@ -274,6 +287,18 @@ it("signOut clears only the drafts and the return key, then goes to Access's log
   expect(kept.data.get("unrelated")).toBe("keep");
   expect(went).toEqual(["/cdn-cgi/access/logout"]);
   expect([session.get(), notOnList.get()]).toEqual([null, false]);
+});
+
+it("signOut keeps another person's drafts and drops its own, including from before owner keying", async () => {
+  const alice = "a".repeat(64);
+  const bob = "b".repeat(64);
+  const local = keyed([[`librecanon/draft/${alice}/birthday-party/bylaws/adopted/new/3-4/abc`, "mine"], [`librecanon/draft/${bob}/birthday-party/bylaws/adopted/new/3-4/abc`, "theirs"], ["librecanon/draft/birthday-party/bylaws/adopted/new/3-4/abc", "legacy"], ["librecanon/theme", "dark"]]);
+  const kept = keyed([[RETURN_KEY, "{}"]]);
+  const went: string[] = [];
+  session.set({ name: "Alice", admin: false, roles: { "birthday-party": "member" }, activityOwner: alice });
+  signOut(local.store, kept.store, (url) => went.push(url));
+  expect([...local.data.keys()].sort()).toEqual([`librecanon/draft/${bob}/birthday-party/bylaws/adopted/new/3-4/abc`, "librecanon/theme"]);
+  expect(went).toEqual(["/cdn-cgi/access/logout"]);
 });
 
 it("signOut still navigates when storage throws", () => {

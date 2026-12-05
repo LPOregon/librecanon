@@ -89,10 +89,11 @@ describe("normalizeBody", () => {
 
 describe("wording round trip on the fixture texts", () => {
   // Untouched wording must rebuild to the same lines, or opening the editor and saving would invent a change.
-  for (const dir of ["texts/lp-national", "texts/birthday-party"]) {
-    for (const f of readdirSync(`../${dir}`).filter((n) => n.endsWith(".md"))) {
-      it(`${dir}/${f}`, () => {
-        const lines = splitlines(readFileSync(`../${dir}/${f}`, "utf8"));
+  const at = (p: string): URL => new URL(`../../../../texts/${p}`, import.meta.url);
+  for (const dir of ["lp-national", "birthday-party"]) {
+    for (const f of readdirSync(at(dir)).filter((n) => n.endsWith(".md"))) {
+      it(`texts/${dir}/${f}`, () => {
+        const lines = splitlines(readFileSync(at(`${dir}/${f}`), "utf8"));
         const from = lines.findIndex((l, i) => i > 0 && l.startsWith("## "));
         expect(spliceRange(lines, from, lines.length, wordingOf(lines, from, lines.length))).toEqual([...lines.slice(0, from), ...linesOfWording(wordingOf(lines, from, lines.length))]);
         expect(linesOfWording(wordingOf(lines, from, lines.length))).toEqual(lines.slice(from).reduce<string[]>((o, l) => (l === "" && o.at(-1) === "" ? o : [...o, l]), []).filter((l, i, a) => !(l === "" && i === a.length - 1)));

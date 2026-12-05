@@ -320,6 +320,15 @@ describe("POST /api/proposal/<n>/edit", () => {
     expect(await count("proposal_revisions")).toBe(1);
   });
 
+  it("refuses an edit of a declared minority report: its signers signed these words (#96 U2)", async () => {
+    await made();
+    await addProposal(t.db, { set: "birthday-party", id: "Z", number: 9, changes: {} });
+    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'Z', 'n')").run();
+    const res = await edit(1, {}, PAT);
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "minority-report"]);
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
   it("lets only the author edit, and refuses the chair, another member or an alternate", async () => {
     await made();
     expect((await edit(1, {}, LEE)).status).toBe(403);

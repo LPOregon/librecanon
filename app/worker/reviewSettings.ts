@@ -67,7 +67,9 @@ export async function adminReviewRead(request: Request, deps: ReadDeps): Promise
   if (!member) return refuse(403, "not-on-list");
   if (!member.admin) return refuse(403, "forbidden");
   try {
-    const [settings, instance] = (await deps.db.batch([deps.db.prepare(SELECT), deps.db.prepare("SELECT visibility FROM instance_settings WHERE id = 1")])) as Array<{ results: Array<Record<string, unknown>> }>;
+    // The admin right is read again with the settings: a demotion after the check above must not still return them.
+    const [settings, instance, still] = (await deps.db.batch([deps.db.prepare(SELECT), deps.db.prepare("SELECT visibility FROM instance_settings WHERE id = 1"), deps.db.prepare("SELECT 1 AS ok FROM members WHERE fingerprint = ? AND admin = 1").bind(print)])) as Array<{ results: Array<Record<string, unknown>> }>;
+    if (!still?.results.length) return refuse(403, "forbidden");
     return new Response(JSON.stringify({ config: configOf(settings?.results[0], deps), visibility: instance?.results[0]?.["visibility"] }), { headers: PRIVATE });
   } catch {
     console.error("read: review settings unavailable");

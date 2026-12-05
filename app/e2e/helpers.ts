@@ -1,6 +1,7 @@
 // Shared e2e helpers: a signed-in session and a recording Worker, both mocked at the network. The app is served by `vite preview`
 // (no Worker), so `/api/snapshot` and `/api/version` fall back to the static fixture and every write is answered here. Selectors stay
 // role/text-based so these specs survive a framework change. The real Worker + D1 is covered by backend.spec.ts.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Locator, Page, Route } from "@playwright/test";
 
@@ -19,7 +20,8 @@ type Who = { name?: string; admin?: boolean; roles?: Record<string, string>; fou
 export async function signIn(page: Page, who: Who = {}) {
   const { name = "E2E Member", admin = false, roles = { "birthday-party": "chair" }, founding, email = "e2e@example.org" } = who;
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email } }));
-  await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles, ...(founding !== undefined && { founding }) } }));
+  // The real Worker always names the fingerprint of the sign-in address (read.ts); drafts are keyed by it (#96 S1).
+  await page.route("**/api/session", (route) => route.fulfill({ json: { name, admin, roles, ...(founding !== undefined && { founding }), activityOwner: createHash("sha256").update(email.toLowerCase()).digest("hex") } }));
   await mockRoster(page, []); // Admin reads the roster; a spec that cares registers its own after this (the later route wins)
   // Admin reads the machine-review settings (#70): none unless a spec serves them (the static preview has no Worker).
   await page.route("**/api/admin/review", (route) => route.fulfill({ status: 404, json: { error: "not-found" } }));

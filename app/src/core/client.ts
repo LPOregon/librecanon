@@ -7,6 +7,7 @@ import { noteVersion } from "./passageUpdates";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
 import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
 import { accessRefused, checkWriteRecord, refreshSnapshot, setPrivateRecovery, writeRecovery } from "./state";
+import { session, sessionEpoch } from "./session";
 import { SnapshotRefused } from "./snapshotRefused";
 
 export class WriteUncertain extends Error {
@@ -24,15 +25,19 @@ export type Outcome = { ok: true; status: number; data: Record<string, unknown> 
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The Worker refuses the write if Access now names someone else (#96 W1). */
+export const ownerHeader = (owner = session.get()?.activityOwner ?? null): Record<string, string> =>
+  owner ? { "x-librecanon-owner": owner } : {};
+
 /**
  * POST a JSON body. A 2xx answers `{ ok: true, data }`; a 4xx answers `{ ok: false, refusal }`, and the caller keeps the person's draft.
  * An unfollowed Access login redirect is a definite refusal. A network failure, an unrecognized 5xx or a non-JSON
  * response without a refusal status throws `WriteUncertain`.
  */
-export async function send(path: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<Outcome> {
+export async function send(path: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch, owner = session.get()?.activityOwner ?? null): Promise<Outcome> {
   let response: Response;
   try {
-    response = await fetchImpl(path, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(30_000), headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    response = await fetchImpl(path, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(30_000), headers: { "content-type": "application/json", ...ownerHeader(owner) }, body: JSON.stringify(body) });
   } catch {
     throw new WriteUncertain();
   }
@@ -107,12 +112,12 @@ export async function loadRationales(set: string, number: number, fetchImpl: typ
 }
 
 /** POST /api/proposal/<n>/rationale: a member's explanation for one heading, bound to the decision and revision they saw and the acceptance it replaces. */
-export const submitRationale = (set: string, number: number, view: RationaleView, heading: string, text: string): Promise<Outcome> =>
-  send(`/api/proposal/${number}/rationale`, { set, decision: Number(view.decision), revision: view.revision, heading, expected: Number(view.current[heading] ?? 0), text });
+export const submitRationale = (set: string, number: number, view: RationaleView, heading: string, text: string, post = send): Promise<Outcome> =>
+  post(`/api/proposal/${number}/rationale`, { set, decision: Number(view.decision), revision: view.revision, heading, expected: Number(view.current[heading] ?? 0), text });
 
 /** POST /api/proposal/<n>/rationale/accept: the chair accepts a submission as written, for the decision and revision it was reviewed against. */
-export const acceptRationale = (set: string, number: number, r: RationaleRecord): Promise<Outcome> =>
-  send(`/api/proposal/${number}/rationale/accept`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
+export const acceptRationale = (set: string, number: number, r: RationaleRecord, post = send): Promise<Outcome> =>
+  post(`/api/proposal/${number}/rationale/accept`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
 
 /**
  * GET /api/admin/review (#70): the machine-review settings and the instance's visibility, for an admin. Null when signed out or not an
@@ -135,7 +140,7 @@ export type ConnectionTest = { ok: true; connected: true; model: string } | { ok
 export async function testReviewConnection(model: string, fetchImpl: typeof fetch = fetch): Promise<ConnectionTest> {
   let response: Response;
   try {
-    response = await fetchImpl("/api/admin/review-test", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json" }, body: JSON.stringify({ model }) });
+    response = await fetchImpl("/api/admin/review-test", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/json", ...ownerHeader() }, body: JSON.stringify({ model }) });
   } catch {
     return { ok: false, message: "The test could not be completed. Try again." };
   }
@@ -171,7 +176,7 @@ export async function requestReview(set: string, number: number, expectedRev: nu
   const failed = { ok: false as const, message: "The review could not be completed. Reload or try again.", reread: true as const };
   let response: Response;
   try {
-    response = await fetchImpl("/api/review", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(95_000), headers: { "content-type": "application/json" }, body: JSON.stringify({ set, number, expectedRev }) });
+    response = await fetchImpl("/api/review", { method: "POST", redirect: "manual", signal: AbortSignal.timeout(95_000), headers: { "content-type": "application/json", ...ownerHeader() }, body: JSON.stringify({ set, number, expectedRev }) });
   } catch {
     return failed;
   }
@@ -196,6 +201,10 @@ const WORDS: Record<string, string> = {
   "has-signers": "Others have signed; the declaration stays while their names are on it.",
   "not-minority-report": "This proposal is not a minority report.",
   "not-permitted": "Minority reports are not permitted here.",
+  "stale-report": "This minority report changed since you opened it. Reload, read it again, then sign.",
+  "bad-substitute": "An amendment cannot be a minority report: its wording follows the proposal it amends.",
+  "identity-changed": "You are signed in as someone else now. Nothing was saved; reload and check what you were doing.",
+  "in-package": "This proposal is the committee's recommendation. Reconsider that decision before declaring it a minority report.",
   "stale-revision": "Someone changed this since you opened it. Your text is kept: reload, then apply it again.",
   "stale-placement": "Someone recorded a change first. Review the history, then try again.",
   "stale-correction": "Someone recorded a change first. Review the history, then try again.",
@@ -290,12 +299,12 @@ const WORDS: Record<string, string> = {
 export const refusalText = (r: Refusal): string => WORDS[r.error] ?? `The change was refused (${r.status}).`;
 
 /** Stale-tab guard (SPEC §15): read `/api/version` before a write and refuse when this page is not the deployed engine and formats. */
-async function ensureFresh(): Promise<void> {
+async function ensureFresh(current: () => boolean): Promise<void> {
   let version;
   try {
     version = await loadVersion();
   } catch (e) {
-    if (e instanceof SnapshotRefused) {
+    if (current() && e instanceof SnapshotRefused) {
       // The session ended (#73): reading the record drops it and shows the access-ended screen; the write is never sent. Say "ended"
       // only when that read confirmed it, never over a record still shown.
       await refreshSnapshot().catch(() => {});
@@ -315,26 +324,40 @@ type SaveOutcome =
   | { kind: "saved"; data: Record<string, unknown> }
   | { kind: "saved-refresh-failed"; data: Record<string, unknown> };
 
+export type WriteRequest = (post: typeof send, owner: string | null) => Promise<Outcome>;
+
 /**
  * The one write path: version check (no POST if it fails), one POST, then one snapshot read after a confirmed save.
  * `onConfirmed` runs once, before the refresh, so a screen can clear its draft before the snapshot changes under it.
  * Errors from `request` other than `WriteUncertain` (a screen's own preparation) propagate to the caller.
  * `writeRecovery` is `pending` for the whole span, app-wide, so no screen can start a second write while one is in flight.
  */
-export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (data: Record<string, unknown>) => void, readPrivate?: () => Promise<unknown>): Promise<SaveOutcome> {
+export async function saveWrite(request: WriteRequest, onConfirmed?: (data: Record<string, unknown>) => void, readPrivate?: () => Promise<unknown>): Promise<SaveOutcome> {
   // One write at a time, app-wide: a recovery or a write in flight forbids another (the screens disable their controls too).
   if (writeRecovery.get() !== null) return { kind: "preflight-failed", message: "Wait for the last change to finish, or check the record, before trying again." };
   writeRecovery.set("pending");
+  const epoch = sessionEpoch();
+  const owner = session.get()?.activityOwner ?? null;
+  // A sign-out while this save waits drops the lock with the session; a late outcome must not free or open anything in the next one (#96 W2).
+  const stale = () => sessionEpoch() !== epoch;
+  // A screen must not act on a late outcome in the next session (notices, navigation, clearing a draft): it is told only that the person signed out.
+  const signedOutMeanwhile: SaveOutcome = { kind: "preflight-failed", message: "You signed out while this was saving. Sign in and check the record before trying again." };
   try {
-    await ensureFresh();
+    await ensureFresh(() => !stale());
   } catch (e) {
+    if (stale()) return { kind: "preflight-failed", message: "You signed out. Sign in again to save." };
     writeRecovery.set(null);
     return { kind: "preflight-failed", message: e instanceof Error ? e.message : "Couldn't check the current version. Try again." };
   }
   let out: Outcome;
+  if (stale()) return { kind: "preflight-failed", message: "You signed out. Sign in again to save." };
   try {
-    out = await request();
+    out = await request((path, body, fetchImpl) => {
+      if (stale()) return Promise.reject(new Error(signedOutMeanwhile.message));
+      return send(path, body, fetchImpl, owner);
+    }, owner);
   } catch (e) {
+    if (stale()) return signedOutMeanwhile;
     if (e instanceof WriteUncertain) {
       setPrivateRecovery(readPrivate);
       writeRecovery.set("uncertain");
@@ -343,6 +366,7 @@ export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (
     writeRecovery.set(null);
     throw e;
   }
+  if (stale()) return signedOutMeanwhile;
   if (!out.ok) {
     writeRecovery.set(null);
     return { kind: "refused", refusal: out.refusal };
@@ -352,14 +376,17 @@ export async function saveWrite(request: () => Promise<Outcome>, onConfirmed?: (
   } catch {
     /* the write is confirmed whatever the screen's callback does */
   }
+  if (stale()) return signedOutMeanwhile;
   setPrivateRecovery(readPrivate);
   try {
     if (readPrivate) await checkWriteRecord();
     else await refreshSnapshot();
   } catch {
+    if (stale()) return signedOutMeanwhile;
     writeRecovery.set("refresh");
     return { kind: "saved-refresh-failed", data: out.data };
   }
+  if (stale()) return signedOutMeanwhile;
   setPrivateRecovery();
   writeRecovery.set(null);
   return { kind: "saved", data: out.data };

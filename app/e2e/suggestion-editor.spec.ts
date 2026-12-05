@@ -3,7 +3,7 @@ import { birthdayParty, patch, signIn } from "./helpers";
 
 const proposalPath = "/#/birthday-party/p/4.2";
 const discussion = { dataVersion: 1, idea: null, revision: 1, currentRevision: 1, lock: "draft",
-  canEdit: false, canResolve: false, canSuggest: true, replies: [] };
+  canEdit: false, canDismiss: false, canResolve: false, canSuggest: true, replies: [] };
 
 test("opening the editor selects the second occurrence of a highlighted phrase inside its paragraph", async ({ page }) => {
   await signIn(page);

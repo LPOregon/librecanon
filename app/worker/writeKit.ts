@@ -43,6 +43,11 @@ export const created = (body: Record<string, unknown>): Response => new Response
 /** A statement that fails the whole batch when `condition` is not true. */
 export const guard = (db: D1, condition: string, ...params: unknown[]): D1Statement =>
   db.prepare(`SELECT CASE WHEN ${condition} THEN 1 ELSE abs(-9223372036854775808) END AS ok`).bind(...params);
+/** Inside `EXISTS (SELECT 1 FROM proposals WHERE …)`: the proposal is not a declared minority report, whose wording its signers signed (SPEC §5, #96 U2). */
+export const NOT_DECLARED = "NOT EXISTS (SELECT 1 FROM minority_reports WHERE minority_reports.set_id = proposals.set_id AND minority_reports.proposal_id = proposals.id)";
+/** True when the proposal is a declared minority report: every write to its wording is refused `409 minority-report`. */
+export const isDeclared = async (db: D1, set: string, id: string): Promise<boolean> =>
+  (await db.prepare("SELECT 1 AS ok FROM minority_reports WHERE set_id = ? AND proposal_id = ?").bind(set, id).first()) !== null;
 /** The time now, for what must be timed from when it happens and not from the start of the request (a lease). */
 export const clockOf = (ctx: Ctx): (() => string) => () => ctx.deps.now?.() ?? new Date().toISOString();
 /** Every write raises data_version: it keys the edge cache and the snapshot's revision (SPEC §7). */

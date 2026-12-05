@@ -33,7 +33,7 @@ test("suggest wording opens the affected proposal passage", async ({ page }) => 
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.route("**/api/passage-ideas?*", route => route.fulfill({ json: {
     dataVersion: 1, idea: null, revision: 1, currentRevision: 1, lock: "draft",
-    canEdit: false, canResolve: false, canSuggest: true, replies: [], suggestions: [],
+    canEdit: false, canDismiss: false, canResolve: false, canSuggest: true, replies: [], suggestions: [],
   } }));
   await page.goto("/#/birthday-party/p/4.2");
   await page.getByRole("button", { name: "Suggest wording", exact: true }).click();

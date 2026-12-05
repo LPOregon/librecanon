@@ -558,7 +558,7 @@ test("a draft belongs to the passage it was written for, and Cancel clears it af
   const a = await pick(quorum);
   await a.getByLabel("Your wording").first().fill("Draft for the quorum paragraph.");
   await expect.poll(drafts).toHaveLength(1);
-  expect((await drafts())[0]).toMatch(/^librecanon\/draft\/birthday-party\/bylaws\/adopted\/new\/\d+-\d+\//);
+  expect((await drafts())[0]).toMatch(/^librecanon\/draft\/[^/]+\/birthday-party\/bylaws\/adopted\/new\/\d+-\d+\//);
   await a.getByRole("button", { name: "Cancel" }).click();
   await expect(a).toBeVisible();
   await a.getByRole("button", { name: "Keep editing" }).click();

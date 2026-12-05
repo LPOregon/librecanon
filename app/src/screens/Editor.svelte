@@ -24,7 +24,7 @@
   import { onMount, tick, untrack } from "svelte";
   import type { Action } from "svelte/action";
   import { recoveryFocus } from "../recoveryFocus";
-  import { refusalText, saveWrite, send, type Outcome } from "../core/client";
+  import { refusalText, saveWrite, type WriteRequest } from "../core/client";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
   import { checkWriteRecord, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../core/state";
@@ -108,7 +108,7 @@
   const agreeing = $derived(open.agree !== undefined && proposal !== undefined);
   const undecided = (p: SnapProposal | undefined): boolean => p !== undefined && p.state === "open" && !isDecided(liveSet, p);
   const openedUndecided = untrack(() => undecided(proposal));
-  const canRecord = $derived(agreeing && $session?.roles[set.id] === "chair" && openedUndecided);
+  const canRecord = $derived(agreeing && $session?.roles[set.id] === "chair" && openedUndecided && !liveSet.proposals.find((p) => p.id === proposal?.id)?.minorityReport);
   const mayWrite = $derived(agreeing ? canRecord : proposal && !open.idea ? $session !== null : mayPropose($session, set.id));
   const mode = $derived(agreeing ? "agree" : proposal ? "edit" : parent ? "amend" : "new");
   const uid = $props.id();
@@ -133,6 +133,7 @@
   // (SPEC §20: the draft is the only thing in browser storage, and it is the person's own words).
   const draftKeyOf = (seed: Seed): string =>
     draftKey({
+      owner: session.get()?.activityOwner ?? "",
       set: set.id,
       doc: seed.docId,
       target: proposal ? `${proposal.id}-r${proposal.revision}` : parent ? `${parent.id}-r${parent.revision}` : "adopted",
@@ -782,7 +783,7 @@
     const stay = !proposal && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
     // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
     let submittedIdeaDraft: string | undefined;
-    const request = async (): Promise<Outcome> => {
+    const request: WriteRequest = async (post) => {
       // The button is off while the text is stale, but a read can land between the click and here: never write over a revision never seen.
       if (stale) throw new Error("The text changed after you selected this passage. Cancel and select it again.");
       const edited = docs.filter((d) => d.changed).map((d) => ({ doc: d.id, text: d.seeded ?? buildFileText(working(d.id), d.built) }));
@@ -811,7 +812,7 @@
         const changes = await editChanges(set, proposal, edited);
         if (agreeing) {
           // The chair's record of what the committee agreed: wording and blanks only; title, explanation and the rest carry over (SPEC §5).
-          return send(`/api/proposal/${proposal.number}/agree`, {
+          return post(`/api/proposal/${proposal.number}/agree`, {
             set: set.id,
             expectedRev: openedRevision,
             changes,
@@ -828,7 +829,7 @@
             changes: changes.map(({ doc, baseSha, text }) => ({ docId: doc, baseSha, text })),
           });
         }
-        return send(open.idea ? `/api/passage-ideas/${open.idea.ideaId}/edit` : `/api/proposal/${proposal.number}/edit`, {
+        return post(open.idea ? `/api/passage-ideas/${open.idea.ideaId}/edit` : `/api/proposal/${proposal.number}/edit`, {
           set: set.id,
           expectedRev: openedRevision,
           title: name,
@@ -839,7 +840,7 @@
           changes,
         });
       }
-      return send("/api/propose", {
+      return post("/api/propose", {
             set: set.id,
             ...(parent && { parent: parent.number }),
             ...(open.refiledFrom !== undefined && { refiledFrom: open.refiledFrom }),

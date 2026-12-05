@@ -2,7 +2,7 @@
 // minority report, what a stale read or a lost role does, and that a signature is the caller's own.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
-import { addMember, addProposal } from "./seedD1";
+import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, afterBatch, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
@@ -30,6 +30,7 @@ documents:
 statuses:
   - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
   - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], decided: true, in_package: true, roles: [chair] }
 ${extra}`;
 const stored = async (id = "mini") => JSON.parse((await t.db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(id).first<{ config_json: string }>())!.config_json) as Record<string, unknown>;
 const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
@@ -107,7 +108,7 @@ describe("report order", () => {
 });
 
 describe("minority report signatures", () => {
-  const sign = (body: Record<string, unknown> = {}, as = PAT, n = 1, d = deps()) => call(`/api/proposal/${n}/minority-report`, { set: "mini", action: "sign", ...body }, as, d);
+  const sign = (body: Record<string, unknown> = {}, as = PAT, n = 1, d = deps()) => call(`/api/proposal/${n}/minority-report`, { set: "mini", action: "sign", ...(body["action"] === undefined || body["action"] === "sign" ? { for: "P", rev: 1 } : {}), ...body }, as, d);
   const signers = async (n = 1) => (await t.db.prepare("SELECT s.name, s.fingerprint FROM minority_signers s JOIN proposals p ON p.set_id = s.set_id AND p.id = s.proposal_id WHERE p.number = ? ORDER BY s.rowid").bind(n).all<{ name: string; fingerprint: string }>()).results;
   const idOf = async (email: string) => (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fingerprint(email, KEY)).first<{ id: number }>())!.id;
   const TEXT = "# Bylaws\n\nOne.\n";
@@ -249,16 +250,16 @@ describe("minority report signatures", () => {
 
 describe("declaring and withdrawing a minority report", () => {
   const post = (n: number, body: Record<string, unknown>, as = PAT, d = deps()) => call(`/api/proposal/${n}/minority-report`, { set: "mini", ...body }, as, d);
-  const declare = (n = 3, forId = "P", as = PAT, d = deps(), extra: Record<string, unknown> = {}) => post(n, { action: "declare", for: forId, ...extra }, as, d);
+  const declare = (n = 3, forId = "P", as = PAT, d = deps(), extra: Record<string, unknown> = {}) => post(n, { action: "declare", for: forId, rev: 1, ...extra }, as, d);
   const report = (id = "D") => t.db.prepare("SELECT for_id, declarer_fingerprint, declarer_name FROM minority_reports WHERE set_id = 'mini' AND proposal_id = ?").bind(id).first();
   const signers = async (id = "D") => (await t.db.prepare("SELECT name, fingerprint, note FROM minority_signers WHERE set_id = 'mini' AND proposal_id = ? ORDER BY rowid").bind(id).all<{ name: string; fingerprint: string; note: string | null }>()).results;
   const code = async (res: Response) => [res.status, (await json(res))["error"]];
   const decide = (id: string, lock = "decided") => t.db.prepare("UPDATE proposals SET lock_state = ? WHERE set_id = 'mini' AND id = ?").bind(lock, id).run();
 
   beforeEach(async () => {
-    await addProposal(t.db, { set: "mini", id: "P", number: 1, changes: { bylaws: "# Bylaws\n\nEins.\n" }, author: "Ann Author" });
-    await addProposal(t.db, { set: "mini", id: "P.a1", number: 2, parent: "P", changes: { bylaws: "# Bylaws\n\nZwei.\n" } });
-    await addProposal(t.db, { set: "mini", id: "D", number: 3, changes: { bylaws: "# Bylaws\n\nDrei.\n" }, author: "Ann Author" }); // someone else's proposal
+    await addProposal(t.db, { set: "mini", id: "P", number: 1, status: "discussing", changes: { bylaws: "# Bylaws\n\nEins.\n" }, author: "Ann Author" });
+    await addProposal(t.db, { set: "mini", id: "P.a1", number: 2, status: "pending", parent: "P", changes: { bylaws: "# Bylaws\n\nZwei.\n" } });
+    await addProposal(t.db, { set: "mini", id: "D", number: 3, status: "discussing", changes: { bylaws: "# Bylaws\n\nDrei.\n" }, author: "Ann Author" }); // someone else's proposal
     await addProposal(t.db, { set: "other", id: "O", number: 4, changes: { bylaws: "# Bylaws\n\nVier.\n" } });
     await decide("P");
     await decide("P.a1");
@@ -272,6 +273,44 @@ describe("declaring and withdrawing a minority report", () => {
     expect(await report()).toEqual({ for_id: "P", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member" });
     expect((await signers()).map((r) => [r.name, r.fingerprint, r.note])).toEqual([["Pat Member", await fingerprint(PAT, KEY), null]]);
     expect((await assembleSnapshot(t.db)).sets.find((x) => x.id === "mini")!.proposals.find((x) => x.id === "D")!.minorityReport).toEqual({ for: "P", declaredBy: "Pat Member", declaredAt: expect.any(String), signers: [{ name: "Pat Member" }] });
+  });
+
+  it("refuses to declare the committee's own recommendation (409 in-package), but lets a dissent be written against one (#96 U3)", async () => {
+    expect((await call("/api/status", { set: "mini", number: 3, event: "status", status: "recommended", expectedRev: 1, consensus: true }, CHAIR)).status).toBe(201);
+    const v = await version();
+    expect(await code(await declare(3, "P"))).toEqual([409, "in-package"]);
+    expect(await report()).toBeNull();
+    expect(await version()).toBe(v);
+    await addStatusEvent(t.db, { set: "mini", proposal: "P", status: "recommended", boundRev: 1, consensus: true });
+    await addProposal(t.db, { set: "mini", id: "E", number: 5, changes: { bylaws: "# Bylaws\n\nFuenf.\n" } });
+    expect((await declare(5, "P")).status).toBe(201);
+  });
+
+  it("checks package statuses even without a deciding event and during config replacement", async () => {
+    const packagedDraft = config("mini").replace("default: true", "default: true, in_package: true");
+    const replace = (config: string) => call("/api/admin/import-set", { config, files: {} }, ROOT);
+
+    await decide("P", "draft");
+    await decide("P.a1", "draft");
+    expect((await replace(packagedDraft)).status).toBe(201);
+    await decide("P");
+    expect(await code(await declare())).toEqual([409, "in-package"]);
+
+    await decide("P", "draft");
+    expect((await replace(config("mini"))).status).toBe(201);
+    await decide("P");
+    expect((await declare()).status).toBe(201);
+    await decide("P", "draft");
+    const refused = await replace(packagedDraft);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("a declared minority report cannot be in the package");
+  });
+
+  it("refuses a recommendation recorded on a declared minority report (409 minority-report), and an ordinary status still goes through", async () => {
+    expect((await declare()).status).toBe(201);
+    const record = (status: string) => call("/api/status", { set: "mini", number: 3, event: "status", status, expectedRev: 1, consensus: true }, CHAIR);
+    expect(await code(await record("recommended"))).toEqual([409, "minority-report"]);
+    expect((await t.db.prepare("SELECT COUNT(*) AS n FROM status_events WHERE set_id = 'mini' AND proposal_id = 'D'").first<{ n: number }>())!.n).toBe(0);
   });
 
   it("a declaration may carry the declarer's note (RONR 51:71)", async () => {
@@ -334,6 +373,9 @@ describe("declaring and withdrawing a minority report", () => {
   });
 
   it("refuses a second declaration, a withdrawn or folded substitute, a missing one, and a set or instance that bars minority reports", async () => {
+    expect(await code(await declare(2))).toEqual([409, "bad-substitute"]); // an amendment's wording follows its parent's (#96 U2)
+    expect(await code(await declare(3, "P", PAT, deps(), { rev: 9 }))).toEqual([409, "stale-report"]);
+    await t.db.prepare("UPDATE proposals SET parent_id = NULL WHERE number = 2").run();
     expect((await declare()).status).toBe(201);
     expect(await code(await declare(3, "P", CHAIR))).toEqual([409, "already-declared"]);
     for (const state of ["withdrawn", "folded"]) {
@@ -381,7 +423,7 @@ describe("declaring and withdrawing a minority report", () => {
 
   it("a signature carries a one-line note; signing again replaces it, signing with no note clears it, and a bad note is refused 400 (RONR 51:71)", async () => {
     await declare();
-    const sign = (body: Record<string, unknown> = {}, as = CHAIR) => post(3, { action: "sign", ...body }, as);
+    const sign = (body: Record<string, unknown> = {}, as = CHAIR) => post(3, { action: "sign", for: "P", rev: 1, ...body }, as);
     expect((await sign({ note: "Except the proviso" })).status).toBe(201);
     expect((await signers()).map((r) => r.note)).toEqual([null, "Except the proviso"]);
     const v = await version();
@@ -395,25 +437,38 @@ describe("declaring and withdrawing a minority report", () => {
     expect(await signers()).toHaveLength(2);
   });
 
+  it("a signature names the target and revision the signer saw, and is refused 409 stale-report when either has changed (#96 U2)", async () => {
+    await declare();
+    const v = await version();
+    expect(await code(await post(3, { action: "sign", for: "P", rev: 2 }, CHAIR))).toEqual([409, "stale-report"]);
+    expect(await code(await post(3, { action: "sign", for: "P.a1", rev: 1 }, CHAIR))).toEqual([409, "stale-report"]);
+    expect((await post(3, { action: "sign", for: "P" }, CHAIR)).status).toBe(400);
+    expect(await signers()).toHaveLength(1);
+    expect(await version()).toBe(v);
+    const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE minority_reports SET for_id = 'P.a1' WHERE proposal_id = 'D'").run());
+    expect(await code(await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR, deps({ db: raced })))).toEqual([409, "stale-report"]);
+    expect(await signers()).toHaveLength(1);
+  });
+
   it("two members with the same name both sign, as two signatures", async () => {
     const TWIN = "twin@example.org";
     await addMember(t.db, { fingerprint: await fingerprint(TWIN, KEY), name: "Pat Member", roles: { mini: "member" } });
     await declare();
-    expect((await post(3, { action: "sign" }, TWIN)).status).toBe(201);
+    expect((await post(3, { action: "sign", for: "P", rev: 1 }, TWIN)).status).toBe(201);
     expect((await signers()).map((r) => r.name)).toEqual(["Pat Member", "Pat Member"]);
   });
 
   it("a signature racing a withdrawal of the substitute is refused", async () => {
     await declare();
     const raced = afterBatch(t.db, 2, () => t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'D'").run());
-    expect((await post(3, { action: "sign" }, CHAIR, deps({ db: raced }))).status).toBe(409);
+    expect((await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR, deps({ db: raced }))).status).toBe(409);
     expect(await signers()).toHaveLength(1);
   });
 
   it("signing stays open after the target is reconsidered", async () => {
     await declare();
     await decide("P", "considering");
-    expect((await post(3, { action: "sign" }, CHAIR)).status).toBe(201);
+    expect((await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR)).status).toBe(201);
     expect(await signers()).toHaveLength(2);
   });
 
@@ -431,7 +486,7 @@ describe("declaring and withdrawing a minority report", () => {
 
     it("the declarer is refused while another has signed (has-signers), and may withdraw it once they have taken their names off", async () => {
       await declare();
-      await post(3, { action: "sign" }, CHAIR);
+      await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR);
       expect(await code(await undeclare())).toEqual([409, "has-signers"]);
       expect(await signers()).toHaveLength(2);
       expect((await post(3, { action: "unsign" }, CHAIR)).status).toBe(201);
@@ -442,7 +497,7 @@ describe("declaring and withdrawing a minority report", () => {
     it("the chair cannot withdraw a report someone else declared, signed or not (RONR 51:64-71 gives the chair no say over it)", async () => {
       await declare();
       expect((await undeclare(CHAIR)).status).toBe(403);
-      await post(3, { action: "sign" }, CHAIR);
+      await post(3, { action: "sign", for: "P", rev: 1 }, CHAIR);
       expect((await undeclare(CHAIR)).status).toBe(403);
       expect(await report()).not.toBeNull();
       expect(await signers()).toHaveLength(2);

@@ -3,7 +3,7 @@
   import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
   import { BackupRefused, downloadBackup, openBackupDownload, readArchiveVisibility, restoreBackup, type BackupDownload } from "../core/backupTransfer";
   import { missingRuleWarnings, unknownKeys, validateStatuses } from "../core/admin";
-  import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type Outcome, type Person, type SignInDrift } from "../core/client";
+  import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type WriteRequest, type Person, type SignInDrift } from "../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../core/review";
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
   import { fmtDate } from "../core/format";
@@ -101,7 +101,7 @@
    * listed; an answer that cannot be known is never repeated for the person. Returns the Worker's answer when it accepted the request.
    */
   // Each `where` has a heading `admin-<where>`: a recovery returns focus to it (#19).
-  const run = async (where: string, label: string, request: () => Promise<Outcome>, fields?: (problems: string[]) => FieldErrors, readPrivate?: () => Promise<unknown>): Promise<Record<string, unknown> | null> => {
+  const run = async (where: string, label: string, request: WriteRequest, fields?: (problems: string[]) => FieldErrors, readPrivate?: () => Promise<unknown>): Promise<Record<string, unknown> | null> => {
     area = where;
     fieldErr = {};
     error = null;
@@ -246,7 +246,7 @@
     void untrack(loadPeople);
   });
 
-  const people = (action: string, body: Record<string, unknown>, label: string) => run("people", label, () => send("/api/members", { action, ...body }));
+  const people = (action: string, body: Record<string, unknown>, label: string) => run("people", label, (post) => post("/api/members", { action, ...body }));
   let held = $state(0);
   let confirmTidy = $state(false);
   /** People in the tables whose address is not on the sign-in list: a count only; Find people who cannot sign in names them (#77). */
@@ -316,7 +316,7 @@
   /** A chair acts on the three ordinary roles of people who are not admins; an admin on anyone (SPEC §10). */
   const mayAct = (p: Person) => isAdmin || (p.role !== null && p.role !== "chair" && !p.admin);
   const tidy = async (where = "people") => {
-    const data = await run(where, "Sign-in list checked.", () => send("/api/members", { action: "tidy", confirm: held > 0 && confirmTidy }));
+    const data = await run(where, "Sign-in list checked.", (post) => post("/api/members", { action: "tidy", confirm: held > 0 && confirmTidy }));
     const s = data?.["signIn"] as { tidied?: number; held?: number; missing?: number } | undefined;
     if (data) {
       held = s?.held ?? 0;
@@ -436,8 +436,8 @@
   const saveCommittee = async () => {
     const rules = Object.fromEntries(RULES.flatMap(({ key }) => { const r = ruleOf(key); return r ? [[key, r]] : []; }));
     const blankConv = !convName.trim() && !convDate.trim();
-    const data = await run("committee", "Committee settings saved.", () =>
-      send("/api/admin/committee-settings", {
+    const data = await run("committee", "Committee settings saved.", (post) =>
+      post("/api/admin/committee-settings", {
         set: setId,
         expected: committeeRead,
         cycle: cycle.trim(),
@@ -498,8 +498,8 @@
   const opening = $derived(!!snap && rank(visibility) > rank(snap.visibility));
   const clean = <T extends Record<string, string>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, v.trim()]));
   const saveSettings = () =>
-    run("settings", "Settings saved.", () =>
-      send("/api/admin/settings", {
+    run("settings", "Settings saved.", (post) =>
+      post("/api/admin/settings", {
         visibility,
         ...(opening && { confirmOpen }),
         easterEggs,
@@ -568,8 +568,8 @@
   const rvOff = $derived(!rvConfigured || busy || blocked);
   const rvConfirmText = $derived(`${review?.visibility === "private" ? "This instance is private: its unpublished work will leave Cloudflare. " : ""}Proposal and adopted text will be sent to ${rvHost}. That service’s own terms decide what it keeps.`);
   const saveReview = () =>
-    run("review", "Machine review settings saved.", () =>
-      send("/api/admin/review-settings", {
+    run("review", "Machine review settings saved.", (post) =>
+      post("/api/admin/review-settings", {
         enabled: rvEnabled,
         model: rvModel.trim() === "" ? null : rvModel.trim(),
         instructions: rvInstructions,
@@ -627,7 +627,7 @@
       return;
     }
     const { [configName]: config, ...docs } = files;
-    if (await run("import", "Set imported.", () => send("/api/admin/import-set", { config, files: docs }))) {
+    if (await run("import", "Set imported.", (post) => post("/api/admin/import-set", { config, files: docs }))) {
       files = {};
       if (importInput) importInput.value = "";
       if (!isAdmin) await followGrant();
@@ -636,7 +636,7 @@
 
   let seedYaml = $state("");
   const seedSet = async () => {
-    const data = await run("seed", "Seeded.", () => send("/api/admin/seed", { seed: seedYaml }));
+    const data = await run("seed", "Seeded.", (post) => post("/api/admin/seed", { seed: seedYaml }));
     if (data) {
       const made = (data["proposals"] as unknown[] | undefined)?.length ?? 0;
       const skipped = (data["skipped"] as unknown[] | undefined)?.length ?? 0;
@@ -719,7 +719,7 @@
     if (!file) return;
     const { signal, unsubscribe } = backupSignal();
     backupRunning = "restore";
-    const data = await run("backup", "Restored.", () => restoreBackup(file, opensRecord && restoreOpen, signal)).finally(() => {
+    const data = await run("backup", "Restored.", (_post, owner) => restoreBackup(file, opensRecord && restoreOpen, signal, undefined, owner)).finally(() => {
       unsubscribe();
       backupRunning = null;
     });
@@ -1111,8 +1111,8 @@
         chairAssigned={rosterSet === setId && !rosterFailure && termReceipt?.cleared === true && (roster?.some((p) => p.role === "chair") ?? false)}
         clearRoles={async (clearingSet, expectedDataVersion, transition) => {
           let staleArchive = false;
-          const data = await run("new-term", "Committee roles cleared.", async () => {
-            const out = await send("/api/members", { action: "clear-set", set: clearingSet, expectedDataVersion, transition });
+          const data = await run("new-term", "Committee roles cleared.", async (post) => {
+            const out = await post("/api/members", { action: "clear-set", set: clearingSet, expectedDataVersion, transition });
             staleArchive = !out.ok && out.refusal.error === "archive-changed";
             return out;
           });

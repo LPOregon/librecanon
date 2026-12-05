@@ -121,6 +121,19 @@ describe("GET /api/members", () => {
     }
   });
 
+  it("refuses an admin demoted after the check and before the read (403), and a chair whose role was removed too", async () => {
+    const before = (db: typeof t.db, action: () => Promise<unknown>): typeof t.db => {
+      let seen = 0;
+      // The 1st batch is the caller's sign-in lookup; the 2nd is the roster's own read.
+      return { prepare: (sql) => db.prepare(sql), batch: async (s) => { if (++seen === 2) await action(); return db.batch(s); } };
+    };
+    const readWith = (path: string, as: string, db: typeof t.db) => handleRead(new Request(`https://example.org${path}`, { headers: { "x-email": as } }), { ...deps({ db }), verify: async (r) => ({ email: r.headers.get("x-email")! }) }) as Promise<Response>;
+    const demote = before(t.db, async () => void (await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fp(ROOT)).run()));
+    expect((await readWith("/api/members?set=mini", ROOT, demote)).status).toBe(403);
+    const removed = before(t.db, async () => void (await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run()));
+    expect((await readWith("/api/members?set=mini", CHAIR, removed)).status).toBe(403);
+  });
+
   it("lists everyone to an admin who names no set, with no roles, on an empty instance too", async () => {
     const list = await people("/api/members", ROOT);
     expect(list.map((p) => [p["name"], p["role"]])).toEqual([["Alex Alternate", null], ["Chris Chair", null], ["Olive Other", null], ["Pat Member", null], ["Ruth Root", null]]);

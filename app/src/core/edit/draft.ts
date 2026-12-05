@@ -76,7 +76,19 @@ export function blockingParent(under: SnapProposal | undefined): SnapProposal | 
 export const ownParent = (set: SetSnapshot, p: SnapProposal): SnapProposal | undefined => (p.parentId === undefined ? undefined : set.proposals.find((q) => q.id === p.parentId));
 
 /** Every unsent-wording key starts here; sign-out clears them by this prefix (SPEC §20). */
-export const DRAFT_PREFIX = "librecanon/draft/";
-/** Where one passage's unsent wording is kept: per set, document, thing edited, mode, line range and the text it was written on (SPEC §20). */
-export const draftKey = (k: { set: string; doc: string; target: string; mode: "new" | "amend" | "edit" | "agree"; start: number; end: number; baseSha: string }): string =>
-  `${DRAFT_PREFIX}${k.set}/${k.doc}/${k.target}/${k.mode}/${k.start}-${k.end}/${k.baseSha}`;
+const DRAFT_PREFIX = "librecanon/draft/";
+/** Where one passage's unsent wording is kept: per signed-in person (`owner`, #96 S1: the next sign-in on this browser never restores it), set, document, thing edited, mode, line range and the text it was written on (SPEC §20). */
+export const draftKey = (k: { owner: string; set: string; doc: string; target: string; mode: "new" | "amend" | "edit" | "agree"; start: number; end: number; baseSha: string }): string =>
+  `${DRAFT_PREFIX}${k.owner}/${k.set}/${k.doc}/${k.target}/${k.mode}/${k.start}-${k.end}/${k.baseSha}`;
+/** The owned-draft prefix of one person, or null when it cannot be told (signed out, or a key from before owner keying, #96 S1). */
+export const ownedDraftPrefix = (owner: string | undefined): string | null =>
+  owner !== undefined && /^[a-f0-9]{64}$/.test(owner) ? `${DRAFT_PREFIX}${owner}/` : null;
+/** A key from before owner keying, which names no person and is cleared with whoever signs out next. */
+const legacyDraft = (k: string): boolean => {
+  const rest = k.slice(DRAFT_PREFIX.length);
+  const slash = rest.indexOf("/");
+  return slash === -1 || !/^[a-f0-9]{64}$/.test(rest.slice(0, slash));
+};
+/** True when sign-out clears this draft key: the person's own, or an unattributed one from before owner keying. Another person's drafts stay for their return. */
+export const signoutClears = (k: string, mine: string | null): boolean =>
+  k.startsWith(DRAFT_PREFIX) && (mine === null ? legacyDraft(k) : k.startsWith(mine) || legacyDraft(k));

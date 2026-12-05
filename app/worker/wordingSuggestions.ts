@@ -10,7 +10,7 @@ import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
 import { wordingPatch } from "./stored";
-import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, roleGuard, type Ctx, roleStill } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, created, guard, isDeclared, isObj, NOT_DECLARED, mayDo, roleGuard, type Ctx, roleStill } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
 const stale = () => refuse(409, "stale-suggestion");
@@ -100,6 +100,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (action === "dismiss") return asReviewer(await finishWrite(ctx, set, "propose", [...sameTarget, unreviewed, resolve(null)], { suggestionId, revision: expectedRev }));
   // Accepting changes the wording, which a passed-first proposal keeps as the convention passed it (SPEC §5, R13); dismissing does not.
   if (target.passed_first !== null) return refuse(409, "passed-first");
+  if (await isDeclared(db, set, target.id)) return refuse(409, "minority-report");
   if ((reviewedRange && reviewedRange.docId !== suggestion.doc_id) || (!reviewedRange && expectedRev !== suggestion.source_rev)) return stale();
   const range = reviewedRange ?? suggestionRangeOf(suggestion);
   const source = await wordingAt(ctx, set, target, range, suggestion.replacement);
@@ -115,7 +116,7 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (target.number !== null && draft.changes.length === 0) return refuse(409, "needs-wording");
   const revision = expectedRev + 1;
   const saved = await finishWrite(ctx, set, "propose", [
-    ...sameTarget, unreviewed, ...baseGuards(db, set, [...draft.changes, { docId: range.docId, baseSha: base, text: nextText }], bases),
+    ...sameTarget, guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND ${NOT_DECLARED})`, set, target.id), unreviewed, ...baseGuards(db, set, [...draft.changes, { docId: range.docId, baseSha: base, text: nextText }], bases),
     revisionRow(db, set, target.id, revision, "edit", ctx, draft, { origin: target.origin_text, report: target.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(revision, now, set, target.id),
     resolve(revision),

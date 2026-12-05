@@ -113,6 +113,8 @@ let seq = 0;
 let heldSeq = 0;
 /** Bumped when earlier reads must be discarded (a refusal, or a change of who the record is shown to). */
 let generation = 0;
+let anonymous = false;
+const readSnapshot = (held?: Snapshot): Promise<Snapshot> => anonymous ? loadSnapshot(held, "omit") : loadSnapshot(held);
 
 /** The Worker (401/403) or Access (a redirect to its login, #73) confirmed this session may no longer read the record: nothing read before may be shown again. */
 function revoke(): void {
@@ -121,8 +123,25 @@ function revoke(): void {
   accessRefused.set(true);
 }
 
+/**
+ * Drop identity-bound state and invalidate earlier reads. After sign-out, read without the Access cookie until sign-in succeeds.
+ */
+export function forgetRecord(): void {
+  anonymous = true;
+  commentForms.clear();
+  commentRev.set(commentRev.get() + 1);
+  revoke();
+}
+
+export function resumeRecordAccess(): boolean {
+  if (!anonymous) return false;
+  anonymous = false;
+  generation++;
+  return true;
+}
+
 /** Read the snapshot again, after a write or on demand. `/api/snapshot` is read-after-write consistent and never cached for a private instance. */
-export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnapshot, checkedPrivate = false): Promise<Snapshot> {
+export async function refreshSnapshot(loader: () => Promise<Snapshot> = readSnapshot, checkedPrivate = false): Promise<Snapshot> {
   const recovery = writeRecovery.get();
   const mine = ++seq;
   const started = generation;
@@ -130,7 +149,7 @@ export async function refreshSnapshot(loader: () => Promise<Snapshot> = loadSnap
   try {
     fresh = await loader();
   } catch (e) {
-    if (e instanceof SnapshotRefused && snapshot.get()) revoke();
+    if (started === generation && e instanceof SnapshotRefused && snapshot.get()) revoke();
     throw e;
   }
   if (started !== generation) throw new Error("snapshot read began before access changed");
@@ -159,7 +178,7 @@ export const accessRefused = atom(false);
  * `stale` (older than what is held, begun before a refusal or audience change, or `alive()` went false) or `refused`; a failed
  * read throws and is the caller's to retry. A refusal removes the shared record from memory: nothing read earlier may be shown again.
  */
-export async function readPassively(loader: (held?: Snapshot) => Promise<Snapshot> = loadSnapshot, alive: () => boolean = () => true): Promise<"updated" | "same" | "stale" | "refused"> {
+export async function readPassively(loader: (held?: Snapshot) => Promise<Snapshot> = readSnapshot, alive: () => boolean = () => true): Promise<"updated" | "same" | "stale" | "refused"> {
   const mine = ++seq;
   const started = generation;
   let fresh: Snapshot;
@@ -167,6 +186,7 @@ export async function readPassively(loader: (held?: Snapshot) => Promise<Snapsho
     fresh = await loader(snapshot.get() ?? undefined);
   } catch (e) {
     if (!(e instanceof SnapshotRefused)) throw e;
+    if (started !== generation || !alive()) return "stale";
     revoke();
     return "refused";
   }
@@ -198,9 +218,11 @@ export function setPrivateRecovery(read?: () => Promise<unknown>): void {
 }
 
 export async function checkWriteRecord(): Promise<Snapshot> {
+  const started = generation;
   const read = privateRecovery;
   if (read) await read();
-  return refreshSnapshot(loadSnapshot, read === privateRecovery);
+  if (started !== generation) throw new Error("record check began before access changed");
+  return refreshSnapshot(readSnapshot, read === privateRecovery);
 }
 
 

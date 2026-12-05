@@ -177,7 +177,9 @@ type Change = { docId: string; baseSha: string; text: string };
 const isText = (v: unknown): v is string => typeof v === "string";
 const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && (v as number) >= 0;
 /** The shapes the readers (the snapshot assembler and redaction) take for granted: a column that parses is not yet a column they can read. */
-export const sectionsOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && isText(x["heading"]) && isText(x["text"]));
+/** An archive row's JSON holds exactly the keys the writers make: an extra key would be served to anonymous readers as it stands (#96 U4). */
+export const onlyKeys = (o: object, keys: readonly string[]): boolean => Object.keys(o).every((k) => keys.includes(k));
+export const sectionsOk = (v: unknown): boolean => Array.isArray(v) && v.every((x) => isObj(x) && onlyKeys(x, ["heading", "text"]) && isText(x["heading"]) && isText(x["text"]));
 export const blanksOk = (v: unknown): boolean => isObj(v) && (Object.keys(v).length === 0 || parseBlanks(v) !== undefined);
 // Exactly these keys: a count or a roll entry carries nothing else into the snapshot or a frozen edition.
 const tallyOk = (v: unknown): boolean => isObj(v) && Object.keys(v).length === 3 && isCount(v["yes"]) && isCount(v["no"]) && isCount(v["abstain"]);
@@ -367,7 +369,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     hasSet(`editions[${i}]`, e["set_id"]);
     named(`editions[${i}]: published_by_name`, e["published_by_name"]);
     try {
-      const edition = editionDoc(e, str(e, "set_id"), str(e, "slug"));
+      const edition = editionDoc(e, str(e, "set_id"), str(e, "slug"), true);
       for (const [sha, text] of Object.entries(edition.baseTexts)) {
         if (await sha256Hex(text) !== sha) throw new Error("edition base does not match its hash");
       }
@@ -420,7 +422,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     let changes: Change[];
     try {
       changes = changesOf(r);
-      if (!Array.isArray(changes) || changes.some((c) => !isObj(c) || [c.docId, c.baseSha, c.text].some((v) => typeof v !== "string") || HIDDEN.test(c.text))) throw new Error();
+      if (!Array.isArray(changes) || changes.some((c) => !isObj(c) || !onlyKeys(c, ["docId", "baseSha", "text"]) || [c.docId, c.baseSha, c.text].some((v) => typeof v !== "string") || HIDDEN.test(c.text))) throw new Error();
     } catch {
       bad(`proposalRevisions: ${who} changes_json is not a list of {docId, baseSha, text}`);
       continue;
@@ -507,10 +509,13 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
   const declared = new Set(R("minorityReports").map((m) => idOf(m, ["set_id", "proposal_id"])));
   for (const [i, m] of R("minorityReports").entries()) {
     const key = idOf(m, ["set_id", "proposal_id"]);
-    byKey.get(key)?.["number"] != null || bad(`minorityReports[${i}]: belongs to no proposal`);
+    const owner = byKey.get(key);
+    (owner?.["number"] != null && owner["parent_id"] === null) || bad(`minorityReports[${i}]: belongs to no filed top-level proposal`);
     const forKey = idOf({ set_id: m["set_id"], proposal_id: m["for_id"] }, ["set_id", "proposal_id"]);
     const target = byKey.get(forKey);
     (m["for_id"] !== m["proposal_id"] && target?.["number"] != null && target["parent_id"] === null && !declared.has(forKey)) || bad(`minorityReports[${i}]: for_id is no other top-level proposal of its set that is not itself a minority report`);
+    // A minority report is not the committee's report, so it never holds a recommendation (SPEC §5, #96 U3).
+    statuses.get(str(m, "set_id"))?.find((st) => st.id === owner?.["status_id"])?.["in_package"] !== true || bad(`minorityReports[${i}]: is a standing recommendation, so it cannot be a minority report`);
     const print = m["declarer_fingerprint"];
     if (print === null) m["declarer_name"] === null || bad(`minorityReports[${i}]: declarer_name without a declarer_fingerprint`);
     else {

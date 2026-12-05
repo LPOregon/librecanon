@@ -21,7 +21,7 @@ const OTHER_CHAIR = "other-chair@example.org";
 const NEW = "new.person@example.org";
 const STALE = "stale@example.org";
 const fp = (email: string) => fingerprint(email, KEY);
-const { call, deps } = writeKit(() => t.db);
+const { call, deps, afterRead } = writeKit(() => t.db);
 
 /** The Access policy as a test double: the addresses it holds, what was called and in what order, and what D1 held at each write. */
 class FakeAccess implements AccessClient {
@@ -698,6 +698,18 @@ describe("unmatched: roster rows whose address is not on the sign-in list", () =
     await t.db.prepare("UPDATE members SET admin = 0").run();
     expect((await act({ action: "unmatched", set: "mini" }, CHAIR)).status).toBe(409);
     expect(access.log).toEqual([]);
+  });
+
+  it("refuses an admin demoted after the rows are read (403)", async () => {
+    const demoted = withAccess({ db: afterRead((sql) => sql.includes("ORDER BY id"), async () => { await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fp(ROOT)).run(); }) });
+    expect((await act({ action: "unmatched" }, ROOT, demoted)).status).toBe(403);
+    expect(access.log).toEqual(["read"]);
+  });
+
+  it("refuses a chair unseated after the rows are read (403)", async () => {
+    const unseated = withAccess({ db: afterRead((sql) => sql.includes("JOIN member_roles"), async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run(); }) });
+    expect((await act({ action: "unmatched", set: "mini" }, CHAIR, unseated)).status).toBe(403);
+    expect(access.log).toEqual(["read"]);
   });
 
   it("is reported (502) when the policy cannot be read, and rejects a body with another key or no set string (400)", async () => {

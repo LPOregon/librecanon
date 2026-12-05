@@ -7,7 +7,7 @@ import { cycleArchiveOf, originText } from "../src/core/newTerm";
 import { IDEA_ID } from "../src/core/passageIdeas";
 import { validateSetConfig } from "../src/core/setConfig";
 import { applySuggestion } from "../src/core/edit/suggestionTarget";
-import { HEX64, MAX_NUMBER, MAX_VERSION, SETTINGS, STATE_OF, TABLES, blanksOk, checkBackupComment, checkBackupEvent, checkBackupRationale, pageRange, pageSizeExpression, safeChanges, sectionsOk, shapeOk, takePage } from "./backup";
+import { HEX64, MAX_NUMBER, MAX_VERSION, SETTINGS, STATE_OF, TABLES, blanksOk, checkBackupComment, checkBackupEvent, checkBackupRationale, pageRange, onlyKeys, pageSizeExpression, safeChanges, sectionsOk, shapeOk, takePage } from "./backup";
 import type { D1, D1Statement } from "./d1";
 import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { MAX_CHAIN, PROPOSAL_ID } from "./propose";
@@ -263,7 +263,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       if (!await get("sets", "id = ?", [set], "1")) bad(where + " belongs to no set");
       named(row.published_by_name, where + ".published_by_name");
       try {
-        const edition = editionDoc(row, str(row, "set_id"), str(row, "slug"));
+        const edition = editionDoc(row, str(row, "set_id"), str(row, "slug"), true);
         for (const [sha, text] of Object.entries(edition.baseTexts)) {
           if (await sha256Hex(text) !== sha) bad(where + " edition base does not match its hash");
         }
@@ -376,11 +376,14 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         if (!original || applySuggestion(original, range, "")?.excerpt !== row.excerpt) bad(where + " source excerpt does not match the archived text");
       }
     } else if (name === "minorityReports") {
-      const [owner, target, declared] = await related([
+      const [owner, target, declared, config] = await related([
         proposalStmt, select("proposals", "set_id = ? AND id = ?", [set, row.for_id]),
-        select(name, "set_id = ? AND proposal_id = ?", [set, row.for_id], "1"),
+        select(name, "set_id = ? AND proposal_id = ?", [set, row.for_id], "1"), configStmt,
       ]);
-      if (owner?.number == null || row.for_id === proposalId || target?.number == null || target.parent_id !== null || declared) bad(where + " does not answer another filed top-level proposal");
+      // A minority report is not the committee's report, so it never holds a recommendation (SPEC §5, #96 U3).
+      if (owner && statusesOf(config).find((s) => s.id === owner.status_id)?.["in_package"] === true) bad(where + " is a standing recommendation, so it cannot be a minority report");
+      if (owner?.number == null || owner.parent_id !== null) bad(where + " belongs to no filed top-level proposal");
+      if (row.for_id === proposalId || target?.number == null || target.parent_id !== null || declared) bad(where + " does not answer another filed top-level proposal");
       if (row.declarer_fingerprint === null) {
         if (row.declarer_name !== null) bad(where + " has a declarer name without a fingerprint");
       } else {
@@ -424,7 +427,7 @@ function previousRow(cursor: Position, rows: Row[], rowid: unknown): string | nu
 function revisionChanges(row: Row): { docId: string; text: string }[] | undefined {
   const changes: unknown = JSON.parse(str(row, "changes_json"));
   if (!Array.isArray(changes) || !changes.every((change) =>
-    isObj(change) && [change.docId, change.baseSha, change.text].every((value) => typeof value === "string") && !HIDDEN.test(change.text as string)
+    isObj(change) && onlyKeys(change, ["docId", "baseSha", "text"]) && [change.docId, change.baseSha, change.text].every((value) => typeof value === "string") && !HIDDEN.test(change.text as string)
   )) return undefined;
   return changes;
 }

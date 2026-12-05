@@ -94,6 +94,13 @@ describe("POST /api/proposal/<n>/fold", () => {
     expect(await count("proposal_revisions")).toBe(2);
   });
 
+  it("refuses to fold into a declared minority report: its signers signed these words (#96 U2)", async () => {
+    await stack();
+    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'A.a1', 'n')").run();
+    expect(await json(await fold(2))).toEqual({ error: "minority-report" });
+    expect(await count("proposal_revisions")).toBe(2);
+  });
+
   it("refuses with 409 open-amendments while amendments to the amendment are still open, and goes through once they are settled", async () => {
     await stack();
     const grandchild = CHILD.replace("Three.", "Drei.");

@@ -6,7 +6,7 @@
   import { applySuggestion, MAX_SUGGESTION_CHARS } from "../core/edit/suggestionTarget";
   import { readSuggestionDrafts, storeSuggestionDraft } from "../core/edit/suggestionDraft";
   import { placesOf } from "../core/edit/sections";
-  import { refusalText, saveWrite, send } from "../core/client";
+  import { refusalText, saveWrite } from "../core/client";
   import type { IdeaSelector, PassageRecord, SuggestionRange, WordingSuggestion } from "../core/passageIdeas";
   import { activityOwner, markOwnActivity } from "../core/proposalActivity";
   import { session } from "../core/session";
@@ -307,7 +307,7 @@
   }
 
   async function review(suggestion: WordingSuggestion, action: "accept" | "dismiss", revision: number, range?: SuggestionRange) {
-    const result = await saveWrite(() => send(`/api/wording-suggestions/${suggestion.suggestionId}/review`, {
+    const result = await saveWrite((post) => post(`/api/wording-suggestions/${suggestion.suggestionId}/review`, {
       set: set.id, expectedRev: revision, action, ...(range && { reviewedRange: range }),
     }), (data) => {
       if (action === "accept" && "number" in target && typeof data["revision"] === "number") {
@@ -334,7 +334,7 @@
       await review(submission.suggestion, "accept", submission.revision, range);
     } else {
       const text = replacement;
-      const result = await saveWrite(() => send("/api/wording-suggestions", {
+      const result = await saveWrite((post) => post("/api/wording-suggestions", {
         set: set.id, target, suggestionId: submission.id, sourceRev: submission.revision, range, replacement: text,
       }), () => confirmed(submission.id), read);
       if (result.kind === "refused" && (result.refusal.error === "stale-suggestion" || result.refusal.error === "conflict")) {
@@ -385,9 +385,11 @@
             <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void review(suggestion, "accept", record.revision)}>Accept suggestion</button>
           {/if}
           <button type="button" class="btn is-plain" disabled={!ready()} onclick={(event) => { origin = event.currentTarget; void open(suggestion); }}>{suggestion.sourceRev === record.revision ? "Review suggestion" : "Review against current wording"}</button>
-          <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void review(suggestion, "dismiss", record.revision)}>Dismiss suggestion</button>
         {:else if onOffer && record.lock === "considering"}
           <button type="button" class="btn" disabled={!ready()} onclick={(event) => { origin = event.currentTarget; void open(suggestion, true); }}>Offer as amendment</button>
+        {/if}
+        {#if record.canDismiss}
+          <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => void review(suggestion, "dismiss", record.revision)}>Dismiss suggestion</button>
         {/if}
         {#if onPreview}
           <button type="button" class="btn is-plain" disabled={!ready()} onclick={(event) => { origin = event.currentTarget; void open(suggestion, false, true); }}>Open in preview</button>

@@ -534,6 +534,23 @@ describe("seed", () => {
     expect(await count("proposals")).toBe(0);
   });
 
+  it("refuses a minority_report on an amendment, and writes nothing", async () => {
+    await importSet(mini());
+    const res = await seed(SEED + '    minority_report: { for: "A" }\n');
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await json(res))).toContain("minority_report");
+    expect(await count("proposals")).toBe(0);
+  });
+
+  it("refuses a minority_report seeded in a package status, and writes nothing", async () => {
+    const packed = MINI.replace('{ id: discussing, label: Discussing, applies_to: [proposal], default: true }', '{ id: discussing, label: Discussing, applies_to: [proposal], default: true, in_package: true }');
+    await importSet({ config: packed, files: { "bylaws.md": TEXT } });
+    const res = await seed(SEED + B + '    minority_report: { for: "A" }\n');
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(await json(res))).toContain("minority_report");
+    expect(await count("proposals")).toBe(0);
+  });
+
   it("writes an amendment on its parent: the base is the parent's text, the status the default of its kind", async () => {
     await importSet(mini());
     const before = await version();

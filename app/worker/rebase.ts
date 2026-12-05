@@ -7,7 +7,7 @@ import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { baseGuards, chainBases, revisionRow, type Bases, type Change, type Draft } from "./propose";
 import { refuse } from "./read";
-import { MAY, adminOrChair, bump, commit, created, guard, holds, mayDo, readVersion, SET_ID, type Ctx } from "./writeKit";
+import { MAY, adminOrChair, bump, commit, created, guard, isDeclared, NOT_DECLARED, holds, mayDo, readVersion, SET_ID, type Ctx } from "./writeKit";
 
 const ATTEMPTS = 5;
 
@@ -80,6 +80,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
     if (!canManage && row.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
     if (scope !== undefined && row.id !== expectedId) return refuse(409, "stale-revision");
     if (row.state !== "open") return refuse(409, "closed");
+    if (await isDeclared(db, set, row.id)) return refuse(409, "minority-report");
     // A passed-first item is decided, yet brought onto the published text like any other (SPEC §5, R13): the same change, on the new base.
     if (row.lock_state !== "draft" && !(row.passed_first !== null && row.lock_state === "decided")) return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
@@ -120,7 +121,7 @@ export async function rebase(ctx: Ctx, [numberText]: string[]): Promise<Response
     const packageCheck = scope === "package" ? inPackage(row.id) : null;
     const done = await commit(db, [
       guard(db, permission, ...params),
-      guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND (lock_state = 'draft' OR (passed_first IS NOT NULL AND lock_state = 'decided')) AND state = 'open')", set, row.id, Number(numberText), row.current_rev),
+      guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND number = ? AND current_rev = ? AND (lock_state = 'draft' OR (passed_first IS NOT NULL AND lock_state = 'decided')) AND state = 'open' AND ${NOT_DECLARED})`, set, row.id, Number(numberText), row.current_rev),
       ...(packageCheck ? [guard(db, packageCheck[0], ...packageCheck[1])] : []),
       ...baseGuards(db, set, changes, bases, true),
       revisionRow(db, set, row.id, next, "rebase", ctx, draft, { origin: row.origin_text, report: row.report_number }),

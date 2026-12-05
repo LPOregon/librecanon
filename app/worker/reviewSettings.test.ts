@@ -92,6 +92,12 @@ describe("GET /api/admin/review", () => {
     });
     expect(limit).not.toHaveBeenCalled();
   });
+  it("refuses an admin demoted after the check and before the read (403)", async () => {
+    let seen = 0;
+    // The 1st batch is the sign-in lookup, the 2nd the settings read.
+    const db = { prepare: (sql: string) => t.db.prepare(sql), batch: async (stmts: Parameters<typeof t.db.batch>[0]) => { if (++seen === 2) await t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(await fingerprint(ROOT, KEY)).run(); return t.db.batch(stmts); } } as typeof t.db;
+    expect((await read(ROOT, on({ db }))).status).toBe(403);
+  });
   it("says not configured, with no host, when Cloudflare has no endpoint", async () => {
     const body = await json(await read(ROOT, deps()));
     expect(body["config"]).toMatchObject({ configured: false, endpointHost: null });

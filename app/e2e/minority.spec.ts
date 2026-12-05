@@ -29,7 +29,7 @@ test("a member declares a proposal the minority report for a decided one, with a
   await page.keyboard.press("Escape");
   await sheet.getByRole("textbox", { name: /What you do not agree with/ }).fill("Except the proviso");
   await sheet.getByRole("button", { name: "Declare" }).click();
-  await expect.poll(() => sent.map((s) => [s.path, s.body])).toContainEqual(["/api/proposal/5/minority-report", { set: "birthday-party", action: "declare", for: "1", note: "Except the proviso" }]);
+  await expect.poll(() => sent.map((s) => [s.path, s.body])).toContainEqual(["/api/proposal/5/minority-report", { set: "birthday-party", action: "declare", for: "1", rev: expect.any(Number), note: "Except the proviso" }]);
 });
 
 test("find a minority report's decision by number or title among similar proposals", async ({ page }) => {
@@ -62,7 +62,7 @@ test("find a minority report's decision by number or title among similar proposa
   await expect(trigger).toContainText("#144");
   await expect(note).toHaveValue("Keep this draft note.");
   await sheet.getByRole("button", { name: "Declare", exact: true }).press("Enter");
-  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "declare", for: "144", note: "Keep this draft note." });
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "declare", for: "144", rev: expect.any(Number), note: "Keep this draft note." });
 });
 
 test("a declared report shows its signers with notes, how many more it needs, and Sign as the member's primary action", async ({ page }) => {
@@ -79,7 +79,7 @@ test("a declared report shows its signers with notes, how many more it needs, an
   await sign.click();
   await page.getByRole("dialog").getByRole("textbox", { name: /What you do not agree with/ }).fill("The date");
   await page.getByRole("dialog").getByRole("button", { name: "Sign" }).click();
-  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "sign", note: "The date" });
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "The date" });
 });
 
 test("a signer sees Withdraw my signature and Change my note, not Sign, and can change the note", async ({ page }) => {
@@ -94,7 +94,7 @@ test("a signer sees Withdraw my signature and Change my note, not Sign, and can 
   await expect(note).toHaveValue("Old");
   await note.fill("New");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "sign", note: "New" });
+  await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "sign", for: expect.any(String), rev: expect.any(Number), note: "New" });
   await aside(page).getByRole("button", { name: "Withdraw my signature" }).click();
   await expect.poll(() => sent.map((s) => s.body)).toContainEqual({ set: "birthday-party", action: "unsign" });
 });

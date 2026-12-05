@@ -1,5 +1,6 @@
 import { BACKUP_FIELDS, BACKUP_FORMAT, BACKUP_PAGE_BYTES, BACKUP_PAGE_ITEMS, BACKUP_TABLES, encodeBackup, isBackupRow, readBackup, type ArchiveItem, type BackupRow } from "./backupFile";
-import { refusalText, type Outcome, type Refusal, WriteUncertain } from "./client";
+import { refusalText, type Outcome, type Refusal, WriteUncertain, ownerHeader } from "./client";
+import { session as browserSession } from "./session";
 import { BACKUP_FORMAT_V } from "./snapshot";
 
 const ATTEMPTS = 6; // per step, waiting 1, 2, 4, 8 then 16 seconds: Workers Free stops the odd step for CPU
@@ -27,7 +28,7 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 const interrupted = (status = 503): Refusal => ({ status, error: "backup-interrupted" });
 
 /** One transfer step, repeated until answered: every step is safe to send again. Only `finish` changes the live record, so only there can an unanswered step leave the result unknown. */
-async function post(path: string, body: BackupRow, signal: AbortSignal, fetchImpl: typeof fetch, finish = false): Promise<Outcome> {
+async function post(path: string, body: BackupRow, signal: AbortSignal, fetchImpl: typeof fetch, headers: Record<string, string>, finish = false): Promise<Outcome> {
   let unanswered = false;
   const giveUp = (): Outcome => {
     if (unanswered) throw new WriteUncertain();
@@ -40,7 +41,7 @@ async function post(path: string, body: BackupRow, signal: AbortSignal, fetchImp
     let data: unknown;
     try {
       response = await fetchImpl("/api/admin/" + path, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+        method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body),
         cache: "no-store", redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
       });
       if (response.status === 401 || response.type === "opaqueredirect"
@@ -72,8 +73,8 @@ async function post(path: string, body: BackupRow, signal: AbortSignal, fetchImp
   }
 }
 
-async function successful(path: string, body: BackupRow, signal: AbortSignal, fetchImpl: typeof fetch): Promise<BackupRow> {
-  const outcome = await post(path, body, signal, fetchImpl);
+async function successful(path: string, body: BackupRow, signal: AbortSignal, fetchImpl: typeof fetch, headers: Record<string, string>): Promise<BackupRow> {
+  const outcome = await post(path, body, signal, fetchImpl, headers);
   if (!outcome.ok) throw new BackupRefused(outcome.refusal);
   return outcome.data;
 }
@@ -85,7 +86,8 @@ export type BackupDownload = {
 };
 
 export async function openBackupDownload(signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<BackupDownload> {
-  const start = await successful("export/start", {}, signal, fetchImpl);
+  const headers = ownerHeader();
+  const start = await successful("export/start", {}, signal, fetchImpl, headers);
   const version = start.version;
   if (typeof version !== "number" || !isBackupRow(start.instanceSettings) || typeof start.exportedAt !== "string") {
     throw new Error("The backup could not be made.");
@@ -98,7 +100,7 @@ export async function openBackupDownload(signal: AbortSignal, fetchImpl: typeof 
       yield { kind: "start", table };
       let after: unknown = null;
       if (populated.has(table)) do {
-        const page = await successful("export/page", { version, table, after }, signal, fetchImpl);
+        const page = await successful("export/page", { version, table, after }, signal, fetchImpl, headers);
         if (!Array.isArray(page.rows) || page.next !== null && typeof page.next !== "string") throw new Error("The backup could not be made.");
         for (const row of page.rows) {
           if (!isBackupRow(row)) throw new Error("The backup could not be made.");
@@ -112,7 +114,7 @@ export async function openBackupDownload(signal: AbortSignal, fetchImpl: typeof 
   return {
     version, items: entries(),
     async verify() {
-      while ((await successful("export/end", { version }, signal, fetchImpl)).done !== true) signal.throwIfAborted();
+      while ((await successful("export/end", { version }, signal, fetchImpl, headers)).done !== true) signal.throwIfAborted();
     },
   };
 }
@@ -143,13 +145,14 @@ export async function readArchiveVisibility(file: File): Promise<string | null> 
   return null;
 }
 
-export async function restoreBackup(file: File, confirmOpen: boolean, signal: AbortSignal, fetchImpl: typeof fetch = fetch): Promise<Outcome> {
+export async function restoreBackup(file: File, confirmOpen: boolean, signal: AbortSignal, fetchImpl: typeof fetch = fetch, owner = browserSession.get()?.activityOwner ?? null): Promise<Outcome> {
+  const headers = ownerHeader(owner);
   const requestId = crypto.randomUUID();
   let session: string | undefined;
   let finishing = false;
   let finished = false;
   try {
-    const start = await successful("restore/start", { requestId }, signal, fetchImpl);
+    const start = await successful("restore/start", { requestId }, signal, fetchImpl, headers);
     if (start.session !== requestId || start.nextSeq !== 0) throw new BackupRefused(interrupted(502));
     session = requestId;
     let seq = 0;
@@ -157,7 +160,7 @@ export async function restoreBackup(file: File, confirmOpen: boolean, signal: Ab
     let bytes = 0;
     const flush = async () => {
       if (!items.length) return;
-      const ack = await successful("restore/chunk", { session, seq, items }, signal, fetchImpl);
+      const ack = await successful("restore/chunk", { session, seq, items }, signal, fetchImpl, headers);
       if (ack.nextSeq !== seq + 1) throw new BackupRefused(interrupted(502));
       seq++;
       items = [];
@@ -177,15 +180,15 @@ export async function restoreBackup(file: File, confirmOpen: boolean, signal: Ab
       return { ok: false, refusal: { status: 400, error: "invalid-backup-file" } };
     }
     await flush();
-    await successful("restore/seal", { session, nextSeq: seq }, signal, fetchImpl);
-    while ((await successful("restore/validate", { session }, signal, fetchImpl)).done !== true) signal.throwIfAborted();
+    await successful("restore/seal", { session, nextSeq: seq }, signal, fetchImpl, headers);
+    while ((await successful("restore/validate", { session }, signal, fetchImpl, headers)).done !== true) signal.throwIfAborted();
     finishing = true;
     const request = { session, ...(confirmOpen && { confirmOpen }) };
-    let outcome = await post("restore/finish", request, signal, fetchImpl, true);
+    let outcome = await post("restore/finish", request, signal, fetchImpl, headers, true);
     // A running sign-in check only delays the change: keep the validated upload and ask again.
     for (let waits = 0; waits < LEASE_WAITS && !outcome.ok && outcome.refusal.error === "sign-in-busy"; waits++) {
       await wait(10_000, signal);
-      outcome = await post("restore/finish", request, signal, fetchImpl, true);
+      outcome = await post("restore/finish", request, signal, fetchImpl, headers, true);
     }
     finishing = false;
     finished = outcome.ok;
@@ -197,7 +200,7 @@ export async function restoreBackup(file: File, confirmOpen: boolean, signal: Ab
     if (session && !finished && !finishing) {
       // Best effort: an upload left behind expires, and the same admin's next restore replaces it.
       await fetchImpl("/api/admin/restore/cancel", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session }),
+        method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ session }),
         redirect: "manual", signal: AbortSignal.timeout(2000),
       }).catch(() => {});
     }

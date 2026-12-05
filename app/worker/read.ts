@@ -6,7 +6,7 @@ import { editionBaseShas } from "../src/core/edition";
 import { sha256Hex } from "../src/core/hash";
 import { isSafeName } from "../src/core/members";
 import { redactEdition, redactSnapshot } from "../src/core/redact";
-import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type Snapshot, type VersionInfo, type Visibility } from "../src/core/snapshot";
+import { BACKUP_FORMAT_V, CONFIG_FORMAT_V, EDITION_FORMAT_V, ENGINE_VERSION, SNAPSHOT_FORMAT_V, type Correction, type CutItem, type EditionDoc, type FrozenProposal, type StatusEntry, type Snapshot, type VersionInfo, type Visibility, type Wording } from "../src/core/snapshot";
 import type { D1 } from "./d1";
 import { readPassageIdeas, readSuggestionActivity } from "./passageIdeas";
 import { readRationales } from "./rationale";
@@ -130,13 +130,12 @@ const AMENDMENT_FIELDS = new Set(["id", "title"]);
 const CORRECTION_FIELDS = new Set(["id", "tally", "roll", "reason", "source", "by", "date", "recordedAt"] satisfies (keyof Correction)[]);
 const only = (v: Record<string, unknown>, keys: Set<string>) => Object.keys(v).every((k) => keys.has(k));
 const corrections = (v: Record<string, unknown>) => v["corrections"] === undefined || (v["corrections"] as unknown[]).every((c) => only(c as Record<string, unknown>, CORRECTION_FIELDS));
-
 /** Frozen accepted rationales (#65): the heading and text the body used, and who accepted them when (absent when there are none). */
 const accepted = (list: unknown): boolean => list === undefined || (Array.isArray(list) && list.every((r) => isObj(r)
   && ["id", "heading", "text", "decision", "acceptedBy", "acceptedAt"].every((k) => typeof r[k] === "string") && Number.isSafeInteger(r["revision"])));
 
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
-export function editionDoc(row: Record<string, unknown>, set: string, slug: string): EditionDoc {
+export function editionDoc(row: Record<string, unknown>, set: string, slug: string, strict = false): EditionDoc {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (typeof f !== "object" || f === null || f["v"] !== EDITION_FORMAT_V || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
@@ -160,18 +159,70 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
   if (!strings(f["package"]) || new Set(f["package"]).size !== f["package"].length ||
       f["package"].some(id => !proposalIds.has(id)) || proposalIds.size !== common.proposals.length) throw new Error("edition package unreadable");
   for (const p of common.proposals) {
-    if (!Array.isArray(p.body) || p.body.some(part => !isObj(part) || typeof part.heading !== "string" || typeof part.text !== "string") ||
-        !Array.isArray(p.passages) || p.passages.some(item => !isObj(item) || typeof item.doc !== "string" ||
-          typeof item.statement !== "string" || !strings(item.current) || !strings(item.proposed) ||
-          (item.consequential !== undefined && typeof item.consequential !== "string")) ||
+    const blanksOk = isObj(p.blanks) && Object.values(p.blanks).every((b) => isObj(b) && typeof b["label"] === "string" && strings(b["candidates"]));
+    if (!Array.isArray(p.body) || p.body.some((part) => !isObj(part) || typeof part["heading"] !== "string" || typeof part["text"] !== "string") ||
+        !Array.isArray(p.passages) || p.passages.some((item) => !isObj(item) || typeof item["doc"] !== "string" ||
+          typeof item["statement"] !== "string" || !strings(item["current"]) || !strings(item["proposed"]) ||
+          (item["consequential"] !== undefined && typeof item["consequential"] !== "string")) ||
         !Array.isArray(p.statusHistory) || !Array.isArray(p.considerationHistory) ||
-        !isObj(p.edits) || !isObj(p.blanks) || typeof p.title !== "string") throw new Error("edition proposal unreadable");
+        !isObj(p.edits) || !blanksOk || typeof p.title !== "string") throw new Error("edition proposal unreadable");
   }
+  // Restore rejects extra keys. Reads project the same fields from records already stored.
+  function pick<T extends object>(value: T, keys: readonly (keyof T)[]): T {
+    if (!isObj(value)) throw new Error("edition field unreadable");
+    const allowed = new Set<PropertyKey>(keys);
+    if (strict && Object.keys(value).some((key) => !allowed.has(key))) throw new Error("edition has unsupported nested fields");
+    return Object.fromEntries(Object.entries(value).filter(([key]) => allowed.has(key))) as T;
+  }
+  const blanks = (values: Wording["blanks"]): Wording["blanks"] =>
+    Object.fromEntries(Object.entries(values).map(([key, value]) => [key, pick(value, ["label", "candidates"])]));
+  const wording = (value: Wording): Wording => {
+    const fields = pick(value, ["boundRev", "baseShas", "blanks", "edits"]);
+    return {
+      ...fields, blanks: blanks(fields.blanks),
+      edits: fields.edits === null || fields.edits === "current" ? fields.edits
+        : Object.fromEntries(Object.entries(fields.edits).map(([id, edit]) => [id, pick(edit, ["baseSha", "edits"])])),
+    };
+  };
+  const counts = (values: Correction[]): Correction[] => values.map((c) =>
+    pick(c, ["id", "tally", "roll", "reason", "source", "by", "date", "recordedAt"]));
+  const status = (entry: StatusEntry): StatusEntry => ({
+    ...pick(entry, ["id", "status", "date", "by", "note", "tally", "ballot", "roll", "withoutObjection", "consensus", "asAmended", "reconsiders", "boundRev", "wording", "corrections"]),
+    ...(entry.wording && { wording: wording(entry.wording) }),
+    ...(entry.corrections && { corrections: counts(entry.corrections) }),
+  });
+  common.proposals = common.proposals.map((p) => ({
+    ...p,
+    body: p.body.map((part) => pick(part, ["heading", "text"])),
+    passages: p.passages?.map((part) => pick(part, ["doc", "current", "proposed", "statement", "consequential"])),
+    blanks: blanks(p.blanks),
+    statusHistory: p.statusHistory.map(status),
+    considerationHistory: p.considerationHistory.map((entry) => ({
+      ...pick(entry, ["action", "boundRev", "wording", "fromRev", "fromWording", "by", "date", "authorization"]),
+      ...(entry.wording && { wording: wording(entry.wording) }),
+      ...(entry.fromWording && { fromWording: wording(entry.fromWording) }),
+    })),
+    ...(p.placementHistory && { placementHistory: p.placementHistory.map((entry) => ({
+      ...pick(entry, ["id", "decision", "question", "placement", "carried", "boundRev", "date", "by", "note", "tally", "ballot", "roll", "withoutObjection", "consensus", "corrections"]),
+      ...(entry.corrections && { corrections: counts(entry.corrections) }),
+    })) }),
+    ...(p.rationales && { rationales: p.rationales.map((r) => pick(r, ["id", "heading", "text", "decision", "revision", "acceptedBy", "acceptedAt"])) }),
+    ...(p.minorityReport && { minorityReport: {
+      ...pick(p.minorityReport, ["for", "declaredBy", "declaredAt", "signers"]),
+      signers: p.minorityReport.signers.map((signer) => pick(signer, ["name", "note"])),
+    } }),
+    ...(p.procedure && { procedure: pick(p.procedure, ["label", "detail"]) }),
+  }));
+  common.composite = common.composite.included
+    ? pick(common.composite, ["included", "choices", "ids", "blanks"])
+    : pick(common.composite, ["included", "reason"]);
   const { date, organization, committee, cycle, baseTexts } = f;
   if (typeof date !== "string" || typeof organization !== "string" || typeof committee !== "string" || typeof cycle !== "string" || !isObj(baseTexts)) throw new Error("edition metadata unreadable");
   const documents = (f["documents"] as unknown[]).map((d) => {
     if (!isObj(d) || typeof d["id"] !== "string" || typeof d["sha"] !== "string" || typeof d["title"] !== "string") throw new Error("edition document unreadable");
-    return { id: d["id"], sha: d["sha"], title: d["title"], ...(d["structure"] !== undefined && { structure: d["structure"] as NonNullable<EditionDoc["documents"][number]["structure"]> }) };
+    return { id: d["id"], sha: d["sha"], title: d["title"], ...(d["structure"] !== undefined && { structure: typeof d["structure"] === "string" ? d["structure"]
+      : pick(d["structure"] as Exclude<EditionDoc["documents"][number]["structure"], string | undefined>,
+         ["level1", "level2", "numbering", "level2_marker", "item_markers"]) }) };
   });
   const hashes = editionBaseShas(documents, common.proposals);
   if (Object.keys(baseTexts).length !== hashes.size || [...hashes].some((sha) => !/^[a-f0-9]{64}$/.test(sha) || typeof baseTexts[sha] !== "string")) throw new Error("edition bases unreadable");
@@ -211,7 +262,10 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
     ...common, v: 2, publishedAt: common.date, date, organization, committee, cycle, documents,
     baseTexts: baseTexts as Record<string, string>,
     ...(compositeTexts !== undefined && { compositeTexts: compositeTexts as Record<string, string> }),
-    ...(compositeBadges !== undefined && { compositeBadges: compositeBadges as NonNullable<EditionDoc["compositeBadges"]> }),
+    ...(compositeBadges !== undefined && { compositeBadges: Object.fromEntries(
+      Object.entries(compositeBadges as NonNullable<EditionDoc["compositeBadges"]>).map(([doc, badges]) =>
+        [doc, badges.map((badge) => pick(badge, ["line", "ids"]))]),
+    ) }),
     ...(interactions !== undefined && { interactions }),
     ...(cut !== undefined && { cut: cut as NonNullable<EditionDoc["cut"]> }),
     ...(supplement !== undefined && { supplement: { final: supplement["final"] as string, previous: supplement["previous"] as string, changed: supplement["changed"] as string[] } }),
@@ -334,15 +388,20 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   // No set: the instance's list, which only an admin reaches (above). No set has the empty id, so it matches no receipt and no role.
   const id = set ?? "";
   try {
-    const [row, people, marker] = (await deps.db.batch([
+    // The caller's authority is read again in the same batch as the list: a demotion after the check above must not still return it.
+    const [row, people, marker, still] = (await deps.db.batch([
       deps.db.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?").bind(member.fingerprint, id),
       deps.db.prepare("SELECT m.id AS id, m.name AS name, m.admin AS admin, m.founding AS founding, r.role AS role FROM members m LEFT JOIN member_roles r ON r.fingerprint = m.fingerprint AND r.set_id = ? ORDER BY m.name, m.id").bind(id),
       driftStatement(deps.db),
+      deps.db.prepare("SELECT m.admin AS admin, (SELECT role FROM member_roles WHERE fingerprint = m.fingerprint AND set_id = ?) AS role FROM members m WHERE m.fingerprint = ?").bind(id, member.fingerprint),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
+    const now = still?.results[0];
+    const admin = now?.["admin"] === 1;
+    if (!admin && !(set !== null && now?.["role"] === "chair")) return refuse(403, "forbidden");
     if (set !== null && !row?.results.length) return refuse(404, "not-found");
     const stored = row?.results[0]?.["receipt"];
-    const newTerm = member.admin && typeof stored === "string" ? cycleCloseOf(JSON.parse(stored)) : undefined;
-    const list = (people?.results ?? []).filter((p) => member.admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]), ...(member.admin && p["admin"] !== 1 && p["founding"] === "" && { founding: true }) }));
+    const newTerm = admin && typeof stored === "string" ? cycleCloseOf(JSON.parse(stored)) : undefined;
+    const list = (people?.results ?? []).filter((p) => admin || p["role"] !== null).map((p) => ({ id: Number(p["id"]), name: String(p["name"]), admin: p["admin"] === 1, role: p["role"] === null ? null : String(p["role"]), ...(admin && p["admin"] !== 1 && p["founding"] === "" && { founding: true }) }));
     // Whether the sign-in list may be out of step with the tables (#77): instance-wide, a time and a step, never who.
     return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), ...(newTerm && { newTerm }) }), { headers: PRIVATE });
   } catch {
@@ -367,7 +426,7 @@ async function readWordingComparison(request: Request, deps: ReadDeps): Promise<
       .bind(set, number, from, to, allowed.dataVersion).all<{ rev: number; changes_json: string; blanks_json: string }>();
     if (rows.results?.length !== 2) return refuse(404, "not-found");
     return new Response(JSON.stringify(rows.results.map((row) => ({
-      revision: row.rev, changes: JSON.parse(row.changes_json), blanks: JSON.parse(row.blanks_json),
+      revision: row.rev, changes: (JSON.parse(row.changes_json) as Array<{ docId: string; baseSha: string; text: string }>).map(({ docId, baseSha, text }) => ({ docId, baseSha, text })), blanks: JSON.parse(row.blanks_json),
     }))), { headers: PRIVATE });
   } catch {
     return unavailable("wording");

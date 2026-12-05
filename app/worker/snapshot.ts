@@ -261,7 +261,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     ...opt(p["condition_text"], (condition) => ({ condition })),
     locked: p["lock_state"] !== "draft",
     blanks: json(p["blanks_json"]) as SnapProposal["blanks"],
-    body: json(p["sections_json"]) as SnapProposal["body"],
+    body: (json(p["sections_json"]) as Array<{ heading: string; text: string }>).map(({ heading, text }) => ({ heading, text })) as SnapProposal["body"],
     edits: parts.edits,
     ...(parts.behind && { behind: parts.behind }),
     comments: (parts.comments ?? []).map(commentOf),

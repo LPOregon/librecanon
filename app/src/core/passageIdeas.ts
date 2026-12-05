@@ -56,8 +56,9 @@ export type PassageRecord = {
   currentRevision: number;
   pendingDraft?: PassageDraft;
   lock: Lock;
-  /** May write an idea's wording, and accept or dismiss suggestions: the author, or the set's chair where there is none (SPEC §9). */
+  /** May write an idea's wording and accept suggestions: the author, or the set's chair where there is none (SPEC §9). */
   canEdit: boolean;
+  canDismiss: boolean;
   canResolve: boolean;
   canSuggest: boolean;
   replies: IdeaReply[];

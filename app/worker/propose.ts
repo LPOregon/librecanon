@@ -12,7 +12,7 @@ import { refuse } from "./read";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, wordingPatch } from "./stored";
-import { HIDDEN, LINE_BREAKS, MAY, bump, byteLength, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, MAY, bump, byteLength, created, guard, isDeclared, NOT_DECLARED, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const MAX_TITLE = 120;
 const MAX_SECTIONS = 10;
@@ -266,6 +266,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     if (!row) return refuse(404, "not-found"); // the role is for the set named, so the proposal must be in it
     if (row.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
     if (row.state !== "open") return refuse(409, "closed");
+    if (await isDeclared(db, set, row.id)) return refuse(409, "minority-report");
     if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state !== "draft") return refuse(409, "locked");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
@@ -281,7 +282,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const roles = MAY.propose;
   const done = await commitStored(ctx, [
     roleGuard(db, member.fingerprint, set, roles),
-    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL AND proposer_fingerprint IS ?)", set, row.id, row.current_rev, row.proposer_fingerprint), // the author the right was judged on
+    guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND current_rev = ? AND lock_state = 'draft' AND state = 'open' AND passed_first IS NULL AND proposer_fingerprint IS ? AND ${NOT_DECLARED})`, set, row.id, row.current_rev, row.proposer_fingerprint), // the author the right was judged on
     ...baseGuards(db, set, draft.changes, bases),
     revisionRow(db, set, row.id, rev, "edit", ctx, draft, { origin: row.origin_text, report: row.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(rev, now, set, row.id),

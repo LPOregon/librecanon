@@ -345,6 +345,46 @@ describe("passive reads (#49)", () => {
 });
 
 describe("foreground and passive reads share one view of who may read (#49 review)", () => {
+  it.each(["public", "private"] as const)("reads as nobody after sign-out for a %s instance", async (visibility) => {
+    const { accessRefused, forgetRecord, getCommentForm, refreshSnapshot, snapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    await refreshSnapshot(async () => fixture(5));
+    getCommentForm("set", 1).body = "Unsent comment";
+    const signedOut = { ...fixture(6), visibility };
+    loadSnapshot.mockImplementationOnce(async (_held, credentials) => {
+      expect(credentials).toBe("omit");
+      if (visibility === "private") throw new SnapshotRefused(403);
+      return signedOut;
+    });
+    forgetRecord();
+    expect(getCommentForm("set", 1).body).toBe("");
+    expect(snapshot.get()).toBeNull();
+    if (visibility === "private") {
+      await expect(refreshSnapshot()).rejects.toBeInstanceOf(SnapshotRefused);
+      expect(accessRefused.get()).toBe(true);
+    } else {
+      await refreshSnapshot();
+      expect(snapshot.get()).toBe(signedOut);
+      expect(accessRefused.get()).toBe(false);
+    }
+  });
+
+  it("a late refusal from the previous session cannot revoke the next record", async () => {
+    const { forgetRecord, readPassively, refreshSnapshot, resumeRecordAccess, snapshot } = await import("./state");
+    const { SnapshotRefused } = await import("./snapshotRefused");
+    const late = deferred<void>();
+    const old = async () => { await late.promise; throw new SnapshotRefused(403); };
+    const foreground = refreshSnapshot(old);
+    const passive = readPassively(old);
+    forgetRecord();
+    resumeRecordAccess();
+    const next = await refreshSnapshot(async () => fixture(6));
+    late.resolve();
+    await expect(foreground).rejects.toBeInstanceOf(SnapshotRefused);
+    expect(await passive).toBe("stale");
+    expect(snapshot.get()).toBe(next);
+  });
+
   it("a foreground read begun before a confirmed refusal cannot restore the record afterwards", async () => {
     const { accessRefused, readPassively, refreshSnapshot, snapshot } = await import("./state");
     const { SnapshotRefused } = await import("./snapshotRefused");

@@ -7,7 +7,7 @@ import { refuse } from "./read";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { decisionDate } from "./status";
 import { commitStored, wordingPatch } from "./stored";
-import { bump, created, guard, isObj, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { bump, created, guard, isDeclared, NOT_DECLARED, isObj, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
 
@@ -45,6 +45,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
       .first<Row>();
     if (!row) return refuse(404, "not-found");
     if (row.state !== "open") return refuse(409, "closed");
+    if (await isDeclared(db, set, row.id)) return refuse(409, "minority-report");
     if (row.passed_first !== null) return refuse(409, "passed-first");
     if (row.lock_state === "decided") return refuse(409, "decided");
     if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
@@ -95,7 +96,7 @@ export async function agree(ctx: Ctx, [numberText]: string[]): Promise<Response>
   const statements = [
     roleGuard(db, member.fingerprint, set, ["chair"]),
     // Nothing landed since the check: no decision, release, edit or second agreement, no amendment under consideration, no base that moved.
-    guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = ? AND current_rev = ? AND passed_first IS NULL)", set, row.id, row.lock_state, row.current_rev),
+    guard(db, `EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open' AND lock_state = ? AND current_rev = ? AND passed_first IS NULL AND ${NOT_DECLARED})`, set, row.id, row.lock_state, row.current_rev),
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, row.id, lastEvent),
     guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id),
     guard(db, "EXISTS (SELECT 1 FROM sets WHERE id = ? AND json_extract(config_json, '$.statuses') IS json_extract(?, '$.statuses'))", set, configJson), // the statuses that decide which adopted amendments must be folded first

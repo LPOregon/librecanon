@@ -232,6 +232,8 @@ export async function members(ctx: Ctx): Promise<Response> {
         ? db.prepare("SELECT id, name, fingerprint FROM members ORDER BY id")
         : db.prepare("SELECT m.id, m.name, m.fingerprint FROM members m JOIN member_roles r ON r.fingerprint = m.fingerprint WHERE r.set_id = ? ORDER BY m.id").bind(set)
       ).all<{ id: number; name: string; fingerprint: string }>();
+      // The caller's admin or chair right is read again after the policy: a demotion mid-request must not still return the list (#96 O4).
+      if (!(await holds(db, may(set, set === undefined)))) return forbidden();
       return created({ unmatched: rows.results.filter((r) => !onList.has(r.fingerprint)).map(({ id, name }) => ({ id, name })), dataVersion: null });
     } catch (e) {
       if (e instanceof TablesInvalid) return refuse(409, "tables-invalid");

@@ -106,14 +106,15 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   if (!SET_ID.test(set)) return refuse(400, "bad-request");
   if (founder && !pending && member.founding !== set) return refuse(403, "forbidden");
   const docs = config.documents as DocConfig[];
-  const statusIds = (config.statuses as Array<{ id: string }>).map((s) => s.id);
+  const statusIds = config.statuses.map((s) => s.id);
+  const packaged = config.statuses.filter((s) => s.in_package === true).map((s) => s.id);
 
   // What the set holds now: its config, its documents, and every proposal and recorded event. The new config must read them as they are read today.
   const [held, existingDocs, proposals, events] = (await db.batch([
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
     // The texts are read only for a config-only import (no files uploaded), the one path that keeps them.
     db.prepare(Object.keys(files).length === 0 ? "SELECT id, sha, text, source, adopted FROM documents WHERE set_id = ?" : "SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
-    db.prepare("SELECT number, id, parent_id, status_id, lock_state, cycle FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
+    db.prepare("SELECT p.number, p.id, p.parent_id, p.status_id, p.lock_state, p.cycle, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared FROM proposals p WHERE p.set_id = ? AND p.number IS NOT NULL").bind(set),
     db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
@@ -158,6 +159,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   for (const id of inUse) if (!statusIds.includes(id)) list.push(`status ${id} is still used by a proposal or a recorded decision, so the config cannot drop it`);
   // The status and lock each proposal holds must still be what its recorded events give under the new config (SPEC §5; restore checks the same).
   for (const p of proposalRows) {
+    if (p["declared"] === 1 && packaged.includes(String(p["status_id"]))) list.push(`#${p["number"]}: a declared minority report cannot be in the package`);
     if (!inUse.has(String(p["status_id"])) || !statusIds.includes(String(p["status_id"]))) continue;
     const mine = eventRows.filter((e) => e["proposal_id"] === p["id"]).map((e) => ({ id: Number(e["id"]), kind: String(e["event_kind"]) as EventKind, status: String(e["status_id"]), reconsiders: e["reconsiders_event_id"] === null ? null : Number(e["reconsiders_event_id"]) }));
     const derived = deriveState(mine, config.statuses as StatusConfig[], p["parent_id"] === null ? "proposal" : "amendment");
@@ -171,6 +173,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     founder ? guard(db, grant[0], ...grant[1]) : adminGuard(db, member.fingerprint),
     // What the checks above read, still as read: the config (another import landed), the events and the proposals (a decision or an item arrived).
     guard(db, heldConfig === undefined ? "NOT EXISTS (SELECT 1 FROM sets WHERE id = ?)" : "EXISTS (SELECT 1 FROM sets WHERE id = ? AND config_json = ?)", set, ...(heldConfig === undefined ? [] : [heldConfig])),
+    ...(packaged.length ? [guard(db, "NOT EXISTS (SELECT 1 FROM minority_reports m JOIN proposals p ON p.set_id = m.set_id AND p.id = m.proposal_id WHERE m.set_id = ? AND p.status_id IN (SELECT value FROM json_each(?)))", set, JSON.stringify(packaged))] : []),
     // A config-only import writes back the texts it read: each must still be that text (an import that changed only a text leaves the config as it was).
     ...(configOnly ? docs.map((d) => guard(db, "EXISTS (SELECT 1 FROM documents WHERE set_id = ? AND id = ? AND sha = ?)", set, d.id, texts.get(d.id)!.sha)) : []),
     guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ?) = ? AND (SELECT COUNT(*) FROM proposals WHERE set_id = ? AND number IS NOT NULL) = ?", set, eventRows.reduce((m, e) => Math.max(m, Number(e["id"])), 0), set, proposalRows.length),

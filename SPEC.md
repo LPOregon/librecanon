@@ -678,17 +678,20 @@ statuses:
   as an ordinary proposal with the note "Minority reports are not permitted (basis)". `allowed`
   defaults to `true`.
   With a roster (D1 `members` / `member_roles`, §10), minority reports are made in the app through
-  `POST /api/proposal/<number>/minority-report {set, action: "declare" | "undeclare" | "sign" | "unsign", for?, note?}` (built in #10, decided 2026-11-21):
-  - **Declare** (`for`: the id of the proposal answered; optional `note`): any `member` or `chair` of the set declares an existing
-    open proposal (anyone's: a losing alternative is often what the dissenters want, 51:67) the minority report for a top-level
+  `POST /api/proposal/<number>/minority-report {set, action: "declare" | "undeclare" | "sign" | "unsign", for?, rev?, note?}` (built in #10, decided 2026-11-21):
+  - **Declare** (`for`: the id of the proposal answered; `rev`: the revision the declarer read; optional `note`): any `member` or `chair` of the set declares an existing
+    open top-level proposal (anyone's: a losing alternative is often what the dissenters want, 51:67) the minority report for a top-level
     proposal of the same set with a standing decision, and is its first signer. A proposal is the minority report for one proposal
-    at most; a proposal may be answered by several (51:71). Refused `409 already-declared`, `not-open`, `bad-target` (itself, an
+    at most; a proposal may be answered by several (51:71). Refused `409 already-declared`, `not-open`, `bad-substitute` (an amendment), `stale-report` (a different revision), `bad-target` (itself, an
     amendment, withdrawn or closed, itself a minority report, or not in the set), `already-answered` (a minority report already
-    answers this proposal: a minority report never answers, and is never answered by, another), `not-decided`, or `not-permitted` (the effective rule, the set's over the instance's, bars them).
+    answers this proposal: a minority report never answers, and is never answered by, another), `not-decided`, `in-package` (the proposal has a package status, checked in the batch guard), or `not-permitted` (the effective rule, the set's over the instance's, bars them). The reverse is refused too: recording a package status on a declared minority report is `409 minority-report` (undeclare first), and a config import or restore cannot put a declared proposal in a package status (#96 U3).
   - **Sign / unsign:** a member or chair signs for themselves only, the signer being the verified caller (51:66), with an optional
     `note` of what they do not agree with (51:71: one line, at most 500 characters; signing again replaces it, and signing with none
     clears it). Allowed after the text is locked, while the minority report is open; refused `409 not-permitted` under a rule that
-    bars them. Anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to
+    bars them. A signature names the `for` target and the `rev` (the declared proposal's revision) the signer saw, both checked in the
+    batch: `409 stale-report` when either has changed. A declared minority report's wording is frozen: edit, agree, rebase,
+    accepting a suggestion and folding into it are refused `409 minority-report` (undeclare first, which needs no other signers).
+    Anyone who still holds any role in the set may withdraw (`unsign`) their own signature, so a member reduced to
     `alternate` or `nonvoting` can.
   - **Undeclare:** only the declarer, once no one else's name is on it; their own signature goes with it. It works under a rule that
     bars minority reports, as unsign does, so the page offers both there. Refused `409 not-minority-report`, `403 forbidden` (not
@@ -1557,7 +1560,7 @@ may remember a selection in memory for the same ruleset only.
    is active (the set picker, an unknown route), only the name and the admin flag show), Theme, and **Sign out**. Sign out, after one confirmation when
    unsaved wording exists, removes the browser's
    unsaved wording (`librecanon/draft/*`) and the stored return route, then navigates top-level to
-   Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Verified 2026-11-20 on the sandbox (Access covering the whole hostname, emailed-code
+   Access's logout (`/cdn-cgi/access/logout`): a navigation, so the CSP is unchanged (§20). Sign-out also drops the held record and discards reads in flight (a public record is read again, a private one shows the access-ended screen), and a save in flight cannot touch the next session. Drafts are keyed by the signed-in person (`librecanon/draft/<activityOwner>/…`), so the next sign-in on this browser never restores them. Every write carries `x-librecanon-owner` (the person the browser began the save as); the Worker refuses `409 identity-changed` when Access now names someone else. Print omits the committee's pending explanation drafts and the form. Restored archives keep only the known keys of sections and changes, and reads project them. Verified 2026-11-20 on the sandbox (Access covering the whole hostname, emailed-code
    sign-in): after Sign out, opening the site asks for an address again, so no team-domain logout redirect is needed. Not yet
    verified (#30, #72): a passkey sign-in, and an instance where Access covers only `/api/*` (whether `/cdn-cgi/access/logout` is then honoured).
 6. **Reports** `#/<set>/reports` — editions of the cycle's published documents, with

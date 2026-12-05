@@ -70,6 +70,14 @@ describe("POST /api/proposal/<n>/rebase", () => {
     expect((await one<{ r: number }>("SELECT current_rev AS r FROM proposals")).r).toBe(2);
   });
 
+  it("refuses to rebase a declared minority report (#96 U2)", async () => {
+    await behindProposal();
+    await addProposal(t.db, { set: "birthday-party", id: "Z", number: 9, changes: {} });
+    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'Z', 'n')").run();
+    const res = await rebase(1);
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "minority-report"]);
+  });
+
   it("leaves a document that is not behind exactly as it was and rebases only the one that is", async () => {
     await seed();
     const rulesNew = RULES.replace("Alpha.", "Uno.");

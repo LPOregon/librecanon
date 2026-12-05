@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex as sha } from "../src/core/hash";
 import { fingerprint } from "../src/core/members";
 import type { D1 } from "./d1";
-import { addMember, addSet, setDocument } from "./seedD1";
+import { addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { handleRead } from "./read";
 import { KEY, ORIGIN, json, writeKit } from "./testkit";
@@ -86,6 +86,14 @@ describe("POST /api/proposal/<n>/agree", () => {
     // The wording under consideration is now revision 2, and a decision binds it.
     expect((await call("/api/status", { set: "birthday-party", number: 1, event: "status", status: "recommended", expectedRev: 2, consensus: true }, CHAIR)).status).toBe(201);
     expect(await lastEvent()).toMatchObject({ event_kind: "status", bound_rev: 2, consensus: 1 });
+  });
+
+  it("refuses to agree wording on a declared minority report (#96 U2)", async () => {
+    await pending();
+    await addProposal(t.db, { set: "birthday-party", id: "Z", number: 9, changes: {} });
+    await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'Z', 'n')").run();
+    const res = await agree(1, { ...(await wording(AGREED, BASE)), date: "2026-11-16" });
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "minority-report"]);
   });
 
   it("keeps both wordings in the record", async () => {
@@ -397,6 +405,16 @@ describe("POST /api/proposal/<n>/agree", () => {
       await t.db.prepare("UPDATE passage_suggestions SET doc_id = 'rules' WHERE suggestion_id = ?").bind(FIRST).run();
       expect(await json(await agree(1, { ...(await wording()), suggestionId: FIRST }))).toEqual({ error: "suggestion-wording-changed" });
       expect(await count("proposal_revisions")).toBe(1);
+    });
+
+    it("refuses to accept a suggestion on a declared minority report: its signers signed these words (#96 U2)", async () => {
+      await draft();
+      expect((await suggest(FIRST, "Zwei.", LEE)).status).toBe(201);
+      await addProposal(t.db, { set: "birthday-party", id: "Z", number: 9, changes: {} });
+      await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, created_at) VALUES ('birthday-party', 'A', 'Z', 'n')").run();
+      const res = await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 1, action: "accept" }, PAT);
+      expect([res.status, (await json(res))["error"]]).toEqual([409, "minority-report"]);
+      expect((await t.db.prepare("SELECT count(*) AS n FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = 'A'").first<{ n: number }>())!.n).toBe(1);
     });
 
     it("is refused whole when the suggestion is reviewed by someone else after the check", async () => {

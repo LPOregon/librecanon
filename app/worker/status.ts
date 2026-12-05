@@ -249,6 +249,14 @@ export async function status(ctx: Ctx): Promise<Response> {
       .prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, bound_rev, recorder_fingerprint, recorder_name, recorded_date, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(set, row.id, event.status_id, event.event_kind, event.bound_rev, member.fingerprint, event.recorder_name, event.recorded_date, event.note, event.ballot, event.tally_json, event.roll_json, event.without_objection, event.consensus, event.as_amended, event.reconsiders_event_id, event.created_at);
     const reopened: Recorded[] = p.above.flatMap((a) => (a.reopen ? [{ id: a.id, next: a.reopen.next, event: { status_id: a.reopen.statusId, event_kind: "status", recorder_name: member.name, recorded_date: req.date, note: req.note ?? null, ballot: req.ballot ?? null, reconsiders_event_id: a.reopen.reconsiders, created_at: now } }] : []));
+    // Check every changed item, including ancestors reopened by reconsidering an amendment (#96 U3).
+    const statuses = (JSON.parse(p.configJson) as { statuses: StatusConfig[] }).statuses;
+    const packaged = [{ id: row.id, next: p.next }, ...reopened]
+      .filter(({ next }) => statuses.find((s) => s.id === next.status)?.["in_package"] === true)
+      .map(({ id }) => id);
+    const declared = "SELECT 1 FROM minority_reports WHERE set_id = ? AND proposal_id IN (SELECT value FROM json_each(?))";
+    const packagedIds = JSON.stringify(packaged);
+    if (packaged.length && await db.prepare(declared).bind(set, packagedIds).first()) return refuse(409, "minority-report");
     const statements = [
       roleGuard(db, member.fingerprint, set, p.roles),
       // The statuses it was judged by are still the set's (other settings may change): a status no longer `decided` stops a decision standing without an event.
@@ -260,6 +268,7 @@ export async function status(ctx: Ctx): Promise<Response> {
       ...p.above.map((a) => guard(db, "(SELECT COALESCE(MAX(id), 0) FROM status_events WHERE set_id = ? AND proposal_id = ?) = ?", set, a.id, a.lastEvent)),
       // No amendment below this item became pending since it was read.
       ...(p.decides ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
+      ...(packaged.length ? [guard(db, `NOT EXISTS (${declared})`, set, packagedIds)] : []),
       record,
       db.prepare("UPDATE proposals SET status_id = ?, lock_state = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(p.next.status, p.next.lock, now, set, row.id),
       ...reopened.flatMap(({ id, next, event: e }) => [

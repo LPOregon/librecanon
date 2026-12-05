@@ -62,6 +62,11 @@ proposals:
     parent: "A"
     edits:
       - { find: "Two.", replace: "Zwei." }
+  - id: "D"
+    title: Dissent
+    justification: A different approach.
+    edits:
+      - { find: "One.", replace: "First." }
 `;
 const importSet = (config: string, files: Record<string, string>) => call("/api/admin/import-set", { config, files }, ROOT);
 const seed = (text: string) => call("/api/admin/seed", { seed: text }, ROOT);
@@ -70,7 +75,7 @@ const folder = (dir: string) => {
   return { config, files: Object.fromEntries([...config.matchAll(/^\s+file:\s*(\S+)/gm)].map((m) => [m[1]!, read(`texts/${dir}/${m[1]}`)])) };
 };
 
-/** A set with every kind of row: roles, a consideration, a decision, a comment with a quote, an edition, and a document replaced so both proposals are behind. */
+/** A set with every kind of row, including a signed minority report and a replaced document that puts the proposals behind. */
 async function build(): Promise<void> {
   expect((await importSet(MINI, { "bylaws.md": TEXT })).status).toBe(201);
   expect((await seed(SEED)).status).toBe(201);
@@ -83,8 +88,8 @@ async function build(): Promise<void> {
     t.db.prepare("UPDATE proposals SET status_id = 'adopted', lock_state = 'decided' WHERE set_id = 'mini' AND id = 'A.a1'"),
   ]);
   await addComment(t.db, { set: "mini", proposal: "A", body: "Why?\nSecond line.", quote: "One.\nTwo." });
-  await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('mini', 'A.a1', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
-  await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('mini', 'A.a1', ?, 'Pat Member', 'Except the proviso', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
+  await t.db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES ('mini', 'D', 'A', ?, 'Pat Member', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
+  await t.db.prepare("INSERT INTO minority_signers (set_id, proposal_id, fingerprint, name, note, created_at) VALUES ('mini', 'D', ?, 'Pat Member', 'Except the proviso', '2026-11-17T00:00:00Z')").bind(await fingerprint(PAT, KEY)).run();
   await addEdition(t.db, { set: "mini" });
   expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
 }
@@ -150,12 +155,12 @@ describe("export", () => {
     expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "reportRationales", "sets", "statusEvents", "v"]);
     expect(a["format"]).toBe("librecanon-backup");
     expect(a["exportedAt"]).toBe(NOW);
-    expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1"]);
+    expect(rowsOf(a, "proposals").map((p) => p["id"])).toEqual(["A", "A.a1", "D"]);
     expect(rowsOf(a, "baseTexts")).toHaveLength(2); // the old text stays, so the proposals can be rebased after a restore
     expect(rowsOf(a, "statusEvents")).toHaveLength(2);
     expect(find(a, "comments", { proposal_id: "A" })["quote"]).toBe("One.\nTwo.");
-    expect(rowsOf(a, "minorityReports")).toEqual([{ set_id: "mini", proposal_id: "A.a1", for_id: "A", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member", created_at: "2026-11-17T00:00:00Z" }]);
-    expect(rowsOf(a, "minoritySigners")).toEqual([{ set_id: "mini", proposal_id: "A.a1", fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", note: "Except the proviso", created_at: "2026-11-17T00:00:00Z" }]);
+    expect(rowsOf(a, "minorityReports")).toEqual([{ set_id: "mini", proposal_id: "D", for_id: "A", declarer_fingerprint: await fingerprint(PAT, KEY), declarer_name: "Pat Member", created_at: "2026-11-17T00:00:00Z" }]);
+    expect(rowsOf(a, "minoritySigners")).toEqual([{ set_id: "mini", proposal_id: "D", fingerprint: await fingerprint(PAT, KEY), name: "Pat Member", note: "Except the proviso", created_at: "2026-11-17T00:00:00Z" }]);
   });
 
   it("holds fingerprints and never an email address", async () => {
@@ -226,7 +231,7 @@ describe("restore", () => {
   it("round trip: export, wipe, restore gives the same snapshot (revision aside), a proposal that is behind included", async () => {
     await build();
     const before = await snapshot();
-    expect(before.sets[0]!.proposals.map((p) => p.behind?.result)).toEqual(["rebased", "rebased"]);
+    expect(before.sets[0]!.proposals.map((p) => p.behind?.result)).toEqual(["rebased", "rebased", "rebased"]);
     const archive = await exported();
     await t.reset();
     await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true }); // the first admin of a fresh instance
@@ -236,7 +241,7 @@ describe("restore", () => {
     // Revision is the cache key: it moves on, past both the archive's and this database's, so no stale copy is ever served for it.
     expect(after.revision).toBe(Number((archive["instanceSettings"] as Record<string, unknown>)["data_version"]) + 1);
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
-    expect(after.sets[0]!.proposals.map((p) => [p.behind?.result, p.locked, p.status])).toEqual([["rebased", true, "discussing"], ["rebased", true, "adopted"]]);
+    expect(after.sets[0]!.proposals.map((p) => [p.behind?.result, p.locked, p.status])).toEqual([["rebased", true, "discussing"], ["rebased", true, "adopted"], ["rebased", false, "discussing"]]);
     const again = await exported();
     expect({ ...again, exportedAt: 0, instanceSettings: 0 }).toEqual({ ...archive, exportedAt: 0, instanceSettings: 0 });
   });
@@ -472,6 +477,14 @@ describe("restore", () => {
     it("must keep the status a proposal's recorded events derive", async () => {
       await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A.a1" })["status_id"] = "pending")), /#2: pending\/decided would read as adopted\/decided/);
     });
+    it("must not archive a proposal with a package status as a minority report (#96 U3)", async () => {
+      await refused(tampered(a, (c) => {
+        const set = find(c, "sets", { id: "mini" });
+        const config = JSON.parse(String(set["config_json"])) as { statuses: { id: string; in_package?: boolean }[] };
+        config.statuses.find((x) => x.id === "discussing")!.in_package = true;
+        set["config_json"] = JSON.stringify(config);
+      }), /standing recommendation/);
+    });
     it("must keep the lock a proposal's recorded events derive", async () => {
       await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "draft")), /#1: discussing\/draft would read as discussing\/considering/);
       await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "decided")), /#1/);
@@ -498,11 +511,12 @@ describe("restore", () => {
       ["a signer note with a line break", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "a\nb"), /minoritySigners.*note/],
       ["a signer note too long", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "x".repeat(501)), /minoritySigners.*note/],
       ["an empty signer note", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = ""), /minoritySigners.*note/],
-      ["a declaration on no proposal", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "Z"), /minorityReports.*no proposal/],
+      ["a declaration on no proposal", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "Z"), /minorityReports.*no filed top-level proposal/],
       ["a declaration for no proposal of its set", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "Z"), /minorityReports.*for_id/],
+      ["a declaration belonging to an amendment", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "A.a1"), /minorityReports.*no filed top-level proposal/],
       ["a declaration for an amendment", (c: Archive) => void Object.assign(rowsOf(c, "minorityReports")[0]!, { proposal_id: "A", for_id: "A.a1" }), /minorityReports.*for_id/],
-      ["two declarations answering each other", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]!, proposal_id: "A", for_id: "A.a1" }), /minorityReports.*for_id/],
-      ["a declaration for itself", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "A.a1"), /minorityReports.*for_id/],
+      ["two declarations answering each other", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]!, proposal_id: "A", for_id: "D" }), /minorityReports.*for_id/],
+      ["a declaration for itself", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "D"), /minorityReports.*for_id/],
       ["a declarer that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = "pat@example.com"), /minorityReports.*declarer/],
       ["a declarer fingerprint with no name", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = null), /minorityReports.*declarer/],
       ["a declarer name with no fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = null), /minorityReports.*declarer/],
@@ -531,6 +545,8 @@ describe("restore", () => {
       ["blanks of null", "proposalRevisions", { proposal_id: "A", rev: 1 }, "blanks_json", "null"],
       ["sections that are an object", "proposalRevisions", { proposal_id: "A", rev: 1 }, "sections_json", "{}"],
       ["changes that are not a list", "proposalRevisions", { proposal_id: "A", rev: 1 }, "changes_json", '{"a":1}'],
+      ["a section with an extra key", "proposalRevisions", { proposal_id: "A", rev: 1 }, "sections_json", '[{"heading":"H","text":"T","email":"a@b"}]'],
+      ["a change with an extra key", "proposalRevisions", { proposal_id: "A", rev: 1 }, "changes_json", '[{"docId":"d","baseSha":"s","text":"t","email":"a@b"}]'],
       ["a tally of null", "statusEvents", { proposal_id: "A.a1" }, "tally_json", "null"],
       ["a roll that is an object", "statusEvents", { proposal_id: "A.a1" }, "roll_json", "{}"],
       ["a tally with an extra key", "statusEvents", { proposal_id: "A.a1" }, "tally_json", '{"yes":3,"no":0,"abstain":1,"email":"a@b"}'],
@@ -780,7 +796,7 @@ describe("restore", () => {
     it("is refused whole when the database finds a rule the checks did not: nothing is written, and the old data stays", async () => {
       // A state the schema's CHECK rejects and the in-memory checks do not look at.
       await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A" })["reason"] = "vanished")), /schema/);
-      expect(await count("proposals")).toBe(2);
+      expect(await count("proposals")).toBe(3);
     });
 
     it("counts every problem it finds, so the admin fixes them in one pass", async () => {

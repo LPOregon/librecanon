@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sha256Hex } from "../hash";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
-import { applyEdits, baseTextFor, blockingParent, buildFileText, editChanges, effectiveText, newChanges, ownParent, thirdDegreeWarning, draftKey, workingText } from "./draft";
+import { applyEdits, baseTextFor, blockingParent, buildFileText, editChanges, effectiveText, newChanges, ownParent, thirdDegreeWarning, draftKey, ownedDraftPrefix, signoutClears, workingText } from "./draft";
 
 const BYLAWS = "# One\nAlpha.\nBeta.\nGamma.\n";
 const RULES = "# Rules\nRule one.\nRule two.\n";
@@ -104,13 +104,27 @@ describe("a parent that is behind", () => {
 });
 
 describe("draftKey", () => {
-  const k = { set: "birthday-party", doc: "bylaws", target: "adopted", mode: "new" as const, start: 3, end: 4, baseSha: "abc" };
+  const k = { owner: "me", set: "birthday-party", doc: "bylaws", target: "adopted", mode: "new" as const, start: 3, end: 4, baseSha: "abc" };
   it("differs per passage and per text it was written on, and repeats for the same one", () => {
-    expect(draftKey(k)).toBe("librecanon/draft/birthday-party/bylaws/adopted/new/3-4/abc");
+    expect(draftKey(k)).toBe("librecanon/draft/me/birthday-party/bylaws/adopted/new/3-4/abc");
     expect(draftKey({ ...k })).toBe(draftKey(k));
     expect(draftKey({ ...k, start: 5, end: 6 })).not.toBe(draftKey(k));
     expect(draftKey({ ...k, baseSha: "abd" })).not.toBe(draftKey(k));
     expect(draftKey({ ...k, mode: "amend" })).not.toBe(draftKey(k));
+  });
+  it("differs per person, so the next sign-in on this browser never restores it (#96 S1)", () => {
+    expect(draftKey({ ...k, owner: "you" })).not.toBe(draftKey(k));
+  });
+});
+
+describe("signoutClears", () => {
+  const alice = `librecanon/draft/${"a".repeat(64)}/birthday-party/bylaws`;
+  const bob = `librecanon/draft/${"b".repeat(64)}/birthday-party/bylaws`;
+  const legacy = "librecanon/draft/birthday-party/bylaws";
+  const mine = ownedDraftPrefix("a".repeat(64))!;
+  it("clears mine and unattributed drafts, and keeps another person's for their return (#96 S1)", () => {
+    expect([signoutClears(alice, mine), signoutClears(legacy, mine), signoutClears("librecanon/theme", mine)]).toEqual([true, true, false]);
+    expect([signoutClears(bob, mine), signoutClears(bob, null), signoutClears(alice, null), signoutClears(legacy, null)]).toEqual([false, false, false, true]);
   });
 });
 

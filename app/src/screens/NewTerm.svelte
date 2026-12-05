@@ -5,7 +5,7 @@
   // Admin renders this inside {#key set.id}, so nothing typed or done here carries over to another set.
   import { onMount, untrack, type Snippet } from "svelte";
   import { bodyStats, compareWarning, composeDocument, cycleSlug, importDocument, type ImportedDocument } from "../core/admin";
-  import { send, type Outcome } from "../core/client";
+  import type { WriteRequest } from "../core/client";
   import type { BackupDownload } from "../core/backupTransfer";
   import { packageCycleArchive, closeRows, GROUPS, MAX_NOTE, OUTCOME_NOTES, ratifyStatuses, type CycleClose, type Row } from "../core/newTerm";
   import { refreshSnapshot, snapshot } from "../core/state";
@@ -20,7 +20,7 @@
     set: SetSnapshot;
     busy: boolean;
     blocked: boolean;
-    run: (where: string, label: string, request: () => Promise<Outcome>) => Promise<Record<string, unknown> | null>;
+    run: (where: string, label: string, request: WriteRequest) => Promise<Record<string, unknown> | null>;
     exportBackup: (pack?: (download: BackupDownload, signal: AbortSignal) => Promise<{ blob: Blob; filename: string }>) => Promise<boolean>;
     clearRoles: (setId: string, version: number, transition: string) => Promise<boolean>;
     receipt: CycleClose | undefined;
@@ -153,7 +153,7 @@
     });
     const cycle = newCycle.trim();
     const convention = convName.trim() || convDate.trim() ? { name: convName.trim(), date: convDate.trim() } : null;
-    const data = await run(AREA, "The cycle is closed.", () => send("/api/admin/new-term", { set: setId, expectedDataVersion: version, expected, cycle, convention, rows: sent }));
+    const data = await run(AREA, "The cycle is closed.", (post) => post("/api/admin/new-term", { set: setId, expectedDataVersion: version, expected, cycle, convention, rows: sent }));
     if (data) immediate = data["receipt"] as CycleClose;
     // Refused: the list re-reads, so what changed shows before the next try.
     else if (!blocked) await refreshSnapshot().catch(() => undefined);
@@ -225,7 +225,7 @@
     if (!p || !ready(doc.id)) return;
     const sentSha = doc.base.sha;
     moved = { ...moved, [doc.id]: false };
-    const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, () => send("/api/admin/import-document", { set: setId, doc: doc.id, expectedSha: sentSha, text: p.text }));
+    const data = await run(AREA, `${titleOf(doc.id)}: import finished.`, (post) => post("/api/admin/import-document", { set: setId, doc: doc.id, expectedSha: sentSha, text: p.text }));
     if (data) {
       done = { ...done, [doc.id]: data["changed"] === false ? "same" : "imported" };
       return;

@@ -26,7 +26,7 @@ class NoPost extends Error {
 }
 
 export async function updateAll(start: SetSnapshot, scope: Scope, {
-  current, stop, settle, save = saveWrite, post = send,
+  current, stop, settle, save = saveWrite, post,
 }: Options): Promise<{ items: Item[]; message?: string }> {
   const byId = new Map(start.proposals.map((p) => [p.id, p]));
   const targets = new Map(members(start, scope).map((p) => [p.id, p]));
@@ -81,10 +81,10 @@ export async function updateAll(start: SetSnapshot, scope: Scope, {
     try {
       if (settle) await settle();
       check(target);
-      const out = await save(async () => {
+      const out = await save(async (send) => {
         if (settle) await settle();
         check(target);
-        return post(`/api/proposal/${number}/rebase`, { set: start.id, expectedRev: revision, expectedId: id, scope });
+        return (post ?? send)(`/api/proposal/${number}/rebase`, { set: start.id, expectedRev: revision, expectedId: id, scope });
       });
       switch (out.kind) {
         case "saved":

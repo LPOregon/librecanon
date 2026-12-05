@@ -3,7 +3,7 @@
   // when it was accepted after the vote, who accepted it. Committee members also see what has been proposed, can propose text, and the
   // chair can accept one as written. The voted wording never changes here; a change of substance goes through the decision path.
   import Markdown from "../Markdown.svelte";
-  import { acceptRationale, loadRationales, refusalText, saveWrite, submitRationale, type Outcome } from "../core/client";
+  import { acceptRationale, loadRationales, refusalText, saveWrite, submitRationale, type WriteRequest } from "../core/client";
   import { fmtDate, fmtDateTime } from "../core/format";
   import { appliedRationales, reportBody } from "../core/report";
   import { mayComment, session } from "../core/session";
@@ -83,7 +83,7 @@
   const byHeading = (heading: string): RationaleRecord[] => (view?.rationales ?? []).filter((r) => r.heading === heading).reverse();
   const elsewhere = $derived((view?.rationales ?? []).filter((r) => !headings.includes(r.heading)).reverse());
 
-  async function write(request: () => Promise<Outcome>, done: string, onConfirmed?: () => void) {
+  async function write(request: WriteRequest, done: string, onConfirmed?: () => void) {
     message = null;
     busy = true;
     try {
@@ -105,15 +105,15 @@
     const v = view;
     const text = drafts[heading] ?? "";
     if (!v || !text.trim()) return;
-    void write(() => submitRationale(setId, number, v, heading, text), "Sent to the committee.", () => (drafts = { ...drafts, [heading]: "" }));
+    void write((post) => submitRationale(setId, number, v, heading, text, post), "Sent to the committee.", () => (drafts = { ...drafts, [heading]: "" }));
   };
-  const accept = (r: RationaleRecord) => void write(() => acceptRationale(setId, number, r), "Accepted for the Report.");
+  const accept = (r: RationaleRecord) => void write((post) => acceptRationale(setId, number, r, post), "Accepted for the Report.");
 </script>
 
 {#if topLevel && (headings.length > 0 || elsewhere.length > 0)}
   <section aria-labelledby="proposal-explanation">
     <h2 id="proposal-explanation" tabindex="-1" {@attach (el) => { if (!land || landed) return; landed = true; if (!userMoved()) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "start" }); } }}>Report explanation</h2>
-    <p class="meta">What the Report prints under each explanation heading. Text accepted after the vote does not change the wording that was voted on.</p>
+    <p class="meta no-print">What the Report prints under each explanation heading. Text accepted after the vote does not change the wording that was voted on.</p>
     {#each headings as heading (heading)}
       {@const used = applied.find((r) => r.heading === heading)}
       {@const mine = byHeading(heading)}
@@ -127,7 +127,7 @@
         <p class="meta">Blank in the voted wording.{required(heading) ? " The Report cannot be published while it is blank." : ""}</p>
       {/if}
       {#if mine.length > 0}
-        <ol class="rows" aria-label={`Proposed text for ${heading}`}>
+        <ol class="rows no-print" aria-label={`Proposed text for ${heading}`}>
           {#each mine as r (r.id)}
             <li>
               <article class="comment">
@@ -146,17 +146,17 @@
         </ol>
       {/if}
       {#if view?.canSubmit}
-        <label class="field">
+        <label class="field no-print">
           Suggest report text for {heading}
           <textarea rows={3} maxlength="10000" value={drafts[heading] ?? ""} oninput={(e) => (drafts = { ...drafts, [heading]: e.currentTarget.value })}></textarea>
           <span class="help">The committee sees it with your name. The chair accepts one as written. To change the voted wording, amend or reconsider the proposal instead.{#if redacted} Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}</span>
         </label>
-        <button type="button" class="btn" disabled={busy || blocked || !(drafts[heading] ?? "").trim()} onclick={() => submit(heading)}>Send to the committee<span class="visually-hidden"> ({heading})</span></button>
+        <button type="button" class="btn no-print" disabled={busy || blocked || !(drafts[heading] ?? "").trim()} onclick={() => submit(heading)}>Send to the committee<span class="visually-hidden"> ({heading})</span></button>
       {/if}
     {/each}
     {#if elsewhere.length > 0}
-      <h3>Earlier proposed text</h3>
-      <ol class="rows" aria-label="Earlier proposed text">
+      <h3 class="no-print">Earlier proposed text</h3>
+      <ol class="rows no-print" aria-label="Earlier proposed text">
         {#each elsewhere as r (r.id)}
           <li>
             <article class="comment">
@@ -171,7 +171,7 @@
         {/each}
       </ol>
     {/if}
-    {#if readFailed}<p class="notice">Couldn’t load the committee’s proposed text. <button type="button" class="btn is-plain" onclick={() => void read().catch(() => {})}>Try again</button></p>{/if}
-    {#if message}<p class="notice" role="alert">{message}</p>{/if}
+    {#if readFailed}<p class="notice no-print">Couldn’t load the committee’s proposed text. <button type="button" class="btn is-plain" onclick={() => void read().catch(() => {})}>Try again</button></p>{/if}
+    {#if message}<p class="notice no-print" role="alert">{message}</p>{/if}
   </section>
 {/if}

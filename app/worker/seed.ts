@@ -161,10 +161,14 @@ export async function planSeed(raw: unknown, config: SeedConfig, adopted: Map<st
   }
   // A declaration answers a top-level proposal of this seed (SPEC §5): the set's existing ids say nothing about their parents.
   // A minority report never answers, and is never answered by, another minority report.
+  // A minority report is not the committee's report, so neither it nor (as an amendment) its wording may hold a recommendation (#96 U2/U3).
   const topLevel = new Set(plan.filter((p) => p.parent === null).map((p) => p.id));
   const reports = new Set(plan.filter((p) => p.minority !== null).map((p) => p.id));
+  const packaged = new Set(config.statuses.filter((s) => s.in_package === true).map((s) => s.id));
   for (const p of plan) {
     if (p.minority === null) continue;
+    if (p.parent !== null) errors.push(`#${p.id}: minority_report cannot be an amendment`);
+    else if (packaged.has(p.status)) errors.push(`#${p.id}: minority_report is a standing recommendation, so it cannot be a minority report`);
     if (!topLevel.has(p.minority)) errors.push(`#${p.id}: minority_report names #${p.minority}, which is not a top-level proposal of this set`);
     else if (reports.has(p.minority)) errors.push(`#${p.id}: minority_report names #${p.minority}, which is itself a minority report`);
   }

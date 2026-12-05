@@ -225,3 +225,20 @@ describe("POST /api/comment", () => {
     expect(await version()).toBe(1);
   });
 });
+
+describe("the browser's signed-in identity (#96 W1)", () => {
+  const owner = async (email: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.toLowerCase())))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const post = async (claimed: string | null, as = ME) => {
+    await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Me", roles: { mini: "member" } }).catch(() => undefined);
+    return handleWrite(new Request(`${ORIGIN}/api/comment`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as, ...(claimed !== null && { "x-librecanon-owner": claimed }) }, body: JSON.stringify({}) }), deps()) as Promise<Response>;
+  };
+  it("refuses a write the browser started as someone else (409 identity-changed), before anything is read", async () => {
+    const res = await post(await owner("other@example.org"));
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe("identity-changed");
+  });
+  it("lets the person the browser named through to the route's own checks", async () => {
+    expect((await post(await owner(ME.toUpperCase()))).status).not.toBe(409);
+    expect((await post(null)).status).not.toBe(409);
+  });
+});

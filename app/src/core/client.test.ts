@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ loadVersion: vi.fn(), checkVersion: vi.fn(), refreshSnapshot: vi.fn() }));
-vi.mock("./snapshot", () => ({ loadVersion: mocks.loadVersion, checkVersion: mocks.checkVersion }));
+vi.mock("./snapshot", () => ({ loadVersion: mocks.loadVersion, loadSnapshot: () => Promise.reject(new Error("offline")), checkVersion: mocks.checkVersion }));
 vi.mock("./state", async (original) => ({ ...(await original<typeof import("./state")>()), refreshSnapshot: mocks.refreshSnapshot }));
 
 import { accessRefused, writeRecovery } from "./state";
+import { clearBrowserSession, session } from "./session";
 import { acceptRationale, loadRationales, loadReview, loadReviewConfig, loadRoster, refusalText, requestReview, saveWrite, send, submitRationale, testReviewConnection, WriteUncertain, type Outcome } from "./client";
 
 const answer = (status: number, body: unknown, over: Partial<{ type: string }> = {}) =>
@@ -136,6 +137,16 @@ describe("machine review (#70)", () => {
     expect(await requestReview("birthday-party", 1, 2, answer(429, { error: "review-person-limit" }))).toEqual({ ok: false, message: "You have reached your hourly review limit." });
     expect(await requestReview("birthday-party", 1, 2, answer(413, { error: "review-too-large", chars: 212345, max: 200000 }))).toEqual({ ok: false, message: "Too much text to review at once (212,345 of 200,000 characters)." });
     expect(await requestReview("birthday-party", 1, 2, answer(503, { error: "unavailable" }))).toMatchObject({ ok: false, reread: true });
+  });
+  it("names the signed-in person on the review POST, so the Worker can refuse a changed identity", async () => {
+    const { session } = await import("./session");
+    const owner = "c".repeat(64);
+    session.set({ name: "Member", admin: false, roles: { "birthday-party": "member" }, activityOwner: owner });
+    let headers: Record<string, string> | undefined;
+    const seen = (async (_u: unknown, init?: RequestInit) => ((headers = init?.headers as Record<string, string>), new Response(JSON.stringify({ ok: true, review: view }), { status: 201, headers: { "content-type": "application/json" } }))) as typeof fetch;
+    expect(await requestReview("birthday-party", 1, 2, seen)).toEqual({ ok: true, review: view });
+    expect(headers?.["x-librecanon-owner"]).toBe(owner);
+    session.set(null);
   });
   it("tests the connection outside the write path, and reads an Access redirect as signed out", async () => {
     expect(await testReviewConnection("m", answer(201, { ok: true, connected: false, reason: "refused-key", status: 401 }))).toEqual({ ok: true, connected: false, reason: "refused-key", status: 401 });
@@ -277,5 +288,52 @@ describe("saveWrite", () => {
     expect(order).toEqual(["confirmed", "refresh"]);
     expect(writeRecovery.get()).toBe("refresh");
     expect(mocks.refreshSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the first save's owner when a competing save is refused", async () => {
+    const owner = "a".repeat(64);
+    session.set({ name: "A", roles: {}, admin: true, activityOwner: owner });
+    const fetchImpl: typeof fetch = async (_path, init) => {
+      expect(new Headers(init?.headers).get("x-librecanon-owner")).toBe(owner);
+      return Response.json({ id: "7" });
+    };
+    try {
+      let finishVersion!: (value: object) => void;
+      mocks.loadVersion.mockReturnValueOnce(new Promise<object>((resolve) => { finishVersion = resolve; }));
+      const first = saveWrite((post = send) => post("/api/comment", {}, fetchImpl));
+      expect((await saveWrite(async () => ok)).kind).toBe("preflight-failed");
+      session.set({ name: "B", roles: {}, admin: true, activityOwner: "b".repeat(64) });
+      finishVersion({});
+      expect((await first).kind).toBe("saved");
+    } finally {
+      session.set(null);
+    }
+  });
+
+  it.each([false, true])("leaves the next session alone after a refresh with failure=%s", async (fails) => {
+    mocks.refreshSnapshot.mockImplementationOnce(async () => {
+      clearBrowserSession();
+      writeRecovery.set("pending");
+      if (fails) throw new Error("discarded read");
+    });
+    expect((await saveWrite(async () => ok)).kind).toBe("preflight-failed");
+    expect(writeRecovery.get()).toBe("pending");
+  });
+});
+
+describe("a save that outlives its session (#96 W2)", () => {
+  it("never frees the next session's lock or opens its recovery", async () => {
+    const { clearBrowserSession } = await import("./session");
+    mocks.loadVersion.mockResolvedValue({});
+    mocks.checkVersion.mockReturnValue(true);
+    writeRecovery.set(null);
+    const out = await saveWrite(async () => {
+      clearBrowserSession(undefined, undefined);
+      writeRecovery.set("pending"); // the next session's own save
+      throw new WriteUncertain();
+    });
+    expect(out.kind).toBe("preflight-failed");
+    expect(writeRecovery.get()).toBe("pending");
+    writeRecovery.set(null);
   });
 });

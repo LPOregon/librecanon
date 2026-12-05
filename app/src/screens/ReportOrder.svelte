@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { refusalText, saveWrite, send } from "../core/client";
+  import { refusalText, saveWrite } from "../core/client";
   import { moveId, reportList } from "../core/report";
   import { session } from "../core/session";
   import { writeRecovery } from "../core/state";
@@ -39,7 +39,7 @@
     error = null;
     busy = true;
     try {
-      const out = await saveWrite(() => send("/api/report-order", { set: set.id, expected: seenOrder, order }));
+      const out = await saveWrite((post) => post("/api/report-order", { set: set.id, expected: seenOrder, order }));
       if (out.kind === "preflight-failed") error = out.message;
       else if (out.kind === "refused") error = `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
       else if (out.kind === "uncertain") error = "The result could not be confirmed. Check the record before trying again.";

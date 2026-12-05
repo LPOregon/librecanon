@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { checkVersion, ENGINE_VERSION, isSupported, loadSnapshot, loadVersion, type Snapshot, type VersionInfo } from "./snapshot";
 describe("snapshot shape", () => {
   it("fixture snapshot has the D1 shape", () => {
-    const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
+    const snap = JSON.parse(readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8"));
     const p = snap.sets[0].proposals[0];
     for (const k of ["statusHistory","considerationHistory","stateHistory","revision","locked","comments","updatedAt"]) expect(p).toHaveProperty(k);
     expect(snap.revision).toBeGreaterThan(0);
@@ -35,8 +35,8 @@ describe("format compatibility", () => {
     ]) expect(checkVersion(changed as VersionInfo)).toBe(false);
   });
   it("generates a v2 local snapshot and matching manifest for both sets", () => {
-    const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
-    const version = JSON.parse(readFileSync("public/data/version.json", "utf8"));
+    const snap = JSON.parse(readFileSync(new URL("../../public/data/snapshot.json", import.meta.url), "utf8"));
+    const version = JSON.parse(readFileSync(new URL("../../public/data/version.json", import.meta.url), "utf8"));
     expect(snap.v).toBe(2);
     expect(snap.sets.map((set: { id: string }) => set.id)).toEqual(["birthday-party", "lp-national"]);
     expect(version).toEqual({ engine: ENGINE_VERSION, formats: { snapshot: 2, config: 2, backup: 2, edition: 2 } });

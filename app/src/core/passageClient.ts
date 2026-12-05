@@ -1,4 +1,4 @@
-import { refusalText, saveWrite, send } from "./client";
+import { refusalText, saveWrite } from "./client";
 import { noteVersion } from "./passageUpdates";
 import { forgetPrivateActivity } from "./proposalActivity";
 import type { IdeaSelector, PassageList, PassageRecord } from "./passageIdeas";
@@ -41,7 +41,7 @@ export async function loadPassages(set: string, selector: Selector, current: () 
 }
 
 export async function savePassage(path: string, body: Record<string, unknown>, read: () => Promise<unknown>, confirmed?: () => void): Promise<string> {
-  const out = await saveWrite(() => send(path, body), confirmed, read);
+  const out = await saveWrite((post) => post(path, body), confirmed, read);
   switch (out.kind) {
     case "saved": return "";
     case "saved-refresh-failed": return "Saved, but the page could not refresh. Reload to see it.";

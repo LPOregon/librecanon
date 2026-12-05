@@ -1,7 +1,7 @@
 <script lang="ts">
   import { editionIllustrationText } from "../core/editionOutput";
   import Sheet from "../Sheet.svelte";
-  import { refusalText, saveWrite, send } from "../core/client";
+  import { refusalText, saveWrite } from "../core/client";
   import { freezeEdition, nextEditionSlug, type PublishEditionInput } from "../core/edition";
   import { hashFor } from "../core/route";
   import type { Selection } from "../core/select";
@@ -56,7 +56,7 @@
     const link = hashFor({ kind: "reports", set: reviewed.set, edition: reviewed.slug });
     attemptedLink = link;
     try {
-      const result = await saveWrite(() => send("/api/editions", reviewed), () => {
+      const result = await saveWrite((post) => post("/api/editions", reviewed), () => {
         open = false;
         window.location.hash = link;
       });
