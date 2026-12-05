@@ -8,7 +8,13 @@ import { validateSetConfig } from "./src/core/setConfig";
 
 const site = new URL("./site/", import.meta.url);
 const pageUrl = "https://lporegon.github.io/librecanon/";
-const ids = ["4.0", "4.2", "4.3"];
+const ids = ["4.4", "4.2", "4.3"];
+// Display-only statuses for the comparison panel: the seed has no decisions, and no tally is invented.
+const shown: Record<string, { id: string; chip: string }> = {
+  "4.4": { id: "discussing", chip: "chip" },
+  "4.2": { id: "recommended", chip: "chip is-gold" },
+  "4.3": { id: "not-recommended", chip: "chip is-decided" },
+};
 const combined = 3;
 
 type Proposal = { id: string; title: string; edits: { find: string; replace: string }[] };
@@ -30,8 +36,12 @@ function renderDemo() {
   if (!config) throw new Error(errors.join("\n"));
 
   const doc = config.documents.find(({ id }) => id === "bylaws");
-  const status = config.statuses.find((s) => s.default && s.applies_to.includes("proposal"));
-  if (!doc || !status) throw new Error("Marketing demo needs the fixture document and default proposal status");
+  if (!doc) throw new Error("Marketing demo needs the fixture document");
+  const label = (id: string) => {
+    const status = config.statuses.find((s) => s.id === shown[id]?.id && s.applies_to.includes("proposal"));
+    if (!shown[id] || !status) throw new Error(`Marketing demo needs a proposal status for #${id}`);
+    return status.label;
+  };
 
   const source = read(`texts/birthday-party/${doc.file}`);
   const base = splitlines(source);
@@ -75,28 +85,29 @@ function renderDemo() {
       }
       const before = base.slice(from, to);
       if (segment.kind === "edit") return `<p>${redline(before, segment.lines)}</p>`;
-      return `<div class="conflict"><p class="heading">These proposals set different notice periods</p>
+      return `<div class="conflict"><p class="heading">These proposals change the same words in one sentence</p>
         ${segment.sides.map(({ id, lines }) => `<div class="version"><strong>Proposal #${escape(id)}</strong>
           <p class="text">${redline(before, lines)}</p></div>`).join("")}</div>`;
     }).join("");
+    const hint = mask === 7 ? `#${ids[0]} is listed because it changes the same sentence.`
+      : mask & 2 && !(mask & 4) ? `Add #${ids[2]} to see two proposals conflict.` : "";
     const summary = statusOf(result) === "conflict"
       ? `Drop proposal #${ids[1]} or #${ids[2]} to combine the rest.`
       : mask === 0 ? "Current text" : mask === combined ? `Proposals #${ids[0]} and #${ids[1]} combine cleanly` : "Proposed changes";
     return `<div class="demo-state" data-state="${mask}"${mask === combined ? "" : " hidden"}>
-      <p class="demo-summary">${summary}</p><div class="passage doc">${passage}</div></div>`;
+      <p class="demo-summary">${summary}</p>${hint ? `<p class="demo-hint">${escape(hint)}</p>` : ""}<div class="passage doc">${passage}</div></div>`;
   }
 
   const toggles = proposals.map(({ id, title }, i) =>
     `<button class="btn" type="button" data-toggle="${1 << i}" aria-pressed="${selected(combined, i)}" aria-controls="demo-results"><span class="id">#${escape(id)}</span> ${escape(title)}</button>`).join("");
-  const rows = proposals.map(({ id, title }, i) =>
-    `<li class="row no-check${selected(combined, i) ? " is-selected" : ""}"><span class="id">#${escape(id)}</span><span class="title">${escape(title)}</span><span class="status chip">${escape(status.label)}</span></li>`).join("");
+  const rows = proposals.map(({ id, title }) =>
+    `<li class="row no-check"><span class="id">#${escape(id)}</span><span class="title">${escape(title)}</span><span class="status ${shown[id]!.chip}">${escape(label(id))}</span></li>`).join("");
 
   return {
     "<!-- document -->": escape(doc.title),
     "<!-- heading -->": escape(heading.replace(/^#{2,3} /, "")),
     "<!-- toggles -->": toggles,
     "<!-- states -->": states.map(renderState).join(""),
-    "<!-- conflict-proposal -->": escape(ids[2]!),
     "<!-- organization -->": escape(config.name),
     "<!-- rows -->": rows,
     "%SITE_URL%": pageUrl,

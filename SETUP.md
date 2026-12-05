@@ -1,6 +1,6 @@
 # Setting up a LibreCanon instance
 
-LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database and Cloudflare Access for sign-in. Nothing here needs GitHub, and nobody has to approve or host anything for you. Cloudflare's free plan is enough for a committee.
+LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database and Cloudflare Access for sign-in. Nothing here needs GitHub. Cloudflare's free plan is enough for a committee.
 
 This guide is shipped inside the release archive you downloaded (`librecanon-<version>.tar.gz`, with its `SHA256SUMS`). Check the sum, unpack it, and run everything from the unpacked folder.
 

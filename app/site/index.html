@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'">
-  <title>LibreCanon · From proposal to adopted text</title>
-  <meta name="description" content="Free software for bylaws and platform committees. Compare proposed wording, record votes, and publish the text your members adopted.">
+  <title>LibreCanon · Bylaws and party platform amendment software</title>
+  <meta name="description" content="Free software for bylaws and party platform committees. Compare proposed wording, see which proposals conflict, record votes, and publish the text your members adopted.">
   <link rel="canonical" href="%SITE_URL%">
   <meta property="og:title" content="LibreCanon · From proposal to adopted text">
-  <meta property="og:description" content="Free software for bylaws and platform committees. Compare proposed wording, record votes, and publish the text your members adopted.">
+  <meta property="og:description" content="Free software for bylaws and party platform committees. Compare proposed wording, see which proposals conflict, record votes, and publish the text your members adopted.">
   <meta property="og:image" content="%SITE_URL%og.png">
   <meta property="og:image:alt" content="LibreCanon. From proposal to adopted text. For bylaws and platform committees.">
   <meta name="twitter:card" content="summary_large_image">
@@ -30,11 +30,13 @@
   </header>
   <main>
     <section class="hero wrap" aria-labelledby="hero-title">
-      <h1 id="hero-title">From proposal to adopted text.</h1>
+      <h1 id="hero-title">From proposal to <span class="adopted">adopted text.</span></h1>
       <div class="intro">
         <p>Free software for bylaws and platform committees.</p>
         <p>Compare changes, record votes, and publish the adopted text.</p>
+        <p>Amendments pile up in one shared document, each restating whole sections. LibreCanon is for any organization whose committee amends its bylaws, rules or platform.</p>
       </div>
+      <a class="btn is-primary" href="https://github.com/LPOregon/librecanon/blob/main/SETUP.md">Set it up</a>
       <div class="demo-shell">
         <div class="demo app-preview" role="region" aria-label="LibreCanon demo">
           <div class="app-preview-header demo-header">
@@ -44,21 +46,20 @@
           <div class="demo-body">
             <h2><!-- heading --></h2>
             <div class="toggles" role="group" aria-label="Proposals to combine" hidden>
-              <p>Try adding proposal #<!-- conflict-proposal --> to see where the notice periods conflict.</p>
               <!-- toggles -->
             </div>
             <div id="demo-results"><!-- states --></div>
             <div id="demo-status" class="visually-hidden" role="status"></div>
           </div>
         </div>
-        <!-- At public launch, replace the disabled button with a link to SETUP.md. -->
-        <button class="btn is-primary" type="button" disabled>Set it up</button>
+        <p class="demo-caption">Sample data from a fictional party</p>
+        <p class="demo-point">LibreCanon shows which proposals really conflict, and the exact text if any combination passes.</p>
       </div>
     </section>
 
-    <section class="wrap band comparison" aria-label="From a shared document to LibreCanon">
+    <section class="wrap band comparison" aria-label="Where amendments live today and in LibreCanon">
       <div>
-        <h2>From this <span aria-hidden="true">→</span></h2>
+        <h2>Where amendments live today</h2>
         <div class="shared-doc">
           <h3 class="visually-hidden">A shared document</h3>
           <div class="draft-file"><strong>Bylaws amendments — final (2)</strong><span>Shared draft</span></div>
@@ -73,7 +74,7 @@
         </div>
       </div>
       <div>
-        <h2>To this</h2>
+        <h2>Where they live in LibreCanon</h2>
         <div class="app-preview">
           <div class="app-preview-header">
             <h3>LibreCanon</h3>
@@ -84,21 +85,34 @@
       </div>
     </section>
 
+    <section class="wrap band" aria-labelledby="who-title">
+      <h2 id="who-title">Who it’s for</h2>
+      <p>State and county parties, nonprofits, unions, HOAs and clubs: any organization whose committee amends its bylaws or rules, or the planks of a platform, before a convention of delegates votes on them.</p>
+    </section>
+
     <section class="wrap band" aria-labelledby="cycle-title">
       <h2 id="cycle-title">The amendment cycle</h2>
       <ol class="cycle">
-        <li><strong>Proposals</strong><p>File changes against the current text.</p></li>
-        <li><strong>Revisions</strong><p>Refine wording and keep earlier versions.</p></li>
-        <li><strong>Comments</strong><p>Keep discussion with each proposal.</p></li>
-        <li><strong>Decisions</strong><p>Combine proposals and record what was adopted.</p></li>
-        <li><strong>Editions</strong><p>Publish the adopted text as a new edition.</p></li>
+        <li><strong>Proposals</strong><p>File changes against the current text, so every proposal reads as a redline.</p></li>
+        <li><strong>Revisions</strong><p>Refine wording and keep every earlier version.</p></li>
+        <li><strong>Comments</strong><p>Keep discussion with the proposal it is about.</p></li>
+        <li><strong>Decisions</strong><p>Combine proposals and record how each was decided.</p></li>
+        <li><strong>Editions</strong><p>Publish the committee’s report as a dated edition.</p></li>
       </ol>
+      <h3>What you get</h3>
+      <ul class="gets">
+        <li>Decisions record how they were made: by tally, roll call, consensus or without objection.</li>
+        <li>A Report and Notice for the convention, published as dated editions.</li>
+        <li>Sign-in by emailed code, with no passwords. LibreCanon’s database keeps no member email addresses, only keyed fingerprints; the sign-in list stays in your Cloudflare Access settings.</li>
+        <li>Backups you can export and restore from the admin panel.</li>
+      </ul>
     </section>
 
     <section class="wrap band run" aria-labelledby="run-title">
       <h2 id="run-title">Run it in your own account</h2>
-      <p>LibreCanon is free and open source under The Unlicense. Most committees can host it for free. Usage beyond Cloudflare’s free limits may require a paid plan. <a href="https://developers.cloudflare.com/workers/platform/pricing/">Workers Paid</a> starts at $5 a month.</p>
-      <p>Cloudflare Access handles sign-in. Your account holds one Worker and one D1 database. Export and restore backups from&nbsp;the&nbsp;admin&nbsp;panel.</p>
+      <p>Your data lives in your own Cloudflare account, with no LibreCanon fees or accounts. Cloudflare hosts it: one Worker (the program), one D1 database (the records) and Cloudflare Access (sign-in). Cloudflare’s free plan is enough for a committee; <a href="https://developers.cloudflare.com/workers/platform/pricing/">Workers Paid</a> starts at $5 a month if you outgrow it.</p>
+      <p>You need a Cloudflare account used for nothing else, with Zero Trust enabled (the Free plan is fine), Node.js (the current LTS) and <a href="https://docs.astral.sh/uv/">uv</a>. <a href="https://github.com/LPOregon/librecanon/blob/main/SETUP.md">Read the setup guide</a>.</p>
+      <p>The software is public domain (<a href="https://unlicense.org/">The Unlicense</a>): use, copy or change it without permission. The license covers the code only; your data belongs to your organization.</p>
     </section>
   </main>
 </body>

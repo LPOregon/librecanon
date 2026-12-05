@@ -5,7 +5,7 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   const hero = page.getByRole("heading", { level: 1 });
   const demo = page.locator(".demo");
   await expect(demo).toBeVisible();
-  expect((await demo.boundingBox())!.x - (await hero.boundingBox())!.x).toBeGreaterThanOrEqual(44);
+  expect((await demo.boundingBox())!.x).toBeCloseTo((await hero.boundingBox())!.x, 0);
   const controls = page.getByRole("group", { name: "Proposals to combine" });
   const buttons = controls.getByRole("button");
   const visible = page.locator("[data-state]:visible");
@@ -17,6 +17,10 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   expect(resultsBox.y).toBeCloseTo(controlsBox.y, 0);
   await expect(visible.locator("ins").first()).toBeVisible();
   await expect(page.locator(".btn.is-primary")).toHaveCount(1);
+  await expect(page.locator("a.btn.is-primary")).toHaveAttribute("href", /SETUP\.md$/);
+  await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /(?=.*bylaws)(?=.*platform)(?=.*party)/i);
+  await expect(page.locator(".comparison .row .status")).toHaveClass([/^status chip$/, /is-gold/, /is-decided/]);
   await expect(page.locator("img")).toHaveCount(0);
 
   for (const [index, pressed, mask] of [
@@ -31,6 +35,11 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
     await expect(visible).toHaveAttribute("data-state", String(mask));
     const conflict = mask === 6 || mask === 7;
     await expect(visible.locator(".conflict")).toHaveCount(conflict ? 1 : 0);
+    const hint = visible.locator(".demo-hint");
+    if (mask === 7) await expect(hint).toHaveText("#4.4 is listed because it changes the same sentence.");
+    else if (mask === 2 || mask === 3) await expect(hint).toHaveText("Add #4.3 to see two proposals conflict.");
+    else await expect(hint).toHaveCount(0);
+    if (mask === 7) await expect(visible.locator(".conflict .heading")).toHaveText("These proposals change the same words in one sentence");
     if (conflict) await expect(page.getByRole("status")).toHaveText("Drop proposal #4.2 or #4.3 to combine the rest.");
   }
 });
@@ -59,5 +68,6 @@ test.describe("without JavaScript", () => {
     await expect(page.locator("[data-state]:visible")).toHaveAttribute("data-state", "3");
     await expect(page.locator("[data-state]:visible ins").filter({ hasText: "forty-five" }).last()).toBeVisible();
     await expect(page.getByRole("group", { name: "Proposals to combine" })).toHaveCount(0);
+    await expect(page.locator(".demo-hint:visible")).toHaveCount(0);
   });
 });
