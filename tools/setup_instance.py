@@ -8,7 +8,7 @@ Run it from an unpacked release folder (never from the engine source), one step 
 
   setup_instance.py database --org <slug>                    create the D1 database, apply schema.sql, write wrangler.toml
   setup_instance.py secrets  --org <slug> --admin-name NAME  deploy, set FINGERPRINT_KEY, add the first admin
-                                                              (--restore-key BACKUP.json: install a stored key, to restore a backup)
+                                                              (--restore-key BACKUP: install a stored key, to restore a backup)
   setup_instance.py access   --org <slug> [--visibility private|public|redacted] [--hostname HOST]
                                                               Access application(s) + sign-in policy, then redeploy
                                                               (without --visibility it keeps the recorded one, else private)
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import gzip
 import json
 import os
 import re
@@ -241,7 +242,7 @@ def cmd_secrets(org: str, admin_name: str, run: Runner, env: Mapping[str, str], 
             raise SetupError("FINGERPRINT_KEY must be at least 16 characters with no spaces: check your stored copy")
     elif env.get("FINGERPRINT_KEY"):
         # Neither used silently (two instances must not share a key by accident) nor ignored (a backup would not restore).
-        raise SetupError("FINGERPRINT_KEY is set but this instance has none: to restore a backup here, add --restore-key BACKUP.json; for a new instance, unset it")
+        raise SetupError("FINGERPRINT_KEY is set but this instance has none: to restore a backup here, add --restore-key BACKUP; for a new instance, unset it")
     else:
         key = secrets.token_hex(32)
     email = env.get("MEMBER_EMAIL") or getpass.getpass("First admin's email address: ").strip()
@@ -249,8 +250,17 @@ def cmd_secrets(org: str, admin_name: str, run: Runner, env: Mapping[str, str], 
         raise SetupError("an email address is needed for the first admin")
     if restore_from:
         # The check restore itself applies (the caller is an admin in the archive), made while a typo can still be corrected.
-        members = json.loads(Path(restore_from).read_text())["members"]
-        if add_member(run, key, email, "--print-fingerprint").strip() not in {m["fingerprint"] for m in members if m["admin"] == 1}:
+        try:
+            with Path(restore_from).open("rb") as raw:
+                if raw.peek(2)[:2] == b"\x1f\x8b":
+                    with gzip.GzipFile(fileobj=raw) as compressed:
+                        backup = json.load(compressed)
+                else:
+                    backup = json.load(raw)
+            admins = {member["fingerprint"] for member in backup["members"] if member["admin"] == 1}
+        except (OSError, EOFError, ValueError, TypeError, KeyError, zlib.error) as error:
+            raise SetupError("cannot read the backup: choose a complete .json.gz or .json file") from error
+        if add_member(run, key, email, "--print-fingerprint").strip() not in admins:
             raise SetupError("this FINGERPRINT_KEY and address match no admin in that backup: wrong key, address or file?")
     if existing and not new_admin:
         # The Worker's key cannot be read back, so a wrong stored copy is only visible against the roster it already made.
@@ -457,7 +467,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--visibility", help="access only; default: the recorded one, else private")
     ap.add_argument("--hostname")
     ap.add_argument("--new-admin", action="store_true", help="secrets only: add an admin who is not yet on an existing instance's roster")
-    ap.add_argument("--restore-key", metavar="BACKUP.json", help="secrets only: install the stored FINGERPRINT_KEY that this backup was made with, so it restores")
+    ap.add_argument("--restore-key", metavar="BACKUP", help="secrets only: install the stored FINGERPRINT_KEY that this backup was made with, so it restores")
     a = ap.parse_args(argv)
     if not SLUG.match(a.org):
         print("--org must be 2-31 characters: lowercase letters, digits and hyphens", file=sys.stderr)

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildCycleArchive, proposalsMarkdown, closeNote, type CycleArchive, closeRows, handoverMarkdown, originText, ratifyStatuses } from "./newTerm";
+import { BACKUP_FORMAT, BACKUP_TABLES, readBackup } from "./backupFile";
+import { BACKUP_FORMAT_V } from "./snapshot";
+import { packageCycleArchive, closeNote, type CycleArchive, closeRows, handoverMarkdown, originText, ratifyStatuses } from "./newTerm";
 import type { EditionDoc, PlacementEntry, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 const lpNational = (): SetSnapshot =>
@@ -111,7 +113,7 @@ const backup = {
 };
 
 it("makes the cycle's cut and withdrawn proposals readable with all wording, events and discussion", async () => {
-  const out = await proposalsMarkdown(backup, "lp-national", "2027");
+  const out = (await packaged({ ...receipt, included: [1, 2] })).entries["proposals.md"]!;
   expect(out).toContain("## #1 (A) \\# heading \\[link\\](x) \\<b\\>");
   expect(out).toContain("## #2 (B) Withdrawn item");
   expect(out).toContain("State: withdrawn");
@@ -132,13 +134,38 @@ it("makes the cycle's cut and withdrawn proposals readable with all wording, eve
 });
 
 it("packages the backup and readable records with the rendered edition views", async () => {
-  const setId = "lp-national";
-  const id = "11111111-1111-4111-8111-111111111111";
-  const archive: CycleArchive = { id, cycle: "2029", previous: "2027", closed: 1, cleared: false, carried: [], name: "Committee", cutoff: 2, included: [1, 2], statuses: [], report: "Frozen report",
+  const archive: CycleArchive = { ...receipt, included: [1, 2],
     rows: [{ number: 1, id: "A", title: "Amend this", status: "keep", group: "cut", decision: "Recommended", suggested: { kind: "close" } }] };
-  const edition: EditionDoc = { v: 2, publishedAt: "2026-05-01T00:00:00Z", organization: "Org", committee: "Committee", cycle: "2029", baseTexts: {}, set: setId, slug: "final-1", name: "Final", designation: "final", date: "2026-05-01", publishedBy: "Chair", package: [], composite: { included: false, reason: "None" }, proposals: [], documents: [] };
-  const json = JSON.stringify({ ...backup, sets: [{ id: setId, new_term_json: JSON.stringify(archive) }] });
-  const zip = Buffer.from(await buildCycleArchive(json, setId, [edition], id));
+  const edition: EditionDoc = { v: 2, publishedAt: "2026-05-01T00:00:00Z", organization: "Org", committee: "Committee", cycle: "2029", baseTexts: {}, set: SET, slug: "final-1", name: "Final", designation: "final", date: "2026-05-01", publishedBy: "Chair", package: [], composite: { included: false, reason: "None" }, proposals: [], documents: [] };
+  const { entries, file, verified } = await packaged(archive, [edition]);
+  expect(verified).toBe(true);
+  expect(Object.keys(entries)).toEqual(["backup.json", "handover.md", "report.md", "proposals.md", "editions/final-1-report.md", "editions/final-1-notice.md"]);
+  expect(entries["backup.json"]).toBe(file);
+  expect(entries["handover.md"]).toContain("Outcome: Not reached");
+  expect(entries["report.md"]).toBe("Frozen report");
+  expect(entries["proposals.md"]).toContain("Withdrawn item");
+});
+
+const SET = "lp-national";
+const receipt: CycleArchive = { id: "11111111-1111-4111-8111-111111111111", cycle: "2029", previous: "2027", closed: 0, cleared: false, carried: [], name: "Committee", cutoff: 2, included: [], statuses: [], report: "Frozen report", rows: [] };
+
+/** The cycle archive of `backup` under this close receipt, unzipped. */
+async function packaged(archive: CycleArchive, editions: EditionDoc[] = []) {
+  const file = JSON.stringify({
+    format: BACKUP_FORMAT, v: BACKUP_FORMAT_V, exportedAt: "2026-12-05T00:00:00Z", instanceSettings: {},
+    ...Object.fromEntries(BACKUP_TABLES.map((table) => [table, []])),
+    ...backup, sets: [{ id: SET, new_term_json: JSON.stringify({ ...archive, closed: archive.rows.length }) }],
+  });
+  let verified = false;
+  const zip = await packageCycleArchive({
+    version: 1,
+    items: readBackup(new Blob([file])),
+    async verify() { verified = true; },
+  }, SET, editions, archive.id, new AbortController().signal);
+  return { entries: zipEntries(Buffer.from(await zip.arrayBuffer())), file, verified };
+}
+
+function zipEntries(zip: Buffer): Record<string, string> {
   const entries: Record<string, string> = {};
   for (let at = 0; zip.readUInt32LE(at) === 0x04034b50;) {
     const size = zip.readUInt32LE(at + 18);
@@ -146,9 +173,5 @@ it("packages the backup and readable records with the rendered edition views", a
     entries[zip.toString("utf8", at + 30, start)] = zip.toString("utf8", start, start + size);
     at = start + size;
   }
-  expect(Object.keys(entries)).toEqual(["backup.json", "handover.md", "report.md", "proposals.md", "editions/final-1-report.md", "editions/final-1-notice.md"]);
-  expect(entries["backup.json"]).toBe(json);
-  expect(entries["handover.md"]).toContain("Outcome: Not reached");
-  expect(entries["report.md"]).toBe("Frozen report");
-  expect(entries["proposals.md"]).toContain("Withdrawn item");
-});
+  return entries;
+}

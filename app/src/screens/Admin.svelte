@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
+  import { BackupRefused, downloadBackup, openBackupDownload, readArchiveVisibility, restoreBackup, type BackupDownload } from "../core/backupTransfer";
   import { unknownKeys, validateStatuses } from "../core/admin";
   import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type Outcome, type Person, type SignInDrift } from "../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../core/review";
@@ -43,7 +44,19 @@
   const founderPage = $derived(founding !== undefined && (founding === "" || $session?.roles[founding] === "chair") && (!set || set.id === founding));
 
   let mounted = true;
-  onDestroy(() => { mounted = false; });
+  let backupOperation: AbortController | undefined;
+  let backupRunning = $state<"export" | "restore" | null>(null);
+  onDestroy(() => { mounted = false; backupOperation?.abort(); });
+  function backupSignal() {
+    const operation = new AbortController();
+    backupOperation?.abort();
+    backupOperation = operation;
+    const owner = session.get();
+    const unsubscribe = session.subscribe((current) => {
+      if (current !== owner) operation.abort();
+    });
+    return { signal: operation.signal, unsubscribe };
+  }
   let busy = $state(false);
   // A result that could not be known keeps every action off until the record has been read again: a second click could write twice.
   // App-wide, so leaving this screen and coming back never re-enables a write before the record has been read.
@@ -636,7 +649,7 @@
 
   // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
   /** True once the file is handed to the browser to save. */
-  const exportBackup = async (where = "backup", packageBackup?: (json: string) => Promise<{ blob: Blob; filename: string }>): Promise<boolean> => {
+  const exportBackup = async (where = "backup", packageBackup?: (download: BackupDownload, signal: AbortSignal) => Promise<{ blob: Blob; filename: string }>): Promise<boolean> => {
     const who = session.get();
     if (!who?.admin) return false;
     const current = () => mounted && session.get() === who;
@@ -645,22 +658,12 @@
     error = null;
     notice = null;
     busy = true;
+    if (!packageBackup) backupRunning = "export";
+    const { signal, unsubscribe } = backupSignal();
     try {
-      const res = await fetch("/api/admin/export", {
-        method: "POST", headers: { "content-type": "application/json" }, body: "{}",
-        cache: "no-store", redirect: "manual",
-      });
-      if (!current()) return false;
-      if (res.type === "opaqueredirect" || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error("The backup could not be made.");
-      if (!res.ok) {
-        const refusal = await res.json();
-        if (!current()) return false;
-        if (Array.isArray(refusal?.problems)) problems = refusal.problems.filter((p: unknown) => typeof p === "string");
-        throw new Error("The backup could not be made.");
-      }
       const archive = packageBackup
-        ? await packageBackup(await res.text())
-        : { blob: await res.blob(), filename: `librecanon-backup-${new Date().toISOString().slice(0, 10)}.json` };
+        ? await packageBackup(await openBackupDownload(signal), signal)
+        : { blob: await downloadBackup(signal), filename: 'librecanon-backup-' + new Date().toISOString().slice(0, 10) + '.json.gz' };
       if (!current()) return false;
       const url = URL.createObjectURL(archive.blob);
       const a = document.createElement("a");
@@ -673,9 +676,17 @@
       toaster?.show(downloaded);
       return true;
     } catch (e) {
-      if (current()) error = e instanceof Error ? e.message : "The backup could not be made.";
+      if (current()) {
+        if (e instanceof BackupRefused) {
+          problems = e.refusal.problems ?? [];
+          error = refusedWords(e.refusal);
+          if (e.refusal.error === "signed-out") session.set(null);
+        } else error = e instanceof Error ? e.message : "The backup could not be made.";
+      }
       return false;
     } finally {
+      unsubscribe();
+      backupRunning = null;
       busy = false;
     }
   };
@@ -691,10 +702,10 @@
     restoreOpen = false;
     restoreSure = false;
     archiveVisibility = null;
+    parsing = file !== null;
     if (!file) return;
-    parsing = true;
     try {
-      const v = (JSON.parse(await file.text()) as { instanceSettings?: { visibility?: unknown } } | null)?.instanceSettings?.visibility;
+      const v = await readArchiveVisibility(file);
       if (restoreFile === file && typeof v === "string") archiveVisibility = v;
     } catch {
       // Not a backup: the Restore button says so when it is pressed.
@@ -704,18 +715,14 @@
   };
   const opensRecord = $derived(archiveVisibility !== null && rank(archiveVisibility) > rank(snap?.visibility ?? "public"));
   const restore = async () => {
-    let archive: Record<string, unknown>;
-    try {
-      archive = JSON.parse(await restoreFile!.text()) as Record<string, unknown>;
-      if (typeof archive !== "object" || archive === null || Array.isArray(archive)) throw new Error();
-    } catch {
-      area = "backup";
-      error = "That file is not a backup.";
-      return;
-    }
-    // The confirmation is the admin's tick, never a key the file itself carries.
-    const { confirmOpen: _fromFile, ...body } = archive;
-    const data = await run("backup", "Restored.", () => send("/api/admin/restore", { ...body, ...(opensRecord && restoreOpen && { confirmOpen: true }) }));
+    const file = restoreFile;
+    if (!file) return;
+    const { signal, unsubscribe } = backupSignal();
+    backupRunning = "restore";
+    const data = await run("backup", "Restored.", () => restoreBackup(file, opensRecord && restoreOpen, signal)).finally(() => {
+      unsubscribe();
+      backupRunning = null;
+    });
     if (data) {
       restoreFile = null;
       restoreSure = false;
@@ -1075,15 +1082,16 @@
     <section>
       <h3 id="admin-backup" tabindex="-1">Backup</h3>
       <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key. Machine-review suggestions are not included, and a restore clears them.</p>
-      <div class="actions"><button class="btn" disabled={busy} onclick={() => void exportBackup()}>Export backup (.json)</button></div>
+      <p class="help">A large record can take a few minutes. Keep this page open, and pick a quiet time: any change to the record meanwhile cancels the run.</p>
+      <div class="actions"><button class="btn" disabled={busy} aria-busy={backupRunning === "export"} onclick={() => void exportBackup()}>Export backup (.json.gz)</button></div>
       <div class="fields">
-        <label class="field">Restore from a backup <input class="input" type="file" accept=".json,application/json" bind:this={backupInput} onchange={(e) => void chooseBackup(e.currentTarget.files?.[0] ?? null)} /></label>
+        <label class="field">Restore from a backup <input class="input" type="file" accept=".json,.gz,application/json,application/gzip" disabled={busy} bind:this={backupInput} onchange={(e) => void chooseBackup(e.currentTarget.files?.[0] ?? null)} /></label>
         <label class="field"><span><input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand that restoring replaces every record here with the records in this file.</span></label>
         {#if opensRecord}
           <label class="field"><span><input type="checkbox" checked={restoreOpen} onchange={(e) => (restoreOpen = e.currentTarget.checked)} /> This backup makes the record {archiveVisibility === "public" ? "public (anyone can read it, names included)" : "redacted (anyone can read it, names hidden)"}; it is {snap?.visibility} now. Restore it and open the record. This cannot be taken back: copies and caches may keep what was public.</span></label>
         {/if}
       </div>
-      <div class="actions"><button class="btn is-danger" disabled={busy || blocked || parsing || !restoreFile || !restoreSure || (opensRecord && !restoreOpen)} onclick={() => void restore()}>Restore</button></div>
+      <div class="actions"><button class="btn is-danger" disabled={busy || blocked || parsing || !restoreFile || !restoreSure || (opensRecord && !restoreOpen)} aria-busy={backupRunning === "restore"} onclick={() => void restore()}>Restore</button></div>
       {@render report("backup")}
     </section>
 

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
+import { openBackupDownload, restoreBackup } from "../src/core/backupTransfer";
 import { assembleSnapshot } from "./snapshot";
 import { fitsRestoreRequest, MAX_BACKUP_BYTES, TABLES } from "./backup";
 import { addComment, addEdition, addMember, frozenV2 } from "./seedD1";
@@ -254,6 +255,32 @@ describe("restore", () => {
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
   });
 
+  const staged = (archive: unknown) => restoreBackup(
+    new File([JSON.stringify(archive)], "backup.json"), false, new AbortController().signal,
+    (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT),
+  );
+
+  it("takes through staging what it takes whole, across a revision and a history longer than one step", async () => {
+    await build();
+    const archive = await exported();
+    const base = String(find(archive, "documents", { id: "bylaws" })["sha"]);
+    const texts = Array.from({ length: 150 }, (_, i) => "Wording " + i);
+    find(archive, "proposalRevisions", { proposal_id: "A", rev: 1 })["changes_json"] = JSON.stringify(texts.map((text) => ({ docId: "bylaws", baseSha: base, text })));
+    const amendment = find(archive, "proposalRevisions", { proposal_id: "A.a1", rev: 1 });
+    amendment["changes_json"] = JSON.stringify([{ docId: "bylaws", baseSha: await sha(texts.at(-1)!), text: "On top." }]);
+    const events = rowsOf(archive, "statusEvents");
+    const consider = find(archive, "statusEvents", { proposal_id: "A", event_kind: "consider" });
+    const top = Math.max(...events.map((e) => Number(e["id"])));
+    for (let i = 0; i < 140; i++) events.push({ ...consider, id: top + 1 + i, ...(i % 2 ? {} : { event_kind: "return_to_drafting", note: "Released" }) });
+    const whole = await restore(archive);
+    expect(whole.status === 201 ? "" : await listed(whole)).toBe("");
+    expect(await staged(archive)).toMatchObject({ ok: true });
+    const lock = tampered(archive, (c) => { find(c, "proposals", { id: "A" })["lock_state"] = "draft"; });
+    expect(await staged(lock)).toMatchObject({ ok: false, refusal: { problems: [expect.stringContaining("history")] } });
+    amendment["changes_json"] = JSON.stringify([{ docId: "bylaws", baseSha: await sha("never written"), text: "On top." }]);
+    expect(await staged(archive)).toMatchObject({ ok: false, refusal: { problems: [expect.stringContaining("baseSha")] } });
+  }, 60_000);
+
   it("replaces what the instance holds: a row only the live database has is gone, and data_version moves past both", async () => {
     await build();
     const archive = await exported();
@@ -382,6 +409,12 @@ describe("restore", () => {
       const res = await restore(archive);
       expect(res.status).toBe(status);
       if (status === 400) expect(await listed(res)).toMatch(why);
+      expect(await dump()).toEqual(before);
+      const staged = await restoreBackup(
+        new File([JSON.stringify(archive)], "legacy.json"), false, new AbortController().signal,
+        (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT),
+      );
+      expect(staged.ok, "staged restore must reject " + why).toBe(false);
       expect(await dump()).toEqual(before);
     };
     let a: Archive;
@@ -711,6 +744,12 @@ describe("restore", () => {
         expect(text).toContain("Accepted words.");
         expect(text).not.toContain("PRIVATE");
         expect(text).not.toContain(PRINT);
+      });
+      it("is not offered by the paged export either when two acceptances replace the same one", async () => {
+        expect((await restore(tampered(a, history))).status).toBe(201);
+        await t.db.prepare("UPDATE report_rationales SET acceptor_fingerprint = ?, acceptor_name = 'Chris Chair', accepted_at = 'n' WHERE id = 3").bind("c".repeat(64)).run();
+        const download = await openBackupDownload(new AbortController().signal, (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT));
+        await expect(download.verify()).rejects.toMatchObject({ refusal: { problems: [expect.stringContaining("already replaces")] } });
       });
       it.each([
         ["a rationale on an amendment", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { proposal_id: "A.a1" })), /reportRationales\[0\]: belongs to no top-level filed proposal/],

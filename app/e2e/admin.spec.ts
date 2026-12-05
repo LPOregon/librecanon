@@ -1,7 +1,47 @@
+import { readFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { BACKUP_FORMAT, BACKUP_TABLES } from "../src/core/backupFile";
+import { BACKUP_FORMAT_V } from "../src/core/snapshot";
 import { expect, test } from "@playwright/test";
 import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, signIn } from "./helpers";
 
 const admin = { name: "Ruth Root", admin: true, roles: {} };
+
+const backupFile = (visibility = "private", extra = {}) => ({
+  format: BACKUP_FORMAT, v: BACKUP_FORMAT_V, exportedAt: "2026-12-05T00:00:00Z",
+  instanceSettings: { visibility, data_version: 0 },
+  ...Object.fromEntries(BACKUP_TABLES.map((table) => [table, []])),
+  ...extra,
+});
+
+async function mockExport(page: import("@playwright/test").Page, state: () => ReturnType<typeof backupFile> = backupFile) {
+  await page.route("**/api/admin/export/*", async (route) => {
+    const archive = state();
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/start")) return route.fulfill({
+      json: { version: archive.instanceSettings.data_version, exportedAt: archive.exportedAt, instanceSettings: archive.instanceSettings, tables: BACKUP_TABLES },
+    });
+    if (path.endsWith("/end")) return route.fulfill({ json: { done: true } });
+    const table = route.request().postDataJSON().table as keyof typeof archive;
+    return route.fulfill({ json: { rows: archive[table] ?? [], next: null } });
+  });
+}
+
+async function mockRestore(page: import("@playwright/test").Page) {
+  const finished: Record<string, unknown>[] = [];
+  await page.route("**/api/admin/restore/*", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = route.request().postDataJSON();
+    if (path.endsWith("/start")) return route.fulfill({ json: { session: body.requestId, nextSeq: 0 } });
+    if (path.endsWith("/chunk")) return route.fulfill({ json: { nextSeq: body.seq + 1 } });
+    if (path.endsWith("/finish")) {
+      finished.push(body);
+      return route.fulfill({ status: 201, json: { ok: true } });
+    }
+    return route.fulfill({ json: { done: true } });
+  });
+  return finished;
+}
 
 test("Admin shows validation beside the configuration and accepts versioned config", async ({ page }) => {
   await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1; });
@@ -232,7 +272,7 @@ test("import needs the set's config.yml and sends it with the document files", a
 
 test("restore is guarded by an explicit tick and by the file being a backup", async ({ page }) => {
   await signIn(page, admin);
-  const sent = await mockWrites(page);
+  const sent = await mockRestore(page);
   await page.goto("/#/birthday-party/admin");
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await expect(restore).toBeDisabled();
@@ -241,39 +281,94 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
   await restore.click();
   await expect(page.getByRole("alert")).toContainText("not a backup");
   expect(sent).toHaveLength(0);
-  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1 })) });
+  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile())) });
   await expect(restore).toBeDisabled(); // a different file needs the tick again
   await page.getByLabel(/replaces every record here/).check();
   await restore.click();
   await expect(page.getByRole("status")).toContainText("Restored.");
-  expect(sent[0]!.path).toBe("/api/admin/restore");
-  expect(sent[0]!.body).toEqual({ format: "librecanon-backup", v: 1 });
+  expect(sent[0]).toEqual({ session: expect.any(String) });
+});
+
+async function startRestore(page: import("@playwright/test").Page, buffer: Buffer, name = "b.json.gz") {
+  await page.goto("/#/birthday-party/admin");
+  await page.getByLabel("Restore from a backup").setInputFiles({ name, mimeType: "application/gzip", buffer });
+  await page.getByLabel(/replaces every record here/).check();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+}
+
+test("a gzip backup whose checksum fails is never sealed or installed", async ({ page }) => {
+  await signIn(page, admin);
+  const finished = await mockRestore(page);
+  const sealed: string[] = [];
+  page.on("request", (request) => { if (request.url().endsWith("/api/admin/restore/seal")) sealed.push(request.url()); });
+  const bytes = gzipSync(JSON.stringify(backupFile()));
+  bytes[bytes.length - 8] = bytes[bytes.length - 8]! ^ 1;
+  await startRestore(page, bytes);
+  await expect(page.getByRole("alert")).toContainText("not a backup, or it is incomplete");
+  expect(sealed).toHaveLength(0);
+  expect(finished).toHaveLength(0);
+});
+
+test("a restore waits out the rate limit and carries on", async ({ page }) => {
+  await signIn(page, admin);
+  const finished = await mockRestore(page);
+  let limited = 0;
+  await page.route("**/api/admin/restore/seal", (route) => limited++ === 0
+    ? route.fulfill({ status: 429, headers: { "retry-after": "1" }, json: { error: "rate-limited" } })
+    : route.fulfill({ json: { sealed: true } }));
+  await startRestore(page, gzipSync(JSON.stringify(backupFile())));
+  await expect(page.getByRole("status")).toContainText("Restored.");
+  expect(limited).toBe(2);
+  expect(finished).toHaveLength(1);
+});
+
+test("an expired restore says to start again and installs nothing", async ({ page }) => {
+  await signIn(page, admin);
+  const finished = await mockRestore(page);
+  await page.route("**/api/admin/restore/validate", (route) => route.fulfill({ status: 409, json: { error: "restore-expired" } }));
+  await startRestore(page, gzipSync(JSON.stringify(backupFile())));
+  await expect(page.getByRole("alert")).toContainText("The restore session expired. Start the restore again.");
+  await expect(page.getByRole("button", { name: "Restore", exact: true })).toBeEnabled();
+  expect(finished).toHaveLength(0);
+});
+
+test("a refusal while the export pages are read says why", async ({ page }) => {
+  await signIn(page, admin);
+  await mockExport(page);
+  await page.route("**/api/admin/export/page", (route) => route.fulfill({ status: 409, json: { error: "backup-version-changed" } }));
+  await page.goto("/#/birthday-party/admin");
+  await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
+  await expect(page.getByRole("alert")).toContainText("The records changed during export");
 });
 
 test("export posts and downloads the backup file and says where to keep it", async ({ page }) => {
   await signIn(page, admin);
-  await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup", v: 2 } }));
+  await mockExport(page);
   await page.goto("/#/birthday-party/admin");
   const download = page.waitForEvent("download");
-  const requested = page.waitForRequest("**/api/admin/export");
-  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  const requested = page.waitForRequest("**/api/admin/export/start");
+  await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
   const request = await requested;
   expect(request.method()).toBe("POST");
   expect(request.postDataJSON()).toEqual({});
-  expect((await download).suggestedFilename()).toMatch(/^librecanon-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  const saved = await download;
+  expect(saved.suggestedFilename()).toMatch(/^librecanon-backup-\d{4}-\d{2}-\d{2}\.json\.gz$/);
+  const payload = readFileSync((await saved.path())!);
+  expect(payload.subarray(0, 2)).toEqual(Buffer.from([0x1f, 0x8b]));
+  expect(JSON.parse(gunzipSync(payload).toString())).toEqual(backupFile());
   await expect(page.getByRole("status")).toContainText("outside Cloudflare");
 });
 
 test("an Access redirect on backup export gives a failure and no download", async ({ page }) => {
   await signIn(page, admin);
-  await page.route("**/api/admin/export", route => route.fulfill({
+  await page.route("**/api/admin/export/start", route => route.fulfill({
     status: 302, headers: { location: "https://team.cloudflareaccess.com/cdn-cgi/access/login/example" },
   }));
   await page.goto("/#/birthday-party/admin");
   let downloaded = false;
   page.on("download", () => { downloaded = true; });
-  await page.getByRole("button", { name: "Export backup (.json)" }).click();
-  await expect(page.getByRole("alert")).toHaveText("The backup could not be made.");
+  await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
+  await expect(page.getByRole("button", { name: "Export backup (.json.gz)" })).toHaveCount(0);
   expect(downloaded).toBe(false);
 });
 
@@ -286,22 +381,20 @@ test("a backup still pending when another tab signs out is discarded", async ({ 
   await signIn(page, admin);
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  await page.route("**/api/admin/export", async route => {
+  await page.route("**/api/admin/export/start", async route => {
     await pending;
     await route.fulfill({ json: { format: "librecanon-backup", v: 2 } });
   });
   await page.goto("/#/birthday-party/admin");
-  const requested = page.waitForRequest("**/api/admin/export");
-  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  const requested = page.waitForRequest("**/api/admin/export/start");
+  await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
   await requested;
   try {
     await sibling.getByRole("button", { name: /signed in as/i }).click();
     await sibling.getByRole("button", { name: "Sign out", exact: true }).click();
     await expect(page.getByRole("button", { name: /signed in as/i })).toHaveCount(0);
     const download = page.waitForEvent("download", { timeout: 750 }).catch(() => null);
-    const response = page.waitForResponse("**/api/admin/export");
     release();
-    expect((await response).status()).toBe(200);
     expect(await download).toBeNull();
   } finally {
     release();
@@ -322,13 +415,13 @@ test("the settings form shows what the record says after a save, so an old value
 
 test("a backup file cannot confirm opening the instance on the admin's behalf", async ({ page }) => {
   await signIn(page, admin);
-  const sent = await mockWrites(page);
+  const sent = await mockRestore(page);
   await page.goto("/#/birthday-party/admin");
-  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, confirmOpen: true })) });
+  await page.getByLabel("Restore from a backup").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile("private", { confirmOpen: true }))) });
   await page.getByLabel(/replaces every record here/).check();
   await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(sent[0]!.body).not.toHaveProperty("confirmOpen");
+  expect(sent[0]).not.toHaveProperty("confirmOpen");
 });
 
 test("a saved setting whose read fails offers only Retry refresh, then shows the record", async ({ page }) => {
@@ -618,9 +711,9 @@ test("a committee refusal marks the rule field it names, among two rules of the 
 test("restore asks to open the record only when the backup is more open, and names both", async ({ page }) => {
   await signIn(page, admin);
   await patch(page, (json) => { json.visibility = "private"; });
-  const sent = await mockWrites(page);
+  const sent = await mockRestore(page);
   await page.goto("/#/birthday-party/admin");
-  const backup = (visibility: string) => ({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ format: "librecanon-backup", v: 1, instanceSettings: { visibility } })) });
+  const backup = (visibility: string) => ({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backupFile(visibility))) });
   const restore = page.getByRole("button", { name: "Restore", exact: true });
   await page.getByLabel("Restore from a backup").setInputFiles(backup("private"));
   await expect(page.getByLabel(/Restore it and open the record/)).toHaveCount(0);
@@ -634,7 +727,7 @@ test("restore asks to open the record only when the backup is more open, and nam
   await open.check();
   await restore.click();
   await expect(page.getByRole("status")).toContainText("Restored.");
-  expect(sent[0]!.body).toMatchObject({ confirmOpen: true });
+  expect(sent[0]).toMatchObject({ confirmOpen: true });
 });
 
 test("a missing Access policy is explained to an admin with what to set, and to a chair as a matter for an admin", async ({ page, browser }) => {
@@ -838,7 +931,7 @@ test.describe("New term (#15)", () => {
       if (++reads > moveAfter) birthdayPartySet.documents[0].base.sha = "f".repeat(64);
     });
     const sent = await mockWrites(page, answers);
-    await page.route("**/api/admin/export", (route) => route.fulfill({ json: { format: "librecanon-backup", v: 2 } }));
+    await mockExport(page);
     await page.goto("/#/birthday-party/admin");
     await expect(page.getByLabel(`Published text, ${DOC}`)).toHaveCount(0);
     const download = page.waitForEvent("download");
@@ -983,10 +1076,9 @@ test.describe("New term (#15)", () => {
       rolled = true;
       return route.abort("failed");
     });
-    await page.route("**/api/admin/export", (route) => route.fulfill({
-      json: { instanceSettings: { data_version: revision },
-        sets: [{ id: "birthday-party", new_term_json: JSON.stringify({ ...receipt, name: "Committee", cutoff: 0, included: [], rows: [], statuses: [], report: "Frozen report" }) }],
-        proposals: [], proposalRevisions: [], statusEvents: [], comments: [], documents: [], baseTexts: [] },
+    await mockExport(page, () => backupFile("private", {
+      instanceSettings: { visibility: "private", data_version: revision },
+      sets: [{ id: "birthday-party", new_term_json: JSON.stringify({ ...receipt, name: "Committee", cutoff: 0, included: [], rows: [], statuses: [], report: "Frozen report" }) }],
     }));
     await page.route("**/api/members", (route) => {
       expect(route.request().postDataJSON()).toEqual({ action: "clear-set", set: "birthday-party", expectedDataVersion: revision, transition: receipt.id });

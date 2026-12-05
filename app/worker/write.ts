@@ -3,11 +3,14 @@
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
+import { BACKUP_FIELDS, BACKUP_TABLES } from "../src/core/backupFile";
 import { isSafeName } from "../src/core/members";
 import { privately, refuse } from "./read";
 import { MAY, memberOf, created, guard, bump, readVersion, roleGuard, roleStill, SET_ID, mayDo, meteredDb, text, type Ctx, type Member, type Route, type WriteDeps } from "./writeKit";
 import { commentPatch, commitStored } from "./stored";
 import { importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
+import { stageStart, stageChunk, stageSeal, stageCancel, stageValidate, stageFinish, MAX_CHUNK_BYTES } from "./backupStage";
+import { exportStart, exportPage, exportEnd } from "./backupPages";
 import { exportArchive, MAX_BACKUP_BYTES, restore } from "./backup";
 import { committeeSettings } from "./committee";
 import { newTerm } from "./newTerm";
@@ -126,9 +129,17 @@ const ROUTES: Route[] = [
   { label: "admin-review-settings", path: /^\/api\/admin\/review-settings$/, keys: ["enabled", "model", "instructions", "mode", "hourlyLimit", "personHourlyLimit", "confirmThirdParty", "confirmHost", "confirmVisibility"], maxBytes: 20_000, admin: true, run: saveReviewSettings },
   { label: "admin-settings", path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
   { label: "admin-export", path: /^\/api\/admin\/export$/, keys: [], maxBytes: 1024, admin: true, run: exportArchive },
+  { label: "admin-export-start", path: /^\/api\/admin\/export\/start$/, keys: [], maxBytes: 1024, admin: true, run: exportStart },
+  { label: "admin-export-page", path: /^\/api\/admin\/export\/page$/, keys: ["version", "table", "after"], maxBytes: 1024, admin: true, unmetered: true, run: exportPage },
+  { label: "admin-export-end", path: /^\/api\/admin\/export\/end$/, keys: ["version"], maxBytes: 1024, admin: true, unmetered: true, run: exportEnd },
+  { label: "admin-restore-start", path: /^\/api\/admin\/restore\/start$/, keys: ["requestId"], maxBytes: 1024, admin: true, run: stageStart },
+  { label: "admin-restore-chunk", path: /^\/api\/admin\/restore\/chunk$/, keys: ["session", "seq", "items"], maxBytes: MAX_CHUNK_BYTES, admin: true, unmetered: true, run: stageChunk },
+  { label: "admin-restore-seal", path: /^\/api\/admin\/restore\/seal$/, keys: ["session", "nextSeq"], maxBytes: 1024, admin: true, run: stageSeal },
+  { label: "admin-restore-cancel", path: /^\/api\/admin\/restore\/cancel$/, keys: ["session"], maxBytes: 1024, admin: true, run: stageCancel },
+  { label: "admin-restore-validate", path: /^\/api\/admin\/restore\/validate$/, keys: ["session"], maxBytes: 1024, admin: true, unmetered: true, run: stageValidate },
+  { label: "admin-restore-finish", path: /^\/api\/admin\/restore\/finish$/, keys: ["session", "confirmOpen"], maxBytes: 1024, admin: true, run: stageFinish },
   // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
-  // shortcut: unmeasured against a real isolate; try a realistic archive on `wrangler dev --remote` before raising it.
-  { label: "admin-restore", path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", "format", "v", "exportedAt", "instanceSettings", "sets", "documents", "baseTexts", "members", "memberRoles", "proposals", "proposalRevisions", "passageIdeas", "passageSuggestions", "minorityReports", "minoritySigners", "comments", "statusEvents", "reportRationales", "editions"], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
+  { label: "admin-restore", path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", ...BACKUP_FIELDS, ...BACKUP_TABLES], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */
@@ -166,7 +177,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   if (!member) return refuse(403, "not-on-list");
   // The name goes on every record, so one that could break rendering or exports is a broken roster row, not a request.
   if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
-  if (deps.limit) {
+  if (deps.limit && !(route.unmetered && member.admin)) {
     let allowed: boolean;
     try {
       allowed = await deps.limit(print);
@@ -184,8 +195,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   if (body instanceof Response) return body;
   try {
     return await route.run({ deps, db, member, body, now: deps.now?.() ?? new Date().toISOString(), route: route.label, queries: () => usedQueries }, params);
-  } catch (error) {
-    if (error instanceof Error && error.message.includes("import-backup-too-large")) return refuse(409, "import-backup-too-large");
+  } catch {
     console.error("write: failed"); // the step only: an error here can hold SQL
     return refuse(503, "unavailable");
   }

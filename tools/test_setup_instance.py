@@ -4,6 +4,7 @@
 # ///
 """Self-check for setup_instance.py: a fake wrangler and a fake Cloudflare API, in a throwaway release folder."""
 import contextlib
+import gzip
 import io
 import json
 import os
@@ -380,6 +381,20 @@ def test_a_new_instance_takes_a_stored_key_only_with_its_backup():
     refused(lambda: go({**good, "FINGERPRINT_KEY": "cd" * 32}, restore_from=str(backup)), "no admin in that backup")
     assert go(good, restore_from=str(backup)) is None and len(puts()) == 1
     never_leaks(cloud, key, KEY_SENTINEL)
+
+
+def test_restore_key_reads_gzip_and_rejects_a_bad_trailer():
+    d = release_dir()
+    key = "ab" * 32
+    backup = d / "backup.json.gz"
+    payload = gzip.compress(json.dumps({"members": [{"fingerprint": f"fp-abab-{KEY_SENTINEL}", "admin": 1}]}).encode())
+    cloud = FakeCloud(dbs={"librecanon-acme"}, schema=True)
+    env = {"MEMBER_EMAIL": KEY_SENTINEL, "FINGERPRINT_KEY": key}
+    backup.write_bytes(payload[:-4])
+    refused(lambda: s.cmd_secrets("acme", "Ada", cloud.run, env, restore_from=str(backup)), "cannot read the backup")
+    assert not any(call[0][3:6] == ["secret", "put", "FINGERPRINT_KEY"] for call in cloud.calls)
+    backup.write_bytes(payload)
+    assert s.cmd_secrets("acme", "Ada", cloud.run, env, restore_from=str(backup)) is None
 
 
 def test_check_reports_every_item():

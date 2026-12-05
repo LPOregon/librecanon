@@ -6,7 +6,8 @@
   import { onMount, untrack, type Snippet } from "svelte";
   import { bodyStats, compareWarning, composeDocument, cycleSlug, importDocument, type ImportedDocument } from "../core/admin";
   import { send, type Outcome } from "../core/client";
-  import { buildCycleArchive, closeRows, GROUPS, MAX_NOTE, OUTCOME_NOTES, ratifyStatuses, type CycleClose, type Row } from "../core/newTerm";
+  import type { BackupDownload } from "../core/backupTransfer";
+  import { packageCycleArchive, closeRows, GROUPS, MAX_NOTE, OUTCOME_NOTES, ratifyStatuses, type CycleClose, type Row } from "../core/newTerm";
   import { refreshSnapshot, snapshot } from "../core/state";
   import { ENGINE_VERSION, type EditionDoc, type SetSnapshot } from "../core/snapshot";
   import { guidanceOf } from "../core/decision";
@@ -20,7 +21,7 @@
     busy: boolean;
     blocked: boolean;
     run: (where: string, label: string, request: () => Promise<Outcome>) => Promise<Record<string, unknown> | null>;
-    exportBackup: (pack?: (json: string) => Promise<{ blob: Blob; filename: string }>) => Promise<boolean>;
+    exportBackup: (pack?: (download: BackupDownload, signal: AbortSignal) => Promise<{ blob: Blob; filename: string }>) => Promise<boolean>;
     clearRoles: (setId: string, version: number, transition: string) => Promise<boolean>;
     receipt: CycleClose | undefined;
     chairAssigned: boolean;
@@ -162,25 +163,25 @@
     const transition = closed;
     if (!transition || phase !== "closed") return;
     let revision: number | undefined;
-    const downloaded = await exportBackup(async (json) => {
+    const downloaded = await exportBackup(async (download, signal) => {
       const snap = await refreshSnapshot();
       const current = snap.sets.find((s) => s.id === setId);
-      const version = JSON.parse(json).instanceSettings?.data_version;
+      const { version } = download;
       if (!current || version !== snap.revision) {
         throw new Error("The records changed while the archive was read. Check the cycle and try again.");
       }
       const editions = await Promise.all(current.editions.map(async ({ slug }) => {
-        const res = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(30_000) });
+        const res = await fetch(`/api/editions/${encodeURIComponent(setId)}/${encodeURIComponent(slug)}`, { cache: "no-store", redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
         if (!res.ok || !(res.headers.get("content-type") ?? "").includes("json")) throw new Error(`Edition ${slug} could not be downloaded.`);
         const edition = await res.json() as EditionDoc;
         if (edition.slug !== slug) throw new Error(`Edition ${slug} could not be downloaded.`);
         return edition;
       }));
       if (editions.length && (await refreshSnapshot()).revision !== version) throw new Error("The records changed while the archive was read. Try again.");
-      const archived = await buildCycleArchive(json, setId, editions, transition.id);
+      const archived = await packageCycleArchive(download, setId, editions, transition.id, signal);
       revision = version;
       return {
-        blob: new Blob([archived], { type: "application/zip" }),
+        blob: archived,
         filename: `${setId}-${cycleSlug(transition.previous)}-archive.zip`,
       };
     });

@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
@@ -318,9 +319,9 @@ test("a backup exported by the admin restores the whole record", async ({ page }
   await as(page, ADMIN_EMAIL);
   await page.goto("/#/birthday-party/admin");
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export backup (.json)" }).click();
+  await page.getByRole("button", { name: "Export backup (.json.gz)" }).click();
   const file = await (await download).path();
-  const archive = JSON.parse(readFileSync(file!, "utf8"));
+  const archive = JSON.parse(gunzipSync(readFileSync(file!)).toString("utf8"));
   expect(JSON.stringify(archive)).not.toContain("@e2e.example");
   await page.getByLabel("Restore from a backup").setInputFiles(file!);
   await page.getByLabel(/replaces every record here/).check();

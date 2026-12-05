@@ -27,7 +27,8 @@ export async function memberOf(db: D1, print: string): Promise<Member | undefine
 }
 export type Ctx = { deps: WriteDeps; db: D1; member: Member; body: Record<string, unknown>; now: string; route?: string; queries?: () => number };
 /** `admin`: only an admin may call the route, or whoever `founder` lets through on a founding grant (its handler decides what). Others are refused before the body is read. */
-export type Route = { label: string; path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; founder?: (member: Member) => boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
+/** `unmetered`: an admin's calls are not counted against the per-person limit, for the repeated steps of a backup transfer (SPEC §10). */
+export type Route = { label: string; path: RegExp; keys: readonly string[]; maxBytes: number; admin?: boolean; unmetered?: boolean; founder?: (member: Member) => boolean; run(ctx: Ctx, params: string[]): Promise<Response> };
 
 export const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 /** Who may do what (SPEC §10, Roles). A role not listed may do nothing. */

@@ -3,13 +3,26 @@ const CENTRAL_HEADER = 46;
 const END_RECORD = 22;
 const ZIP64_SIZE = 0xffffffff;
 
-function crc32(bytes: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, byte) => {
+  let crc = byte;
+  for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  return crc;
+});
+
+function crcUpdate(bytes: Uint8Array, crc = 0xffffffff): number {
+  for (const byte of bytes) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ byte) & 0xff]!;
+  return crc;
+}
+
+// Fields shared by the local and central headers, starting at version needed.
+function metadata(view: DataView, offset: number, crc: number, size: number, nameLength: number): void {
+  view.setUint16(offset, 10, true);
+  view.setUint16(offset + 2, 0x0800, true); // UTF-8 file name
+  view.setUint16(offset + 8, 33, true); // Fixed DOS date, 1980-01-01. The manifest holds the generation time.
+  view.setUint32(offset + 10, crc, true);
+  view.setUint32(offset + 14, size, true);
+  view.setUint32(offset + 18, size, true);
+  view.setUint16(offset + 22, nameLength, true);
 }
 
 /** A single-disk ZIP32 archive of UTF-8 text files, stored without compression. */
@@ -30,29 +43,19 @@ export function storeZip(files: Readonly<Record<string, string>>): Uint8Array<Ar
   const view = new DataView(zip.buffer);
   const u16 = (offset: number, value: number) => view.setUint16(offset, value, true);
   const u32 = (offset: number, value: number) => view.setUint32(offset, value, true);
-  // Fields shared by the local and central headers, starting at version needed.
-  const metadata = (offset: number, crc: number, size: number, nameLength: number) => {
-    u16(offset, 10);
-    u16(offset + 2, 0x0800); // UTF-8 file name
-    u16(offset + 8, 33); // Fixed DOS date, 1980-01-01. The manifest holds the generation time.
-    u32(offset + 10, crc);
-    u32(offset + 14, size);
-    u32(offset + 18, size);
-    u16(offset + 22, nameLength);
-  };
 
   let local = 0;
   let central = directory;
   for (const { name, data } of entries) {
-    const crc = crc32(data);
+    const crc = (crcUpdate(data) ^ 0xffffffff) >>> 0;
     u32(local, 0x04034b50);
-    metadata(local + 4, crc, data.length, name.length);
+    metadata(view, local + 4, crc, data.length, name.length);
     zip.set(name, local + LOCAL_HEADER);
     zip.set(data, local + LOCAL_HEADER + name.length);
 
     u32(central, 0x02014b50);
     u16(central + 4, 10);
-    metadata(central + 6, crc, data.length, name.length);
+    metadata(view, central + 6, crc, data.length, name.length);
     u32(central + 42, local);
     zip.set(name, central + CENTRAL_HEADER);
 
@@ -65,4 +68,49 @@ export function storeZip(files: Readonly<Record<string, string>>): Uint8Array<Ar
   u32(end + 12, directorySize);
   u32(end + 16, directory);
   return zip;
+}
+
+/** Build a ZIP from already encoded entries without allocating another copy of the archive. */
+export async function storeZipBlobs(files: Readonly<Record<string, string | Blob>>, signal: AbortSignal): Promise<Blob> {
+  const encoder = new TextEncoder();
+  const parts: BlobPart[] = [];
+  const index: BlobPart[] = [];
+  let offset = 0;
+  let indexSize = 0;
+  const entries = Object.entries(files);
+  if (entries.length >= 0xffff) throw new RangeError("The archive exceeds the ZIP size limit.");
+  for (const [filename, body] of entries) {
+    signal.throwIfAborted();
+    const name = encoder.encode(filename);
+    const data = body instanceof Blob ? body : new Blob([body]);
+    if (name.length > 0xffff || offset + LOCAL_HEADER + name.length + data.size >= ZIP64_SIZE) {
+      throw new RangeError("The archive exceeds the ZIP size limit.");
+    }
+    let crc = 0xffffffff;
+    for await (const bytes of data.stream()) {
+      signal.throwIfAborted();
+      crc = crcUpdate(bytes, crc);
+    }
+    crc = (crc ^ 0xffffffff) >>> 0;
+    const local = new DataView(new ArrayBuffer(LOCAL_HEADER));
+    local.setUint32(0, 0x04034b50, true);
+    metadata(local, 4, crc, data.size, name.length);
+    parts.push(local, name, data);
+    const central = new DataView(new ArrayBuffer(CENTRAL_HEADER));
+    central.setUint32(0, 0x02014b50, true);
+    central.setUint16(4, 10, true);
+    metadata(central, 6, crc, data.size, name.length);
+    central.setUint32(42, offset, true);
+    index.push(central, name);
+    offset += LOCAL_HEADER + name.length + data.size;
+    indexSize += CENTRAL_HEADER + name.length;
+  }
+  if (offset + indexSize + END_RECORD >= ZIP64_SIZE) throw new RangeError("The archive exceeds the ZIP size limit.");
+  const end = new DataView(new ArrayBuffer(END_RECORD));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, indexSize, true);
+  end.setUint32(16, offset, true);
+  return new Blob([...parts, ...index, end], { type: "application/zip" });
 }

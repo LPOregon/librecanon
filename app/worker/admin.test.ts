@@ -78,28 +78,18 @@ proposals:
 `;
 
 describe("import-set", () => {
-  it("rolls back a replacement that would make the instance too large to export", async () => {
+  it("imports past the legacy heap limit without dropping historical texts", async () => {
     await t.db.prepare("UPDATE members SET founding = '' WHERE fingerprint = ?").bind(await fingerprint(CHAIR, KEY)).run();
     const revision = (i: number) => TEXT + "x".repeat(950_000) + i;
     const replace = (i: number) => importSet(mini({ files: { "bylaws.md": revision(i) } }), CHAIR);
-    for (let i = 0; i < 9; i++) expect((await replace(i)).status).toBe(201);
-    const before = await version();
-    for (const refused of [
-      await replace(9),
-      await call("/api/admin/import-document", { set: "mini", doc: "bylaws", expectedSha: await sha(revision(8)), text: revision(9) }, ROOT),
-      await seed(SEED, CHAIR),
-    ]) {
-      expect(await json(refused)).toMatchObject({ error: "import-backup-too-large" });
-      expect(refused.status).toBe(409);
-    }
-    expect(await count("proposals")).toBe(0);
-    expect(await version()).toBe(before);
-    expect(await count("base_texts")).toBe(9);
-    const exported = await call("/api/admin/export", {}, ROOT);
-    expect(exported.status).toBe(200);
-    expect((await call("/api/admin/restore", await json(exported), ROOT)).status).toBe(201);
+    for (let i = 0; i < 10; i++) expect((await replace(i)).status).toBe(201);
+    expect((await seed(SEED, CHAIR)).status).toBe(201);
+    expect((await call("/api/admin/import-document", {
+      set: "mini", doc: "bylaws", expectedSha: await sha(revision(9)), text: revision(10),
+    }, ROOT)).status).toBe(201);
+    expect(await count("base_texts")).toBe(11);
+    expect(await count("proposals")).toBe(2);
   }, 60_000);
-
   it("creates the set from the real fixtures: config, documents, their hashes, and the old text key", async () => {
     for (const dir of ["lp-national", "birthday-party"]) expect((await importSet(files(dir))).status).toBe(201);
     expect((await t.db.prepare("SELECT id FROM sets ORDER BY sort_order").all<{ id: string }>()).results.map((r) => r.id)).toEqual(["lp-national", "birthday-party"]);

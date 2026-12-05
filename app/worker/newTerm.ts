@@ -13,7 +13,7 @@ import { redactSnapshot } from "../src/core/redact";
 import { cycleProposals } from "../src/core/select";
 import { validateSetConfig } from "../src/core/setConfig";
 import type { D1Statement } from "./d1";
-import { backupSizeGuard, MAX_ROW } from "./backup";
+import { MAX_ROW } from "./backup";
 import { adminGuard, lost, problems, endFounding } from "./admin";
 import { FIELDS, canon, mergeConfig } from "./committee";
 import { refuse } from "./read";
@@ -165,13 +165,8 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     db.prepare("DELETE FROM reviews WHERE set_id = ?").bind(set),
     endFounding(db, set),
     bump(db, now),
-    backupSizeGuard(db, now),
     readVersion(db),
-  ]).catch((e: unknown) => {
-    if (e instanceof Error && e.message.includes("cycle-backup-too-large")) return null;
-    throw e;
-  });
-  if (!done) return refuse(409, "cycle-backup-too-large");
+  ]);
   if (done.conflict) return lost(db, member.fingerprint);
   return created({ set, cycle, carried: carried.map(({ from, number, id }) => ({ from, number, id })), closed: openRows.length, receipt, dataVersion: done.results[done.results.length - 1]?.results?.[0]?.["dataVersion"] ?? null });
 }

@@ -3,11 +3,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
-import type { CycleArchive } from "../src/core/newTerm";
+import { openBackupDownload, restoreBackup } from "../src/core/backupTransfer";
+import { packageCycleArchive, type CycleArchive } from "../src/core/newTerm";
 import { packageList } from "../src/core/report";
 import { addMember, addProposal, addStatusEvent } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, NOW, afterBatch, json, writeKit } from "./testkit";
+import { meteredDb } from "./writeKit";
 import { openTestDb, type TestDb } from "./testdb";
 
 let t: TestDb;
@@ -332,21 +334,70 @@ describe("new-term: what a close records", () => {
     }
   });
 
-  it.each([
-    { count: 110, proposal: "A", error: "cycle-report-too-large" },
-    { count: 499, proposal: "B", error: "cycle-backup-too-large" },
-  ])("refuses $error before changing cycle, proposals, or receipt", async ({ count, proposal, error }) => {
-    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+  it("preserves the live cycle when its own report would exceed a D1 row", async () => {
+    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 110)
       INSERT INTO comments (set_id, proposal_id, author_name, body, created_at)
-      SELECT 'mini', ?, 'Pat Member', ?, ? FROM n`).bind(count, proposal, "é".repeat(10_000), NOW).run();
+      SELECT 'mini', 'A', 'Pat Member', ?, ? FROM n`).bind("é".repeat(10_000), NOW).run();
     const before = await state();
     const response = await close(await body());
-    expect([response.status, await json(response)]).toEqual([409, { error }]);
+    expect([response.status, await json(response)]).toEqual([409, { error: "cycle-report-too-large" }]);
     expect(await state()).toEqual(before);
     expect(await one("SELECT new_term_json FROM sets WHERE id = 'mini'")).toEqual({ new_term_json: null });
   });
 
-  it("counts large escaped backup values without refusing a restorable rollover", async () => {
+  it("closes a cycle despite historical comments beyond the legacy backup cap", async () => {
+    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 501)
+      INSERT INTO comments (set_id, proposal_id, author_name, body, created_at)
+      SELECT 'mini', 'B', 'Pat Member', ?, ? FROM n`).bind("é".repeat(10_000), NOW).run();
+    const closed = await close(await body());
+    expect(closed.status).toBe(201);
+    const receipt = (await json(closed)).receipt as { id: string };
+    const fetchImpl: typeof fetch = (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT);
+    const signal = new AbortController().signal;
+    const download = await openBackupDownload(signal, fetchImpl);
+    const zip = await packageCycleArchive(download, "mini", [], receipt.id, signal);
+    const header = new DataView(await zip.slice(0, 30).arrayBuffer());
+    const backupBytes = header.getUint32(18, true);
+    expect(backupBytes).toBeGreaterThan(10_000_000);
+    const start = 30 + header.getUint16(26, true);
+    expect(await zip.slice(30, start).text()).toBe("backup.json");
+    const backup = new File([zip.slice(start, start + backupBytes)], "backup.json");
+    expect(await restoreBackup(backup, false, signal, fetchImpl)).toMatchObject({ ok: true });
+    expect(await count("comments")).toBeGreaterThanOrEqual(501);
+  }, 120_000);
+
+  it("transfers a closed cycle with every step inside Workers Free's 50 D1 queries", async () => {
+    const extra = Array.from({ length: 30 }, (_, i) => ({ id: "X" + i, number: 10 + i }));
+    for (const { id, number } of extra) {
+      await addProposal(t.db, { set: "mini", id, number, changes: { bylaws: TEXT.replace("Four.", "Four " + id) }, status: "hold" });
+      await addStatusEvent(t.db, { set: "mini", proposal: id, status: "hold" });
+    }
+    await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
+      INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) SELECT 'mini', 'B', 'Pat Member', 'Why?', ? FROM n`).bind(NOW).run();
+    const closed = await close(await body({ rows: [...ROWS, ...extra.map(({ number }, i) => ({ number, outcome: i % 2 ? "carry" : "close" }))] }));
+    expect(closed.status).toBe(201);
+    const receipt = (await json(closed)).receipt as { id: string };
+    let most = 0;
+    let requests = 0;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      let queries = 0;
+      const counted = meteredDb(t.db, (n) => { queries += n; });
+      const response = await call(String(input), JSON.parse(String(init?.body)), ROOT, deps({ db: counted }));
+      most = Math.max(most, queries);
+      requests++;
+      return response;
+    };
+    const signal = new AbortController().signal;
+    const zip = await packageCycleArchive(await openBackupDownload(signal, fetchImpl), "mini", [], receipt.id, signal);
+    const start = 30 + new DataView(await zip.slice(0, 30).arrayBuffer()).getUint16(26, true);
+    const size = new DataView(await zip.slice(0, 30).arrayBuffer()).getUint32(18, true);
+    expect(await restoreBackup(new File([zip.slice(start, start + size)], "backup.json"), false, signal, fetchImpl)).toMatchObject({ ok: true });
+    expect(most).toBeLessThanOrEqual(45);
+    // 600 comments and 30 more proposals with their histories: a few steps per table, not a step per few rows.
+    expect(requests).toBeLessThan(90);
+  }, 120_000);
+
+  it("preserves large escaped historical values during rollover", async () => {
     await t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', ?, ?)")
       .bind('"\\'.repeat(600_000), NOW).run();
     expect((await close(await body())).status).toBe(201);

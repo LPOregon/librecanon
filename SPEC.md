@@ -11,7 +11,7 @@ the instance's adopted texts, set configuration, member fingerprints and roles, 
 numbered revisions, comments, status and decision events, and published editions. GitHub hosts only
 the open-source LibreCanon software repository (`LPOregon/librecanon`). Committee members, chairs and
 admins never need a GitHub account: they sign in exclusively through Cloudflare Access with an
-emailed code, and the Worker writes atomically to D1 for them (§10). A 1-click portable `.json`
+emailed code, and the Worker writes atomically to D1 for them (§10). A 1-click portable `.json.gz`
 archive export and restore in `Admin` provides off-Cloudflare backups (§7, §11).
 
 Name: **LibreCanon**. Visual design is governed by `docs/design/DESIGN.md` (§8); the working reference is
@@ -108,7 +108,7 @@ its own proposal, or offer an amendment striking the disputed part (§5).
 | Hosting | Cloudflare (one Worker serving static assets and `/api/*` against D1) behind Cloudflare Access (private by default; a public committee can open it). |
 | Viewers | On `public` or `redacted` instances, no sign-in needed; `GET /api/snapshot` is served from Cloudflare's edge cache (`caches.default`) with one D1 row read between writes (§7). A `private` instance requires Cloudflare Access sign-in and current D1 membership (`Cache-Control: private, no-store`, §7, §10, §15). |
 | Committee members | Sign in exclusively through Cloudflare Access with an emailed code; the Worker validates the Access JWT, checks D1 `members` / `member_roles`, and executes atomic D1 transactions with their attested name (§10). |
-| Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json` backups (`librecanon-backup`) through `Admin` (§10, §11, §15). |
+| Admin | Flagged in the D1 `members` table (`admin = 1`, §10). Imports adopted text, changes set configuration, seeds proposals, starts a new term, and exports or restores portable `.json.gz` backups (`librecanon-backup`) through `Admin` (§10, §11, §15). |
 | Discussion | In the app: comments are stored in D1 `comments` with the member's attested roster name and optional verbatim quote (§9, §10). |
 | Committee lifetime | One committee per convention cycle. The organization sets its dates. A term can span 18 months and ends through New term (§11). |
 | Procedure model | Committee-directed drafting and decision recording (§1). Robert's Rules defaults shown as optional background where the organization configured none (§5). |
@@ -1283,15 +1283,22 @@ retries the read only. Each screen owns its draft, focus and feedback.
   by the unique keys; a collision looks again.
 - **No committee text in browser storage:** Confirmed changes come directly from the Worker's D1
   response; nothing confirmed is written to `localStorage` (§20).
-- **1-click portable backups (`librecanon-backup`):** `POST /api/admin/export` takes an empty JSON object,
-  requires a same-origin `Origin` and a current instance admin, and applies the per-person limit. It accepts
-  a supplied `Sec-Fetch-Site` only if it is `same-origin` or `none`. It returns a complete,
-  self-contained versioned JSON archive (`{ format: "librecanon-backup", v, exportedAt,
-  instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals, proposalRevisions,
-  minorityReports, minoritySigners, comments, statusEvents, reportRationales, editions, passageIdeas, passageSuggestions }`, with `Cache-Control: private, no-store` and
-  `Content-Disposition: attachment; filename="librecanon-backup-<date>.json"`). Every table is read in
-  one `db.batch`, so the file is one moment of the instance. Before offering the download, export checks the restore size limit and runs
-  the same in-memory archive validation. Admin shows any integrity problems. For missing decision history,
+- **1-click portable backups (`librecanon-backup`):** a backup is one JSON object (`{ format:
+  "librecanon-backup", v, exportedAt, instanceSettings, sets, documents, baseTexts, members, memberRoles, proposals,
+  proposalRevisions, minorityReports, minoritySigners, comments, statusEvents, reportRationales, editions,
+  passageIdeas, passageSuggestions }`). Admin downloads it gzipped, as `librecanon-backup-YYYY-MM-DD.json.gz`.
+  Every backup route is a `POST` that requires a same-origin `Origin`, a `Sec-Fetch-Site` of `same-origin` or
+  `none` where supplied, and a current instance admin, and answers `Cache-Control: private, no-store`.
+- **Export in pages.** `/api/admin/export/start {}` gives the version, the settings and the tables that hold rows;
+  `/api/admin/export/page {version, table, after}` gives one table's next rows (rowid order, at most 500 rows or
+  about 512 KiB, a larger row alone), checking the caller's admin flag and the version in the batch that reads them;
+  `/api/admin/export/end {version}` runs the integrity checks below over the live tables, a step per request,
+  until `{done: true}`. Any change to the record meanwhile is `409 backup-version-changed`, and the browser offers
+  no file. A step reads outside a transaction, so a problem it finds is reported only if the record did not move.
+- **Legacy JSON.** `POST /api/admin/export {}` gives the whole archive as one `.json` download, every table read in
+  one batch that first refuses an instance past the 10 MB restore limit (so such a record is never loaded), then
+  checks the written file against that limit and runs the same validation in memory.
+  Admin shows any integrity problems. For missing decision history,
   preserve a private copy and verify the outcome against committee records or explicit operator confirmation.
   Reconcile a copy, leave unknown wording unbound, and verify restore on an isolated instance before
   replacing live data. The archive includes the
@@ -1302,9 +1309,24 @@ retries the read only. Each screen owns its draft, focus and feedback.
   leaves `review_settings` as it is (unless the archive closes an open instance to `private`, which turns machine review off and clears
   `confirmed_host` until an admin confirms the private-instance warning). Nor is `sign_in_state` (#77): a restore keeps its lease and,
   when the Access settings are there, sets its out-of-step marker (`restore`) in the same batch.
-  `POST /api/admin/restore` takes the archive itself as its JSON body (at most 10 MB; the Worker holds the
-  body several times over while it checks it) and
-  validates it in memory before writing anything: each row's columns and types and size (under a database row's
+- **Restore in steps.** Admin accepts gzip and plain JSON files, reads them incrementally and uploads the rows
+  into private staging tables in D1: `/api/admin/restore/start {requestId}`, `/chunk {session, seq, items}` (at most
+  500 items), `/seal {session, nextSeq}`, `/validate {session}` until done, `/finish {session, confirmOpen?}`, and
+  `/cancel {session}`. There is one upload at a time, belonging to the admin who started it; it expires after 30
+  minutes without a step. A new start replaces an unfinished upload from the same admin, or from someone who is no
+  longer an admin; otherwise it is `409 restore-busy`. Staging needs free database space for the incoming record
+  while the live one is still there (`507 restore-storage-full`). Staged rows are emptied when an upload finishes
+  or is cancelled; an expired one is removed by the next backup download or restore. Finish installs the validated
+  rows in one transaction, guarded by the caller still being an admin and by the version at start, and a repeat
+  of it returns the same result. A truncated file, expired upload, concurrent write or full database leaves the live
+  record intact.
+- **A long run.** Every transfer step is safe to repeat, and the browser repeats an unanswered one a few times;
+  only an unanswered finish leaves the outcome unknown. The repeated steps (`export/page`, `export/end`,
+  `restore/chunk`, `restore/validate`) are not counted against an admin's per-person limit (§10), and each stays
+  under Workers Free's 50 D1 queries (a batch counting as one). A large record takes a few minutes, and any write
+  meanwhile cancels the run, so it is made at a quiet time.
+  The legacy `POST /api/admin/restore` takes the archive itself as its body, at most 10 MB. Both restores validate the
+  archive before replacing live rows: each row's columns and types and size (under a database row's
   2 MB); that each `*_json` column parses **and has the shape its readers take for granted** (sections, blanks,
   alternatives, tally, roll, instance settings, and each edition as the edition route opens it),
   because a column the snapshot assembler or redaction cannot read would break every reader; SHA-256 hashes
@@ -1322,10 +1344,10 @@ retries the read only. Each screen owns its draft, focus and feedback.
   cycle-closed events, and refuses a mismatch with the stored values. It verifies that the **calling admin's**
   fingerprint is an admin in the archive's `members` (`409 no-admin-in-archive`: no admin self-lockout; this also
   refuses an archive made under another `FINGERPRINT_KEY`). A refusal is `400 invalid-archive` listing up to 50
-  problems, each cut to 300 characters. A rule the checks do not look at (an enum or a range) is caught by the schema's own
+  problems (an upload's step lists at most 20), each cut to 300 characters. A rule the checks do not look at (an enum or a range) is caught by the schema's own
   constraints, which roll the batch back and give the same `400` without the database's message. The instance state is
   then replaced atomically in one `db.batch(...)`, guarded by the caller still being an admin and by `data_version`
-  being what it was when the request read it (a write that landed in between is a `409`, never silently replaced).
+  being what it was when the request read it, or for an upload when it started (a write that landed in between is a `409`, never silently replaced).
   The restored `data_version` is the larger of this database's and the archive's, plus one: it keys the edge
   cache, so it only ever moves forward, and a restored snapshot equals the exported one except for its `revision`. The
   settings in it must pass the settings endpoint's rules (§15), and an archive that **opens** the instance (its `visibility`
@@ -1497,8 +1519,8 @@ may remember a selection in memory for the same ruleset only.
    their set, an admin for any, synced with Cloudflare Access, §10); and for an admin: instance
    settings (`POST /api/admin/settings`: visibility, organization, branding, easter eggs, minority-report
    rule; opening visibility asks the admin to confirm, §15), import a set (`POST /api/admin/import-set`), seed (`POST /api/admin/seed`), configuration check, New
-   term (`POST /api/admin/import-document`, `POST /api/admin/new-term`), and 1-click portable `.json` backup export
-   (`POST /api/admin/export`) and restore (`POST /api/admin/restore`) (§7, §10, §11, §15, §19). An
+   term (`POST /api/admin/import-document`, `POST /api/admin/new-term`), and 1-click portable `.json.gz` backup export
+   (`/api/admin/export/*`) and restore (`/api/admin/restore/*`) (§7, §10, §11, §15, §19). An
    action a person's role does not allow is not shown, and the Worker refuses it regardless.
    Decided 2026-11-19 (#22, #24): the screen has two parts by role. **Committee** holds the
    people of the set as a **roster table** (name, plain role label and what it permits; change
@@ -2142,7 +2164,8 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
 - **Per-person write limit.** When the binding is configured, target about 20 writes a minute per member, counted by
   Cloudflare's rate-limiting binding keyed on the fingerprint (no storage of the Worker's own),
   so one person or a stuck client cannot spend the instance's write budget (§7). Over the limit is a
-  plain refusal; the app never retries a write by itself. Confirm the binding is on the free plan;
+  plain refusal; the app never retries a write by itself. A backup transfer is the exception (§7): its steps are
+  safe to repeat, and the repeated ones are not counted for an admin, who can already replace the whole record. Confirm the binding is on the free plan;
   if not, accept the risk (only listed people reach the API, and an admin can remove one).
 - **Roster.** The roster for roll calls and minority-report signers (§5) is the set's `member`
   and `chair` rows.
@@ -2222,7 +2245,7 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
      It is bound to the `data_version` the list was read at, so any write landing after that (a status, a proposal, a
      second Close) refuses the whole close (`409`), and to the exact list of open proposals (`409 rows-changed`). The same transaction
      saves the set's latest close receipt, outgoing proposal identifiers and live report. The close is refused if the frozen report
-     exceeds the D1 row limit or the resulting backup exceeds the 10 MB restore limit. Admin can resume the archive by receipt
+     exceeds the D1 row limit. Admin can resume the archive by receipt
      after reload, a lost response or a cycle rename. A pending receipt prevents a second close. The admin export holds the
      report and handover inputs. The private roster read returns the receipt summary;
   4. build the **cycle archive** (below) with the 1-click Admin export, and store the file
@@ -2840,7 +2863,7 @@ source, no GitHub): `database`, `secrets`, `access`, then `check` (verifies the 
 sign-in policy belongs to this instance's application only, that emailed codes are enabled, that the Bypass application matches the
 visibility, and that an anonymous request is turned away). Each is safe to repeat. None prints a token or address; `FINGERPRINT_KEY`
 is generated once, shown once as soon as it is set, and never replaced by the script, and a stored copy supplied later must match
-a member on the roster. A new instance takes a stored key only with `secrets --restore-key BACKUP.json`, so that the backup restores there (§7): the key and the
+a member on the roster. A new instance takes a stored key only with `secrets --restore-key BACKUP`, so that the backup restores there (§7): the key and the
 address must match an admin in that backup before anything is installed, and on a new instance a `FINGERPRINT_KEY` set without the flag is refused. The archive locks the wrangler it deploys with, and reports the release tag as its engine version; its page and Worker are
 built as that one version (a page of another version refuses every write), and `tools/check_release.py` refuses an archive where they differ.
 
@@ -3477,7 +3500,8 @@ from the current `schema.sql`.
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy, explicit partial failures, the lease that serializes policy edits and the out-of-step marker (no address or fingerprint in it; #77); private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | D1 records → stored snapshot (#97) | The stored body is the full private record in the same database as its sources. It is served only after the same gate as an assembly, redacted with the allowlist for `redacted`, only while its revision, visibility and engine match, and never copied anywhere else: not into the archive, a log line or a shared cache (the open edge cache holds only the response already allowed). A restore empties it. A write never depends on it, and a write of unknown outcome is never repeated to get around it (§7). |
-| Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations in memory before writing anything (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
+| Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations before writing any live row, in memory or over private staging (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
+| D1 restore staging (#96) | A staged upload is a second copy of a record (names, unpublished work, committee-only replies, fingerprints; in a restore test, perhaps another instance's). Only its starting admin's restore steps use it; no read, snapshot or export does. It is emptied on finish or cancel and dropped by a new upload; an expired one stays until the next backup download or restore. |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact (the admin export, §7, excepted: it is whole, for admins), not just the snapshot: `redacted` strips structured names server-side (proposal authors, commenters, status recorders, minority-report declarers and signers, roll calls, and any newly added identity field); free prose is untouched. Public/redacted snapshot and edition cache entries are scoped by origin, resource, engine and format versions, visibility and data revision (§7). Redact using the visibility read with the data. Recheck current visibility before honoring an ETag or edge hit; an anonymous build that sees a switch to private fails closed. |
 | Member browser → local storage/export/link | The editor keeps unsaved wording in localStorage under a document/revision/quote key in the shared browser profile. Comment drafts stay in memory. Sign-in return routes use sessionStorage, and the return stash may hold the selected quote and document (#9); sign out clears it with the drafts in the current and other open tabs (#21, #59). A set-level passage or suggestion refusal clears that account’s saved suggestion drafts and suggestion activity markers for that set. Shared links can disclose ruleset and proposal identifiers and illustrative blank choices; opening one still requires the destination’s read authority. Exports can contain the readable record. Keep credentials out of all three surfaces. Removal cannot retract a saved copy. A refused private read clears this storage only after asking `/api/session` who is signed in, and never when it names someone else; a missing one (`404`) waits for any check in flight (§8 Sign-in). |
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. The one exception is the founding grant (§10): it imports one set that does not exist, then replaces or seeds that set only while its holder chairs it, it has no filed proposal and no admin has changed it (an admin's change, or losing the chair, ends the grant for good), re-asserted inside each batch, and must never reach another set or any instance-wide setting. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). Closing the cycle (`new-term`, admin only) is one transaction bound to the `data_version` its list was read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes nothing if anything changed since; it never changes an adopted text or a recorded decision. |
@@ -3648,7 +3672,7 @@ the documented bounds; it cannot retract downloaded records or previously public
   lookup. Cache misses and unconditional or changed private snapshot reads cost one stored-body
   row while it is current (§7), and otherwise assemble the full snapshot. Measure assembly, payload and refresh cost (§15).
 - Write routes enforce method, allowed fields and route-specific body limits. The optional
-  `WRITE_LIMIT` binding applies per fingerprint to writes and admin export; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
+  `WRITE_LIMIT` binding applies per fingerprint to writes and admin export, except an admin's repeated backup-transfer steps (§7), each bounded in size and queries; the roster read (`GET /api/members`, #22) is a read and is not counted. Exhaustion
   gives 429; limiter failure gives 503. The Wrangler config that `tools/setup_instance.py` writes binds it
   (20 writes a minute per fingerprint) and `setup_instance.py check` reports it; the engine's own `app/wrangler.toml` (local development)
   does not. Where it is absent, request-size and authorization checks still apply, but there is no

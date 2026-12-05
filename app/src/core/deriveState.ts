@@ -18,14 +18,22 @@ export function deriveState(events: readonly StateEvent[], statuses: readonly St
 /** The id of the decision that stands, or null: what a placement vote moves and a reconsideration cancels. */
 export const standingDecision = (events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: "proposal" | "amendment"): number | null => walk(events, statuses, kind).standing;
 
-function walk(events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: "proposal" | "amendment"): Derived & { standing: number | null } {
+type Progress = Derived & { standing: number | null };
+type ProposalKind = "proposal" | "amendment";
+
+function walk(events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: ProposalKind): Progress {
+  return advanceOrderedState([...events].sort((a, b) => a.id - b.id), statuses, kind);
+}
+
+export function advanceOrderedState(events: readonly StateEvent[], statuses: readonly StatusConfig[], kind: ProposalKind,
+  previous?: Progress): Progress {
   const initial = statuses.find((s) => s.default && s.applies_to.includes(kind));
   if (!initial) throw new Error(`no default status for ${kind}`);
-  let status = initial.id;
-  let lock: Lock = "draft";
-  let standing: number | null = null; // the event that made the current decision
+  let status = previous?.status ?? initial.id;
+  let lock: Lock = previous?.lock ?? "draft";
+  let standing = previous?.standing ?? null; // the event that made the current decision
 
-  for (const e of [...events].sort((a, b) => a.id - b.id)) {
+  for (const e of events) {
     if (e.kind === "status") {
       if (e.reconsiders !== null) {
         // Only a reconsideration of the decision that stands counts. It cancels that decision and puts the question before the body

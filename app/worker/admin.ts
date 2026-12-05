@@ -9,7 +9,6 @@ import { splitlines } from "../src/core/merge/merge";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
-import { backupSizeGuard } from "./backup";
 import { planSeed } from "./seed";
 import { revisionRow } from "./propose";
 import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
@@ -190,7 +189,6 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
       : []),
     ...(founder ? [] : [endFounding(db, set)]),
     bump(db, now),
-    backupSizeGuard(db, now, "import-backup-too-large"),
     readVersion(db),
   ]);
   if (done.conflict) return !founder ? lost(db, member.fingerprint) : pending ? lostGrant(db, grant, ["EXISTS (SELECT 1 FROM sets WHERE id = ?)", [set]], "set-exists") : lostGrant(db, grant, hasFiled(set), "not-empty");
@@ -248,7 +246,6 @@ export async function seed(ctx: Ctx): Promise<Response> {
     // Declarations after every proposal, so a report may answer one listed after it. An import has no declarer (SPEC §5).
     ...plan.filter((p) => p.minority !== null).map((p) => db.prepare("INSERT INTO minority_reports (set_id, proposal_id, for_id, declarer_fingerprint, declarer_name, created_at) VALUES (?, ?, ?, NULL, NULL, ?)").bind(set, p.id, p.minority, now)),
     bump(db, now),
-    backupSizeGuard(db, now, "import-backup-too-large"),
     db.prepare("SELECT id, number FROM proposals WHERE set_id = ? AND number IS NOT NULL ORDER BY number").bind(set),
     readVersion(db),
   ]);
@@ -287,7 +284,6 @@ export async function importDocument({ db, member, body, now }: Ctx): Promise<Re
     db.prepare("INSERT OR IGNORE INTO base_texts (set_id, doc_id, sha, text) VALUES (?, ?, ?, ?)").bind(set, doc, sha, text),
     endFounding(db, set),
     bump(db, now),
-    backupSizeGuard(db, now, "import-backup-too-large"),
     readVersion(db),
   ]);
   if (done.conflict) return lost(db, member.fingerprint);

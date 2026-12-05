@@ -7,7 +7,9 @@ import { sha256Hex } from "./hash";
 import { block, inline, passageText } from "./interim";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
-import { storeZip } from "./zip";
+import { storeZipBlobs } from "./zip";
+import { encodeBackup, readBackup, type BackupTable } from "./backupFile";
+import { blobOf, type BackupDownload } from "./backupTransfer";
 import type { EditionDoc, SetSnapshot, SnapProposal } from "./snapshot";
 
 type Outcome = { kind: "carry"; ratifyStatus?: string } | { kind: "close" };
@@ -141,16 +143,6 @@ export function cycleArchiveOf(value: unknown): CycleArchive | undefined {
 }
 
 type BackupRow = Record<string, string | number | null | undefined>;
-type ArchiveBackup = {
-  sets?: BackupRow[];
-  proposals: BackupRow[];
-  proposalRevisions: BackupRow[];
-  statusEvents: BackupRow[];
-  comments: BackupRow[];
-  documents: BackupRow[];
-  baseTexts: BackupRow[];
-};
-
 type Change = { docId: string; baseSha: string; text: string };
 const field = (row: BackupRow, key: string) => String(row[key] ?? "");
 const prose = (row: BackupRow, key: string) => inline(field(row, key));
@@ -205,81 +197,51 @@ function revisionMetadata(out: string[], row: BackupRow, previous?: BackupRow): 
   }
 }
 
-/** The readable record uses the whole admin export, including private comments and pre-filing revisions of filed proposals. */
-export async function proposalsMarkdown(backup: ArchiveBackup, setId: string, cycle: string, archive?: Pick<CycleArchive, "included" | "statuses">): Promise<string> {
-  const inSet = (r: BackupRow) => r["set_id"] === setId;
-  const included = new Set(archive?.included);
-  const proposals = sorted(backup.proposals.filter((p) => inSet(p) && p["number"] != null && (archive ? included.has(Number(p["number"])) : p["cycle"] === cycle)), "number");
-  const revisions = backup.proposalRevisions.filter(inSet).map((row) => ({ row, changes: JSON.parse(field(row, "changes_json")) as Change[] }));
-  const comments = sorted(backup.comments.filter(inSet), "id");
-  const events = sorted(backup.statusEvents.filter(inSet), "id");
-  const docs = backup.documents.filter(inSet);
-  const titles = new Map(docs.map((d) => [field(d, "id"), field(d, "title")]));
-  const labels = new Map(archive?.statuses);
-  const bases = new Map<string, string>();
-  for (const d of docs) bases.set(`${field(d, "id")}/${field(d, "sha")}`, field(d, "text"));
-  for (const d of backup.baseTexts.filter(inSet)) bases.set(`${field(d, "doc_id")}/${field(d, "sha")}`, field(d, "text"));
-  if (proposals.some((p) => p["parent_id"])) {
-    // An amendment can use an ancestor's revision as its base without a base_texts row.
-    const texts = new Map<string, Set<string>>();
-    for (const rev of revisions) {
-      for (const { docId, text } of rev.changes) {
-        const ids = texts.get(text) ?? new Set<string>();
-        ids.add(docId);
-        texts.set(text, ids);
-      }
-    }
-    for (const [text, ids] of texts) {
-      const sha = await sha256Hex(text);
-      for (const id of ids) bases.set(`${id}/${sha}`, text);
-    }
-  }
+function proposalHeading(p: BackupRow, final: { row: BackupRow; changes: Change[] },
+  titles: Map<string, string>, labels: Map<string, string>): string[] {
+  const out: string[] = [];
+  const status = field(p, "status_id");
+  out.push(`## #${prose(p, "number")} (${prose(p, "id")}) ${prose(final.row, "title")}`,
+    `Author: ${prose(p, "proposer_name")} · Status: ${inline(labels.get(status) ?? status)} · State: ${prose(p, "state")}`);
+  if (p["parent_id"]) out.push(`Amends: ${prose(p, "parent_id")}`);
+  if (p["passed_first"]) out.push(`Passed first: ${prose(p, "passed_first")}`);
+  out.push("### Final wording", `Revision ${prose(final.row, "rev")}`);
+  revisionMetadata(out, final.row);
+  for (const { docId, text } of final.changes) out.push(`**${inline(titles.get(docId) ?? docId)}**`, block(text));
+  return out;
+}
 
-  const out = [`# Proposals — ${inline(cycle)}`];
-  for (const p of proposals) {
-    const belongs = (r: BackupRow) => r["proposal_id"] === p["id"];
-    const history = revisions.filter((r) => belongs(r.row)).sort((a, b) => Number(a.row["rev"]) - Number(b.row["rev"]));
-    const final = history.find((r) => r.row["rev"] === p["current_rev"]);
-    if (!final) throw new Error("The backup is missing a current revision.");
-    const status = field(p, "status_id");
-    out.push(`## #${prose(p, "number")} (${prose(p, "id")}) ${prose(final.row, "title")}`,
-      `Author: ${prose(p, "proposer_name")} · Status: ${inline(labels.get(status) ?? status)} · State: ${prose(p, "state")}`);
-    if (p["parent_id"]) out.push(`Amends: ${prose(p, "parent_id")}`);
-    if (p["passed_first"]) out.push(`Passed first: ${prose(p, "passed_first")}`);
-    out.push("### Final wording", `Revision ${prose(final.row, "rev")}`);
-    revisionMetadata(out, final.row);
-    for (const { docId, text } of final.changes) out.push(`**${inline(titles.get(docId) ?? docId)}**`, block(text));
-    out.push("### Revisions");
-    for (const [index, { row, changes }] of history.entries()) {
-      out.push(`#### Revision ${prose(row, "rev")} · ${prose(row, "created_at")}`, `${prose(row, "editor_name")} · ${prose(row, "reason")} · ${prose(row, "title")}`);
-      revisionMetadata(out, row, history[index - 1]?.row);
-      for (const { docId, baseSha, text } of changes) {
-        const base = bases.get(`${docId}/${baseSha}`);
-        if (base === undefined) throw new Error("The backup is missing a revision's base text.");
-        const current = splitlines(base);
-        const edits = editsOf(current, splitlines(text));
-        out.push(`**${inline(titles.get(docId) ?? docId)}**`);
-        if (!edits.length) out.push("No wording change against this base.");
-        for (const [start, end, lines] of edits) {
-          out.push(`Current (line ${start + 1})`, passageText(current.slice(start, end), "(insertion)"),
-            "Proposed", passageText(lines, "(deletion)"));
-        }
-      }
-    }
-    out.push("### Status and decision history", events.filter(belongs).map((event) => eventLine(event, labels)).join("\n") || "No recorded events.");
-    out.push("### Comments");
-    for (const comment of comments.filter(belongs)) {
-      out.push(`**${prose(comment, "author_name")}** · ${prose(comment, "created_at")}${comment["committee_only"] ? " · Committee only" : ""}`);
-      if (comment["quote"]) out.push("Quoted passage", block(field(comment, "quote")));
-      out.push(block(field(comment, "body")));
+async function proposalRevision(row: BackupRow, changes: Change[], previous: BackupRow | undefined,
+  titles: Map<string, string>, loadBase: (key: string) => Promise<string | undefined>): Promise<string[]> {
+  const out: string[] = [];
+  out.push(`#### Revision ${prose(row, "rev")} · ${prose(row, "created_at")}`, `${prose(row, "editor_name")} · ${prose(row, "reason")} · ${prose(row, "title")}`);
+  revisionMetadata(out, row, previous);
+  for (const { docId, baseSha, text } of changes) {
+    const base = await loadBase(`${docId}/${baseSha}`);
+    if (base === undefined) throw new Error("The backup is missing a revision's base text.");
+    const current = splitlines(base);
+    const edits = editsOf(current, splitlines(text));
+    out.push(`**${inline(titles.get(docId) ?? docId)}**`);
+    if (!edits.length) out.push("No wording change against this base.");
+    for (const [start, end, lines] of edits) {
+      out.push(`Current (line ${start + 1})`, passageText(current.slice(start, end), "(insertion)"),
+        "Proposed", passageText(lines, "(deletion)"));
     }
   }
-  return out.join("\n\n") + "\n";
+  return out;
+}
+
+function commentParts(comment: BackupRow): string[] {
+  const out: string[] = [];
+  out.push(`**${prose(comment, "author_name")}** · ${prose(comment, "created_at")}${comment["committee_only"] ? " · Committee only" : ""}`);
+  if (comment["quote"]) out.push("Quoted passage", block(field(comment, "quote")));
+  out.push(block(field(comment, "body")));
+  return out;
 }
 
 /** Rebuild the handover from the closing rows and the close events in the backup. */
-function archivedHandover(backup: ArchiveBackup, setId: string, archive: CycleArchive): string {
-  const events = new Map(backup.statusEvents.filter((e) => e["set_id"] === setId && e["event_kind"] === "cycle-closed").map((e) => [e["proposal_id"], e]));
+function archivedHandover(rows: BackupRow[], setId: string, archive: CycleArchive): string {
+  const events = new Map(rows.filter((e) => e["set_id"] === setId && e["event_kind"] === "cycle-closed").map((e) => [e["proposal_id"], e]));
   const carries = new Map(archive.carried.map((c) => [c.from, c]));
   const outcomes = new Map<number, Chosen>();
   for (const row of archive.rows) {
@@ -298,17 +260,8 @@ function archivedHandover(backup: ArchiveBackup, setId: string, archive: CycleAr
   return handoverMarkdown({ config: { name: archive.name, cycle: archive.previous } }, archive.rows, outcomes, archive.carried);
 }
 
-export async function buildCycleArchive(backupJson: string, setId: string, editions: EditionDoc[], closeId: string): Promise<Uint8Array<ArrayBuffer>> {
-  const backup = JSON.parse(backupJson) as ArchiveBackup;
-  const stored = backup.sets?.find((s) => s["id"] === setId)?.["new_term_json"];
-  const archive = typeof stored === "string" ? cycleArchiveOf(JSON.parse(stored)) : null;
-  if (!archive || archive.id !== closeId || archive.cleared) throw new Error("The current cycle archive could not be verified.");
-  const files: Record<string, string> = {
-    "backup.json": backupJson,
-    "handover.md": archivedHandover(backup, setId, archive),
-    "report.md": archive.report,
-    "proposals.md": await proposalsMarkdown(backup, setId, archive.previous, archive),
-  };
+function cycleEditions(setId: string, editions: EditionDoc[]): Record<string, string> {
+  const files: Record<string, string> = {};
   const editionSlugs = new Set(editions.map((e) => e.slug));
   for (const e of editions) {
     if (e.set !== setId || !e.slug || cycleSlug(e.slug) !== e.slug) throw new Error("An edition could not be archived.");
@@ -324,5 +277,108 @@ export async function buildCycleArchive(backupJson: string, setId: string, editi
       files[`editions/${e.slug}-${view}.md`] = output;
     }
   }
-  return storeZip(files);
+  return files;
+}
+
+/**
+ * The cycle archive from the pinned backup, without expanding the whole instance into a JS object. Its readable record covers the cycle's
+ * proposals with private comments and the pre-filing revisions of filed proposals.
+ */
+export async function packageCycleArchive(download: BackupDownload, setId: string, editions: EditionDoc[],
+  closeId: string, signal: AbortSignal): Promise<Blob> {
+  const backup = await blobOf(encodeBackup(download.items), "application/json");
+  const proposals: BackupRow[] = [];
+  const titles = new Map<string, string>();
+  type Entry = { order: number; data: Blob };
+  const byProposal = new Map<string, Entry[]>();
+  const bases = new Map<string, Blob>();
+  const closeEvents = new Map<string, BackupRow>();
+  let archive: CycleArchive | undefined;
+  const recordTables: Partial<Record<BackupTable, string>> = {
+    proposalRevisions: "rev", statusEvents: "id", comments: "id",
+  };
+
+  for await (const item of readBackup(backup)) {
+    signal.throwIfAborted();
+    if (item.kind !== "row") continue;
+    const row = item.row as BackupRow;
+    if (item.table === "sets" && row.id === setId && typeof row.new_term_json === "string") {
+      archive = cycleArchiveOf(JSON.parse(row.new_term_json));
+    }
+    if (row.set_id !== setId) continue;
+    if (item.table === "proposals" && row.number != null) {
+      proposals.push(row);
+    } else if (item.table === "documents" || item.table === "baseTexts") {
+      const doc = field(row, item.table === "documents" ? "id" : "doc_id");
+      if (item.table === "documents") titles.set(doc, field(row, "title"));
+      bases.set(doc + "/" + field(row, "sha"), new Blob([field(row, "text")]));
+    }
+    const order = recordTables[item.table];
+    if (!order) continue;
+    const key = item.table + "/" + field(row, "proposal_id");
+    const entries = byProposal.get(key) ?? [];
+    entries.push({ order: Number(row[order]), data: new Blob([JSON.stringify(row)]) });
+    byProposal.set(key, entries);
+    if (item.table === "proposalRevisions") {
+      for (const { docId, text } of JSON.parse(field(row, "changes_json")) as Change[]) {
+        const key = docId + "/" + await sha256Hex(text);
+        if (!bases.has(key)) bases.set(key, new Blob([text]));
+      }
+    } else if (item.table === "statusEvents" && row.event_kind === "cycle-closed") {
+      const proposal = field(row, "proposal_id");
+      if (Number(row.id) > Number(closeEvents.get(proposal)?.id ?? -Infinity)) {
+        closeEvents.set(proposal, {
+          set_id: setId, proposal_id: proposal, id: row.id, event_kind: row.event_kind, note: row.note,
+        });
+      }
+    }
+  }
+
+  if (!archive || archive.id !== closeId || archive.cleared) throw new Error("The current cycle archive could not be verified.");
+  const labels = new Map(archive.statuses);
+  const included = new Set(archive.included);
+  const chunks: BlobPart[] = [];
+  const append = (...lines: string[]) => {
+    if (lines.length) chunks.push(new Blob([(chunks.length ? "\n\n" : "") + lines.join("\n\n")]));
+  };
+  const load = async (entry: Entry) => JSON.parse(await entry.data.text()) as BackupRow;
+  const loadBase = async (key: string) => await bases.get(key)?.text();
+  append('# Proposals — ' + inline(archive.previous));
+  for (const proposal of sorted(proposals.filter((row) => included.has(Number(row.number))), "number")) {
+    signal.throwIfAborted();
+    const entries = (table: BackupTable) =>
+      (byProposal.get(table + "/" + field(proposal, "id")) ?? []).sort((x, y) => x.order - y.order);
+    const history = entries("proposalRevisions");
+    const final = history.find(({ order }) => order === proposal.current_rev);
+    if (!final) throw new Error("The backup is missing a current revision.");
+    const row = await load(final);
+    const changesOf = (revision: BackupRow) => JSON.parse(field(revision, "changes_json")) as Change[];
+    append(...proposalHeading(proposal, { row, changes: changesOf(row) }, titles, labels));
+    append("### Revisions");
+    let previous: BackupRow | undefined;
+    for (const entry of history) {
+      signal.throwIfAborted();
+      const revision = await load(entry);
+      append(...await proposalRevision(revision, changesOf(revision), previous, titles, loadBase));
+      previous = revision;
+    }
+    append("### Status and decision history");
+    const events = entries("statusEvents");
+    if (!events.length) append("No recorded events.");
+    for (const [index, event] of events.entries()) {
+      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels)]));
+    }
+    append("### Comments");
+    for (const entry of entries("comments")) append(...commentParts(await load(entry)));
+  }
+
+  const zip = await storeZipBlobs({
+    "backup.json": backup,
+    "handover.md": archivedHandover([...closeEvents.values()], setId, archive),
+    "report.md": archive.report,
+    "proposals.md": new Blob([...chunks, "\n"]),
+    ...cycleEditions(setId, editions),
+  }, signal);
+  await download.verify();
+  return zip;
 }
