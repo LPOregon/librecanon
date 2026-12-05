@@ -264,7 +264,7 @@ const WORDS: Record<string, string> = {
   "term-advanced": "This new term has already moved on. Check the current record.",
   "archive-changed": "The record changed after the archive was downloaded. Download the cycle archive again before clearing roles.",
   "rows-changed": "The open proposals changed since this list was read. Check the list again.",
-  "cycle-used": "That cycle name is already used in this set. Choose a new one.",
+  "cycle-used": "The cycle cannot be changed this way: filed proposals sit under the current cycle, or that cycle name was used before. To move on, start a new term with an unused name.",
   "passed-first": "This wording passed a convention once and is up for ratification as it stands. To change it, re-file it as a new first-passage proposal.",
   "invalid-config": "Some settings were not accepted: check what you entered.",
   forbidden: "Your role does not allow that.",

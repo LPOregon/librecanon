@@ -12,7 +12,7 @@ import type { D1, D1Statement } from "./d1";
 import { excerptOf, parseRange, parseSuggestionRange } from "./passageIdeas";
 import { MAX_CHAIN, PROPOSAL_ID } from "./propose";
 import { editionDoc } from "./read";
-import { SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
+import { HIDDEN, SET_ID, byteLength, isObj, oneLine, text } from "./writeKit";
 
 const REVISION_INDEX = "backup_validation_revisions";
 /**
@@ -243,6 +243,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     } else if (name === "documents" || name === "baseTexts") {
       const document = name === "documents";
       if (await sha256Hex(str(row, "text")) !== row.sha) bad(where + " text does not match its hash");
+      if (HIDDEN.test(str(row, "text"))) bad(where + " text holds a text-direction control or a tag character");
       if (document) {
         if (byteLength(str(row, "text")) > 1_000_000) bad(where + " is longer than 1,000,000 bytes");
         const [config, base] = await related([configStmt, baseStmt(row.id, row.sha, "1")]);
@@ -423,7 +424,7 @@ function previousRow(cursor: Position, rows: Row[], rowid: unknown): string | nu
 function revisionChanges(row: Row): { docId: string; text: string }[] | undefined {
   const changes: unknown = JSON.parse(str(row, "changes_json"));
   if (!Array.isArray(changes) || !changes.every((change) =>
-    isObj(change) && [change.docId, change.baseSha, change.text].every((value) => typeof value === "string")
+    isObj(change) && [change.docId, change.baseSha, change.text].every((value) => typeof value === "string") && !HIDDEN.test(change.text as string)
   )) return undefined;
   return changes;
 }

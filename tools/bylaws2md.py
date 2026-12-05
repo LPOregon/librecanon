@@ -15,8 +15,9 @@ import json
 import re
 import sys
 
-ARTICLE = re.compile(r"^(?i:article)\s+([IVXLC]+|\d+)\s*[–—:.-]?\s*(.*)$")
-SECTION = re.compile(r"^(Sec\.|(?i:section))\s+(\d+[A-Za-z]?)\.?\s+(.*)$")
+# A heading's rest is empty or starts like a title (the TS HEADING_REST): "Article XV of these bylaws." is a sentence.
+ARTICLE = re.compile(r"^(?i:article)\s+([IVXLC]+|\d+)(?=\s|[–—:.-]|$)\s*[–—:.-]?\s*((?:[A-Z0-9“\"(].*)?)$")
+SECTION = re.compile(r"^(Sec\.|(?i:section))\s+(\d+[A-Za-z]?)\.?(?:\s+([A-Z0-9“\"(].*))?$")
 ITEM = re.compile(r"^(\([a-z0-9]{1,4}\)|[a-z]\)|\d+\.)\s+")
 PAGENUM = re.compile(r"^\s*\d{1,3}\s*$")
 END_MARK = re.compile(r"^\s*#{3}\s*$")
@@ -99,7 +100,7 @@ def convert(lines, title):
             continue
         s = SECTION.match(b)
         if s:
-            t, body = section_title(s.group(3))
+            t, body = section_title(s.group(3) or "")
             out += [f"### Sec. {s.group(2)}." + (f" {t}" if t else ""), ""]
             if body:
                 out += [split_sentences(body), ""]

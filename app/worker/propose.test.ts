@@ -151,6 +151,9 @@ describe("POST /api/propose", () => {
     ["a section with a # heading", { sections: [{ heading: "# Hack", text: "x" }] }], ["an extra section key", { sections: [{ heading: "H", text: "x", extra: 1 }] }],
     ["a bad blank name", { blanks: { "1bad": { label: "x", candidates: ["a"] } } }], ["a blank with no candidates", { blanks: { Fee: { label: "x", candidates: [] } } }],
     ["a bad set name", { set: "BIRTHDAY-PARTY" }], ["an unknown field", { proposer: "Someone Else" }], ["a non-number parent", { parent: "1" }], ["alternatives that are not ids", { alternatives: [5] }],
+    ["a text-direction control in the title", { title: "Fee \u202E" }], ["a tag character in a section", { sections: [{ heading: "H", text: "x\u{E0067}" }] }],
+    ["a text-direction control in a candidate", { blanks: { Fee: { label: "x", candidates: ["$50\u202E05$"] } } }],
+    ...["\u202E", "\u2066", "\u{E0067}"].map((ch): [string, Record<string, unknown>] => [`a text-direction control or tag character U+${ch.codePointAt(0)!.toString(16).toUpperCase()} in the text`, { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: `# T\n\nOne${ch}two.\n` }] }]),
     ...["\u2028", "\u2029", "\v", "\f", "\u0085", "\u001c"].map((ch): [string, Record<string, unknown>] => [`a line-break character U+${ch.charCodeAt(0).toString(16).padStart(4, "0")} in the text`, { changes: [{ doc: "bylaws", baseSha: "a".repeat(64), text: `# T\n\nOne${ch}two.\n` }] }]),
   ])("refuses %s with 400, writing nothing", async (_label, over) => {
     await seed();

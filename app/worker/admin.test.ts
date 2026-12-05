@@ -215,6 +215,33 @@ describe("import-set", () => {
     expect(JSON.parse((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).statuses).toHaveLength(3);
   });
 
+  it("refuses a config that uses YAML aliases with a short answer: a few bytes of them expand to megabytes (#96 Y1)", async () => {
+    const laugh = ['a: &a ["x", "x", "x", "x", "x", "x", "x", "x", "x", "x"]', "b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]", "c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]", "d: [*c, *c, *c, *c, *c, *c, *c, *c, *c, *c]"].join("\n");
+    const res = await importSet(mini({ config: `${MINI}${laugh}\n` }));
+    expect([res.status, (await res.text()).length < 1000]).toEqual([400, true]);
+    expect(await count("sets")).toBe(0);
+  });
+
+  it("refuses a config whose cycle slug a past cycle of the set already has (409 cycle-used) and keeps the stored config (#87)", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    await t.db.batch([
+      t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'X', 1, '2026', 'Pat', 'discussing', 1, 'n', 'n')"),
+      t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'X', 1, 'Pat', 'seed', 'X', '[]', '{}', '[]', '[]', 'n')"),
+    ]);
+    const before = (await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json;
+    const res = await importSet(mini({ config: MINI.replace('cycle: "2027"', 'cycle: "2026"') }));
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "cycle-used"]);
+    expect((await one<{ config_json: string }>("SELECT config_json FROM sets")).config_json).toBe(before);
+    expect((await importSet(mini({ config: MINI.replace('cycle: "2027"', 'cycle: "2028"') }))).status).toBe(201);
+  });
+
+  it("refuses a config that changes the cycle while a filed proposal sits under the held one (409 cycle-used) (#87)", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    await t.db.batch([t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'Y', 2, '2027', 'Pat', 'discussing', 1, 'n', 'n')"), t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'Y', 1, 'Pat', 'seed', 'Y', '[]', '{}', '[]', '[]', 'n')")]);
+    const res = await importSet(mini({ config: MINI.replace('cycle: "2027"', 'cycle: "2207"') }));
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "cycle-used"]);
+  });
+
   it("answers a non-admin with 403 even when the body is not JSON: nothing is read or parsed for them", async () => {
     const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/import-set`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
     expect((await post(PAT)).status).toBe(403);

@@ -16,7 +16,7 @@ const MAX_TEMPLATE = 10;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A non-empty single-line string of at most `max` characters. */
-const line = (v: unknown, max = 200): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\r\n\u0000]/.test(v);
+const line = (v: unknown, max = 200): v is string => typeof v === "string" && v.trim() !== "" && v.length <= max && !/[\r\n\u0000\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/u.test(v);
 
 type ConfigResult = { config: SetConfig; errors: []; ignored: string[] } | { config?: undefined; errors: string[]; ignored: string[] };
 

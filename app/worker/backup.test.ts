@@ -611,6 +611,11 @@ describe("restore", () => {
       const hash = await sha(text);
       await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /longer than 1000000 bytes/);
     });
+    it("refuses a document holding a text-direction control, even with its own hash", async () => {
+      const text = "# Mini Bylaws\n\nFee: $50\u202E05$\n";
+      const hash = await sha(text);
+      await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /text-direction control or a tag character/);
+    });
     describe("agreed wording and consensus", () => {
       /** A (under consideration on revision 1) gets agreed wording as revision 2, event 3. */
       const agreed = (c: Archive) => {

@@ -18,7 +18,7 @@ import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, PROPOSAL_ID, parseBlanks } from "./propose";
 import { editionDoc, refuse } from "./read";
-import { SET_ID, byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
+import { HIDDEN, SET_ID, byteLength, commit, created, guard, isObj, oneLine, readVersion, text, type Ctx } from "./writeKit";
 
 export const MAX_BACKUP_BYTES = 10_000_000;
 // Admin adds this field when a restore would open the destination to a wider audience.
@@ -331,6 +331,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     hasSet(`documents[${i}]`, d["set_id"]);
     documents.set(idOf(d, ["set_id", "id"]), d);
     if ((await sha256Hex(str(d, "text"))) !== d["sha"]) bad(`documents: ${idOf(d, ["set_id", "id"])} text does not match its hash`);
+    if (HIDDEN.test(str(d, "text"))) bad(`documents: ${idOf(d, ["set_id", "id"])} text holds a text-direction control or a tag character`);
     if (byteLength(str(d, "text")) > MAX_TEXT) bad(`documents: ${idOf(d, ["set_id", "id"])} is longer than ${MAX_TEXT} bytes`);
   }
   // A set holds exactly the documents its config lists (import-set never removes one).
@@ -341,6 +342,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     const id = idOf(b, TABLES["baseTexts"]!.pk);
     if (!documents.has(idOf(b, ["set_id", "doc_id"]))) bad(`baseTexts: ${id} belongs to no document`);
     if ((await sha256Hex(str(b, "text"))) !== b["sha"]) bad(`baseTexts: ${id} text does not match its hash`);
+    if (HIDDEN.test(str(b, "text"))) bad(`baseTexts: ${id} text holds a text-direction control or a tag character`);
     baseKeys.set(id, str(b, "text"));
   }
   for (const [id, d] of documents) baseKeys.has(`${id}/${str(d, "sha")}`) || bad(`baseTexts: ${id} has no entry for its current text`);
@@ -418,7 +420,7 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     let changes: Change[];
     try {
       changes = changesOf(r);
-      if (!Array.isArray(changes) || changes.some((c) => !isObj(c) || [c.docId, c.baseSha, c.text].some((v) => typeof v !== "string"))) throw new Error();
+      if (!Array.isArray(changes) || changes.some((c) => !isObj(c) || [c.docId, c.baseSha, c.text].some((v) => typeof v !== "string") || HIDDEN.test(c.text))) throw new Error();
     } catch {
       bad(`proposalRevisions: ${who} changes_json is not a list of {docId, baseSha, text}`);
       continue;

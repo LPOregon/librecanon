@@ -15,6 +15,8 @@ describe("pastedWording", () => {
   });
   it("removes invisible format characters and plain-spaces the odd spaces", () => {
     expect(pastedWording("a\u200Bb\uFEFF\u202Ec\u2066d")).toBe("abcd");
+    expect(pastedWording("a\u180Eb\u2062c\u206Ad\uFFF9e\u{E0067}f")).toBe("abcdef");
+    expect(pastedWording("a\u034Fb\u115Fc\u3164d\uFFA0e\u17B4f")).toBe("abcdef");
     expect(pastedWording("30\u00A0days\tby\u202Fmail")).toBe("30 days by mail");
   });
   it("trims each line and drops leading and trailing blank lines", () => {

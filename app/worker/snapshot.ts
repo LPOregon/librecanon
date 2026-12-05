@@ -296,7 +296,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const boundBy = new Map(boundRows.map((r) => [`${s(r["set_id"])}/${s(r["proposal_id"])}/${s(r["rev"])}`, r]));
   const parentRevs = group(parentRevisions, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
 
-  /** The text with hash `sha`, if it was ever this proposal's base: a revision of an ancestor, or an earlier adopted text. */
+  /** The text with hash `sha`, if it was ever this proposal's base: a revision of an ancestor, or an adopted text, the current one included. */
   const textAt = async (setId: string, parentId: unknown, docId: string, sha: string): Promise<string | undefined> => {
     for (let id = parentId, n = 0; id != null && n < 100; n++) {
       for (const rev of parentRevs.get(`${setId}/${s(id)}`) ?? []) {
@@ -304,7 +304,8 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
       }
       id = byId.get(`${setId}/${s(id)}`)?.["parent_id"];
     }
-    return oldAdopted.get(`${setId}/${docId}/${sha}`);
+    const current = docsBySet.get(setId)?.find((d) => s(d["id"]) === docId && s(d["sha"]) === sha);
+    return oldAdopted.get(`${setId}/${docId}/${sha}`) ?? (current ? s(current["text"]) : undefined);
   };
   const depthOf = (setId: string, p: Row): number => {
     let d = 0;

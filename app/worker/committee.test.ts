@@ -59,6 +59,26 @@ describe("committee settings", () => {
     expect(await json(res)).toEqual({ ok: true, config: sent, dataVersion: v + 1 });
   });
 
+  it("refuses a cycle whose slug a past cycle of the set already has (409 cycle-used), and still accepts a new one (#87)", async () => {
+    await t.db.batch([
+      t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'X', 1, '2026', 'Pat', 'discussing', 1, 'n', 'n')"),
+      t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'X', 1, 'Pat', 'seed', 'X', '[]', '{}', '[]', '[]', 'n')"),
+    ]);
+    const before = await rawConfig();
+    const res = await save({ cycle: "2026" });
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "cycle-used"]);
+    expect(await rawConfig()).toBe(before);
+    expect((await save({ cycle: "2028" })).status).toBe(201);
+  });
+
+  it("refuses any change of cycle while a filed proposal sits under the held one (409 cycle-used) (#87)", async () => {
+    await t.db.batch([t.db.prepare("INSERT INTO proposals (set_id, id, number, cycle, proposer_name, status_id, current_rev, created_at, updated_at) VALUES ('mini', 'Y', 2, '2027', 'Pat', 'discussing', 1, 'n', 'n')"), t.db.prepare("INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_name, reason, title, sections_json, blanks_json, alternatives_json, changes_json, created_at) VALUES ('mini', 'Y', 1, 'Pat', 'seed', 'Y', '[]', '{}', '[]', '[]', 'n')")]);
+    const before = await rawConfig();
+    const res = await save({ cycle: "2207" });
+    expect([res.status, (await json(res))["error"]]).toEqual([409, "cycle-used"]);
+    expect(await rawConfig()).toBe(before);
+  });
+
   it("saves one field and leaves the others as they were", async () => {
     expect((await save({ convention: { name: "Spring Convention", date: "2028-04-15" } })).status).toBe(201);
     expect(await stored()).toMatchObject({ cycle: "2027", convention: { name: "Spring Convention", date: "2028-04-15" }, report_order: ["2", "1"] });

@@ -12,7 +12,7 @@ import { refuse } from "./read";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
 import { scheduleAutoReview } from "./review";
 import { commitStored, filingPatch, wordingPatch } from "./stored";
-import { LINE_BREAKS, MAY, bump, byteLength, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, MAY, bump, byteLength, created, guard, isObj, mayDo, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
 
 const MAX_TITLE = 120;
 const MAX_SECTIONS = 10;
@@ -36,8 +36,8 @@ export type Draft = { title: string; sections: Array<{ heading: string; text: st
 
 const noNul = (v: string) => !v.includes("\u0000");
 /** One non-empty line. */
-const line = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) ? v : undefined);
-const block = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) ? v : undefined);
+const line = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length >= 1 && v.length <= max && v.trim() !== "" && !/[\r\n]/.test(v) && noNul(v) && !HIDDEN.test(v) ? v : undefined);
+const block = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.trim() !== "" && v.length <= max && noNul(v) && !HIDDEN.test(v) ? v : undefined);
 
 /** A proposal's blanks (SPEC §5): `{ name: { label, candidates } }`, or undefined when malformed. Shared with the seed importer. */
 export function parseBlanks(v: unknown): Draft["blanks"] | undefined {
@@ -84,7 +84,7 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
     const docId = c["doc"];
     const baseSha = c["baseSha"];
     const text = c["text"];
-    if (typeof docId !== "string" || !SET_ID.test(docId) || typeof baseSha !== "string" || !SHA.test(baseSha) || typeof text !== "string" || text.trim() === "" || LINE_BREAKS.test(text) || !noNul(text)) return undefined;
+    if (typeof docId !== "string" || !SET_ID.test(docId) || typeof baseSha !== "string" || !SHA.test(baseSha) || typeof text !== "string" || text.trim() === "" || LINE_BREAKS.test(text) || HIDDEN.test(text) || !noNul(text)) return undefined;
     // One sentence per line and the blank-line rules (SPEC §4): text that would break the merge is refused here.
     if (inputProblems(splitlines(text)).length) return undefined;
     size += byteLength(text);

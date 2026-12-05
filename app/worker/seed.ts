@@ -7,7 +7,7 @@ import { inputProblems } from "../src/core/merge/blank-lines";
 import { splitlines } from "../src/core/merge/merge";
 import { sha256Hex } from "../src/core/hash";
 import { MAX_CHAIN, MAX_TEXT, PROPOSAL_ID, parseBlanks, type Draft } from "./propose";
-import { LINE_BREAKS, byteLength, isObj, oneLine } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, byteLength, isObj, oneLine } from "./writeKit";
 
 const MAX_PROPOSALS = 200;
 const MAX_SECTION = 10_000;
@@ -120,7 +120,7 @@ export async function planSeed(raw: unknown, config: SeedConfig, adopted: Map<st
     for (const doc of docIds) {
       const text = work.get(doc) ?? "";
       if (!touched.has(doc) || text === base.get(doc)) continue;
-      const problems = [...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []), ...inputProblems(splitlines(text))];
+      const problems = [...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []), ...(HIDDEN.test(text) ? ["contains a text-direction control or a tag character"] : []), ...inputProblems(splitlines(text))];
       for (const m of problems) fail(`${doc}: ${m}`);
       size += byteLength(text);
       changes.push({ docId: doc, baseSha: await sha256Hex(base.get(doc) ?? ""), text });

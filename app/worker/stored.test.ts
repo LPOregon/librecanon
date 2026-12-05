@@ -268,8 +268,8 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await prime();
     await patched(() => edit(1, { bylaws: (s) => say("Three.", "Drei.")(say("Seven.", "Siete.")(s)), rules: say("Delta.", "Echo.") }));
     const behind = (await expectCurrent()).sets[1]!.proposals.map((p) => p.behind?.result);
-    // #5 conflicts in the rules only because the assembler does not look up the current adopted text as an old base: kept as it is.
-    expect(behind).toEqual([undefined, "rebased", "conflict", "empty", "conflict"]);
+    // #5's rules edit sits on the current adopted text, which #2 now changes elsewhere: #5 rebases (#100).
+    expect(behind).toEqual([undefined, "rebased", "conflict", "empty", "rebased"]);
     // The wording back as it was: every amendment current again.
     await patched(() => edit(1, { bylaws: (s) => say("Drei.", "Three.")(say("Siete.", "Seven.")(s)), rules: say("Echo.", "Delta.") }));
     // An edit of the title alone leaves what amends it as it is.

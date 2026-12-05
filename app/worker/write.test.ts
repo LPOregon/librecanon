@@ -116,6 +116,13 @@ describe("routing and the checks before any work", () => {
   });
 });
 
+describe("hidden characters", () => {
+  it("are refused in a comment body", async () => {
+    await seed();
+    expect((await send(comment({ body: "Looks \u202Eright." })))?.status).toBe(400);
+  });
+});
+
 describe("the request body", () => {
   it("must be JSON", async () => {
     await seed();

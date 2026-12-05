@@ -4,6 +4,7 @@
 import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
 import { deriveState, type EventKind, type StatusConfig } from "../src/core/deriveState";
 import { validateSetConfig } from "../src/core/setConfig";
+import { cycleSlug } from "../src/core/admin";
 import { inputProblems } from "../src/core/merge/blank-lines";
 import { splitlines } from "../src/core/merge/merge";
 import type { D1 } from "./d1";
@@ -11,7 +12,7 @@ import { sha256Hex } from "../src/core/hash";
 import { refuse } from "./read";
 import { planSeed } from "./seed";
 import { revisionRow } from "./propose";
-import { LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, SET_ID, bump, byteLength, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
 
 const MAX_FILE = 1_000_000; // bytes: a D1 row holds at most 2 MB
 
@@ -44,7 +45,8 @@ export const lost = async (db: D1, fingerprint: string) => ((await isAdmin(db, f
 const parseYaml = (text: string, failsafe = false): unknown => {
   try {
     // JSON_SCHEMA: true/false and numbers, but a bare date stays text. FAILSAFE: every scalar is text (front matter).
-    return load(text, { schema: failsafe ? FAILSAFE_SCHEMA : JSON_SCHEMA });
+    // No aliases: a few hundred bytes of them expand to megabytes (#96 Y1).
+    return load(text, { schema: failsafe ? FAILSAFE_SCHEMA : JSON_SCHEMA, maxAliases: 0 });
   } catch {
     return undefined;
   }
@@ -66,6 +68,7 @@ function documentProblems(text: string): string[] {
     ...(text.trim() === "" ? ["is empty"] : []),
     ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []),
     ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
+    ...(HIDDEN.test(text) ? ["contains a text-direction control or a tag character"] : []),
     ...inputProblems(splitlines(text)),
     ...(frontMatter(text) ? [] : ["has front matter that is not a mapping"]),
     ...frontTooLong(text),
@@ -80,6 +83,12 @@ function frontTooLong(text: string): string[] {
 }
 
 type DocConfig = { id: string; file: string; title: string; kind?: string; amendment_rules?: unknown; default_rule?: unknown };
+
+/** Whether changing the held cycle to `next` is refused: filed proposals sit under the held slug (a rename would orphan them; New term moves on) or already under the new one (a past cycle; SPEC §11). */
+export const cycleTaken = (held: unknown, next: unknown, used: ReadonlyArray<unknown>): boolean => {
+  const [from, to] = [cycleSlug(String(held)), cycleSlug(String(next))];
+  return to !== from && used.some((c) => [from, to].includes(cycleSlug(String(c))));
+};
 
 /** POST /api/admin/import-set {config, files}: a set's `config.yml` as text, and each document it lists as `files[<file>]`. Creates the set or replaces its config and documents. */
 export async function importSet({ db, member, body, now }: Ctx): Promise<Response> {
@@ -104,16 +113,17 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
     // The texts are read only for a config-only import (no files uploaded), the one path that keeps them.
     db.prepare(Object.keys(files).length === 0 ? "SELECT id, sha, text, source, adopted FROM documents WHERE set_id = ?" : "SELECT id, sha FROM documents WHERE set_id = ?").bind(set),
-    db.prepare("SELECT number, id, parent_id, status_id, lock_state FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
+    db.prepare("SELECT number, id, parent_id, status_id, lock_state, cycle FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
     db.prepare("SELECT id, proposal_id, event_kind, status_id, reconsiders_event_id FROM status_events WHERE set_id = ? ORDER BY id").bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
   if (pending && heldConfig !== undefined) return refuse(409, "set-exists");
-  const heldParsed = heldConfig === undefined ? undefined : (JSON.parse(heldConfig) as { documents?: DocConfig[]; report_order?: unknown });
+  const heldParsed = heldConfig === undefined ? undefined : (JSON.parse(heldConfig) as { cycle?: unknown; documents?: DocConfig[]; report_order?: unknown });
   const heldDocs = existingDocs?.results ?? [];
   const proposalRows = proposals?.results ?? [];
   const eventRows = events?.results ?? [];
   if (founder && proposalRows.length) return refuse(409, "not-empty"); // the proposal-count guard below holds it at none
+  if (heldParsed && cycleTaken(heldParsed.cycle, config.cycle, proposalRows.map((p) => p["cycle"]))) return refuse(409, "cycle-used");
   // No files for a set that exists: the config alone. It must list the same documents under the same file names, and each text is the stored one.
   const configOnly = heldParsed !== undefined && Object.keys(files).length === 0;
   // The chair's report order is kept unless the uploaded config sets one (SPEC §15).

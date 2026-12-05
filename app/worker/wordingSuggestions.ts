@@ -10,7 +10,7 @@ import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
 import { wordingPatch } from "./stored";
-import { LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, roleGuard, type Ctx, roleStill } from "./writeKit";
+import { HIDDEN, LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, roleGuard, type Ctx, roleStill } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
 const stale = () => refuse(409, "stale-suggestion");
@@ -48,7 +48,7 @@ export async function suggestWording(ctx: Ctx): Promise<Response> {
   const proposed = body["replacement"];
   if (typeof set !== "string" || !SET_ID.test(set) || !isUuid(suggestionId) || !isRevision(sourceRev) || !range
       || !isObj(targetKey) || Object.keys(targetKey).length !== 1 || typeof proposed !== "string" || proposed.length > 20_000
-      || proposed.includes("\u0000") || LINE_BREAKS.test(proposed)) return bad();
+      || proposed.includes("\u0000") || LINE_BREAKS.test(proposed) || HIDDEN.test(proposed)) return bad();
   const selector = isUuid(targetKey["ideaId"]) ? targetKey["ideaId"] : isRevision(targetKey["number"]) ? targetKey["number"] : undefined;
   if (selector === undefined) return bad();
   if (!mayDo(member, set, "comment")) return refuse(403, "forbidden");

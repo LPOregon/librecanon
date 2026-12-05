@@ -243,7 +243,7 @@ const storeList = (db: D1, set: string, id: string, rev: number, doc: string, li
 
 /**
  * Finds the text a hash names, as the assembler does: a revision of the ancestors named (those whose texts are already in hand first), or an
- * adopted text other than the current one. The lookups that need D1 are bounded: Workers Free allows 50 queries a request, the write's included.
+ * adopted text (the current one is already in hand). The lookups that need D1 are bounded: Workers Free allows 50 queries a request, the write's included.
  */
 function texts(db: D1, set: string, adopted: Adopted) {
   const known = new Map<string, string>();
@@ -253,10 +253,11 @@ function texts(db: D1, set: string, adopted: Adopted) {
       for (const text of held) known.set(await sha256Hex(text), text);
     },
     async find(docId: string, sha: string, chain: string[]): Promise<string | undefined> {
-      const here = known.get(sha);
+      const current = adopted.get(docId);
+      const here = known.get(sha) ?? (current?.sha === sha ? current.text : undefined);
       if (here !== undefined) return here;
       if (left-- <= 0) throw new PatchDeclined("earlier texts");
-      const found = await textAt(db, set, docId, sha, { chain: chain.map((id) => ({ id })) }, adopted.get(docId)?.sha === sha);
+      const found = await textAt(db, set, docId, sha, { chain: chain.map((id) => ({ id })) });
       if (found !== undefined) known.set(sha, found);
       return found;
     },

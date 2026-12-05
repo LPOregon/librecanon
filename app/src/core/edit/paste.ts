@@ -1,7 +1,8 @@
 import { isShortItem } from "./split";
 
-// Characters a member cannot see or review: the soft hyphen, zero-width and word joiners, the byte-order mark, and bidi marks and controls (SPEC §9, §20).
-export const INVISIBLE = /[\u00AD\u061C\u200B-\u200F\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/g;
+// Characters a member cannot see or review: the soft hyphen, zero-width and word joiners, the invisible math operators, the deprecated format controls,
+// the interlinear annotation marks, the Hangul and Khmer fillers, the byte-order mark, tag characters (so the England, Scotland and Wales flag emoji lose their tags), and bidi marks and controls (SPEC §9, §20).
+export const INVISIBLE = /[\u00AD\u034F\u061C\u180E\u200B-\u200F\u2060-\u2064\u206A-\u206F\uFEFF\uFFF9-\uFFFB\u202A-\u202E\u2066-\u2069\u115F\u1160\u17B4\u17B5\u3164\uFFA0\u{E0000}-\u{E007F}]/gu;
 // Spaces that look like a space but would read as a word change.
 export const ODD_SPACE = /[\u00A0\u2007\u202F\t]/g;
 

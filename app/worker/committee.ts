@@ -1,9 +1,10 @@
 // POST /api/admin/committee-settings {set, expected, cycle?, convention?, committee_rules?} (SPEC §15, §20; #24). Admin only (the route refuses
 // everyone else before the body is read, and the batch asserts it again). Changes only those three fields of `sets.config_json`, through the
 // validator import and restore use, and only if the stored three still equal `expected`, the values the form was read with: a stale read is a 409.
+import { cycleSlug } from "../src/core/admin";
 import { validateSetConfig } from "../src/core/setConfig";
 import type { D1Statement } from "./d1";
-import { adminGuard, endFounding, lost, problems } from "./admin";
+import { adminGuard, cycleTaken, endFounding, lost, problems } from "./admin";
 import { refuse } from "./read";
 import { SET_ID, bump, commit, created, guard, isObj, readVersion, type Ctx } from "./writeKit";
 
@@ -30,6 +31,11 @@ export async function patchConfig({ db, now }: Ctx, set: string, fields: readonl
   const merged = mergeConfig(held, patch);
   const checked = validateSetConfig(merged);
   if (!checked.config) return problems(400, "invalid-config", checked.errors);
+  // The past-cycle view tells cycles apart by slug (SPEC §11): a label a past cycle already has is refused, and so is any change while filed proposals sit under the held cycle: New term moves on (#87).
+  if (patch["cycle"] !== undefined && cycleSlug(String(checked.config.cycle)) !== cycleSlug(String(held["cycle"]))) {
+    const used = (await db.prepare("SELECT DISTINCT cycle FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set).all<{ cycle: string }>()).results;
+    if (cycleTaken(held["cycle"], checked.config.cycle, used.map((r) => r.cycle))) return refuse(409, "cycle-used");
+  }
 
   const done = await commit(db, [
     by.guard,
