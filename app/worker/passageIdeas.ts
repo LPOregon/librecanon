@@ -88,6 +88,10 @@ export function storedDraft(row: RevisionRow): Draft {
   };
 }
 
+/** Who accepts or dismisses a proposal's suggestions (SPEC §9): its author; the set's chair only where it has none, as on an import. */
+export const reviewsSuggestions = (target: Pick<PassageTarget, "proposer_fingerprint">, fingerprint: string, role: string | null | undefined): boolean =>
+  target.proposer_fingerprint === null ? role === "chair" : target.proposer_fingerprint === fingerprint;
+
 export function targetOf(db: D1, set: string, selector: string | number): Promise<PassageTarget | null> {
   const key = typeof selector === "number" ? "p.number" : "i.idea_id";
   return db.prepare(`${TARGET_ROWS} WHERE p.set_id = ? AND ${key} = ?`).bind(set, selector).first<PassageTarget>();
@@ -164,7 +168,6 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     if (!auth?.role) return refuse(403, "forbidden");
     const row = item?.results[0] as unknown as PassageTarget | undefined;
     if (!row) return refuse(404, "not-found");
-    const isAuthor = row.proposer_fingerprint === print;
     const canDraft = auth.role === "member" || auth.role === "chair";
     let ideaDetail: IdeaDetail | null = null;
     if (row.idea_id !== null) {
@@ -182,8 +185,8 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       dataVersion: auth.dataVersion, idea: ideaDetail, revision: row.rev, currentRevision: row.current_rev, lock: row.lock_state,
       ...(row.lock_state === "considering" && { pendingDraft: storedDraft(row) }),
       // A passed-first item's wording stays as the convention passed it (SPEC §5): no edit and no suggestion to accept or invite.
-      canEdit: canDraft && isAuthor && row.lock_state === "draft" && row.state === "open" && row.passed_first === null,
-      canResolve: row.idea_id !== null && (isAuthor || auth.role === "chair"),
+      canEdit: canDraft && reviewsSuggestions(row, print, auth.role) && row.lock_state === "draft" && row.state === "open" && row.passed_first === null,
+      canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
       canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null,
       replies: internalReplies?.results as unknown as IdeaReply[], suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
     };

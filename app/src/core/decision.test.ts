@@ -14,7 +14,7 @@ const prop = (over: Partial<SnapProposal> = {}): SnapProposal => ({ id: "A", sta
 
 describe("stageOf", () => {
   it("says a draft may still be revised", () => {
-    expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Draft: the author may still revise", entry: null });
+    expect(stageOf(set(), prop())).toMatchObject({ kind: "draft", text: "Open: the author may still revise", entry: null });
   });
   it("says a locked proposal cannot be edited by its author", () => {
     expect(stageOf(set(), prop({ locked: true })).text).toBe("Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment");
@@ -34,6 +34,7 @@ describe("stageOf for a withdrawn or closed proposal", () => {
   });
   it("says closed with the cycle", () => {
     expect(stageOf(set(), prop({ state: "closed" })).text).toBe("Closed with the cycle");
+    expect(stageOf(set(), prop({ state: "closed", folded: true, parentId: "5" })).text).toBe("Folded into #5");
   });
 });
 
@@ -89,7 +90,7 @@ describe("guidanceOf", () => {
   it("shows the Robert's Rules default, labelled, for an unconfigured rule and a configured one whole", () => {
     const quorum = { label: "Majority of members", basis: "Bylaws Art. IV" };
     expect(guidanceOf(set({ committee_rules: { quorum } }))).toEqual([
-      { title: "Committee recommendation", rule: expect.objectContaining({ basis: "Robert's Rules default, if your bylaws adopt it" }) },
+      { title: "Committee recommendation", isDefault: true, rule: expect.objectContaining({ basis: "Robert's Rules default, if your bylaws adopt it" }) },
       { title: "Committee quorum", rule: quorum },
     ]);
   });

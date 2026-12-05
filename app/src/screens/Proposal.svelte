@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { LETTER_ID } from "../core/ids";
   import { activityChanged, activityLabel, activityOwner, markActivity, markOwnActivity, readActivity, unseenItems, type ActivitySection } from "../core/proposalActivity";
   import ProposalActivity from "./ProposalActivity.svelte";
   import { loadPassages } from "../core/passageClient";
@@ -14,7 +15,7 @@
   import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
-  import { boundWording, countOf, droppedByReopening, guidanceOf, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording } from "../core/decision";
+  import { boundWording, countOf, droppedByReopening, guidanceOf, isDecided, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording, type Guidance } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
   import Seg from "../Seg.svelte";
   import { effectiveText, newBaseText, ownParent, thirdDegreeWarning } from "../core/edit/draft";
@@ -40,7 +41,7 @@
   import Sheet from "../Sheet.svelte";
   import StatusChip from "../StatusChip.svelte";
   import Toast from "../Toast.svelte";
-  import Editor, { type EditOpen } from "./Editor.svelte";
+  import Editor, { justFiled, type EditOpen } from "./Editor.svelte";
 
   // "explanation" only lands on the Report explanation (the Reports blocker links there); it is not tracked activity.
   let { set, id, activity }: { set: SetSnapshot; id: string; activity?: ActivitySection | "explanation" } = $props();
@@ -112,8 +113,12 @@
   let relNote = $state("");
   // The decision sheet (SPEC §5): the manner of the vote, whether it was as amended, and the roll call from the roster.
   type Vote = "yes" | "no" | "abstain" | "absent";
-  let manner = $state<"consensus" | "tally" | "roll" | "consent">("consensus");
+  // Empty until chosen: the record holds how the committee actually decided, so nothing is preselected (SPEC §5).
+  let manner = $state<"" | "consensus" | "tally" | "roll" | "consent">("");
   let stAmended = $state(false);
+  // As amended with nothing folded is confirmed, not refused: the wording may have been agreed outside the app (SPEC §5).
+  let amendedOk = $state(false);
+  let amendedBox: HTMLInputElement | undefined = $state();
   let rollPeople = $state<Person[]>([]);
   let rollVotes = $state<Record<number, Vote>>({});
   let rollError = $state<string | null>(null);
@@ -158,11 +163,14 @@
       stNote = stBallot = stYes = stNo = stAbs = "";
       stDate = today();
       countTouched = false;
-      manner = "consensus";
+      manner = "";
       rollVotes = {};
       stAmended = children.some((c) => c.folded === true);
+      amendedOk = false;
     }
     keepStatusDraft = false;
+    foldError = null;
+    foldNote = "";
     keptVote = null; // the sheets share their fields: a kept placement or correction draft is gone once these are reset
     rollSeed = new Map();
     rollError = null;
@@ -201,7 +209,7 @@
   const rollNow = $derived(rollPeople.map((x) => ({ member: x.name, vote: rollVotes[x.id] ?? "absent" })));
   // A vote with no votes cast is not a vote: a count of zeros, or a roll of only "absent", states no manner. The Worker refuses it too.
   const noVotes = $derived(manner === "tally" ? countOk && Number(stYes) + Number(stNo) + (stAbs.trim() === "" ? 0 : Number(stAbs)) === 0 : manner === "roll" && rollNow.every((r) => r.vote === "absent"));
-  const decisionOk = $derived((manner !== "tally" || countOk) && !noVotes);
+  const decisionOk = $derived(manner !== "" && (manner !== "tally" || countOk) && !noVotes);
   const openVote = (kind: string, start: typeof manner): boolean => {
     const kept = keptVote === kind;
     if (!kept) {
@@ -220,7 +228,7 @@
   const openPlacement = () => {
     if (!standing) return;
     // A kept draft belongs to the decision it was opened on: a vote on a replaced decision is not a draft for the new one.
-    if (!openVote(`placement ${standing.id}`, "consensus")) {
+    if (!openVote(`placement ${standing.id}`, "")) {
       placeQuestion = "";
       placeTo = "";
       placeResult = "";
@@ -264,11 +272,30 @@
   let wdAction = $state<"withdraw" | "restore">("withdraw");
   let wdNote = $state(""); // why someone other than the author acts on their draft
   let releaseOpen = $state(false);
+  // Folding rewrites the parent's wording, so it asks first and shows what moves (SPEC §5). Opened from the amendment or from the decision sheet.
+  let foldOpen = $state(false);
+  let foldId = $state("");
+  let foldError = $state<string | null>(null);
+  let foldNote = $state(""); // the page's toast sits behind the decision sheet
+  const folding = $derived(set.proposals.find((q) => q.id === foldId));
+  const askFold = (child: SnapProposal) => {
+    foldError = null;
+    foldNote = "";
+    foldId = child.id;
+    foldOpen = true;
+  };
   let reconsiderOpen = $state(false);
   // The wording a decision or consideration bound, open in a sheet (SPEC §5): read from the snapshot, never today's wording.
   let viewing = $state<{ title: string; entry: StatusEntry | ConsiderationEntry } | null>(null);
   let viewingOpen = $state(false);
   let toaster: { show: (text: string) => void } | undefined = $state();
+  $effect(() => {
+    const toast = toaster;
+    if (!p || !toast || $justFiled !== hashFor({ kind: "proposal", set: set.id, id: p.id })) return;
+    justFiled.set(null);
+    const text = `Filed as #${p.id}. The committee can see it.`;
+    void tick().then(() => toast.show(text)); // the live region is there before its words
+  });
 
   const labelById = $derived.by(() => {
     const m = new Map(set.config.statuses.map((s) => [s.id, s.label]));
@@ -286,15 +313,16 @@
         return { def: d, base, result, touched: articlesTouched(base, [...(p.edits[d.id] ?? [])]) };
       });
   });
+  const againstParent = (q: SnapProposal, parent: SnapProposal) =>
+    set.documents.flatMap((def) => {
+      if (q.behind?.result === "conflict" && !(q.edits[def.id] ?? []).length) return [];
+      const base = splitlines(effectiveText(set, parent, def.id));
+      const edits = editsOf(base, splitlines(effectiveText(set, q, def.id)));
+      return edits.length ? [{ def, base, result: mergeEdits(base, [[q.id, edits]]), touched: articlesTouched(base, edits) }] : [];
+    });
   const displayDocs = $derived.by(() => {
     const parent = p && ownParent(set, p);
-    if (!p || !parent || comparison === "current") return docs;
-    return set.documents.flatMap((def) => {
-      if (p!.behind?.result === "conflict" && !(p!.edits[def.id] ?? []).length) return [];
-      const base = splitlines(effectiveText(set, parent, def.id));
-      const edits = editsOf(base, splitlines(effectiveText(set, p!, def.id)));
-      return edits.length ? [{ def, base, result: mergeEdits(base, [[p!.id, edits]]), touched: articlesTouched(base, edits) }] : [];
-    });
+    return !p || !parent || comparison === "current" ? docs : againstParent(p, parent);
   });
   const children = $derived(p ? set.proposals.filter((q) => q.parentId === p.id) : []);
   const unpicked = $derived(p ? Object.entries(p.blanks).filter(([name]) => !displayDocs.some((d) => d.result.segments.some((s) => s.kind === "edit" && s.lines.some((line) => line.includes(`[[${name}]]`))))) : []);
@@ -317,6 +345,14 @@
   const aboveDrops = $derived(dropsOf(reopenShown.map((x) => x.id)));
   const ownDrops = $derived(p ? dropsOf([p.id]) : []);
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
+  // Amendments the wording does not yet hold (SPEC §5): adopted ones still to fold, and those not decided.
+  const anyFolded = $derived(children.some((c) => c.folded === true));
+  const foldable = (c: SnapProposal) => { const def = set.config.statuses.find((x) => x.id === c.status); return isDecided(set, c) && def?.enables_fold === true && def.applies_to.includes("amendment"); };
+  const unfolded = $derived(children.filter((c) => c.state === "open" && foldable(c)));
+  const undecidedChildren = $derived(children.filter((c) => c.state === "open" && !isDecided(set, c)));
+  const guidance = $derived(guidanceOf(set));
+  const defaults = $derived(guidance.filter((g) => g.isDefault));
+  const amendedUnconfirmed = $derived(stAmended && !anyFolded && !amendedOk);
   const chip = $derived(p ? statusChipOf(set, p) : null);
   // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
   const role = $derived($session?.roles[set.id]);
@@ -395,8 +431,9 @@
     if (proposing && open && rule?.allowed && !proposal.minorityReport && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
     if (proposing && open && !passedFirst && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
     if (proposing && open && passedFirst) list.push({ label: "Re-file as a new first-passage proposal", zone: 2, run: () => { fresh = { passages: docs.flatMap((d) => changedSeeds(set, proposal, d.def.id)), sources: { ids: [proposal.id], blanks: {} }, refiledFrom: proposal.number }; } });
-    // Preview wording (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it. The chair's is a stage action.
-    if (proposing && open && !passedFirst) list.push({ label: "Preview wording", zone: isChair && !decidedLock ? 1 : 2, run: () => startEdit("agree") });
+    // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is a stage action named for that.
+    const records = isChair && !decidedLock;
+    if (proposing && open && !passedFirst) list.push({ label: records ? "Record agreed wording" : "Preview wording", zone: records ? 1 : 2, run: () => startEdit("agree") });
     if (isAuthor && open && !proposal.locked && !passedFirst) list.push({ label: "Edit", zone: 2, run: () => startEdit("edit") });
     if (proposing && open && !decidedLock && eligibleDecided.length > 0) list.push({ label: "Record the committee's decision", zone: 1, primary: chairDecides, run: openDecision });
     if (proposing && open && !decidedLock && eligible.length > 0) list.push({ label: "Set status", zone: 1, run: openStatus });
@@ -412,7 +449,7 @@
     if (isChair && open && proposal.locked && !decided) list.push({ label: "Return to drafting", zone: 1, run: openRelease });
     if (update) list.push(update);
     if (isChair && proposal.parentId && statusDef(proposal.status)?.enables_fold && open) {
-      list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => void act(`Folded into #${proposal.parentId}.`, () => send(`/api/proposal/${proposal.number}/fold`, { set: set.id, expectedRev: proposal.revision })) });
+      list.push({ label: `Fold into #${proposal.parentId}`, zone: 1, run: () => askFold(proposal) });
     }
     if ((isAuthor || isChair) && open && !proposal.locked) list.push({ label: "Withdraw", zone: 2, danger: true, run: () => { wdAction = "withdraw"; wdNote = ""; withdrawOpen = true; } });
     if ((isAuthor || isChair) && proposal.state === "withdrawn") {
@@ -421,7 +458,7 @@
     return list;
   });
   // One gold button per layer (DESIGN §3): an open dialog owns it; else Post comment once the field has text, else the role's primary action.
-  const dialogOpen = $derived(statusOpen || decisionOpen || reconsiderOpen || considerOpen || declareOpen || signOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
+  const dialogOpen = $derived(statusOpen || decisionOpen || foldOpen || reconsiderOpen || considerOpen || declareOpen || signOpen || viewingOpen || withdrawOpen || releaseOpen || edit !== null || choosing !== null || fresh !== null);
   const typing = $derived(commentBody.trim() !== "");
   const pagePrimary = $derived(!dialogOpen && !typing);
   const stage = $derived(p ? stageOf(set, p) : null);
@@ -548,6 +585,25 @@
     : manner === "consent" ? { withoutObjection: true }
     : manner === "roll" ? { roll: rollNow }
     : { tally: { yes: Number(stYes), no: Number(stNo), abstain: stAbs.trim() === "" ? 0 : Number(stAbs) } };
+  const submitFold = async (child: SnapProposal) => {
+    foldOpen = false;
+    const ok = await act(`Folded into #${child.parentId}.`, () => send(`/api/proposal/${child.number}/fold`, { set: set.id, expectedRev: child.revision }));
+    if (!decisionOpen) return;
+    if (ok) stAmended = true;
+    // The way back from an unknown or unread result is on the page, so the sheet gives way to it, keeping its draft.
+    if ($writeRecovery !== null) {
+      keepStatusDraft = true;
+      decisionOpen = false;
+    } else if (!ok) {
+      foldError = error; // the page's alert sits behind the dialog
+      error = null;
+    } else {
+      foldError = null;
+      foldNote = `Folded #${child.id} into #${child.parentId}.`;
+      await tick();
+      amendedBox?.focus();
+    }
+  };
   const submitDecision = (proposal: { number: number; revision: number }) => {
     const status = statusId!; // read before the sheet closes: the default status follows which sheet is open
     decisionOpen = false;
@@ -973,11 +1029,6 @@
     void tick().then(() => (returnFromComparison?.isConnected ? returnFromComparison : document.getElementById("proposal-wording"))?.focus());
   }
 
-  function returnToList() {
-    try { sessionStorage.setItem("librecanon:return-to-proposal", `${set.id}/${id}`); }
-    catch { /* The proposal list link works without storage. */ }
-  }
-
 </script>
 
 {#if !p}
@@ -999,7 +1050,7 @@
       propose: (seed) => { fresh = { passages: [seed] }; },
       amend: (parent, passages) => { edit = { mode: "amend", parent, passages }; },
     })} />
-    <p><a class="meta" href={backHref} onclick={returnToList}>← Proposals</a></p>
+    <p><a class="meta" href={backHref}>← Proposals</a></p>
     <div class="head">
       {#if minority}<p class="label">Minority report on <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.minorityReport!.for })}>#{proposal.minorityReport!.for}</a></p>{/if}
       <div class="proposal-title"><span class="id">#{proposal.id}</span><h1>{proposal.title}</h1></div>
@@ -1019,6 +1070,7 @@
           <span class="pair">·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
+      {#if LETTER_ID.test(proposal.id.split(".")[0]!)}<p class="meta">#{proposal.id} is a working id: it names this item while the committee works on it, and is not a section or report number.</p>{/if}
       {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
       {#if proposal.passedFirst}<p class="meta">Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.</p>{/if}
       {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
@@ -1221,6 +1273,9 @@
               {/each}
             {/if}
           </div>
+          {#if actions.some((a) => a.run === openStatus) && actions.some((a) => a.run === openDecision)}
+            <p class="help">Set status only marks where this stands. Record the committee's decision keeps the outcome, how it was decided and the wording decided.</p>
+          {/if}
         </section>
         <section class="zone" aria-label="Take part and read">
           <div class="actions">
@@ -1378,6 +1433,8 @@
       {#if noVotes}<p class="notice" role="alert">No votes are counted. Enter a count of yes, no and abstain, a roll call with at least one member present, or choose By consensus or Without objection.</p>{/if}
       {#if manner === "consensus"}
         <p class="help">The committee agreed. No count or roll call is recorded.</p>
+      {:else if manner === ""}
+        <p class="help">Choose how the committee decided. This stays off until you do.</p>
       {:else if manner === "tally"}
         <p class="help">A count needs yes and no, as whole numbers. Abstain left blank is 0. Otherwise choose By consensus, Roll call or Without objection.</p>
         {@render countFields()}
@@ -1418,16 +1475,35 @@
     {/snippet}
     <Sheet bind:open={decisionOpen} title="Record the committee's decision" footer={decisionFooter}>
       <div class="fields">
-        {#each guidanceOf(set) as g (g.title)}
-          <p class="meta">
-            <strong>{g.title}:</strong>
-            {#if g.rule}{g.rule.label}{#if g.rule.detail}. {g.rule.detail}{/if}{#if g.rule.basis}{" "}({g.rule.basis}){/if}{:else}Rule not configured{/if}
-          </p>
-        {/each}
+        {#each guidance.filter((g) => !g.isDefault) as g (g.title)}{@render guide(g)}{/each}
+        {#if defaults.length}
+          <details>
+            <summary class="meta">Robert's Rules {defaults.length > 1 ? "defaults" : "default"}: {defaults.map((g) => g.title.toLowerCase()).join(" and ")}</summary>
+            {#each defaults as g (g.title)}{@render guide(g)}{/each}
+          </details>
+        {/if}
         <p class="help">The outcome is the one you record. A count does not decide it, and does not show that there was a quorum. Count the vote on the question as put: yes is for the question as put, whichever way it is worded.</p>
+        {#if foldError}<p class="notice" role="alert">{foldError}</p>{/if}
+        <p class="meta" role="status">{foldNote}</p>
+        {#if unfolded.length || undecidedChildren.length}
+          <div>
+            <p class="meta">Amendments not folded into #{proposal.id}. Its wording does not include them.</p>
+            <ul>
+              {#each [...unfolded, ...undecidedChildren] as c (c.id)}
+                {@const ready = unfolded.includes(c)}
+                <li>
+                  <a href={hashFor({ kind: "proposal", set: set.id, id: c.id })}>#{c.id}</a> {c.title}
+                  <span class="meta" id={`fold-state-${c.number}`}>· {ready ? `${labelById(c.status)}, not folded` : "not decided, so it cannot be folded yet"}</span>
+                  {#if isChair}<button type="button" class="btn is-plain" aria-label={`Fold #${c.id}`} aria-describedby={`fold-state-${c.number}`} disabled={!ready || busy || blocked} onclick={() => askFold(c)}>Fold</button>{/if}
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         <ChoicePicker label="Status" searchLabel="Find a status" value={statusId}
           options={eligibleDecided.map((s) => ({ value: s.id, label: s.label }))} nativeForShortList onChoose={(id) => (stId = id)} />
         {@render recordFields("Date decided")}
+        <p class="meta" aria-hidden="true">How it was decided</p>
         <Seg
           label="How it was decided"
           name="manner"
@@ -1435,12 +1511,41 @@
           options={[{ value: "consensus", label: "By consensus" }, { value: "tally", label: "Count" }, ...(isChair ? [{ value: "roll" as const, label: "Roll call" }] : []), { value: "consent", label: "Without objection" }]}
         />
         {@render mannerFields()}
-        <label class="field"><span><input type="checkbox" checked={stAmended} aria-describedby="rec-amended-help" onchange={(e) => (stAmended = e.currentTarget.checked)} /> As amended</span><span class="help" id="rec-amended-help" aria-hidden="true">Ticked when the committee adopted it with amendments folded in.</span></label>
+        <label class="field"><span><input type="checkbox" bind:this={amendedBox} checked={stAmended} aria-describedby="rec-amended-help" onchange={(e) => { stAmended = e.currentTarget.checked; amendedOk = false; }} /> As amended</span><span class="help" id="rec-amended-help" aria-hidden="true">Ticked when the committee adopted it with amendments folded in.</span></label>
+        {#if amendedUnconfirmed}
+          <p class="notice"><span role="alert">No amendment has been folded into #{proposal.id}, so ticking this changes no wording. Keep it only if the amended wording is already there or was agreed outside the app.</span>
+            <button type="button" class="btn" onclick={() => { amendedOk = true; amendedBox?.focus(); }}>Keep As amended</button>
+            <button type="button" class="btn is-plain" onclick={() => { stAmended = false; amendedBox?.focus(); }}>Clear it</button></p>
+        {/if}
       </div>
     </Sheet>
     {#snippet decisionFooter()}
       <button type="button" class="btn is-plain" onclick={() => (decisionOpen = false)}>Cancel</button>
-      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !decisionOk} onclick={() => submitDecision(proposal)}>Record decision</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !statusId || !decisionOk || amendedUnconfirmed} onclick={() => submitDecision(proposal)}>Record decision</button>
+    {/snippet}
+    {#snippet guide(g: Guidance)}
+      <p class="meta">
+        <strong>{g.title}:</strong>
+        {#if g.rule}{g.rule.label}{#if g.rule.detail}. {g.rule.detail}{/if}{#if g.rule.basis}{" "}({g.rule.basis}){/if}{:else}Rule not configured{/if}
+      </p>
+    {/snippet}
+    <Sheet bind:open={foldOpen} title={folding ? `Fold #${folding.id} into #${folding.parentId}?` : "Fold"} footer={foldFooter} wide>
+      {@const parent = folding && ownParent(set, folding)}
+      {#if folding && parent}
+        {@const moving = againstParent(folding, parent)}
+        <p>This writes the wording below into #{parent.id} as a new revision and closes #{folding.id}. The earlier wording of #{parent.id} stays in the record.</p>
+        {#if folding.behind}<p><BehindBadge onto={folding.behind.onto} result={folding.behind.result} /></p>{/if}
+        {#each moving as d (d.def.id)}
+          {#if moving.length > 1}<h3>{titleOf(d.def.id)}</h3>{/if}
+          <Redline base={d.base} segments={d.result.segments} mode="changes-only" blanks={folding.blanks} picks={{}} onPick={() => {}} titles={{ [folding.id]: folding.title }} omitId={folding.id} proposalView={true} parentRelative={true} />
+        {:else}
+          <p class="meta">No wording differs from #{parent.id} as it is now.</p>
+        {/each}
+      {/if}
+    </Sheet>
+    {#snippet foldFooter()}
+      <button type="button" class="btn is-plain" onclick={() => (foldOpen = false)}>Cancel</button>
+      <button type="button" class="btn is-primary" disabled={busy || blocked || !folding} onclick={() => void submitFold(folding!)}>Fold into #{folding?.parentId}</button>
     {/snippet}
     <Sheet bind:open={placeOpen} title="Record a placement vote" footer={placeFooter}>
       <div class="fields">

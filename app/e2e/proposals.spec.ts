@@ -32,9 +32,9 @@ test("list rows show behind results and never call a conflict 'no changes'", asy
     const res = await route.fetch();
     const json = await res.json();
     const byId = (id: string) => json.sets[0].proposals.find((x: { id: string }) => x.id === id);
-    Object.assign(byId("4.2"), { edits: {}, behind: { onto: "main", result: "conflict" } });
-    Object.assign(byId("6"), { edits: {}, behind: { onto: "main", result: "empty" } });
-    Object.assign(byId("7"), { behind: { onto: "main", result: "rebased" } });
+    Object.assign(byId("4.2"), { edits: {}, behind: { onto: "adopted", result: "conflict" } });
+    Object.assign(byId("6"), { edits: {}, behind: { onto: "adopted", result: "empty" } });
+    Object.assign(byId("7"), { behind: { onto: "adopted", result: "rebased" } });
     await route.fulfill({ response: res, json });
   });
   await page.goto("/#/birthday-party");
@@ -166,6 +166,33 @@ test("article filter shows one group; group heads are headings with counts", asy
   await expect(filter).toBeFocused();
   await expect(proposals).toHaveValue("waiting period");
   await expect(page.locator('a.title[href="#/birthday-party/p/4.2"]')).toBeVisible();
+});
+
+// #88: #4 and #8 reach Rule 8 and Article 15 in two documents; each is found under both, and listed once.
+for (const article of ["Article 15 · Alternative Voting Procedures", "Rule 8 · Election of Officers and National Committee"]) {
+  test(`filtering by ${article} finds every proposal that touches it`, async ({ page }) => {
+    await page.goto("/#/lp-national");
+    await page.getByRole("button", { name: /^Filter by article/ }).click();
+    await page.getByRole("dialog", { name: "Filter by article" }).getByRole("button", { name: new RegExp(`${article}$`) }).click();
+    for (const id of ["4", "8"]) await expect(rowOf(page, id)).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 2 })).toContainText(article);
+  });
+}
+
+// #116: the header counts what is listed, and an undecided amendment has a chip of its own.
+test("the header count follows the active filter, amendments included", async ({ page }) => {
+  await patchBirthdayParty(page, (set) => {
+    Object.assign(set.proposals.find((p) => p.id === "4.2")!, { parentId: "4.0", status: "pending" });
+  });
+  await page.goto("/#/birthday-party");
+  const count = page.locator(".head .meta");
+  await expect(count).toHaveText(/^17 proposals · 1 amendment\b/);
+  await page.getByRole("button", { name: "Discussing 17", exact: true }).click();
+  await expect(count).toHaveText(/^17 proposals/);
+  await page.getByRole("button", { name: "Pending 1", exact: true }).click();
+  await expect(count).toHaveText(/^0 proposals · 1 amendment\b/);
+  await expect(rowOf(page, "4.2")).toBeVisible();
 });
 
 test("nav Combined count follows the selection made on the list", async ({ page }) => {

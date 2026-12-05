@@ -1,7 +1,7 @@
 // Working-letter and amendment ids (SPEC.md §5). Plain TypeScript, usable in the Worker and the app.
 // Ids are permanent: the caller passes every id ever used in the set, withdrawn ones included, so none is reused.
 
-const LETTER_ID = /^[A-Z]+$/;
+export const LETTER_ID = /^[A-Z]+$/;
 
 const letterValue = (s: string): number => {
   let n = 0;

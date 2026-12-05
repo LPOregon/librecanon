@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { activityChanged, activityLabel, activityOwner, forgetPrivateActivity, readActivity, unseenItems } from "../core/proposalActivity";
   import { mayComment, session } from "../core/session";
   import { watchPassage } from "../core/passageUpdates";
@@ -13,7 +13,7 @@
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
   import { placementOf } from "../core/decision";
   import { hashFor } from "../core/route";
-  import { navigate, readPassively, snapshot } from "../core/state";
+  import { LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../core/state";
   import { ruleFor } from "../core/minority";
   import { cycleProposals, cyclesOf, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../core/snapshot";
@@ -47,17 +47,20 @@
     for (const doc of set.documents) m.set(doc.id, splitlines(doc.base.text));
     return m;
   });
+  // Filters and search live outside the component, so leaving the list and coming back keeps them (#89).
+  const view = $derived($listViews[set.id] ?? LIST_VIEW);
+  // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
+  const filter = $derived(view.filter === "all" || view.filter === "withdrawn" || set.config.statuses.some((s) => s.id === view.filter) ? view.filter : "all");
+  const section = $derived(view.section);
+  const show = (patch: Partial<typeof LIST_VIEW>) => patchListView(set.id, patch);
   // One cycle at a time (SPEC §11): the current one unless the reader chose an earlier one for this set.
-  let chosenCycle = $state<{ set: string; cycle: string } | null>(null);
-  const cycle = $derived(chosenCycle?.set === set.id ? chosenCycle.cycle : set.config.cycle);
   const cycles = $derived(cyclesOf(set));
+  const cycle = $derived(view.cycle !== undefined && view.cycle !== null && cycles.includes(view.cycle) ? view.cycle : set.config.cycle);
   const inView = $derived(cycleProposals(set, cycle));
-  let filter = $state("all");
-  let query = $state("");
-  let section = $state("");
   const ids = $derived(sel.ids);
 
-  const proposalStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal")));
+  // A chip per proposal status, and one for the status an amendment starts in, so undecided amendments are counted too (#116).
+  const filterStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal") || s.default));
 
   const pick = (next: string[]) => navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next) }, "replace");
   // A shared link naming a withdrawn proposal drops it and cleans the URL in place (SPEC §5); Combined says so in words.
@@ -76,11 +79,8 @@
   const selectPackage = () => pick(recommendedIds);
   const clearSelection = () => pick([]);
   const hasPackage = $derived(recommendedIds.length > 0);
-  const clearFilters = () => {
-    filter = "all";
-    query = "";
-    section = "";
-  };
+  const clearFilters = () => show({ filter: "all", query: "", section: "" });
+  const toggleFilter = (id: string) => show({ filter: filter === id ? "all" : id });
 
   // Touched articles for every proposal, once per set: filters never recompute them.
   const docsById = $derived.by(() => {
@@ -88,9 +88,10 @@
     for (const p of set.proposals) m.set(p.id, touchedOf(set, linesByDoc, p));
     return m;
   });
-  const keyOf = (p: SnapProposal): string => {
-    const d = docsById.get(p.id)?.[0];
-    return d?.touched[0]?.article ? `${d.docId}|${d.touched[0].article}` : "—";
+  // Every article a proposal touches, in any of its documents (#88); the first one groups it while no article is chosen.
+  const keysOf = (p: SnapProposal): string[] => {
+    const keys = (docsById.get(p.id) ?? []).flatMap((d) => d.touched.filter((t) => t.article).map((t) => `${d.docId}|${t.article}`));
+    return keys.length > 0 ? [...new Set(keys)] : ["—"];
   };
   const sectionLabel = (key: string): string => {
     if (key === "—") return "No text changes";
@@ -99,7 +100,7 @@
     const title = set.config.documents.find((d) => d.id === docId)?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${head}` : head;
   };
-  const sections = $derived([...new Set(inView.map(keyOf))]);
+  const sections = $derived([...new Set(inView.flatMap(keysOf))]);
 
   // Once per snapshot: filters and search never recompute the pairwise merges.
   const conflicts = $derived(conflictMap(set));
@@ -108,8 +109,9 @@
 
   const countOf = (f: string): number => visibleProposals(inView, f).length;
   const summary = $derived.by(() => {
-    const total = inView.filter((p) => !p.parentId && !isWithdrawn(p)).length;
-    const parts = [`${total} ${total === 1 ? "proposal" : "proposals"}`];
+    const top = shown.filter((p) => !p.parentId).length;
+    const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter (#116)
+    if (shown.length > top) parts.push(plural(shown.length - top, "amendment"));
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
       const n = countOf(s.id);
@@ -121,14 +123,14 @@
     return parts.join(" · ");
   });
 
-  const needle = $derived(query.trim().replace(/^#/, "").toLowerCase());
+  const needle = $derived(view.query.trim().replace(/^#/, "").toLowerCase());
   const matches = (p: SnapProposal): boolean =>
     needle === "" ||
     p.id.toLowerCase().includes(needle) ||
     p.title.toLowerCase().includes(needle) ||
     p.author.toLowerCase().includes(needle);
   const shown = $derived(
-    visibleProposals(inView, filter).filter((p) => matches(p) && (section === "" || keyOf(p) === section)),
+    visibleProposals(inView, filter).filter((p) => matches(p) && (section === "" || keysOf(p).includes(section))),
   );
   const shownIds = $derived(new Set(shown.map((p) => p.id)));
 
@@ -143,7 +145,7 @@
     }
     return m;
   });
-  // Group top-level rows by first touched article, in first-appearance order.
+  // Group top-level rows by the chosen article, else the first one touched, in first-appearance order.
   const groups = $derived.by(() => {
     const order: string[] = [];
     const members = new Map<string, RowItem[]>();
@@ -153,7 +155,7 @@
     };
     for (const p of shown) {
       if (p.parentId && shownIds.has(p.parentId)) continue;
-      const key = keyOf(p);
+      const key = section || keysOf(p)[0]!;
       if (!members.has(key)) {
         members.set(key, []);
         order.push(key);
@@ -216,15 +218,22 @@
     const stop = watchPassage(read);
     return () => { controller.abort(); stop(); };
   });
-  $effect(() => {
-    const setId = set.id;
-    try {
-      const last = sessionStorage.getItem("librecanon:return-to-proposal");
-      if (!last?.startsWith(`${setId}/`)) return;
-      sessionStorage.removeItem("librecanon:return-to-proposal");
-      void tick().then(() => document.getElementById(`proposal-row-${last.split("/")[1]}`)?.focus());
-    } catch { /* Browsers can disable session storage. */ }
+  // Back on the list (#89): bring the row the reader left by into view and focus it, by id, so a changed list cannot misplace it.
+  onMount(() => {
+    const left = listViews.get()[set.id]?.row;
+    if (!left) return;
+    show({ row: undefined });
+    void tick().then(() => {
+      const title = document.getElementById(`proposal-row-${left}`);
+      title?.closest("li")?.scrollIntoView({ block: "center", behavior: "instant" });
+      title?.focus({ preventScroll: true });
+    });
   });
+  /** Remember the row a reader leaves by, whichever of its links they follow; a link opened in another tab leaves them here. */
+  function leaveBy(event: MouseEvent, id: string) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if ((event.target as Element).closest("a")) show({ row: id });
+  }
 
   function activityFor(proposal: SnapProposal) {
     void $activityChanged;
@@ -260,7 +269,8 @@
   {@const conflictWord = nConflicts > 0 ? plural(nConflicts, "conflict") : ""}
   {@const selWord = conflictsWith(conflicts, p.id, ids) ? "conflicts with your selection" : ""}
   {@const words = [blanks.length > 0 ? blankWord : "", behindWord, conflictWord, selWord].filter(Boolean).join(", ")}
-  <li class="row" class:is-child={child} class:is-withdrawn={withdrawn}>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the links inside are the controls; Enter on one clicks it. -->
+  <li class="row" class:is-child={child} class:is-withdrawn={withdrawn} onclick={(e) => leaveBy(e, p.id)}>
     <label class="check-cell">
       <input class="check" type="checkbox" checked={checked.has(p.id)} disabled={withdrawn} onchange={() => toggle(p.id)} />
       <span class="visually-hidden">Select #{p.id}</span>
@@ -307,35 +317,35 @@
 
   <div class="toolbar">
     {#if cycles.length > 1}
-      <ChoicePicker label="Cycle" searchLabel="Find a cycle" value={cycle} nativeForShortList onChoose={(c) => { chosenCycle = { set: set.id, cycle: c }; section = ""; }}
+      <ChoicePicker label="Cycle" searchLabel="Find a cycle" value={cycle} nativeForShortList onChoose={(c) => show({ cycle: c === set.config.cycle ? undefined : c, section: "" })}
         options={cycles.map((c) => ({ value: c, label: c === set.config.cycle ? `${c} (current)` : c }))} />
     {/if}
-    {#if proposalStatuses.length > SEARCHABLE_LIST_SIZE}
-      <ChoicePicker label="Filter by status" searchLabel="Find a status" value={filter} compact onChoose={(id) => (filter = id)}
+    {#if filterStatuses.length > SEARCHABLE_LIST_SIZE}
+      <ChoicePicker label="Filter by status" searchLabel="Find a status" value={filter} compact onChoose={(id) => show({ filter: id })}
         options={[
           { value: "all", label: `All ${countOf("all")}`, pinned: true },
-          ...proposalStatuses.filter((s) => s.id !== "all" && s.id !== "withdrawn").map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
+          ...filterStatuses.filter((s) => s.id !== "all" && s.id !== "withdrawn").map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
           { value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` },
         ]} />
     {:else}
-      <div class="scroll-x" role="group" aria-label="Filter by status">
-        <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => (filter = "all")}>
+      <div class="chips" role="group" aria-label="Filter by status">
+        <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
           All {countOf("all")}
         </button>
-        {#each proposalStatuses as s (s.id)}
-          <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => (filter = filter === s.id ? "all" : s.id)}>
+        {#each filterStatuses as s (s.id)}
+          <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>
             {s.label} {countOf(s.id)}
           </button>
         {/each}
-        <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => (filter = filter === "withdrawn" ? "all" : "withdrawn")}>
+        <button type="button" class="chip" aria-pressed={filter === "withdrawn"} onclick={() => toggleFilter("withdrawn")}>
           Withdrawn {countOf("withdrawn")}
         </button>
       </div>
     {/if}
     <span class="spacer"></span>
-    <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" bind:value={query} />
+    <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" bind:value={() => view.query, (query) => show({ query })} />
     <div class="article-filter">
-      <ChoicePicker label="Filter by article" searchLabel="Find an article" value={section} compact onChoose={(key) => (section = key)}
+      <ChoicePicker label="Filter by article" searchLabel="Find an article" value={section} compact onChoose={(key) => show({ section: key })}
         options={[{ value: "", label: "All articles", pinned: true }, ...sections.map((key) => ({ value: key, label: sectionLabel(key) }))]} />
     </div>
     <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>
@@ -390,11 +400,18 @@
     min-width: 0;
     max-width: 11rem;
   }
-  /* Phone: the article filter and Select package share the second row. */
+  /* Phone: the article filter and Select package share a row, and the filter's value wraps there rather than being cut off (#90). */
   @media (width < 48rem) {
     .article-filter {
-      flex: 1 1 0;
+      flex: 1 1 12rem;
       max-width: none;
+    }
+    .article-filter :global(.trigger) {
+      padding-block: var(--s-2);
+      text-align: start;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.4;
     }
   }
   .row > .meta {

@@ -127,7 +127,8 @@
   --d-3: 320ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
 
-  --bar-h: 3.5rem;
+  --bar-min-h: 3.5rem;
+  --bar-h: var(--bar-min-h); /* App.svelte sets the real height, which grows when the bar wraps */
   --tools-h: 10rem; /* sticky toolbar + summary line: where a jump lands a hunk below them */
   --control-h: 2.25rem;
 }

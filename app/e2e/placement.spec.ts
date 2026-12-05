@@ -88,6 +88,7 @@ test("a placement vote someone else recorded first keeps the chair's draft and s
   await sheet.getByLabel("Question as put").fill("Move #2 to the reserve list");
   await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("If time permits", { exact: true }).click();
   await sheet.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  await sheet.getByRole("group", { name: "How it was decided" }).getByText("By consensus", { exact: true }).click();
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByText("Someone recorded a change first. Review the history, then try again.")).toBeVisible();
   expect(sent.find((r) => r.path.endsWith("/placement"))?.body).toMatchObject({ placement: "reserve", carried: true, consensus: true, expected: 0, decision: 902, expectedRev: 1 });
@@ -108,6 +109,7 @@ test("a placement vote refused because the decision it was opened on was replace
   await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
   await sheet.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
   replaced.now = true; // reconsidered and recommended again in another tab
+  await sheet.getByRole("group", { name: "How it was decided" }).getByText("By consensus", { exact: true }).click();
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByText("The committee's decision changed since you started this.")).toBeVisible();
   expect(sent[0]!.body).toMatchObject({ decision: 902 });
@@ -116,6 +118,7 @@ test("a placement vote refused because the decision it was opened on was replace
   await sheet.getByLabel("Question as put").fill("Keep #2 in the main report");
   await sheet.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Main report", { exact: true }).click();
   await sheet.getByRole("group", { name: "Result" }).getByText("Did not carry", { exact: true }).click();
+  await sheet.getByRole("group", { name: "How it was decided" }).getByText("By consensus", { exact: true }).click();
   await sheet.getByRole("button", { name: "Record placement vote" }).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[1]!.body).toMatchObject({ decision: 912, expected: 0 });

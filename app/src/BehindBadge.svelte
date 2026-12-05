@@ -10,7 +10,7 @@
 
 <!-- Rows pass `short`: one chip, the sentence as its title. Warn only when attention is needed (DESIGN §3). -->
 {#if result === "empty"}
-  <span class="chip">Already in the adopted text</span>
+  <span class="chip">Already in {where}</span>
 {:else if short}
   <span class="chip is-warn" title={text}>{result === "conflict" ? "Behind: conflict" : "Behind"}</span>
 {:else}

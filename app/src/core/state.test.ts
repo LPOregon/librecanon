@@ -18,10 +18,40 @@ function fixture(revision: number, id = "set"): Snapshot {
   };
 }
 
+/** A window with just enough history: each write sets the entry's state, and a URL if given; `calls` records the URL writes. */
+function stubWindow() {
+  const calls: string[] = [];
+  const location = { hash: "#/" };
+  const write = (how: string) => (state: unknown, _t: string, url?: string) => {
+    history.state = state;
+    if (url !== undefined) { calls.push(`${how} ${url}`); location.hash = url; }
+  };
+  const history = { state: null as unknown, pushState: write("push"), replaceState: write("replace") };
+  vi.stubGlobal("window", { location, history, addEventListener: vi.fn(), scrollTo: vi.fn() });
+  return calls;
+}
+
+/** Boot the app and return what a browser does after the URL changes: a followed link starts an unmarked entry, Back returns to a marked one. */
+async function booted(hash = "#/") {
+  stubWindow();
+  window.location.hash = hash;
+  const handlers: Array<() => void> = [];
+  (window.addEventListener as ReturnType<typeof vi.fn>).mockImplementation((_n: string, h: () => void) => handlers.push(h));
+  loadSnapshot.mockResolvedValue(fixture(1, "a"));
+  const state = await import("./state");
+  await state.init();
+  const go = (to: string, how: "follow" | "back") => {
+    window.location.hash = to;
+    (window.history as { state: unknown }).state = how === "back" ? { librecanon: true } : null;
+    handlers[0]!();
+  };
+  return { state, go };
+}
+
 beforeEach(() => {
   vi.resetModules();
   loadSnapshot.mockReset();
-  vi.stubGlobal("window", { location: { hash: "#/" }, addEventListener: vi.fn() });
+  stubWindow();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -171,19 +201,6 @@ describe("write recovery", () => {
 });
 
 describe("route-owned, ruleset-scoped selection", () => {
-  const stubWindow = () => {
-    const calls: string[] = [];
-    const location = { hash: "#/" };
-    vi.stubGlobal("window", {
-      location,
-      addEventListener: vi.fn(),
-      history: {
-        pushState: (_s: unknown, _t: string, url: string) => { calls.push(`push ${url}`); location.hash = url; },
-        replaceState: (_s: unknown, _t: string, url: string) => { calls.push(`replace ${url}`); location.hash = url; },
-      },
-    });
-    return calls;
-  };
   const sel = (...ids: string[]) => ({ ids, blanks: {} });
 
   it("navigate updates the URL and the route together, with the chosen history mode", async () => {
@@ -368,5 +385,38 @@ describe("foreground and passive reads share one view of who may read (#49 revie
     slow.resolve(fixture(5, "full"));
     expect(await passive).toBe("stale");
     expect(snapshot.get()).toBe(redacted);
+  });
+});
+
+describe("entering a screen (#89, #91, #110)", () => {
+  const list = { kind: "set", set: "a", sel: { ids: [], blanks: {} } } as const;
+
+  it("the first load, the single-set redirect and a selection edit enter nothing", async () => {
+    const { state, go } = await booted();
+    expect(window.location.hash).toBe("#/a");
+    go("#/a", "follow"); // the hashchange the boot redirect causes
+    state.navigate({ ...list, sel: { ids: ["2"], blanks: {} } }, "replace");
+    expect(state.arrived.get()).toBeNull();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("a followed link opens the new screen at its top; Back keeps the browser's position", async () => {
+    const { state, go } = await booted("#/a");
+    go("#/a/p/5", "follow");
+    expect(state.arrived.get()).toEqual({ kind: "proposal", set: "a", id: "5" });
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+    go("#/a", "back");
+    expect(state.arrived.get()?.kind).toBe("set");
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to the row left by, else to the row of the proposal returned from", async () => {
+    const { state, go } = await booted("#/a/p/7");
+    go("#/a", "follow");
+    expect(state.listViews.get()["a"]?.row).toBe("7");
+    state.patchListView("a", { row: "3", query: "minutes" });
+    go("#/a/p/5", "follow");
+    go("#/a", "back");
+    expect(state.listViews.get()["a"]).toMatchObject({ row: "3", query: "minutes" });
   });
 });

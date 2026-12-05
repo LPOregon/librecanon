@@ -352,12 +352,13 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       });
       const [owner, sourceRev, applied, offer, base] = await related([
         proposalStmt, revStmt(proposalId, row.source_rev, "changes_json"),
-        revStmt(proposalId, row.applied_rev, "reason, editor_fingerprint"),
+        revStmt(proposalId, row.applied_rev, "reason, editor_fingerprint, editor_name, created_at"),
         select("proposals", "set_id = ? AND id = ?", [set, row.offered_id]), baseStmt(row.doc_id, row.source_sha, "text"),
       ]);
       if (!owner || !sourceRev || !range || !IDEA_ID.test(str(row, "suggestion_id"))
           || !HEX64.test(str(row, "author_fingerprint")) || str(row, "replacement").length > 20_000 || str(row, "replacement").includes("\u0000")
-          || row.applied_rev !== null && !(applied && (applied.reason === "agree" || applied.reason === "edit" && applied.editor_fingerprint === owner.proposer_fingerprint))
+          || row.applied_rev !== null && !(applied && (applied.reason === "agree" || applied.reason === "edit" && applied.editor_name === row.reviewed_by && applied.created_at === row.reviewed_at
+              && (owner.proposer_fingerprint === null || applied.editor_fingerprint === owner.proposer_fingerprint)))
           || row.offered_id !== null && (offer?.number == null || offer.parent_id !== row.proposal_id || row.reviewed_at !== null)) {
         bad(where + " has invalid target or revision references");
       } else {

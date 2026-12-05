@@ -29,6 +29,11 @@ export function validateStatuses(statuses: StatusSpec[]): { errors: string[]; wa
   return { errors, warnings };
 }
 
+/** A blank committee rule is valid (the decision sheet then shows the Robert's Rules default, SPEC §5), but the check says so. */
+export function missingRuleWarnings(rules: { quorum?: { label?: string }; recommendation?: { label?: string } } | undefined): string[] {
+  return (["quorum", "recommendation"] as const).filter((k) => !rules?.[k]?.label).map((k) => `No committee ${k} rule is set: the decision sheet shows the Robert's Rules default.`);
+}
+
 /** Unknown config keys are warnings so typos get noticed (SPEC.md §15). */
 export function unknownKeys(obj: Record<string, unknown>, known: string[]): string[] {
   return Object.keys(obj).filter((k) => !known.includes(k));

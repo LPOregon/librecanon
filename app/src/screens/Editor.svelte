@@ -1,7 +1,12 @@
 <script module lang="ts">
+  import { atom } from "nanostores";
   import type { Seed } from "../core/edit/selection";
   import type { PassageRecord } from "../core/passageIdeas";
   import type { Sources } from "../core/edit/workbench";
+  /** The page of a proposal or amendment an editor has just filed and is leaving for: that page says so once (SPEC §9). */
+  export const justFiled = atom<string | null>(null);
+  // Landing anywhere else drops the note, so a later visit does not announce a filing.
+  route.listen((r) => { if (justFiled.get() && hashFor(r) !== justFiled.get()) justFiled.set(null); });
   /** What the editor opens on: the passages (source-line ranges of a document's text) it starts with, and the changes already chosen to borrow from (Combined's selection). */
   export type EditOpen = {
     passages: Seed[];
@@ -22,7 +27,7 @@
   import { refusalText, saveWrite, send, type Outcome } from "../core/client";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayPropose, session } from "../core/session";
-  import { checkWriteRecord, readPassively, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
+  import { checkWriteRecord, readPassively, refreshSnapshot, route, snapshot, writeRecovery } from "../core/state";
   import { watchPassage } from "../core/passageUpdates";
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
@@ -844,6 +849,7 @@
         if (proposal && !open.idea && typeof data["revision"] === "number") void markOwnActivity(set.id, proposal.number, "wording", data["revision"]);
         if (parent && typeof data["number"] === "number") void markOwnActivity(set.id, parent.number, "amendments", data["number"]);
         goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
+        if (goTo && !stay) justFiled.set(goTo);
       }, open.idea ? async () => {
         const fresh = await open.idea?.read();
         const saved = fresh?.idea?.revisions.find((revision) => revision.revision === (openedRevision ?? 0) + 1);

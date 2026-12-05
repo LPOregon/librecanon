@@ -16,6 +16,18 @@ export type Route =
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
   | { kind: "instance" };
 
+/** Which screen a route shows: a change of selection, document, line or section stays on it. Each edition or comparison is its own screen. */
+export function screenOf(r: Route): string {
+  const item = r.kind === "proposal" ? r.id : r.kind === "idea" ? r.ideaId : r.kind === "reports" ? (r.compare?.join("/") ?? r.edition ?? "") : "";
+  return `${r.kind}/${"set" in r ? r.set : ""}/${item}`;
+}
+
+/** A route that names its own landing place: that screen moves focus there itself, so its heading must not take it first. */
+export function landsItself(r: Route): boolean {
+  return (r.kind === "proposal" && r.activity !== undefined) || (r.kind === "text" && r.line !== undefined)
+    || (r.kind === "reports" && (r.edition !== undefined || r.compare !== undefined));
+}
+
 /** Malformed % sequences (e.g. a crafted `#/...?sel=%` link) stall the
  *  hashchange handler with a URIError; fail closed to an empty value. */
 function safeDecode(s: string): string {

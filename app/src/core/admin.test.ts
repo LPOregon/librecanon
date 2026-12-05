@@ -11,6 +11,7 @@ import {
   unknownKeys,
   validateStatuses,
   wordCount,
+  missingRuleWarnings,
 } from "./admin";
 describe("cycleSlug (SPEC §11)", () => {
   it("keeps a plain year", () => {
@@ -255,5 +256,14 @@ describe("front matter on import (#15)", () => {
   it("writes no front matter when there is none and no adopted line", () => {
     expect(composeDocument({ front: [], text: "B.\n" }, "A.\n", "")).toBe("B.\n");
     expect(composeDocument({ front: [], text: "B.\n" }, "A.\n", "2027")).toBe('---\nadopted: "2027"\n---\n\nB.\n');
+  });
+});
+
+describe("missingRuleWarnings (#94)", () => {
+  it("names each blank committee rule, and says nothing when both are set", () => {
+    expect(missingRuleWarnings(undefined)).toHaveLength(2);
+    expect(missingRuleWarnings({ quorum: { label: "A majority" } })).toEqual(["No committee recommendation rule is set: the decision sheet shows the Robert's Rules default."]);
+    expect(missingRuleWarnings({ quorum: {}, recommendation: {} })).toHaveLength(2);
+    expect(missingRuleWarnings({ quorum: { label: "A" }, recommendation: { label: "B" } })).toEqual([]);
   });
 });

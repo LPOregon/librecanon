@@ -140,7 +140,7 @@ at ≥ 40rem): the label, then the outcome in tabular numerals inside the same c
 with en dashes: “Recommended 9–3–1”, “Recommended · without objection”, “Recommended as
 amended 11–2–0”. The date goes in the meta line or timeline, not the chip. Below 40rem the
 chip shows the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`.
-The decision sheet's `.seg` is By consensus (the starting choice), Count, Roll call (chair) and Without objection. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record agreed wording** for the chair.
+The decision sheet's `.seg` is By consensus, Count, Roll call (chair) and Without objection, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Preview wording** (the chair's button on an undecided item reads **Record agreed wording**) is the editor sheet in `agree` mode, with a Committee agreement fieldset and one gold **Record agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
 need attention (exceptional procedure, behind its base); otherwise plain.
@@ -252,7 +252,8 @@ phone (< 48rem)
 - **Document title**: `document.title` updates with the route and set (`“#4.1 Raised quorum… · The Birthday Party — LibreCanon”`,
   `“Bylaws · The Birthday Party — LibreCanon”`), keeping hash routing unchanged.
 - The bar is sticky at the top on desktop. On phones the top bar scrolls away and the bottom
-  nav stays.
+  nav stays. It wraps rather than widening the page when text is large; `--bar-h`, which sticky
+  headings and jumps clear, follows its real height (`--bar-min-h` is the one-line height).
 - A “Skip to content” link is the first focusable element.
 - **Loading**: the shell paints at once from static markup; the screen area shows a skeleton
   shaped like the screen that is coming (`.skeleton` lines and rows), never the word
@@ -420,12 +421,13 @@ or admissibility. Show this in all its reading views without adding a warning pa
 
 
 **Proposals `#/<set>`** — job: decide what to look at. Display title is the organization's
-name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”). A toolbar:
+name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”; the first counts what the filters list). A toolbar:
 once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
-status filter as chips you toggle (“All 15”, then one per status with its count; overflow
-scrolls horizontally inside the bar with a subtle trailing edge fade, never the page), a search
-field filtering title, id and proposer as you type, the section/plank filter (a `<select>`),
+status filter as chips you toggle (“All 15”, then one per proposal status and one for the status an
+amendment starts in, with its count; the chips wrap), a search
+field filtering title, id and proposer as you type, the section/plank filter (a compact searchable
+picker; below 48rem it shares a row with “Select package” and its value wraps rather than being cut off),
 “Select package” (quiet; disabled with a reason when `0` open proposals are in the package), and
 “New proposal” (quiet; kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose. Signed-out viewers instead see “Sign in to
 propose”; signed-in people without proposing rights see neither. This entry remains available
@@ -496,7 +498,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   stays in view holding two zones (`.zone`) and the status history as a small timeline. **Stage
   and decision** opens with the stage in plain words (`.stage`: draft, under consideration, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
-  part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (the chair's is in the stage zone while the item is undecided), Edit and
+  part and read** holds Read in context (or Add to combination), Comment, Amend, Preview wording (for the chair, while the item is undecided, **Record agreed wording** in the stage zone), Edit and
   Withdraw. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page.
 - A header's meta line adds “Revised <date>” once the wording has changed; “origin:” and
@@ -520,7 +522,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   `--t-body`, measure 60ch. Only the text being changed is serif.
 - **The decision is the committee's.** For a status with `decided: true`, the action reads “Record
   the committee’s decision”; otherwise “Set status”, even if chair-only. Its dialog asks, in order: the outcome
-  (the statuses the role may record, as radio rows), how it was decided (a `.seg`: By consensus, the starting choice /
+  (the statuses the role may record, as radio rows), how it was decided (a `.seg` with nothing preselected: By consensus /
   Count / Roll call (chair) / Without objection; Count shows three number fields, Roll call the roster with a
   four-way `.seg` per member and a live total), the date, an optional note. The latest
   decision is shown at the top of the aside as a block: the chip with its vote, then
@@ -532,6 +534,9 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   sheet titled “Wording decided <date>” with the bound redline against the base it was written on and the
   bound blanks listed unfilled (never the reader's picks); “Exact wording unavailable” when the snapshot could
   not resolve it. A reconsideration entry is not a decision and carries neither the button nor the note.
+  Above the status, the sheet lists amendments its wording does not hold, each with a quiet “Fold”. Robert's Rules defaults sit
+  under one native `details` line. Ticking “As amended” with nothing folded shows a `.notice` asking to keep or clear it. Folding
+  always asks first in a wide sheet showing the wording that moves.
   **Placement votes and corrected counts (#63).** For the chair, on a recommendation in the package, “Record a placement vote”
   (stage zone) opens a sheet: Question as put, a `.seg` for where the item goes if it carried (Main report / If time permits /
   Removed from the report), a `.seg` Result (Carried / Did not carry, no default), the date, note and ballot fields, and the

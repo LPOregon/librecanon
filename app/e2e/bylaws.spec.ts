@@ -90,6 +90,16 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
   await expect(page.getByText(/^17 open proposals change this document\./)).toBeVisible();
 });
 
+test("the status line leaves out amendments and decided items, which the margin still links", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "7"), { parentId: "2", status: "pending" });
+    Object.assign(proposal(json, "9"), { status: "recommended", locked: true });
+  });
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByText(/^16 open proposals change this document\./)).toBeVisible();
+  await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#7", "#9"]);
+});
+
 test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");

@@ -52,7 +52,7 @@ still describe the earlier save gates, sentence-only merge, refresh or decision 
   Preparatory work is committee-only, including on public and redacted instances. Preserve its
   identity, discussion and attribution through filing; internal discussion stays committee-only.
   Members with comment access can suggest exact replacement wording against a revision. The author
-  can accept or dismiss it while drafting. If the target changes, review the suggestion again.
+  (on a proposal with no author, such as an import, the set's chair) can accept or dismiss it while drafting. If the target changes, review the suggestion again.
   A question without wording contributes no change and cannot be decided or included in a report.
 - **Compare while typing (#49).** Keep the active passage, the member’s own edit and the selected
   proposals together. Every keystroke or selection change recomputes the resulting wording locally,
@@ -407,6 +407,9 @@ statuses:
   consensus the chair reports, prints "by consensus", and excludes `tally`, `roll` and `without_objection`
   (a CHECK, and the restore check): it is the committee's own account of how it decided, not a count and not formal consent. `as_amended` is set by the
   app when the proposal has folded amendments at the time of the decision; the recorder can clear it.
+  The decision sheet lists the amendments the wording does not hold, adopted ones not yet folded and ones not decided,
+  each with Fold (the chair's, off until the amendment is adopted). Ticking **As amended** with nothing folded asks the
+  recorder to confirm and is not refused, because the wording may have been agreed outside the app (decided 2026-12-05, #107).
 - **Voting and quorum guidance** (decided 2026-11-14; corrected 2026-11-21 against RONR). Committee
   recommendation requirements, committee quorum and convention adoption requirements are separate,
   explicitly labelled rules. Each states its denominator and governing-rule basis, in plain language.
@@ -437,7 +440,7 @@ statuses:
   that motion carried; the Worker never works it out from the count. A placement vote
   (`POST /api/proposal/<n>/placement`) records the question as put, the placement it proposed
   (`primary`, the main report; `reserve`, if time permits; `cut`, removed from the report), whether
-  it carried, its manner (count, roll call, without objection or by consensus, as for a decision),
+  it carried, its manner (count, roll call, without objection or by consensus, as for a decision; the sheet preselects none),
   date, reference and note. It names the standing decision it concerns and is bound to its revision.
   It keeps the original recommendation, bound wording and vote in history, and changes no status or
   lock. Only a top-level, open proposal whose standing decision has an `in_package` status can be
@@ -603,7 +606,7 @@ statuses:
   withdraws or restores a draft (in practice the chair) must say why in a note, so the history shows
   why someone else acted on the author's draft; the Worker refuses it without one (`400 note-required`,
   an audit-trail rule).
-- **A decision says how it was decided.** A reported consensus is its own manner (`consensus: true`, shown “by consensus”), and is where the decision sheet starts. The form for a `decided` status needs `consensus: true`, a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; `consensus` never travels with another manner (`400`), nor on a consideration, release or reconsideration. With none of the four the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote. A count of only abstentions is accepted, and the recorder states the outcome. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
+- **A decision says how it was decided.** A reported consensus is its own manner (`consensus: true`, shown “by consensus”). The decision sheet preselects no manner and keeps Record decision off until one is chosen, so the record holds how the committee actually decided (decided 2026-12-05, #94). The form for a `decided` status needs `consensus: true`, a `tally` (yes, no and abstain as whole numbers), a `roll`, or `withoutObjection: true`; `consensus` never travels with another manner (`400`), nor on a consideration, release or reconsideration. With none of the four the Worker answers `400 manner-required` (after the role check, so a person who may not record it is told `403`). A count in which yes, no and abstain are all zero, or a roll in which every member is `absent` (the roll's own count wins over a tally sent with it), records no vote and is refused `400 manner-required`: a vote with no votes cast is not a vote. A count of only abstentions is accepted, and the recorder states the outcome. Seed and restore write what the file holds and are not held to this (an admin's import, §7). The date of a status is the recorder's local day by default and never later.
 - **Roll call.** The recorder may enter how each member voted (`roll`). The names come from the
   set's roster in D1 `members` / `member_roles` (§10), its `member` and `chair` rows; the Worker
   refuses a name that is not on it (`400 unknown-member`). When a roll is present the tally is computed from it (`absent` counts toward none of the
@@ -680,7 +683,9 @@ statuses:
   (`409 parent-decided`; reconsider it first) and an amendment that still has open amendments of
   its own (`409 open-amendments`; fold or withdraw those first). An amendment written on an earlier
   revision of the parent is rebased onto the parent's current text as it is folded (a decided
-  amendment is locked, so Update could not do it); `409 fold-conflict` if the two overlap.
+  amendment is locked, so Update could not do it); `409 fold-conflict` if the two overlap. Because folding
+  rewrites another proposal, the app asks first and shows the wording that moves. A folded amendment's stage reads
+  “Folded into #parent” (#108).
 - **Withdrawing a proposal and cascade to open children.** An author or chair may withdraw an
   unlocked draft (`lock_state = 'draft'`, `POST /api/proposal/<number>/withdraw`). Withdrawing a
   parent proposal atomically cascades withdrawal to its open child amendments, at any depth, that have no recorded decision (an adopted or rejected amendment stays as recorded), in the same
@@ -734,7 +739,7 @@ reversion by the proposal. The snapshot builder and app **rebase in memory** ins
 and badge the result:
 
 - `rebased`: "Shown as it would read on the adopted text / #parent as it is now. Update to make this permanent."
-- `empty`: every edit is already in the base ("Already in adopted text"). At carry-forward this
+- `empty`: every edit is already in the base ("Already in adopted text", or "Already in #N" when the base is a parent). At carry-forward this
   marks a proposal adopted with nothing left, and the UI suggests closing it as "already adopted".
 - `conflict`: "Conflicts with later changes to the adopted text / #parent. Update needed." Excluded from Combine.
 
@@ -1427,6 +1432,10 @@ possible wording, not votes, recommendations or changes to adopted text. "Combin
 no blocking text conflict, not substantive compatibility or procedural admissibility. Use quiet
 context text, not another warning panel; existing navigation and workflows stay.
 
+A screen opened by following a link starts at its top, and after any in-app navigation to another screen its heading takes focus
+(a link to a section, line or edition, and the Proposals row left by, take it instead); the first load, a selection change and a
+background refresh move nothing (#89, #91, #110).
+
 On Proposals and Combined, the parsed route owns the active selection. The screen,
 selection tray and navigation count use the same value. One navigation operation updates
 the route and URL together. Opening a shared link, reloading, or using Back or Forward
@@ -1440,7 +1449,7 @@ may remember a selection in memory for the same ruleset only.
    citation (`Art. VII §4`; a numbered rule heading keeps its own token, `Rule 8 §1`; a heading with
    no number stays whole), proposer, parent / alternative chips,
    procedure badge, comment count, and an indicator when it conflicts with the current
-   selection. Amendments nest under their proposal. Filter by status. "Select package" (effective placement, §5; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts conflicting pairs (among all open proposals, amendments included). The chair of the set or an admin has "Set report order" (move up/down over the open top-level proposals; §5 Report order).
+   selection. Amendments nest under their proposal. Filter by status (each proposal status, and the status an amendment starts in). The article filter matches every article a proposal touches, in any document, and lists it once, under the chosen article. The summary line's first count is the number listed. Search, filters and cycle are kept in memory per set; coming back from a proposal, by Back or a link, restores them and brings the row left by into view with focus. "Select package" (effective placement, §5; disabled with an explanation when none apply). Each open row shows "N conflicts" (other open proposals it hard-conflicts with in a pairwise merge; an amendment and its own ancestor are never counted, soft conflicts are not), unselected rows say "conflicts with your selection", and the summary line counts conflicting pairs (among all open proposals, amendments included). The chair of the set or an admin has "Set report order" (move up/down over the open top-level proposals; §5 Report order).
    A visible, quiet **New proposal** action starts drafting without selecting text (§9), including
    when the set has no proposals. Signed-out viewers see **Sign in to propose**; signed-in people
    without proposing rights do not see a creation action. The selection tray's action ("Read in
@@ -1460,18 +1469,18 @@ may remember a selection in memory for the same ruleset only.
    (statuses with `enables_fold`), Reconsider, the chair's Mark under consideration / Return to drafting,
    and for the author Edit and Withdraw only on an unlocked draft, Restore after a withdrawal (§5).
    The actions sit in **two zones** (decided 2026-11-19; #10). **Stage and decision** states the
-   current stage in plain words taken from the configured status and the lock state (a draft the
-   author may still revise; under consideration, the author cannot edit it and the chair can record agreed wording or a member can propose an amendment; a
+   current stage in plain words taken from the configured status and the lock state (“Open: the
+   author may still revise”; “Folded into #N”; under consideration, the author cannot edit it and the chair can record agreed wording or a member can propose an amendment; a
    recorded decision with its tally and **View decided wording**) and holds the next
    lifecycle step the person may record, and nothing else: Mark under consideration and Return to
    drafting (chair), Record the committee's decision or Set status (anyone whose role may record
-   it, §10), Reconsider, Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Preview wording** (§9). Built in #10 slice 1 and #45: the decision sheet offers By consensus (the starting choice), Count, Roll call
+   it, §10), Reconsider, Fold in, the chair's **Record a placement vote** on a recommendation in the package, and for the chair on an undecided item **Record agreed wording** (the wording preview, §9). Where both Set status and the decision are offered, one line says what each records. A proposal with a working letter says on its page that the letter is a working id, and filing one ends on its page with “Filed as #A. The committee can see it.” Filing a passage idea says the same on the idea’s page. Built in #10 slice 1 and #45: the decision sheet offers By consensus, Count, Roll call
    (the chair only, because the roster read is the chair's or an admin's, §10) and Without objection,
-   pre-ticks **As amended** when an amendment was folded in, and shows committee recommendation and
-   quorum guidance (RONR's default, labelled, when the organization configured none; "Rule not configured" where RONR has none, §5); consider, release and Reconsider are the
+   preselects none of them, pre-ticks **As amended** when an amendment was folded in (§5), and shows committee recommendation and
+   quorum guidance (the organization's rules in full; RONR's defaults, labelled, folded under one line when it configured none; "Rule not configured" where RONR has none, §5); consider, release and Reconsider are the
    set's `chair` only, as the Worker enforces. The chair's gold button is Record the committee's decision while the proposal is under consideration, and Comment otherwise, as for a member (decided 2026-11-21; DESIGN §8). **Take part and read** holds **Read in context** (opens Combined
    with this proposal selected, or **Add to combination** when a selection is active), Amend,
-   Comment, Preview wording (everyone who may propose; the chair's is a stage action while the item is undecided), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a reconsidered decision" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count and gives the chair **Correct the count** (§5).
+   Comment, Preview wording (everyone who may propose; for the chair, while the item is undecided, it is the stage action Record agreed wording), the author's Edit, and Withdraw and Restore for the author or the chair. The history is followed by a **Placement** timeline of placement votes (each with its question, outcome and manner, any count corrections, and "Applied to a reconsidered decision" when its decision no longer stands), then a **Wording** timeline of considerations, agreed wording and releases (§9). Each history entry with a count lists its corrections under the original count and gives the chair **Correct the count** (§5).
    **Machine review** (#70, §9, §20): on an open proposal, when review is on, a section above Discussion shows its latest review to
    anyone with a role in the set or an admin, labelled "Machine-generated suggestions from <model>, for revision <n>. They advise only;
    nothing has been changed.", with "The wording has changed since this review." when the revision moved on and the fixed failure
@@ -1480,6 +1489,7 @@ may remember a selection in memory for the same ruleset only.
 4. **Text** `#/<set>/text[/<doc>]` — current adopted text of a document (a picker when the
    set has several; the navigation uses the document's `kind`, e.g. Bylaws or Platform).
    Label the reading surface “Adopted text”; each section lists open proposals touching it.
+   The status line under the title counts only those still to be decided: not amendments, not decided items.
    Highlight-to-edit starts new proposals here. The route `#/<set>/text/<doc>?line=N` opens a section
    (citations link with it); a visible copy-link control is deferred (decided 2026-11-14; DESIGN §8).
 5. **Sign-in** (in place) — The browser asks `/api/session` at load and again whenever the window regains focus. The rights held
@@ -1529,7 +1539,8 @@ may remember a selection in memory for the same ruleset only.
    people of the set as a **roster table** (name, plain role label and what it permits; change
    role, rename and remove act on a row, removal behind a confirmation; an email is typed only to
    add a person, §10) and the **committee settings** form (§15). **Instance** holds instance
-   settings, import, seed, backup and restore and New term. The configuration check, **Find people who cannot sign in** and **Check
+   settings, import, seed, backup and restore and New term. The configuration check also warns, without
+   refusing anything, when the committee quorum or recommendation rule is blank (#94). The configuration check, **Find people who cannot sign in** and **Check
    sign-in list** (admin) stay in Committee, where a chair sees them today. Visibility is
    chosen from plain-worded choices that state what `redacted` hides and keeps (§15 Visibility).
    A section nav lists the sections this person has, and each action's result is shown beside its section and scrolled into view
@@ -1799,7 +1810,9 @@ to the passage restores focus and leaves an unsent draft available to resume. Sa
 can open the target in context.
 
 A suggestion binds a source revision and document hash to its exact target. Phrase replacements
-preserve all characters outside the target. The author can accept or dismiss while drafting.
+preserve all characters outside the target. The author can accept or dismiss while drafting. A proposal
+with no author fingerprint (a seeded or imported one) has no author to do it, so the set's chair accepts or
+dismisses its suggestions on the same terms; on an authored proposal the chair cannot (decided 2026-12-05, #112).
 Acceptance appends a revision and records the suggestion disposition together. Concurrent
 suggestions retain their individual source wording. When the source changes during composition
 or review, retain unsent replacement wording, identify the earlier target and require a fresh
@@ -1873,12 +1886,12 @@ text, files anything, changes a status, moves `data_version` or blocks a save, a
 
 ### Status
 
-**Preview wording.** Any member or the chair can open the wording of an open item in the preview (the editor in `agree` mode: typed from the item's own wording, selected changes feed only the comparison). On an undecided item the chair also sees a **Committee agreement** fieldset (note, date) and **Record agreed wording**, the only gold button; everyone else, and anyone on a decided item, sees “preview only”. The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with **View wording** and **View earlier wording**) and release.
+**Preview wording.** Any member or the chair can open the wording of an open item in the preview (the editor in `agree` mode: typed from the item's own wording, selected changes feed only the comparison). The page's button reads **Record agreed wording** for the chair on an undecided item and **Preview wording** otherwise (#109). On an undecided item the chair also sees a **Committee agreement** fieldset (note, date) and **Record agreed wording**, the only gold button; everyone else, and anyone on a decided item, sees “preview only”. The proposal page's **Wording** timeline lists each consideration, agreed wording (“Wording agreed by consensus · revision N → M”, with **View wording** and **View earlier wording**) and release.
 
 "Record the committee's decision" for a `decided` status, "Set status" otherwise (proposals
 and amendments alike): pick a status that applies to the kind and that the
 person's role may record (§5), then
-optionally a note and a ballot reference (only for a vote taken outside a meeting, such as an email ballot's number), and, for a `decided` status, **how it was decided**, which is required: a reported consensus (`consensus`, the sheet's starting choice: “The committee agreed. No count or roll call is recorded.”), a count (yes and no as whole numbers, abstain blank meaning 0), a roll call of each member's vote (§5), or general consent (`withoutObjection`). A `decided` status with none of the four is `400 manner-required` (§5), and the sheet keeps Record decision off until one is complete, marking the count fields that are empty or not whole numbers, and refusing a count of zeros or a roll of only absent members with the reason (Set status marks a non-numeric count the same way; its count is optional). Both sheets carry a date input, today by default and not later than today. Appends
+optionally a note and a ballot reference (only for a vote taken outside a meeting, such as an email ballot's number), and, for a `decided` status, **how it was decided**, which is required and not preselected: a reported consensus (`consensus`: “The committee agreed. No count or roll call is recorded.”), a count (yes and no as whole numbers, abstain blank meaning 0), a roll call of each member's vote (§5), or general consent (`withoutObjection`). A `decided` status with none of the four is `400 manner-required` (§5), and the sheet keeps Record decision off until one is complete, marking the count fields that are empty or not whole numbers, and refusing a count of zeros or a roll of only absent members with the reason (Set status marks a non-numeric count the same way; its count is optional). Both sheets carry a date input, today by default and not later than today. Appends
 the status event (`bound_rev` set on `consider` and every `decided` status) in one atomic
 transaction (§5). Shows who recorded it and when, and the roll when
 there is one. The app records results; it does not run ballots.
@@ -1908,7 +1921,7 @@ Both events stay in `considerationHistory`. The Worker checks current state, not
 controls, and refuses a release after a substantive decision. Pending wording remains available from the history (§5).
 Agreed wording (§5, Record agreed wording) is the one change to the pending wording: it appends an `agree` entry that names the revision it
 replaced and the one agreed, and from then on the agreed revision is the wording under consideration (a decision or a release binds it).
-The chair's gold button on an item under consideration stays Record the committee's decision; Preview wording is a stage-zone action.
+The chair's gold button on an item under consideration stays Record the committee's decision; Record agreed wording is a stage-zone action.
 
 ## 10. Access and security
 
@@ -2090,7 +2103,7 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
     (`sign_in_state`: the step and since when, never an address or a fingerprint), only on an instance with the Access settings,
     since only there can a check clear it. `GET /api/members` carries it to the chair
     or admin, so Admin shows "The sign-in list may have been out of step with the committee's list since <date>. Choose Check sign-in list."
-    ("An admin must choose Check sign-in list and confirm the large removal." while a tidy is held) across reloads. Every tidy reads the whole policy, so any
+    ("An admin must choose Check sign-in list and confirm the large removal." while a tidy is held; otherwise someone who is not an admin, who has no such button, reads "Ask an admin to choose Check sign-in list.", #111) across reloads. Every tidy reads the whole policy, so any
     tidy that holds nothing back and finds nobody missing clears it, including the one after an add or a removal. The marker is
     instance-wide: a chair sees it for drift in any set. It assumes the one committee policy is the only way in: a deployment
     that also admits members by another Access rule or policy would see `missing` that no check can clear. A marker that cannot be saved is logged with a fixed line and does not
@@ -3698,6 +3711,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 ### Elevation of privilege
 
 - Placement votes and count corrections (`/api/proposal/<n>/placement`, `/correction`) are the set's chair's alone, checked before any read and re-asserted inside the write; they append rows and never change status, lock, the original event or a published edition. `redacted` strips their recorders and roll calls everywhere (snapshot, editions, interim record); counts, questions, reasons and sources stay.
+- Accepting or dismissing a wording suggestion is the proposal author's alone, matched by fingerprint. Only where a proposal has no author fingerprint (an import) may the set's chair do it; the chair's role is checked before the write and again inside it, and no other member, alternate, other set's chair or admin may. Accepting appends an `edit` revision naming the chair, which restore accepts only on an authorless proposal (any other accepting `edit` must be the author's).
 - `/api/proposal/<n>/agree` is the only path that lets a chair write wording of their own choosing into another member's item (a rebase or a fold appends only what the engine computes). Only the set's chair can record agreed wording, including on their own item. Authorship or instance-admin status alone grants no authority. The write is bound to the confirmed revision (`expectedRev`), preserves the replaced wording, and neither decides the item nor creates an amendment.
 - For protected mutations the Worker checks current D1 authority for the operation and target set;
   nothing in the browser decides a permission. A chair cannot assign a chair or an admin;

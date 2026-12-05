@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import Admin from "./screens/Admin.svelte";
   import Bylaws from "./screens/Bylaws.svelte";
   import Help, { type HelpPage } from "./Help.svelte";
@@ -13,9 +13,9 @@
   import NotFound from "./screens/NotFound.svelte";
   import PassageIdea from "./screens/PassageIdea.svelte";
   import Reports from "./screens/Reports.svelte";
-  import { accessRefused, refreshSnapshot, remembered, route, snapshot } from "./core/state";
+  import { accessRefused, arrived, refreshSnapshot, remembered, route, snapshot } from "./core/state";
   import { init } from "./core/state";
-  import { hashFor, parseHash } from "./core/route";
+  import { hashFor, landsItself, parseHash } from "./core/route";
   import { applyTheme, readTheme, safeStorage, THEME_KEY, type Theme } from "./core/theme";
   import { checkVersion, loadVersion } from "./core/snapshot";
   import { SnapshotRefused } from "./core/snapshotRefused";
@@ -63,6 +63,37 @@
   const textLabel = $derived(
     (set?.config.documents.length === 1 && set.config.documents[0]?.kind) || "Text",
   );
+  // After in-app navigation, keyboard and screen-reader users land on the new screen's heading (#91).
+  $effect(() => {
+    const to = $arrived;
+    if (!to || landsItself(to)) return;
+    const content = document.getElementById("content")!;
+    let live = true;
+    let from: Element | null = null;
+    const take = () => {
+      const at = document.activeElement;
+      // The new screen has taken focus itself (the list's originating row), or the reader has moved on while it loaded: leave it.
+      if ((at !== content && content.contains(at)) || (at !== from && at !== document.body)) return true;
+      const heading = content.querySelector("h1");
+      if (!heading) return false;
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      return true;
+    };
+    // A screen that reads before it has a heading (a passage idea) gets it when it appears.
+    const observer = new MutationObserver(() => { if (take()) observer.disconnect(); });
+    void tick().then(() => {
+      from = document.activeElement;
+      if (live && !take()) observer.observe(content, { childList: true, subtree: true });
+    });
+    return () => { live = false; observer.disconnect(); };
+  });
+  // A bar that wraps (large text, #95) is taller than its minimum: sticky headings and jumps follow its real height.
+  let barHeight = $state(0);
+  $effect(() => {
+    if (barHeight) document.documentElement.style.setProperty("--bar-h", `${barHeight}px`);
+    else document.documentElement.style.removeProperty("--bar-h");
+  });
   // One title per route: "<page> · <ruleset> — LibreCanon" (picker: just LibreCanon).
   $effect(() => {
     if (r.kind === "instance") { document.title = "Admin — LibreCanon"; return; }
@@ -155,7 +186,7 @@
 {/snippet}
 <svelte:window onstorage={onStorage} ononline={() => (online = true)} onoffline={() => (online = false)} onfocus={focusCheck} />
 <a class="skip" href="#content" onclick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
-  <header class="app-bar">
+  <header class="app-bar" bind:offsetHeight={barHeight}>
     <a class="wordmark" href="#/"><span><i>Libre</i>Canon</span></a>
     {#if set}
       {#if snap!.sets.length > 1}

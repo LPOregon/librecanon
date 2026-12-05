@@ -308,14 +308,16 @@ test("record the committee's decision from the sheet", async ({ page }) => {
   expect(sent[0]!.body).toEqual({ set: "birthday-party", number: 9, event: "status", status: "recommended", expectedRev: 1, asAmended: false, date: new Date().toLocaleDateString("en-CA"), note: "After discussion.", tally: { yes: 7, no: 2, abstain: 0 } });
 });
 
-test("a decision is by consensus unless the chair says otherwise: no count, roll or consent is sent", async ({ page }) => {
+test("a decision has no manner until one is chosen; by consensus sends no count, roll or consent (#94)", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
   await aside(page).getByRole("button", { name: "Record the committee's decision", exact: true }).click();
   const dlg = page.getByRole("dialog", { name: "Record the committee's decision" });
-  await expect(dlg.getByRole("group", { name: "How it was decided" }).getByRole("radio", { name: "By consensus" })).toBeChecked();
+  await expect(dlg.getByRole("group", { name: "How it was decided" }).getByRole("radio", { checked: true })).toHaveCount(0);
   await dlg.getByLabel("Status").selectOption("recommended");
+  await expect(dlg.getByRole("button", { name: "Record decision" })).toBeDisabled();
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("By consensus").click();
   await dlg.getByRole("button", { name: "Record decision" }).click();
   await expect(dlg).toBeHidden();
   expect(sent[0]!.path).toBe("/api/status");
@@ -362,7 +364,7 @@ test("the status sheet starts from the current status each time it opens", async
   await open();
   const initial = await dlg.getByLabel("Status").inputValue();
   const empty = async () => {
-    await expect(dlg.getByText("The committee agreed. No count or roll call is recorded.")).toBeVisible(); // By consensus is where it starts
+    await expect(dlg.getByRole("group", { name: "How it was decided" }).getByRole("radio", { checked: true })).toHaveCount(0); // nothing is preselected
     await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
     await expect(dlg.getByLabel("Status")).toHaveValue(initial);
     await expect(dlg.getByLabel("Date decided")).toHaveValue(today);
@@ -607,7 +609,7 @@ test("a refused write says why in plain words", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("Someone changed this since you opened it");
 });
 
-test("fold appears for a foldable amendment", async ({ page }) => {
+test("fold appears for a foldable amendment, and asks before it writes", async ({ page }) => {
   await patch(page, (json) => {
     birthdayParty(json).config.statuses.find((s: { id: string }) => s.id === "adopted").enables_fold = true;
     Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, status: "adopted" });
@@ -615,7 +617,62 @@ test("fold appears for a foldable amendment", async ({ page }) => {
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/1a");
-  await expect(aside(page).getByRole("button", { name: "Fold into #1" })).toBeVisible();
+  await aside(page).getByRole("button", { name: "Fold into #1" }).click();
+  // Folding rewrites the parent, so it asks first and shows the wording that moves (#108).
+  const dlg = page.getByRole("dialog", { name: "Fold #1a into #1?" });
+  await expect(dlg.locator(".doc .hunk").first()).toBeVisible();
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  expect(sent).toHaveLength(0);
+  await aside(page).getByRole("button", { name: "Fold into #1" }).click();
+  await dlg.getByRole("button", { name: "Fold into #1" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe("/api/proposal/2/fold");
+});
+
+test("a folded amendment reads as folded into its parent, not closed or adopted text (#108)", async ({ page }) => {
+  await patch(page, (json) => { Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, state: "closed", folded: true, behind: { onto: "1", result: "empty" } }); });
+  await page.goto("/#/birthday-party/p/1a");
+  await expect(stageZone(page)).toContainText("Folded into #1");
+  await expect(page.locator(".head .chip", { hasText: "Already in #1" })).toBeVisible();
+});
+
+test("the decision sheet lists amendments not folded in, and As amended with nothing folded asks first (#107)", async ({ page }) => {
+  await patch(page, (json) => {
+    Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1, status: "adopted", locked: true });
+    Object.assign(proposal(json, "1b"), { parentId: "1", depth: 1 });
+  });
+  const sent = await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/birthday-party/p/1");
+  await decisionButton(page).click();
+  const dlg = decisionDialog(page);
+  await expect(dlg.getByRole("button", { name: "Fold #1b" })).toBeDisabled();
+  const record = dlg.getByRole("button", { name: "Record decision" });
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("By consensus").click();
+  await dlg.getByLabel("As amended").check();
+  await expect(record).toBeDisabled();
+  await dlg.getByRole("button", { name: "Keep As amended" }).click();
+  await expect(record).toBeEnabled();
+  await dlg.getByLabel("As amended").uncheck();
+  await dlg.getByRole("button", { name: "Fold #1a" }).click();
+  await page.getByRole("dialog", { name: "Fold #1a into #1?" }).getByRole("button", { name: "Fold into #1" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]!.path).toBe("/api/proposal/2/fold");
+  await expect(dlg.getByLabel("As amended")).toBeChecked();
+});
+
+test("filing says so on the new item's page, which says its letter is a working id (#113)", async ({ page }) => {
+  await patch(page, (json) => { birthdayParty(json).proposals.push({ ...proposal(json, "1"), id: "A", number: 99 }); });
+  await mockWrites(page);
+  await signIn(page);
+  await page.goto("/#/birthday-party/p/2");
+  await partZone(page).getByRole("button", { name: "Amend", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Amend #2" });
+  const wording = editor.getByLabel("Your wording").first();
+  await wording.fill(`${await wording.inputValue()} One more sentence.`);
+  await editor.getByRole("button", { name: "Amend #2" }).click();
+  await expect(page.locator(".toast", { hasText: "Filed as #A. The committee can see it." })).toBeVisible();
+  await expect(page.getByText("#A is a working id")).toBeVisible();
 });
 
 test("history is a timeline", async ({ page }) => {
@@ -666,7 +723,7 @@ test("the stage card reads the lock state", async ({ page }) => {
     d.statusHistory = [{ id: "1", status: "recommended", tally: { yes: 7, no: 2, abstain: 0 } }];
   });
   await page.goto("/#/birthday-party/p/2");
-  await expect(stageZone(page)).toContainText("Draft: the author may still revise");
+  await expect(stageZone(page)).toContainText("Open: the author may still revise");
   await page.goto("/#/birthday-party/p/4.2");
   await expect(stageZone(page)).toContainText("Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment");
   await page.goto("/#/birthday-party/p/1");
@@ -961,8 +1018,10 @@ test("a decision says how it was decided: a count needs yes and no, abstain is 0
   await decisionButton(page).click();
   const dlg = decisionDialog(page);
   const record = dlg.getByRole("button", { name: "Record decision" });
+  await expect(record).toBeDisabled(); // no manner is preselected
+  await dlg.getByRole("group", { name: "How it was decided" }).getByText("By consensus").click();
   await expect(dlg.getByText("The committee agreed. No count or roll call is recorded.")).toBeVisible();
-  await expect(record).toBeEnabled(); // by consensus is the default manner
+  await expect(record).toBeEnabled();
   await dlg.getByRole("group", { name: "How it was decided" }).getByText("Count").click();
   await expect(dlg.getByText("A count needs yes and no, as whole numbers.")).toBeVisible();
   await expect(record).toBeDisabled(); // three empty boxes are not a decision
@@ -1473,7 +1532,7 @@ test("a passed-first proposal offers no Edit, Amend or Preview wording, and Re-f
   const sent = await mockWrites(page);
   await page.goto("/#/birthday-party/p/2");
   await expect(page.getByText("Passed first in 2025: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Edit", "Amend", "Preview wording", "Record agreed wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Re-file as a new first-passage proposal" }).click();
   const dialog = page.getByRole("dialog", { name: "Propose a change" });
   await dialog.getByLabel("Title").fill("Re-filed wording");

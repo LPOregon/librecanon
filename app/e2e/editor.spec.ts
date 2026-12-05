@@ -442,6 +442,20 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
   });
 }
 
+test("a wheel past the end of the editor preview scrolls the page (#102)", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  const pane = page.getByRole("region", { name: "Propose a change" }).getByRole("region", { name: "Preview of this motion" });
+  await pane.scrollIntoViewIfNeeded();
+  await pane.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  const before = await page.evaluate(() => window.scrollY);
+  await pane.hover();
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
+});
+
 test("preview navigation preserves reading position while wording changes", async ({ page }) => {
     await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");

@@ -130,6 +130,7 @@
     message = await savePassage(`/api/passage-ideas/${ideaId}/file`, {
       set: set.id, expectedRev: filing.idea.revision, expectedVisibility: filing.visibility,
     }, getRecord, () => { fileOpen = false; });
+    if (!message && record?.idea?.filed) message = `Filed as #${record.idea.filed.id}. The committee can see it.`;
   }
 </script>
 

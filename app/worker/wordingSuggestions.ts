@@ -4,13 +4,13 @@ import { sha256Hex } from "../src/core/hash";
 import { inputProblems } from "../src/core/merge/blank-lines";
 import { splitlines } from "../src/core/merge/merge";
 import { IDEA_ID, type SuggestionRange } from "../src/core/passageIdeas";
-import { finishWrite, parseSuggestionRange, suggestionRangeOf, storedDraft, targetGuard, targetOf, type PassageTarget } from "./passageIdeas";
+import { finishWrite, parseSuggestionRange, reviewsSuggestions, suggestionRangeOf, storedDraft, targetGuard, targetOf, type PassageTarget } from "./passageIdeas";
 import { baseGuards, baseRefusal, chainBases, MAX_TEXT, revisionRow, type Draft } from "./propose";
 import type { D1Statement } from "./d1";
 import { refuse } from "./read";
 import { scheduleAutoReview } from "./review";
 import { wordingPatch } from "./stored";
-import { LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, type Ctx } from "./writeKit";
+import { LINE_BREAKS, SET_ID, byteLength, created, guard, isObj, mayDo, roleGuard, type Ctx, roleStill } from "./writeKit";
 
 const bad = () => refuse(400, "bad-request");
 const stale = () => refuse(409, "stale-suggestion");
@@ -86,15 +86,18 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (!selector) return refuse(404, "not-found");
   const target = await targetOf(db, set, selector.number ?? selector.idea_id);
   if (!target) return refuse(404, "not-found");
-  if (target.proposer_fingerprint !== member.fingerprint) return refuse(403, "forbidden");
+  if (!reviewsSuggestions(target, member.fingerprint, member.roles[set])) return refuse(403, "forbidden");
   if (target.lock_state !== "draft" || target.state !== "open") return refuse(409, "locked");
   if (suggestion.reviewed_at !== null || suggestion.offered_id !== null) return refuse(409, "suggestion-reviewed");
   if (target.rev !== expectedRev) return stale();
   const unreviewed = guard(db, "EXISTS (SELECT 1 FROM passage_suggestions WHERE set_id = ? AND suggestion_id = ? AND reviewed_at IS NULL AND offered_id IS NULL)", set, suggestionId);
   const resolve = (revision: number | null) => db.prepare("UPDATE passage_suggestions SET reviewed_by = ?, reviewed_at = ?, applied_rev = ? WHERE set_id = ? AND suggestion_id = ?")
     .bind(member.name, now, revision, set, suggestionId);
-  const sameTarget = targetGuard(db, set, target);
-  if (action === "dismiss") return finishWrite(ctx, set, "propose", [sameTarget, unreviewed, resolve(null)], { suggestionId, revision: expectedRev });
+  // The author's authority is the target row's; the chair's, on an authorless proposal, is the role, re-checked with the commit.
+  const sameTarget = [targetGuard(db, set, target), ...(target.proposer_fingerprint === null ? [roleGuard(db, member.fingerprint, set, ["chair"])] : [])];
+  // A chair demoted mid-write is refused as forbidden: `finishWrite` only asks for the wider propose roles.
+  const asReviewer = async (done: Response) => done.status === 409 && target.proposer_fingerprint === null && !(await roleStill(db, member.fingerprint, set, ["chair"])) ? refuse(403, "forbidden") : done;
+  if (action === "dismiss") return asReviewer(await finishWrite(ctx, set, "propose", [...sameTarget, unreviewed, resolve(null)], { suggestionId, revision: expectedRev }));
   // Accepting changes the wording, which a passed-first proposal keeps as the convention passed it (SPEC §5, R13); dismissing does not.
   if (target.passed_first !== null) return refuse(409, "passed-first");
   if ((reviewedRange && reviewedRange.docId !== suggestion.doc_id) || (!reviewedRange && expectedRev !== suggestion.source_rev)) return stale();
@@ -112,14 +115,14 @@ export async function reviewSuggestion(ctx: Ctx, [suggestionId]: string[]): Prom
   if (target.number !== null && draft.changes.length === 0) return refuse(409, "needs-wording");
   const revision = expectedRev + 1;
   const saved = await finishWrite(ctx, set, "propose", [
-    sameTarget, unreviewed, ...baseGuards(db, set, [...draft.changes, { docId: range.docId, baseSha: base, text: nextText }], bases),
+    ...sameTarget, unreviewed, ...baseGuards(db, set, [...draft.changes, { docId: range.docId, baseSha: base, text: nextText }], bases),
     revisionRow(db, set, target.id, revision, "edit", ctx, draft, { origin: target.origin_text, report: target.report_number }),
     db.prepare("UPDATE proposals SET current_rev = ?, updated_at = ? WHERE set_id = ? AND id = ?").bind(revision, now, set, target.id),
     resolve(revision),
   ], { suggestionId, revision }, target.number === null ? undefined : wordingPatch(ctx, set, target.id, draft));
   // Accepting on a filed draft changes its wording: an automatic review follows, as for an edit (#70).
   if (saved.status === 201 && target.number !== null) scheduleAutoReview(ctx, set, target.number, revision);
-  return saved;
+  return asReviewer(saved);
 }
 
 

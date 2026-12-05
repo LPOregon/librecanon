@@ -2,6 +2,7 @@
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onDestroy, tick } from "svelte";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
+  import { isDecided } from "../core/decision";
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
@@ -34,10 +35,11 @@
   const blocks = $derived(textBlocks(base));
   const toc = $derived(tocOf(blocks));
   const headLines = $derived(blocks.flatMap((b) => b.kind === "heading" ? [b.line] : []));
-  const openEdits = $derived(set.proposals
-    .filter((p) => p.state === "open" && (p.edits[cur.id] ?? []).length > 0)
-    .map((p) => [p.id, [...p.edits[cur.id]!]] as [string, typeof p.edits[string]]));
-  const touched = $derived(touchedHeadings(base, openEdits));
+  const openHere = $derived(set.proposals.filter((p) => p.state === "open" && (p.edits[cur.id] ?? []).length > 0));
+  const editsOf = (list: typeof openHere) => list.map((p) => [p.id, [...p.edits[cur.id]!]] as [string, typeof p.edits[string]]);
+  const touched = $derived(touchedHeadings(base, editsOf(openHere))); // the margin links every open one
+  // The status line counts the proposals still to be decided: not amendments, not decided items (#116).
+  const openEdits = $derived(editsOf(openHere.filter((p) => !p.parentId && !isDecided(set, p))));
   const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
   const statusLine = $derived.by(() => {
     const n = openEdits.length;

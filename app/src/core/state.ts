@@ -2,7 +2,7 @@
 // The snapshot is the Worker's `GET /api/snapshot`; a write is followed by `refreshSnapshot()`, never by patching it by hand.
 import { atom } from "nanostores";
 import { noteVersion } from "./passageUpdates";
-import { hashFor, parseHash, type Route } from "./route";
+import { hashFor, parseHash, screenOf, type Route } from "./route";
 import type { Selection } from "./select";
 import { loadSnapshot, type Snapshot } from "./snapshot";
 import { SnapshotRefused } from "./snapshotRefused";
@@ -12,14 +12,38 @@ export const snapshot = atom<Snapshot | null>(null);
 /** Each ruleset's last accepted Proposals/Combined selection, so other screens (Text, Proposal) can carry it; the route owns the live value (SPEC §8). */
 export const remembered = atom<Record<string, Selection>>({});
 
+/** The Proposals list as the reader left it (#89), per set, in memory only. `row` is the proposal whose row they left by. */
+export type ListView = { filter: string; query: string; section: string; cycle?: string | undefined; row?: string | undefined };
+export const LIST_VIEW: ListView = { filter: "all", query: "", section: "" };
+export const listViews = atom<Record<string, ListView>>({});
+export function patchListView(set: string, patch: Partial<ListView>): void {
+  listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });
+}
+
+/** The route of a screen just entered by in-app navigation, so the shell can move focus there (#91); never set by the first load. */
+export const arrived = atom<Route | null>(null);
+/** How a route was reached. "quiet": the first load, or an edit of the URL in place. "push": a new history entry. "traverse": Back or Forward. */
+type How = "quiet" | "push" | "traverse";
+/** Marks a history entry the app has already shown, which tells Back and Forward from a followed link. */
+const SEEN = { librecanon: true };
+
 let started = false;
 /** The URL the route was last asked to follow, synchronously (the route atom itself updates inside a view transition). */
 let followed = "";
 
-function accept(next: Route): void {
+function accept(next: Route, how: How): void {
   if (next.kind === "set" || next.kind === "combine") remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
   followed = hashFor(next);
+  const prev = route.get();
+  const entering = how !== "quiet" && screenOf(prev) !== screenOf(next);
+  if (entering) {
+    // Returning from a proposal that was not opened from a row (a shared link): its own row is the place to come back to.
+    if (prev.kind === "proposal" && next.kind === "set" && prev.set === next.set && !listViews.get()[next.set]?.row) patchListView(next.set, { row: prev.id });
+    // A screen opened forward starts at its top (#110), before it renders, so its own scrolling still wins. Back keeps the browser's.
+    if (how === "push") window.scrollTo({ top: 0, behavior: "instant" });
+  }
   route.set(next);
+  if (entering) arrived.set(next);
 }
 
 /** Accept a parsed route inside a same-document view transition when the browser
@@ -27,11 +51,11 @@ function accept(next: Route): void {
  *  (ui.css disables view-transition animation), so no JS check is needed.
  *  No tick() here: core never imports Svelte; the transition captures the
  *  microtask-flushed DOM update on its next frame. */
-function setRoute(next: Route): void {
+function setRoute(next: Route, how: How): void {
   type Doc = Document & { startViewTransition?: (cb: () => void) => void };
   const d = globalThis.document as Doc | undefined;
-  if (typeof d?.startViewTransition === "function") d.startViewTransition(() => accept(next));
-  else accept(next);
+  if (typeof d?.startViewTransition === "function") d.startViewTransition(() => accept(next, how));
+  else accept(next, how);
 }
 
 /** The one in-app navigation: URL and route change together. A selection edit on the same screen uses "replace"; no transition. */
@@ -43,22 +67,28 @@ export function navigate(next: Route, mode: "push" | "replace" = "push"): void {
   }
   const url = hashFor(next);
   // Compare canonical forms: the browser percent-encodes characters such as `>` in the fragment.
-  if (hashFor(parseHash(window.location.hash || "#/")) !== url) window.history[mode === "push" ? "pushState" : "replaceState"](null, "", url);
-  accept(next);
+  if (hashFor(parseHash(window.location.hash || "#/")) !== url) window.history[mode === "push" ? "pushState" : "replaceState"](SEEN, "", url);
+  accept(next, mode === "push" ? "push" : "quiet");
 }
 
 /** Boot the app once: route tracking and snapshot load. */
 export function init(): Promise<void> {
   if (started) return Promise.resolve();
   started = true;
-  accept(parseHash(window.location.hash || "#/"));
+  window.history.replaceState(SEEN, "");
+  accept(parseHash(window.location.hash || "#/"), "quiet");
+  /** The boot redirect below changes the hash too, but it is still the first load. */
+  let redirect = "";
   // hashchange and popstate both fire on most traversals; the second finds the route already current and does nothing.
   const follow = () => {
+    const seen = window.history.state?.librecanon === true;
+    if (!seen) window.history.replaceState(SEEN, "");
     const next = parseHash(window.location.hash || "#/");
     const url = hashFor(next);
     if (url === followed) return; // the route is set inside a view transition, so it can lag the event that asked for it
     followed = url;
-    setRoute(next);
+    setRoute(next, url === redirect ? "quiet" : seen ? "traverse" : "push");
+    redirect = "";
   };
   window.addEventListener("hashchange", follow);
   window.addEventListener("popstate", follow);
@@ -67,7 +97,8 @@ export function init(): Promise<void> {
     const sets = snapshot.get()?.sets ?? [];
     const only = sets.length === 1 ? sets[0] : undefined;
     if (only && route.get().kind === "picker") {
-      window.location.hash = `#/${only.id}`;
+      redirect = hashFor({ kind: "set", set: only.id });
+      window.location.hash = redirect;
     }
   });
 }

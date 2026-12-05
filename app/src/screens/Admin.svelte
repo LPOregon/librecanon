@@ -2,7 +2,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { committeeFieldErrors, settingsFieldErrors, type FieldErrors } from "../core/fieldProblems";
   import { BackupRefused, downloadBackup, openBackupDownload, readArchiveVisibility, restoreBackup, type BackupDownload } from "../core/backupTransfer";
-  import { unknownKeys, validateStatuses } from "../core/admin";
+  import { missingRuleWarnings, unknownKeys, validateStatuses } from "../core/admin";
   import { loadReviewConfig, loadRoster, refusalText, saveWrite, send, testReviewConnection, type Outcome, type Person, type SignInDrift } from "../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../core/review";
   import { ROLE_WORDS, ROLES, roleWords } from "../core/members";
@@ -770,6 +770,7 @@
   const config = $derived(set?.config);
   const statusCheck = $derived(!config ? { errors: [], warnings: [] } : validateStatuses(config.statuses.map((s) => ({ id: s.id, applies_to: [...s.applies_to], default: s.default }))));
   const unknown = $derived(!config ? [] : unknownKeys(config as unknown as Record<string, unknown>, KNOWN_CONFIG_KEYS));
+  const configWarnings = $derived(!config ? [] : [...statusCheck.warnings, ...missingRuleWarnings(config.committee_rules as Parameters<typeof missingRuleWarnings>[0])]);
 </script>
 
 {#snippet why(id: string)}{#if fieldErr[id]}<!-- Out of the label's name (aria-hidden), heard as the field's description when it takes focus. --><span class="error" aria-hidden="true" id={`${id}-error`}>{fieldErr[id]}</span>{/if}{/snippet}
@@ -800,7 +801,7 @@
       <p class="help">{set ? `The people of ${set.config.name}, and what each may do.` : "Everyone on this instance's list. A role in an existing set is given on that set's Admin page."} Adding or removing someone here also updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records.</p>
       {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
       {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
-      {#if drift}<p class="notice">The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must choose Check sign-in list and confirm the large removal." : "Choose Check sign-in list."}</p>{/if}
+      {#if drift}<p class="notice">The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must choose Check sign-in list and confirm the large removal." : isAdmin ? "Choose Check sign-in list." : "Ask an admin to choose Check sign-in list."}</p>{/if}
       {#if roster}
         <table class="roster">
           <thead><tr><th scope="col">Name</th>{#if set}<th scope="col">Role</th>{/if}<th scope="col">Actions</th></tr></thead>
@@ -977,13 +978,13 @@
     {#each statusCheck.errors as m, i (i)}
       <p role="alert">{m}</p>
     {/each}
-    {#each statusCheck.warnings as w, i (i)}
-      <p>{w}</p>
+    {#each configWarnings as w, i (i)}
+      <p>Warning: {w}</p>
     {/each}
     {#each unknown as k (k)}
       <p>Warning: config.yml has a setting this version does not recognize: {k}</p>
     {/each}
-    {#if statusCheck.errors.length === 0 && unknown.length === 0}<p>No configuration problems found.</p>{/if}
+    {#if statusCheck.errors.length === 0 && configWarnings.length === 0 && unknown.length === 0}<p>No configuration problems found.</p>{/if}
   </section>
   </section>
   {:else if $session && !isAdmin && !founderPage}

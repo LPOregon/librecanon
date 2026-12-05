@@ -3,9 +3,10 @@ import { sha256Hex as setSha } from "../src/core/hash";
 import { buildInterimRecord } from "../src/core/interim";
 import type { Snapshot } from "../src/core/snapshot";
 import { readStoredZip } from "../test/read-zip";
+import { BACKUP_FIELDS, BACKUP_TABLES, type ArchiveItem } from "../src/core/backupFile";
 import { fingerprint } from "../src/core/members";
 import { handleRead, type EdgeCache } from "./read";
-import { addEdition, addMember, addSet, setDocument } from "./seedD1";
+import { addEdition, addMember, addProposal, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { openTestDb, type TestDb } from "./testdb";
 import { KEY, ORIGIN, writeKit, json } from "./testkit";
@@ -418,4 +419,68 @@ it("after a new term an incoming member reads the old cycle's unfiled idea, and 
   expect(incoming.status).toBe(200);
   expect(await json(incoming)).toMatchObject({ idea: { ideaId: IDEA, author: "Pat Member" } });
   expect((await get(`idea=${IDEA}`, lee)).status).toBe(403);
+});
+
+// #112: an imported proposal has no author, so its suggestions would otherwise have no one to review them.
+it("lets the set's chair, and no one else, review suggestions on a proposal with no author (#112)", async () => {
+  const chair = "chair@example.org";
+  await addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
+  await addProposal(t.db, { id: "4.2", number: 9, status: "draft", changes: { bylaws: saved } });
+  const range = { ...anchor(), sha: await setSha(saved) };
+  for (const [suggestionId, replacement] of [[FIRST, "Allow 50 days."], [SECOND, "Allow 60 days."]]) {
+    expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { number: 9 }, suggestionId, sourceRev: 1, range, replacement }, lee)).status).toBe(201);
+  }
+  const review = (suggestionId: string, action: string, expectedRev: number, as: string, d?: ReturnType<typeof deps>) =>
+    call(`/api/wording-suggestions/${suggestionId}/review`, { set: "birthday-party", expectedRev, action }, as, d);
+  for (const other of [lee, pat, alex, "outsider@example.org", "admin@example.org"]) {
+    expect((await review(FIRST, "accept", 1, other)).status, other).toBe(403);
+    expect((await review(SECOND, "dismiss", 1, other)).status, other).toBe(403);
+  }
+  expect(await json(await get("number=9", chair))).toMatchObject({ canEdit: true });
+  expect(await json(await get("number=9", lee))).toMatchObject({ canEdit: false });
+  // A chair demoted between the check and the commit writes nothing.
+  const chairPrint = await fingerprint(chair, KEY);
+  const role = (to: string) => t.db.prepare("UPDATE member_roles SET role = ? WHERE fingerprint = ?").bind(to, chairPrint).run();
+  expect((await review(SECOND, "dismiss", 1, chair, deps({ db: afterRead("SELECT * FROM passage_suggestions", () => role("member")) }))).status).toBe(403);
+  await role("chair");
+  expect(await json(await get("number=9", chair))).toMatchObject({ suggestions: [{ disposition: "open" }, { disposition: "open" }] });
+  const accepted = await review(FIRST, "accept", 1, chair);
+  expect(accepted.status, await accepted.clone().text()).toBe(201);
+  expect((await review(SECOND, "dismiss", 2, chair)).status).toBe(201);
+  expect(await json(await get("number=9", chair))).toMatchObject({ revision: 2, suggestions: [
+    { suggestionId: FIRST, disposition: "accepted", reviewedBy: "Chris Chair", appliedRev: 2 },
+    { suggestionId: SECOND, disposition: "dismissed", reviewedBy: "Chris Chair" },
+  ] });
+  // The backup holds a chair-accepted revision on an authorless proposal, and both restore paths take it.
+  const archive = await json(await call("/api/admin/export", {}, pat));
+  const restored = await call("/api/admin/restore", archive);
+  expect(restored.status, await restored.clone().text()).toBe(201);
+  const staged = (step: string, data: Record<string, unknown>) => call(`/api/admin/restore/${step}`, data, pat);
+  const items: ArchiveItem[] = [
+    ...BACKUP_FIELDS.map((key) => ({ kind: "field" as const, key, value: archive[key] })),
+    ...BACKUP_TABLES.flatMap((table): ArchiveItem[] => [{ kind: "start", table }, ...(archive[table] as Record<string, unknown>[]).map((row) => ({ kind: "row" as const, table, row })), { kind: "end", table }]),
+  ];
+  expect((await staged("start", { requestId: IDEA })).status).toBe(200);
+  expect((await staged("chunk", { session: IDEA, seq: 0, items })).status).toBe(200);
+  expect((await staged("seal", { session: IDEA, nextSeq: 1 })).status).toBe(200);
+  let validated: Record<string, unknown> = {};
+  for (let i = 0; i < 500 && validated["done"] !== true && validated["error"] === undefined; i++) validated = await json(await staged("validate", { session: IDEA }));
+  expect(validated).toMatchObject({ done: true });
+});
+
+it("leaves an authored proposal's suggestions to its author, not the chair (#112)", async () => {
+  const chair = "chair@example.org";
+  await addMember(t.db, { fingerprint: await fingerprint(chair, KEY), name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  expect((await capture()).status).toBe(201);
+  const saved = BASE.replace(/30 days\.(?=\n$)/, "45 days.");
+  expect((await edit(1, saved)).status).toBe(201);
+  expect((await file(2)).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(saved) };
+  expect((await call("/api/wording-suggestions", { set: "birthday-party", target: { number: 1 }, suggestionId: FIRST, sourceRev: 3, range, replacement: "Allow 50 days." }, lee)).status).toBe(201);
+  for (const action of ["accept", "dismiss"]) {
+    expect((await call(`/api/wording-suggestions/${FIRST}/review`, { set: "birthday-party", expectedRev: 3, action }, chair)).status, action).toBe(403);
+  }
+  expect(await json(await get("number=1", chair))).toMatchObject({ canEdit: false });
+  expect(await json(await get("number=1", pat))).toMatchObject({ canEdit: true });
 });

@@ -469,7 +469,9 @@ async function check(a: Record<string, unknown>, caller: string): Promise<{ list
     const revs = revisions.get(key) ?? [];
     const source = revs.find((r) => r["rev"] === s["source_rev"]);
     const applied = s["applied_rev"] === null || revs.some((r) => r["rev"] === s["applied_rev"]
-      && ((r["reason"] === "edit" && r["editor_fingerprint"] === proposal?.["proposer_fingerprint"]) || r["reason"] === "agree"));
+      // An authorless proposal's accepting edit is the chair's (SPEC §9): there is no author to match.
+      && ((r["reason"] === "edit" && r["editor_name"] === s["reviewed_by"] && r["created_at"] === s["reviewed_at"]
+        && (proposal?.["proposer_fingerprint"] === null || r["editor_fingerprint"] === proposal?.["proposer_fingerprint"])) || r["reason"] === "agree"));
     const range = parseSuggestionRange({
       docId: s["doc_id"], sha: s["source_sha"], start: s["start_line"], end: s["end_line"],
       ...((s["start_column"] !== null || s["end_column"] !== null) && { startColumn: s["start_column"], endColumn: s["end_column"] }),

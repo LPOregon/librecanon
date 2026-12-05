@@ -3,7 +3,7 @@ import { splitlines } from "./merge/merge";
 import type { Placement, PlacementEntry, Recorded, SetSnapshot, SnapProposal, StatusEntry, Wording } from "./snapshot";
 
 export type Stage = { kind: "draft" | "considering" | "decided" | "withdrawn" | "closed"; text: string; entry: StatusEntry | null };
-export type Guidance = { title: string; rule: { label: string; detail?: string; basis?: string } | null };
+export type Guidance = { title: string; rule: { label: string; detail?: string; basis?: string } | null; isDefault?: true };
 
 const defOf = (set: SetSnapshot, id: string) => set.config.statuses.find((s) => s.id === id);
 export const isDecided = (set: SetSnapshot, p: SnapProposal): boolean => p.locked && defOf(set, p.status)?.decided === true;
@@ -79,8 +79,8 @@ export function placedInPackage(set: SetSnapshot, p: SnapProposal, byId: Readonl
 
 export function stageOf(set: SetSnapshot, p: SnapProposal): Stage {
   if (p.state === "withdrawn") return { kind: "withdrawn", text: "Withdrawn", entry: null };
-  if (p.state === "closed") return { kind: "closed", text: "Closed with the cycle", entry: null };
-  if (!p.locked) return { kind: "draft", text: "Draft: the author may still revise", entry: null };
+  if (p.state === "closed") return { kind: "closed", text: p.folded ? `Folded into #${p.parentId}` : "Closed with the cycle", entry: null };
+  if (!p.locked) return { kind: "draft", text: "Open: the author may still revise", entry: null };
   if (!isDecided(set, p)) return { kind: "considering", text: "Under consideration: the author cannot edit it; the chair can record agreed wording, or a member can propose an amendment", entry: null };
   const entry = standingDecision(set, p);
   const label = defOf(set, p.status)?.label ?? p.status;
@@ -103,8 +103,8 @@ const RONR_RECOMMENDATION: NonNullable<Guidance["rule"]> = { label: "A majority 
 export function guidanceOf(set: SetSnapshot): Guidance[] {
   const rules = (set.config["committee_rules"] ?? {}) as { recommendation?: Guidance["rule"]; quorum?: Guidance["rule"] };
   return [
-    { title: "Committee recommendation", rule: rules.recommendation ?? RONR_RECOMMENDATION },
-    { title: "Committee quorum", rule: rules.quorum ?? RONR_QUORUM },
+    { title: "Committee recommendation", rule: rules.recommendation ?? RONR_RECOMMENDATION, ...(!rules.recommendation && { isDefault: true as const }) },
+    { title: "Committee quorum", rule: rules.quorum ?? RONR_QUORUM, ...(!rules.quorum && { isDefault: true as const }) },
   ];
 }
 

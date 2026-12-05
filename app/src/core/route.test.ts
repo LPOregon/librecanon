@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashFor, parseHash } from "./route";
+import { hashFor, landsItself, parseHash, screenOf } from "./route";
 
 describe("parseHash", () => {
   it("fails closed on malformed percent sequences", () => {
@@ -69,5 +69,29 @@ describe("proposal activity", () => {
     expect(route).toEqual({ kind: "proposal", set: "birthday-party", id: "2", activity: "explanation" });
     expect(hashFor(route)).toBe("#/birthday-party/p/2?activity=explanation");
     expect(parseHash("#/birthday-party/p/2?activity=nope")).toEqual({ kind: "proposal", set: "birthday-party", id: "2" });
+  });
+});
+
+describe("screens", () => {
+  const screen = (hash: string) => screenOf(parseHash(hash));
+
+  it("a selection, a document, a line or a section stays on the same screen", () => {
+    expect(screen("#/s?sel=2")).toBe(screen("#/s"));
+    expect(screen("#/s/text/rules?line=4")).toBe(screen("#/s/text"));
+    expect(screen("#/s/p/2?activity=comments")).toBe(screen("#/s/p/2"));
+    expect(screen("#/s/reports?sel=2")).toBe(screen("#/s/reports"));
+  });
+
+  it("another proposal, ruleset or edition is another screen", () => {
+    expect(screen("#/s/p/2")).not.toBe(screen("#/s/p/3"));
+    expect(screen("#/s")).not.toBe(screen("#/t"));
+    expect(screen("#/s/reports/latest")).not.toBe(screen("#/s/reports"));
+  });
+
+  it("a link to a section, a line or an edition lands itself", () => {
+    for (const hash of ["#/s/p/2?activity=explanation", "#/s/text/rules?line=4", "#/s/reports/latest", "#/s/reports/compare/a/b"]) {
+      expect(landsItself(parseHash(hash)), hash).toBe(true);
+    }
+    for (const hash of ["#/s", "#/s/p/2", "#/s/text", "#/s/reports"]) expect(landsItself(parseHash(hash)), hash).toBe(false);
   });
 });

@@ -9,7 +9,8 @@ const ID = "4.2";
 const dialogOf = (page: import("@playwright/test").Page) => page.getByRole("dialog", { name: `Preview wording · #${ID}` });
 const open = async (page: import("@playwright/test").Page) => {
   await page.goto(`/#/birthday-party/p/${ID}`);
-  const direct = page.getByRole("button", { name: "Preview wording", exact: true }).first();
+  // The chair's button on an undecided item names the task (#109); everyone else previews.
+  const direct = page.getByRole("button", { name: /^(Preview wording|Record agreed wording)$/ }).first();
   const more = page.getByRole("button", { name: "More actions" });
   await expect(direct.or(more)).toBeVisible();
   // On a narrow screen the actions after the first sit under More actions.
@@ -41,6 +42,13 @@ test("the chair previews wording and records it as agreed in one write, with no 
   expect(Object.keys(sent[0]!.body).sort()).toEqual(["changes", "date", "expectedRev", "note", "set"]);
   expect(sent[0]!.body["changes"][0].text).toContain("The committee agreed this sentence.");
   expect(sent.some((m) => m.path === "/api/status")).toBe(false);
+});
+
+test("the chair's button on an undecided item reads Record agreed wording (#109)", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await page.goto(`/#/birthday-party/p/${ID}`);
+  await expect(page.getByRole("region", { name: "Stage and decision" }).getByRole("button", { name: "Record agreed wording", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Preview wording", exact: true })).toHaveCount(0);
 });
 
 test("the same flow is open on a draft", async ({ page }) => {
@@ -108,6 +116,7 @@ test("a member can preview the wording but cannot record it", async ({ page }) =
   await signIn(page, MEMBER);
   await open(page);
   const dialog = dialogOf(page);
+  await expect(page.locator("button", { hasText: /^Record agreed wording$/ })).toHaveCount(0);
   await expect(dialog.getByText("Preview only: the committee's chair records agreed wording.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Record agreed wording" })).toHaveCount(0);
   await expect(dialog.getByLabel(/^Note \(optional\)/)).toHaveCount(0);

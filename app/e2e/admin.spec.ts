@@ -47,6 +47,16 @@ test("Admin shows validation beside the configuration and accepts versioned conf
   await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.v = 1; });
   await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("Warning: config.yml has a setting this version does not recognize: v", { exact: true })).toHaveCount(0);
+  // The fixture sets neither committee rule: valid, but said (#94).
+  await expect(page.getByText("Warning: No committee quorum rule is set")).toBeVisible();
+  await expect(page.getByText("Warning: No committee recommendation rule is set")).toBeVisible();
+  await expect(page.getByText("No configuration problems found.")).toHaveCount(0);
+});
+
+test("the configuration check passes once both committee rules are set (#94)", async ({ page }) => {
+  const rule = { label: "A majority", basis: "Bylaws Art. IV" };
+  await patch(page, (snapshot) => { snapshot.sets.find((set: { id: string }) => set.id === "birthday-party").config.committee_rules = { quorum: rule, recommendation: rule }; });
+  await page.goto("/#/birthday-party/admin");
   await expect(page.getByText("No configuration problems found.")).toBeVisible();
 });
 
@@ -880,6 +890,14 @@ test.describe("machine review settings (#70)", () => {
     await expect(s.getByRole("status")).toHaveText("The review service refused the API key. (HTTP 401)");
     await expect(page.getByText("sk-LEAKED-key")).toHaveCount(0);
   });
+});
+
+test("a chair, who has no Check sign-in list button, is told to ask an admin (#111)", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
+  await page.route(/\/api\/members\?/, (route) => (route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: { since: "2026-11-20T12:00:00.000Z", step: "tidy" } } }) : route.fallback()));
+  await page.goto("/#/birthday-party/admin");
+  await expect(page.getByText("The sign-in list may have been out of step")).toContainText("Ask an admin to choose Check sign-in list.");
+  await expect(page.getByRole("button", { name: "Check sign-in list" })).toHaveCount(0);
 });
 
 test("a sign-in list out of step with the committee list stays flagged until a clean check (#77)", async ({ page }) => {

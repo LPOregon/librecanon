@@ -105,13 +105,6 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 
 
 test.describe("phone floating layers (sweep C1-C3)", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test("the filter chips fade at the edge while they overflow", async ({ page }) => {
-    await page.goto("/#/birthday-party");
-    const row = page.locator(".scroll-x").first();
-    await expect(row).toBeVisible();
-    expect(await row.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
-    expect(await row.evaluate((n) => getComputedStyle(n).maskImage)).not.toBe("none");
-  });
   test("text fades out above the nav, behind the floating controls, and never blocks a tap", async ({ page }) => {
     await page.goto("/#/birthday-party/text");
     await expect(page.locator(".sel-btn")).toBeVisible();

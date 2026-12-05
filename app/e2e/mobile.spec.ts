@@ -31,6 +31,32 @@ test("the Proposals toolbar fits without sideways page scroll", async ({ page })
   expect(Math.abs(filter.y - pkg.y)).toBeLessThan(filter.height); // they share a row
 });
 
+// #90: the filter's value is readable without opening it, and no status chip is cut off.
+test("the article filter shows its whole value and the status chips wrap", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  const filter = page.getByRole("button", { name: /^Filter by article/ });
+  const whole = () => filter.locator("span").evaluate((n) => n.scrollWidth <= n.clientWidth);
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  await expect(filter).toHaveText("All articles");
+  expect(await whole()).toBe(true);
+  await filter.click();
+  await page.getByRole("dialog", { name: "Filter by article" }).getByRole("button", { name: "Article XI · Nominating Conventions" }).click();
+  await expect(filter).toHaveText("Article XI · Nominating Conventions");
+  expect(await whole()).toBe(true);
+  expect(await fits()).toBe(true);
+  const chips = page.getByRole("group", { name: "Filter by status" });
+  expect(await chips.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
+  for (const chip of await chips.getByRole("button").all()) await expect(chip).toBeInViewport({ ratio: 1 });
+});
+
+test("a strip that still scrolls sideways fades at the edge", async ({ page }) => {
+  await page.goto("/#/lp-national/text");
+  const row = page.locator(".scroll-x").first();
+  await expect(row).toBeVisible();
+  expect(await row.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
+  expect(await row.evaluate((n) => getComputedStyle(n).maskImage)).not.toBe("none");
+});
+
 test("selecting text by touch alone opens the popover, above the selection", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   const line = page.getByText("A quorum of the Executive Committee is one-fourth of its members.", { exact: true });

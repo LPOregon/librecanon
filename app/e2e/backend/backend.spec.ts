@@ -190,7 +190,7 @@ test("the chair records a decision, bound to the revision on screen", async ({ p
   const dialog = page.getByRole("dialog", { name: "Record the committee's decision" });
   await dialog.getByLabel("Status").selectOption("adopted");
   await dialog.getByLabel(/^Note \(optional\)/).fill("Carried in the backend test.");
-  // By consensus is where the sheet starts; a count needs its numbers (the Worker's own refusal of a bare outcome is in status.test.ts).
+  // No manner is preselected; a count needs its numbers (the Worker's own refusal of a bare outcome is in status.test.ts).
   await dialog.getByRole("group", { name: "How it was decided" }).getByText("Count", { exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Record decision" })).toBeDisabled();
   await dialog.getByLabel(/^Yes\b/).fill("3");
@@ -245,7 +245,7 @@ test("an earlier decision still opens the wording it bound after a reconsiderati
   const release = page.getByRole("dialog", { name: "Return #1.a1 to drafting?" });
   await release.getByLabel("How the committee agreed").fill("Agreed at the meeting");
   await release.getByRole("button", { name: "Return to drafting", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Draft: the author may still revise");
+  await expect(page.getByRole("region", { name: "Stage and decision" })).toContainText("Open: the author may still revise");
   // A hash-only navigation keeps the page, and with it the session: reload to become someone else.
   await as(page, MEMBER_EMAIL);
   await page.reload();
@@ -798,6 +798,7 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     await page.getByRole("button", { name: "Record the committee's decision", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "Record the committee's decision" });
     await sheet.getByLabel("Status").selectOption("adopted");
+    await sheet.getByText("By consensus", { exact: true }).click();
     await sheet.getByRole("button", { name: "Record decision" }).click();
     await expect(page.getByRole("status")).toContainText("Decision recorded.");
     await expect(page.locator(".timeline").first()).toContainText("by consensus");
@@ -1272,6 +1273,7 @@ statuses:
   await place.getByLabel("Question as put").fill(`Remove #${id} from the report`);
   await place.getByRole("group", { name: "If it carried, the item goes to" }).getByText("Removed from the report", { exact: true }).click();
   await place.getByRole("group", { name: "Result" }).getByText("Carried", { exact: true }).click();
+  await place.getByRole("group", { name: "How it was decided" }).getByText("By consensus", { exact: true }).click();
   decision = await replace(decision);
   await place.getByRole("button", { name: "Record placement vote" }).click();
   await expect(page.getByRole("alert")).toContainText("The committee's decision changed since you started this.");
@@ -1346,7 +1348,7 @@ statuses:
   await page.goto(`/#/nt/p/${id}`);
   await expect(page.getByText(`origin: Carried forward from #${number} (A), 2027, passed-first 2027`)).toBeVisible();
   await expect(page.getByText("Passed first in 2027: up for ratification as it stands")).toBeVisible();
-  for (const name of ["Edit", "Amend", "Preview wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  for (const name of ["Edit", "Amend", "Preview wording", "Record agreed wording"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
 
   await page.goto("/#/nt/reports");
   await expect(page.getByRole("heading", { name: "Behind the current text" })).toBeVisible();
