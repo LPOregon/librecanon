@@ -6,6 +6,13 @@ export function fmtDate(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
 }
 
+/** Keep calendar dates as recorded, and show timestamps in the reader's timezone. */
+export function fmtLocalDate(iso: string, time = false): string {
+  if (!iso || Number.isNaN(Date.parse(iso))) return iso;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", ...(time && { timeStyle: "short" }) }).format(new Date(iso));
+}
+
 /** Full UTC date and time for a `title` tooltip; anything unparseable passes through. */
 export function fmtDateTime(iso: string): string {
   const t = Date.parse(iso);

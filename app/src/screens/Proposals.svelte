@@ -11,9 +11,9 @@
   import { conflictMap, conflictPairs, conflictsWith } from "../core/report";
   import { splitlines } from "../core/merge/merge";
   import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
-  import { placementOf } from "../core/decision";
+  import { isDecided, placementOf } from "../core/decision";
   import { hashFor } from "../core/route";
-  import { LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../core/state";
+  import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../core/state";
   import { ruleFor } from "../core/minority";
   import { cycleProposals, cyclesOf, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, visibleProposals, type Selection } from "../core/select";
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../core/snapshot";
@@ -38,7 +38,7 @@
   }
 
   // The accepted Proposals route owns the selection (SPEC §8); every change goes through navigate().
-  let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
+  let { set, sel, pending }: { set: SetSnapshot; sel: Selection; pending?: boolean } = $props();
   // A set that bars minority reports lists a declared one as an ordinary proposal (SPEC §5).
   const minorityAllowed = $derived($snapshot ? ruleFor($snapshot, set).allowed : true);
 
@@ -50,9 +50,12 @@
   // Filters and search live outside the component, so leaving the list and coming back keeps them (#89).
   const view = $derived($listViews[set.id] ?? LIST_VIEW);
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
-  const filter = $derived(view.filter === "all" || view.filter === "withdrawn" || set.config.statuses.some((s) => s.id === view.filter) ? view.filter : "all");
+  const filter = $derived(["all", "withdrawn", AWAITING_DECISION].includes(view.filter) || set.config.statuses.some((s) => s.id === view.filter) ? view.filter : "all");
   const section = $derived(view.section);
-  const show = (patch: Partial<typeof LIST_VIEW>) => patchListView(set.id, patch);
+  const show = (patch: Partial<typeof LIST_VIEW>) => {
+    if (pending && patch.filter && patch.filter !== AWAITING_DECISION) navigate({ kind: "set", set: set.id, sel }, "replace");
+    patchListView(set.id, patch);
+  };
   // One cycle at a time (SPEC §11): the current one unless the reader chose an earlier one for this set.
   const cycles = $derived(cyclesOf(set));
   const cycle = $derived(view.cycle !== undefined && view.cycle !== null && cycles.includes(view.cycle) ? view.cycle : set.config.cycle);
@@ -62,7 +65,7 @@
   // A chip per proposal status, and one for the status an amendment starts in, so undecided amendments are counted too (#116).
   const filterStatuses = $derived(set.config.statuses.filter((s) => s.applies_to.includes("proposal") || s.default));
 
-  const pick = (next: string[]) => navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next) }, "replace");
+  const pick = (next: string[]) => navigate({ kind: "set", set: set.id, sel: restrictTo(sel, next), ...(pending && { filter: "pending" as const }) }, "replace");
   // A shared link naming a withdrawn proposal drops it and cleans the URL in place (SPEC §5); Combined says so in words.
   $effect(() => {
     const { ids: kept, dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
@@ -107,7 +110,10 @@
   const pairs = $derived(conflictPairs(conflicts));
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-  const countOf = (f: string): number => visibleProposals(inView, f).length;
+  const filtered = (f: string) => f === AWAITING_DECISION
+    ? inView.filter((p) => p.state === "open" && !isDecided(set, p))
+    : visibleProposals(inView, f);
+  const countOf = (f: string): number => filtered(f).length;
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
     const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter (#116)
@@ -130,7 +136,7 @@
     p.title.toLowerCase().includes(needle) ||
     p.author.toLowerCase().includes(needle);
   const shown = $derived(
-    visibleProposals(inView, filter).filter((p) => matches(p) && (section === "" || keysOf(p).includes(section))),
+    filtered(filter).filter((p) => matches(p) && (section === "" || keysOf(p).includes(section))),
   );
   const shownIds = $derived(new Set(shown.map((p) => p.id)));
 
@@ -324,6 +330,7 @@
       <ChoicePicker label="Filter by status" searchLabel="Find a status" value={filter} compact onChoose={(id) => show({ filter: id })}
         options={[
           { value: "all", label: `All ${countOf("all")}`, pinned: true },
+          { value: AWAITING_DECISION, label: `Awaiting decision ${countOf(AWAITING_DECISION)}` },
           ...filterStatuses.filter((s) => s.id !== "all" && s.id !== "withdrawn").map((s) => ({ value: s.id, label: `${s.label} ${countOf(s.id)}` })),
           { value: "withdrawn", label: `Withdrawn ${countOf("withdrawn")}` },
         ]} />
@@ -331,6 +338,9 @@
       <div class="chips" role="group" aria-label="Filter by status">
         <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
           All {countOf("all")}
+        </button>
+        <button type="button" class="chip" aria-pressed={filter === AWAITING_DECISION} onclick={() => toggleFilter(AWAITING_DECISION)}>
+          Awaiting decision {countOf(AWAITING_DECISION)}
         </button>
         {#each filterStatuses as s (s.id)}
           <button type="button" class="chip" aria-pressed={filter === s.id} onclick={() => toggleFilter(s.id)}>

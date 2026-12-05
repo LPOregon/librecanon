@@ -3,10 +3,11 @@
   import { diffLines, diffWordsWithSpace } from "diff";
   import Markdown from "../Markdown.svelte";
   import { editionHistory } from "../core/edition";
-  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionCutIds, editionCutItems, editionCutLines, editionDecisions, editionDecisionLines, editionDesignation, editionPlacementLabel, editionPlacementLabelOf, editionPlacementLines, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionWarning, type EditionView } from "../core/editionOutput";
-  import { diffEditions } from "../core/report";
+  import { fmtLocalDate } from "../core/format";
+  import { rationaleFor, editionBlankCandidates, editionBoundPassages, editionCutIds, editionCutItems, editionCutLines, editionDecisions, editionDecisionLines, editionDesignation, editionPlacementLabel, editionPlacementLabelOf, editionPlacementLines, editionDocumentTitle, editionIllustrationText, editionItems, editionLinks, editionMasthead, editionOutput, editionPassages, editionWarning, type EditionView } from "../core/editionOutput";
+  import { diffEditions, type ReportPassage } from "../core/report";
   import { hashFor } from "../core/route";
-  import type { EditionDoc, FrozenPassage, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
+  import type { EditionDoc, FrozenProposal, SetSnapshot, Visibility } from "../core/snapshot";
 
   let { set, edition, complete, compare, visibility, revision }: {
     set: SetSnapshot; edition?: string | undefined; complete?: boolean | undefined; compare?: [string, string] | undefined; visibility: Visibility; revision: number;
@@ -132,12 +133,15 @@
   }
 </script>
 
-{#snippet passage(doc: EditionDoc, item: FrozenPassage, notice: boolean)}
+{#snippet passage(doc: EditionDoc, item: ReportPassage, notice: boolean)}
   <div class="edition-passage">
     <h4>{editionDocumentTitle(doc, item.doc)}</h4>
     {#if notice}<p>{item.statement}</p>{/if}
     <div class="edition-columns">
-      <div><h5>Current wording</h5><pre>{item.current.join("\n") || "(insertion point)"}</pre></div>
+      <div>
+        {#if item.insertionContext}<h5>Unchanged context</h5><pre class="insertion-context">{item.insertionContext.join(" ")}</pre>
+        {:else}<h5>Current wording</h5><pre>{item.current.join("\n") || "(insertion point)"}</pre>{/if}
+      </div>
       <div><h5>Will read</h5><pre>{item.proposed.join("\n") || "(deletion)"}</pre></div>
     </div>
     <h5>Proposed amendment</h5>
@@ -181,7 +185,7 @@
         {#each editionPlacementLines(vote, editionPlacementLabelOf(p, vote)) as line}<p>{line}</p>{/each}
       {/each}
     {/if}
-    {#each p.passages ?? [] as item}{@render passage(doc, item, notice)}{/each}
+    {#each editionPassages(doc, p) as item}{@render passage(doc, item, notice)}{/each}
     {#each editionBlankCandidates(p.blanks ?? {}) as line}<p>{line}</p>{/each}
   </article>
 {/snippet}
@@ -210,7 +214,7 @@
     <p role="status">Loading edition…</p>
   {:else if compare && older && comparison}
     <h1>Compare editions</h1>
-    <p><a href={link(older.slug)}>{editionDesignation(older)} · {older.date}</a> → <a href={link(current.slug)}>{editionDesignation(current)} · {current.date}</a></p>
+    <p><a href={link(older.slug)}>{editionDesignation(older)} · {fmtLocalDate(older.date)}</a> → <a href={link(current.slug)}>{editionDesignation(current)} · {fmtLocalDate(current.date)}</a></p>
     {@render changelog(comparison)}
     <button type="button" class="btn is-plain" aria-expanded={packetDiffOpen} onclick={() => { packetDiffOpen = !packetDiffOpen; }}>Whole report redline</button>
     {#if packetDiffOpen}
@@ -308,3 +312,7 @@
     {/if}
   {/if}
 </main>
+
+<style>
+  .insertion-context { color: var(--ink-2); }
+</style>

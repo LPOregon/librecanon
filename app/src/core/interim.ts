@@ -4,6 +4,7 @@ import { sha256Hex } from "./hash";
 import { reportsAgainst } from "./minority";
 import { appliedRationales, docTitle, packageEntries, packageParts, proposalEntry, type PackageEntry } from "./report";
 import { rationaleFor } from "./editionOutput";
+import { fmtLocalDate } from "./format";
 import { cycleProposals, isWithdrawn } from "./select";
 import type { Correction, SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { storeZip } from "./zip";
@@ -13,17 +14,18 @@ export const inline = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, "
   .replace(/[\\`*_\[\]<>#&~|]/g, "\\$&")
   .replace(/^(\d+)?([-+.)])(?=\s)/, "$1\\$2");
 export const block = (text: string): string => text.split(/\r\n|[\r\n]/).map((line) => `    ${line}`).join("\n");
+const dateText = (date: string): string => inline(fmtLocalDate(date));
 const proposalTitle = (p: SnapProposal): string => `#${inline(p.id)} — ${inline(p.title)}`;
 const status = (set: SetSnapshot, id: string): string => inline(set.config.statuses.find((s) => s.id === id)?.label ?? id);
 const proposalStatus = (set: SetSnapshot, p: SnapProposal): string => {
   const state = isWithdrawn(p) ? " (withdrawn)" : p.folded ? " (folded)" : p.state === "closed" ? " (closed)" : "";
   const placed = placementOf(set, p);
   const where = placed?.placement === "reserve" ? " (if time permits)"
-    : placed?.placement === "cut" ? ` — removed from report by vote${placed.vote?.date ? ` of ${inline(placed.vote.date)}` : ""}` : "";
+    : placed?.placement === "cut" ? ` — removed from report by vote${placed.vote?.date ? ` of ${dateText(placed.vote.date)}` : ""}` : "";
   return status(set, p.status) + state + where;
 };
 const corrected = (list: Correction[] | undefined): string[] => (list ?? []).map((c) =>
-  `Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstain by ${inline(c.by)} on ${inline(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`);
+  `Count corrected to ${c.tally.yes} yes, ${c.tally.no} no, ${c.tally.abstain} abstain by ${inline(c.by)} on ${dateText(c.date)}. Reason: ${inline(c.reason)}. Source: ${inline(c.source)}.`);
 
 export function passageText(lines: string[], empty: string): string {
   if (!lines.length) return empty;
@@ -61,7 +63,7 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
     if (counted.roll?.length) lines.push("Roll call:\n\n" + counted.roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
     lines.push(...corrected(decision.corrections));
     if (decision.by) lines.push(`Recorded by: ${inline(decision.by)}`);
-    if (decision.date) lines.push(`Recorded on: ${inline(decision.date)}`);
+    if (decision.date) lines.push(`Recorded on: ${dateText(decision.date)}`);
     if (decision.boundRev !== undefined) lines.push(`Wording as decided: revision ${decision.boundRev}.`);
     if (decision.ballot) lines.push("Ballot:\n\n" + block(decision.ballot));
     if (decision.note) lines.push("Decision note:\n\n" + block(decision.note));
@@ -70,14 +72,14 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
   }
   for (const v of p.placementHistory ?? []) {
     const manner = mannerText(v);
-    lines.push(`Placement vote: ${inline(v.question)} — ${PLACEMENT_PHRASE[v.placement]}, ${v.carried ? "carried" : "did not carry"}${manner ? ` (${manner})` : ""}${v.date ? `, ${inline(v.date)}` : ""}, recorded by ${inline(v.by)}.`);
+    lines.push(`Placement vote: ${inline(v.question)} — ${PLACEMENT_PHRASE[v.placement]}, ${v.carried ? "carried" : "did not carry"}${manner ? ` (${manner})` : ""}${v.date ? `, ${dateText(v.date)}` : ""}, recorded by ${inline(v.by)}.`);
     const roll = countOf(v).roll;
     if (roll?.length) lines.push("Roll call:\n\n" + roll.map((r) => `- ${inline(r.member)} — ${r.vote}`).join("\n"));
     lines.push(...corrected(v.corrections));
   }
 
   for (const agreed of p.considerationHistory.filter((e) => e.action === "agree")) {
-    lines.push(`Wording agreed by consensus: revision ${agreed.fromRev} to ${agreed.boundRev}, recorded by ${inline(agreed.by)} on ${inline(agreed.date)}.`);
+    lines.push(`Wording agreed by consensus: revision ${agreed.fromRev} to ${agreed.boundRev}, recorded by ${inline(agreed.by)} on ${dateText(agreed.date)}.`);
     if (agreed.authorization) lines.push("Note on agreed wording:\n\n" + block(agreed.authorization));
   }
   if (p.behind) lines.push(`Behind the current text: ${BEHIND[p.behind.result]}.`);
@@ -85,7 +87,9 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
   for (const citation of citations ?? []) lines.push(`Review citation in ${inline(docTitle(set, citation.sourceDoc))} at line ${citation.sourceLine + 1}. Adopted ${inline(citation.from)} ${citation.to ? `becomes ${inline(citation.to)}` : "is deleted"} in ${inline(docTitle(set, citation.targetDoc))}.`);
   for (const passage of passages) {
     lines.push(`${heading} ${inline(docTitle(set, passage.doc))}`, inline(passage.statement));
-    lines.push("Current text:\n\n" + passageText(passage.current, "(insertion point)"));
+    lines.push(passage.insertionContext
+      ? "Unchanged context:\n\n" + block(passage.insertionContext.join("\n"))
+      : "Current text:\n\n" + passageText(passage.current, "(insertion point)"));
     lines.push("Proposed text:\n\n" + passageText(passage.proposed, "(deletion)"));
   }
   if (wordingProblem) lines.push(wordingProblem);
@@ -98,14 +102,14 @@ function proposalDetails(set: SetSnapshot, { p, decision, wordingProblem, passag
   }
   if (p.comments.length) lines.push(`${heading} Comments`);
   for (const c of p.comments) {
-    lines.push(`Comment by ${inline(c.by)} — ${inline(c.createdAt)}`);
+    lines.push(`Comment by ${inline(c.by)} — ${dateText(c.createdAt)}`);
     if (c.quote) lines.push("Quoted text:\n\n" + block(c.quote));
     lines.push(block(c.body));
   }
   if (p.minorityReport) {
     const { for: target, declaredBy, declaredAt, signers } = p.minorityReport;
     lines.push(`Minority report on #${inline(target)}.`);
-    lines.push(`Declared ${inline(declaredAt)}${declaredBy ? ` by ${inline(declaredBy)}` : ""}.`);
+    lines.push(`Declared ${dateText(declaredAt)}${declaredBy ? ` by ${inline(declaredBy)}` : ""}.`);
     lines.push(signers.length ? "Signers:\n\n" + signers.map((s) => `- ${inline(s.name)}`).join("\n") : "No signers recorded.");
     for (const s of signers) if (s.note) lines.push(`Note from ${inline(s.name)}:\n\n${block(s.note)}`);
   }
@@ -116,7 +120,7 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
   const report = [
     `# Interim committee record — ${inline(set.config.name)}`,
     "This record is interim and unofficial.",
-    `Generated ${generatedAt.toISOString()} from data as of ${inline(snapshot.generatedAt)} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
+    `Generated ${fmtLocalDate(generatedAt.toISOString(), true)} from data as of ${inline(fmtLocalDate(snapshot.generatedAt, true))} (age: ${age(generatedAt, snapshot.generatedAt)}).`,
     "Names of authors, recorders, commenters, and those who declared or signed a minority report come from the committee's list, matched to their verified sign-ins. Roll calls are entered by the recorder. Imported attributions come from the source record.",
   ];
   if (snapshot.visibility === "redacted") report.push("This record hides the names in name fields and roll calls. Names typed into free text are not hidden.");
@@ -143,7 +147,8 @@ export function reportMarkdown(snapshot: Snapshot, set: SetSnapshot, generatedAt
   const current = new Set(cycleProposals(set, set.config.cycle).map((p) => p.id));
   const others = set.proposals.filter((p) => !included.has(p.id) && current.has(p.id)).sort((a, b) => a.number - b.number);
   report.push("## Other proposals and amendments", others.length ? others.map((p) => {
-    const parent = p.parentId ? ` (amendment to #${inline(p.parentId)})` : "";
+    const namedParent = /^amendment to #([\w-]+)/i.exec(p.title)?.[1];
+    const parent = p.parentId && p.parentId !== namedParent ? ` (amendment to #${inline(p.parentId)})` : "";
     return `- ${proposalTitle(p)}${parent} — ${proposalStatus(set, p)}`;
   }).join("\n") : "None.");
   return report.join("\n\n") + "\n";

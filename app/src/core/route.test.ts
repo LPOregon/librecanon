@@ -24,6 +24,11 @@ it("rejects reserved and empty blank keys with null-prototype dictionaries", () 
 });
 
 describe("Proposals route owns its selection", () => {
+  it("round-trips a link to the pending filter", () => {
+    const hash = "#/birthday-party?filter=pending";
+    expect(parseHash(hash)).toMatchObject({ kind: "set", filter: "pending" });
+    expect(hashFor(parseHash(hash))).toBe(hash);
+  });
   it("parses ?sel= on the set route, empty when absent", () => {
     expect(parseHash("#/birthday-party?sel=2,3")).toEqual({ kind: "set", set: "birthday-party", sel: { ids: ["2", "3"], blanks: {} } });
     expect(parseHash("#/birthday-party")).toEqual({ kind: "set", set: "birthday-party", sel: { ids: [], blanks: {} } });
@@ -37,6 +42,16 @@ describe("Proposals route owns its selection", () => {
     expect(hashFor({ kind: "set", set: "birthday-party" })).toBe("#/birthday-party");
     expect(hashFor({ kind: "combine", set: "birthday-party", sel: { ids: [], blanks: {} } })).toBe("#/birthday-party/combine?sel=");
   });
+});
+
+it("round-trips a Combined passage alongside all selection choices", () => {
+  const hash = "#/birthday-party/combine?sel=2,4.2&order=2>4.2&blank.4.2.X=10&present=1&passage=bylaws:42";
+  const route = parseHash(hash);
+  expect(route).toMatchObject({ kind: "combine", passage: { doc: "bylaws", line: 42 } });
+  expect(hashFor(route)).toBe(hash);
+  expect(landsItself(route)).toBe(true);
+  expect(landsItself(parseHash("#/birthday-party/combine?sel=2,4.2"))).toBe(false);
+  expect(parseHash("#/birthday-party/combine?sel=2&passage=bylaws:-1")).not.toHaveProperty("passage");
 });
 
 it("`#/admin` is the instance page, and `#/<set>/admin` is still a set's", () => {

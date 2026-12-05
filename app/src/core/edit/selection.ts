@@ -5,14 +5,16 @@ import { splitlines } from "../merge/merge";
 import type { SetSnapshot, SnapProposal } from "../snapshot";
 import { effectiveText } from "./draft";
 
+type Highlight = { text: string; block?: { text: string; start: number } };
+
 /** A passage the editor opens on: 0-based source lines `[start, end)`. A section or article is inserted at `start`. */
-export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean | "article" };
+export type Seed = { docId: string; start: number; end: number; baseSha?: string; section?: boolean | "article"; highlight?: Highlight };
 
 /** What the rendered document says a selection touched: whole paragraphs of the comparison text, and changed hunks with their owners. */
 export type Hit = { paras: Array<[number, number]>; hunks: Array<{ start: number; end: number; owners: string[]; parentRelative?: boolean }> };
 
 /** What the popover reports about a selection: the passage it quotes, the document it is in, and what it touched. */
-export type SelectionHit = Hit & { quote: string; docId?: string };
+export type SelectionHit = Hit & { quote: string; docId?: string; highlight?: Highlight };
 
 /**
  * True when an edit changes lines the selection `[s, t)` covers; an insertion counts only strictly inside it, so a proposal that adds a

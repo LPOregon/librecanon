@@ -8,10 +8,25 @@ const AUTHOR = "Seed import";
 test("open one, see the proposed wording", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   await expect(page.getByRole("heading", { level: 1, name: "Waiting period for voting members" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Proposed wording" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Wording", exact: true })).toBeVisible();
+  await expect(page.getByText("Proposed wording", { exact: true })).toHaveCount(1);
   await expect(page.locator(".doc .hunk").first()).toContainText("forty-five days");
   await expect(page.locator(".doc .hunk").first()).toBeVisible();
   await expect(page.locator(".doc").getByRole("heading", { name: /^Article I – Name/ })).toHaveCount(0);
+});
+
+test("both conflicting proposals link to their combination", async ({ page }) => {
+  await patch(page, json => {
+    const set = birthdayParty(json);
+    const line = set.documents[0].base.text.split("\n").findIndex((s: string) => s.startsWith("This body is called"));
+    for (const p of set.proposals) p.edits = {};
+    proposal(json, "2").edits = { bylaws: [[line, line + 1, ["This body is called the Second Party."]]] };
+    proposal(json, "3").edits = { bylaws: [[line, line + 1, ["We call this body the Third Party."]]] };
+  });
+  await page.goto("/#/birthday-party/p/2");
+  await expect(page.getByRole("link", { name: "Conflicts with #3" })).toHaveAttribute("href", "#/birthday-party/combine?sel=2,3");
+  await page.goto("/#/birthday-party/p/3");
+  await expect(page.getByRole("link", { name: "Conflicts with #2" })).toHaveAttribute("href", "#/birthday-party/combine?sel=3,2");
 });
 
 test("suggest wording opens the affected proposal passage", async ({ page }) => {
@@ -260,6 +275,8 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   const post = page.getByRole("button", { name: "Post comment" });
   await expect(post).toBeDisabled();
+  await expect(page.getByLabel("Add a comment")).toHaveAccessibleDescription("You can use a comment to show support.");
+  await expect(page.getByText(/comments are permanent/i)).toHaveCount(1);
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
   await post.click();
   await expect(page.getByLabel("Add a comment")).toHaveValue("");

@@ -105,7 +105,7 @@ test("the working passage marks ambiguous words until the member chooses a versi
   await tick(dialog, "4.2").check();
   await tick(dialog, "4.3").check();
   const conflict = dialog.locator(".editor-selected .conflict");
-  await expect(conflict.getByText("These changes could apply to more than one occurrence")).toBeVisible();
+  await expect(conflict.getByText("#4.2 and #4.3 change wording that occurs more than once")).toBeVisible();
   await expect(conflict.locator("mark")).toHaveText(["The", "board", "shall", "notify", "The", "board", "shall", "notify"]);
   await expect(dialog.getByText("1 conflict to reconcile")).toBeVisible();
   await dialog.getByRole("radio", { name: "Use #4.2’s wording" }).check();

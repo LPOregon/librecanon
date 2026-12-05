@@ -7,9 +7,9 @@ import { formalStatement, renumberingStatement } from "./notice";
 import { isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
-import { headingContext } from "./redline";
+import { headingContext, insertionParagraph } from "./redline";
 import type { CitationWarning } from "./structuralCitations";
-import type { AcceptedRationale, EditionDoc, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
+import type { AcceptedRationale, EditionDoc, FrozenPassage, SetConfig, SetSnapshot, SnapProposal, StatusEntry } from "./snapshot";
 
 /** Open top-level proposals in the committee's report order: listed ids first as listed, the rest by number. Never inferred from kind or size. */
 export function reportList(set: SetSnapshot): SnapProposal[] {
@@ -33,21 +33,22 @@ export function moveId(order: string[], id: string, by: -1 | 1): string[] {
   return out;
 }
 
-/** For each open, non-withdrawn proposal, the other such proposals it hard-conflicts with when combined (an ancestor and its descendant are never combined). */
-export function conflictMap(set: SetSnapshot): Map<string, string[]> {
+/** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
+export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   const open = set.proposals.filter((p) => p.state === "open" && !isWithdrawn(p));
   const map = new Map<string, string[]>(open.map((p) => [p.id, []]));
-  // shortcut: O(n²) pairwise merges, fine to ~50 open proposals; if #16's scale check shows more, prefilter by touched line ranges.
-  for (let i = 0; i < open.length; i++) {
-    for (let j = i + 1; j < open.length; j++) {
-      const a = open[i]!.id;
-      const b = open[j]!.id;
-      if (isAncestor(byId, a, b) || isAncestor(byId, b, a)) continue;
-      if (combineSet(set, [a, b]).status !== "conflict") continue;
-      map.get(a)!.push(b);
-      map.get(b)!.push(a);
-    }
+  const pair = (a: string, b: string) => {
+    if (isAncestor(byId, a, b) || isAncestor(byId, b, a)) return;
+    if (combineSet(set, [a, b]).status !== "conflict") return;
+    map.get(a)!.push(b);
+    map.get(b)!.push(a);
+  };
+  if (proposalId !== undefined) {
+    if (map.has(proposalId)) for (const { id } of open) if (id !== proposalId) pair(proposalId, id);
+  } else {
+    // O(n²) pairwise merges for the complete list.
+    for (const [i, { id: a }] of open.entries()) for (const { id: b } of open.slice(i + 1)) pair(a, b);
   }
   return map;
 }
@@ -145,7 +146,8 @@ export const behindInPackage = (set: SetSnapshot): SnapProposal[] => packageList
 /** The title the set's configuration gives a document; its id when it gives none. */
 export const docTitle = (set: SetSnapshot, id: string): string => set.config.documents.find((d) => d.id === id)?.title ?? id;
 
-type Passage = { doc: string; current: string[]; proposed: string[]; statement: string; consequential?: string };
+export type ReportPassage = FrozenPassage & { insertionContext?: string[] };
+
 export type PackageEntry = {
   p: SnapProposal;
   decision: StatusEntry | null;
@@ -153,7 +155,7 @@ export type PackageEntry = {
   /** Where a top-level recommendation sits in the report, and the vote that put it there; null for an amendment. */
   placement: ReturnType<typeof placementOf>;
   procedure: { label: string; detail?: string } | null;
-  passages: Passage[];
+  passages: ReportPassage[];
   numberingProblems?: string[];
   citations?: CitationWarning[];
 };
@@ -168,14 +170,14 @@ export function packageWordingProblem(set: SetSnapshot, p: SnapProposal, decisio
 }
 
 /** The standing decision, strictest amendment procedure and each edit with its formal statement (Notice, RONR 57:14). */
-export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording = false } = {}): PackageEntry {
+export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording = false, showContext = true } = {}): PackageEntry {
   const decision = standingDecision(set, p);
   const placement = placementOf(set, p);
   const wordingProblem = verifyWording ? packageWordingProblem(set, p, decision) : undefined;
   // Procedure, numbering, and citations depend on the withheld passages.
   if (wordingProblem) return { p: { ...p, body: reportBody(set, p) }, decision, placement, wordingProblem, procedure: null, passages: [] };
   const procs: { label: string; detail?: string }[] = [];
-  const passages: Passage[] = [];
+  const passages: ReportPassage[] = [];
   const single = !p.behind ? combineSet(set, [p.id]) : undefined;
   const numberingProblems: string[] = [];
   for (const doc of set.documents) {
@@ -227,7 +229,8 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
         statement = `To amend ${title ?? "the document"} by inserting “${proposed.filter(l => l.trim()).map(l => l.replace(HEADING, "$2")).join(" ")}” before ${where}.`;
       }
       if (first && consequential) statement += ` ${consequential}`;
-      passages.push({ doc: doc.id, current, proposed, statement, ...(first && consequential && { consequential }) });
+      const insertionContext = showContext && insertionParagraph(lines, edit);
+      passages.push({ doc: doc.id, current, proposed, statement, ...(first && consequential && { consequential }), ...(insertionContext && { insertionContext }) });
       first = false;
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bodyStart, diffWithBlanks, fillMergedBlanks, groupHunks, headingContext, passageBlocks, proposedHeadingContext, proposedPassage, proposedHunks, type DiffPart } from "./redline";
+import { bodyStart, diffWithBlanks, fillMergedBlanks, groupHunks, headingContext, insertionContext, passageBlocks, proposedHeadingContext, proposedPassage, proposedHunks, type DiffPart } from "./redline";
 import type { Segment } from "./merge/merge";
 
 it("finds the article and section governing a passage without carrying sections across articles", () => {
@@ -16,6 +16,14 @@ it("keeps unchanged sentences around a partial edit and identifies whole removal
   expect(proposedPassage(base, [2, 3], ["Replacement."])).toEqual(["First sentence.", "Replacement.", "Third sentence."]);
   expect(proposedPassage(base, [2, 3], [])).toEqual(["First sentence.", "Third sentence."]);
   expect(proposedPassage(base, [1, 4], [])).toEqual([]);
+});
+
+it("locates the neighbouring paragraph at an insertion without crossing headings or front matter", () => {
+  const base = ["---", "source: example", "---", "# Rules", "## First", "One.", "Two.", "", "Three.", "## Next", "Four."];
+  expect(insertionContext(base, 8)).toEqual([5, 7]);
+  expect(insertionContext(base, 6)).toEqual([5, 7]);
+  expect(insertionContext(base, 10)).toEqual([10, 11]);
+  expect(insertionContext(base, 4)).toBeNull();
 });
 
 it("combines separate changes to one paragraph into one proposed passage", () => {

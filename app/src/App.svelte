@@ -338,9 +338,9 @@
       <!-- A screen is remounted when the set changes, so state seeded from `set` never outlives it. -->
       {#key set.id}
         {#if r.kind === "set"}
-          <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} />
+          <Proposals {set} sel={r.sel ?? { ids: [], blanks: {} }} pending={r.filter === "pending"} />
         {:else if r.kind === "combine"}
-          <Combine {set} sel={r.sel} />
+          <Combine {set} sel={r.sel} passage={r.passage} />
         {:else if r.kind === "proposal"}
           {#key r.id}
             <Proposal {set} id={r.id} activity={r.activity} />

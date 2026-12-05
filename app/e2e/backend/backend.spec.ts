@@ -856,7 +856,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await peer.locator(".selection-menu").getByRole("button", { name: "Suggest wording" }).click();
     const composer = peer.getByRole("dialog", { name: "Suggest wording" });
     await expect(composer.getByLabel("Replacement wording")).toHaveValue("30 days");
-    await expect(composer.getByText("Saving a suggestion does not file a proposal or amendment.", { exact: false })).toBeVisible();
+    await expect(composer.getByText("Saving a suggestion does not change the proposal or file an amendment.")).toBeVisible();
     await expect(composer.getByRole("button", { name: "Save suggestion" })).toBeDisabled();
     await composer.getByLabel("Replacement wording").fill("45 days");
     await composer.getByRole("button", { name: "Return to passage" }).click();
@@ -1159,7 +1159,7 @@ template:
   await page.goto(`/#/${set}/p/${id}`);
   const section = page.getByRole("region", { name: "Report explanation" });
   await expect(section).toContainText("Blank in the voted wording");
-  await section.getByLabel("Propose text for Justification").fill("PENDING-SENTINEL: twenty days gives members time to respond.");
+  await section.getByLabel("Suggest report text for Justification").fill("PENDING-SENTINEL: twenty days gives members time to respond.");
   await section.getByRole("button", { name: /^Send to the committee/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
   await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText(/Rationale Writer[\s\S]*Waiting for the chair/);
@@ -1200,7 +1200,7 @@ template:
     await as(writer, writerEmail);
     await writer.goto(`/#/${set}/p/${id}`);
     const mine = writer.getByRole("region", { name: "Report explanation" });
-    await mine.getByLabel("Propose text for Justification").fill("A correction written before the reconsideration.");
+    await mine.getByLabel("Suggest report text for Justification").fill("A correction written before the reconsideration.");
     await mine.getByRole("button", { name: /^Send to the committee/ }).click();
     await expect(writer.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
   } finally {

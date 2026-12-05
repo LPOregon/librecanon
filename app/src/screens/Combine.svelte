@@ -7,12 +7,13 @@
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
-  import { fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../core/redline";
+  import { bodyStart, fillMergedBlanks, groupHunks, headingContext, type RedlineMode } from "../core/redline";
   import { closeSelection, dropWithdrawn, isWithdrawn, NO_PACKAGE, packageIds, restrictTo, selectedDescendant, selectionForMerge, type Selection, withdrawnNoteFor } from "../core/select";
   import { session } from "../core/session";
   import { selectionActions } from "../popoverActions";
   import { navigate, snapshot } from "../core/state";
-  import { hashFor } from "../core/route";
+  import { hashFor, type PassageAnchor } from "../core/route";
+  import { unchangedSourceRange, type SelectionHit } from "../core/edit/selection";
   import type { SnapProposal, SetSnapshot } from "../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import Contents from "../Contents.svelte";
@@ -35,7 +36,8 @@
     { value: "changes-only", label: "Changes only" },
   ];
 
-  let { set, sel }: { set: SetSnapshot; sel: Selection } = $props();
+  const illustrationNotice = "Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text. A clean combination is not a procedural ruling.";
+  let { set, sel, passage }: { set: SetSnapshot; sel: Selection; passage?: PassageAnchor | undefined } = $props();
   // The accepted Combined route owns the selection (SPEC §8); every change goes through navigate().
   const cur = $derived(sel);
   // Decided once, by how the page opened (SPEC §8): one proposal is read in context, several are compared passage by passage.
@@ -65,7 +67,7 @@
       withdrawnNote = withdrawnNoteFor(dropped);
       const cleaned = restrictTo(sel, kept);
       cleanedTo = JSON.stringify(cleaned);
-      write(cleaned);
+      navigate({ kind: "combine", set: set.id, sel: cleaned, ...(passage && { passage }) }, "replace");
     } else if (JSON.stringify(sel) !== cleanedTo) {
       withdrawnNote = [];
     }
@@ -176,7 +178,6 @@
     return "document";
   });
   const toFirstConflict = async () => {
-    if (!present && mode === "clean") mode = "redline";
     await tick();
     const target = document.querySelector<HTMLElement>("main .conflict");
     target?.scrollIntoView({ block: "start" });
@@ -249,7 +250,7 @@
   });
 
   onMount(() => {
-    if (!single) return;
+    if (!single || passage) return;
     void tick().then(() => {
       const first = document.getElementById(changeIds[0] ?? "");
       // Centred, so the heading and wording before it show; a tall change starts at the top instead.
@@ -258,19 +259,24 @@
   });
 
   let tocAt = $state<{ doc: string; line: number } | null>(null);
-  const goTo = async (doc: string, line: number) => {
+  const goTo = async (doc: string, line: number, exact = false) => {
     if (sheetOpen) {
       sheetOpen = false;
       await tick();
     }
     const section = document.getElementById(`doc-${doc}`);
-    if (!section) return;
+    if (!section) {
+      if (exact) document.getElementById("combined-heading")?.focus();
+      return;
+    }
     const findTarget = () => {
       const heading = document.getElementById(`hunk-${doc}-h-${line}`);
       if (heading) return heading;
-      const change = [...section.querySelectorAll<HTMLElement>(".doc [data-base-start]")].find(
-        (el) => Number(el.dataset.baseStart) <= line && line < Number(el.dataset.baseEnd),
-      );
+      const change = [...section.querySelectorAll<HTMLElement>(".doc [data-base-start]")].find((el) => {
+        const start = Number(el.dataset.baseStart), end = Number(el.dataset.baseEnd);
+        return start <= line && (line < end || (exact && line === start && start === end));
+      });
+      if (!change && exact) return section.querySelector<HTMLElement>(`.doc [data-line="${line}"]`)?.closest<HTMLElement>("p, h2, h3");
       // Changes only shows an article or section by its changes: the first one under the heading stands for it.
       if (!change && mode === "changes-only") {
         const lines = docs.find((d) => d.def.id === doc)!.base;
@@ -282,7 +288,7 @@
       return change?.matches(".changed") ? change.querySelector<HTMLElement>(":scope > :first-child") : change;
     };
     let target = findTarget();
-    if (!target && mode !== "redline") {
+    if (!target && mode !== "redline" && !present) {
       mode = "redline";
       await tick();
       target = findTarget();
@@ -294,6 +300,14 @@
     target.focus({ preventScroll: true });
     tocAt = { doc, line };
   };
+
+  $effect(() => {
+    if (!passage) return;
+    const { doc, line } = passage;
+    let active = true;
+    void tick().then(() => { if (active) void goTo(doc, line, true); });
+    return () => { active = false; };
+  });
 
   const typing = (e: KeyboardEvent): boolean => {
     const t = e.target as HTMLElement | null;
@@ -355,7 +369,10 @@
     docs
       .map((d) => {
         const head = `# ${docTitle(set, d.def.id)}`;
-        const body = d.merged ? d.merged.join("\n") : "(conflict — resolve first)";
+        const merged = d.merged ?? [];
+        const lines = merged.slice(bodyStart(merged));
+        const first = lines.findIndex((l) => l.trim());
+        const body = d.merged ? lines.slice(lines[first]?.startsWith("# ") ? first + 1 : Math.max(first, 0)).join("\n").trim() : "(conflict — resolve first)";
         return `${head}\n\n${body}`;
       })
       .join("\n\n");
@@ -366,10 +383,13 @@
       return `- Citation in ${source} refers to ${target}. ${w.to ? `Its target becomes ${w.to}.` : "Its target is deleted."}`;
     });
     const warnings = citations.length ? `\n\n## Citations to review\n\n${citations.join("\n")}` : "";
-    return `# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`;
+    return `${illustrationNotice}\n\n# Combined text — ${set.config.name}\n\nSelection: ${effIds.map((id) => `#${id}`).join(", ")}\n\n${cleanText()}${warnings}\n`;
   };
+  const staleNote = "Update or drop proposals that conflict with the current text before exporting merged wording.";
   const mergedReason = $derived(
-    numberingBlocked ? "Review structural numbering before exporting clean wording." : nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.` : "",
+    numberingBlocked ? "Review structural numbering before exporting clean wording."
+      : nConflicts > 0 ? `Merged text is unavailable while ${nConflicts === 1 ? "1 conflict is" : `${nConflicts} conflicts are`} unresolved. Drop conflicting proposals to continue.`
+      : conflictedIds.length ? staleNote : "",
   );
   const downloadMd = () => {
     if (mergedReason) return;
@@ -389,6 +409,20 @@
     }
   };
   const share = () => copy(window.location.href, "Link copied", "Couldn’t copy the link");
+  const passageActions = (pick: SelectionHit) => {
+    const actions = selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id,
+      propose: (seed) => { edit = { passages: [seed], sources: localSources() }; },
+      amend: (parent, passages) => { edit = { parent, passages, sources: localSources() }; } });
+    const doc = pick.docId;
+    // Hunks carry adopted-text lines; paragraphs are comparison-text lines, so map them back before using either as an anchor.
+    const edits = [...(docs.find((d) => d.def.id === doc)?.edits ?? [])].sort((x, y) => x[0] - y[0]);
+    const at = Math.min(...pick.hunks.map(h => h.start), ...pick.paras.flatMap(([start, end]) => unchangedSourceRange([start, end], edits)?.[0] ?? []));
+    if (doc && Number.isFinite(at)) actions.push({ label: "Share this passage", run: () => {
+      const hash = hashFor({ kind: "combine", set: set.id, sel: cur, passage: { doc, line: at } });
+      void copy(new URL(hash, window.location.href).href, "Link copied", "Couldn’t copy the link");
+    } });
+    return actions;
+  };
   const copyText = () => {
     if (mergedReason) return;
     void copy(cleanText(), "Text copied", "Couldn’t copy the text");
@@ -557,6 +591,7 @@
           titles={titles}
           linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
           idPrefix={`hunk-${d.def.id}`}
+          focusBaseLine={passage?.doc === d.def.id ? passage.line : undefined}
         />
       {/if}
     </section>
@@ -566,12 +601,13 @@
 <main style={present ? "font-size: 1.4em; line-height: 1.6" : undefined}>
   <style>{PRINT_CSS}</style>
   <RecoveryBar />
-  <EditPopover {set} sourceIds={cur.ids} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: set.documents[0]!.id, propose: (seed) => { edit = { passages: [seed], sources: localSources() }; }, amend: (parent, passages) => { edit = { parent, passages, sources: localSources() }; } })} />
+  <EditPopover {set} sourceIds={cur.ids} resolve={passageActions} />
   {#if edit}
     <Editor {set} parent={edit.parent} open={edit} onClose={() => { edit = null; }} />
   {/if}
-  <h1 class="visually-hidden">Combined text</h1>
-  <p class="meta">Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text; a clean combination is not a procedural ruling.</p>
+  <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
+  <p class="meta">{illustrationNotice}</p>
+  {#if !present && conflictedIds.length > 0}<p class="notice print-warning">{staleNote}</p>{/if}
 
   {#if present}
     <div class="toolbar no-print">
@@ -642,6 +678,8 @@
 </main>
 
 <style>
+  .print-warning { display: none; }
+  @media print { .print-warning { display: block; } }
   .doc-title {
     margin: var(--s-6) 0 var(--s-2);
   }

@@ -67,6 +67,29 @@ test("the body skips the front matter and the title line", async ({ page }) => {
   await expect(page.getByText("The Birthday Party Bylaws", { exact: true })).toHaveCount(1);
 });
 
+test("printing adopted text identifies the edition and leaves out editing controls", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  const newProposal = page.getByRole("button", { name: "New proposal", exact: true });
+  const selectHint = page.getByText(/Select text to propose a change\./);
+  const edition = page.getByText(/^Edition [a-f0-9]{12} · Printed \d{1,2} [A-Za-z]+ \d{4}$/);
+  await expect(newProposal).toBeVisible();
+  await expect(selectHint).toBeVisible();
+  await expect(edition).toBeHidden();
+  await page.emulateMedia({ media: "print" });
+  await expect(edition).toBeVisible();
+  await expect(selectHint).toBeHidden();
+  await expect(newProposal).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
+  await page.getByRole("button", { name: "Propose a change" }).click();
+  await expect(editor(page)).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(edition).toBeVisible();
+  await expect(editor(page)).toBeHidden();
+  await expect(page.locator(".doc.print-only").getByText("A quorum of the Executive Committee is one-fourth of its members.")).toBeVisible();
+});
+
 test("the margin lists the open proposals touching each section", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   const links = secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link");

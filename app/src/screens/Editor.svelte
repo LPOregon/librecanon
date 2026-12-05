@@ -40,7 +40,8 @@
   import Sheet from "../Sheet.svelte";
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
-  import { proposalLocations } from "../core/structuralNumbering";
+  import { projectNumbering, proposalLocations, provisionAt } from "../core/structuralNumbering";
+  import { placesOf } from "../core/edit/sections";
   import CitationWarnings from "./CitationWarnings.svelte";
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
@@ -269,6 +270,17 @@
   const mergeIds = $derived(mergeIdsFor(set, against, sources));
   const combined = $derived(combineSet(set, mergeIds));
   const structureOf = (docId: string) => set.config.documents.find(d => d.id === docId)?.structure;
+  function amendmentTitle(id: string, passage: Passage | undefined): string {
+    const title = `Amendment to #${id}`;
+    if (!passage) return title;
+    const { docId } = passage.seed;
+    const lines = splitlines(working(docId));
+    const [at] = fspan(passage);
+    const numbering = projectNumbering(lines, structureOf(docId), { segments: [{ kind: "base", base: [0, lines.length] }], soft: [] });
+    const label = provisionAt(numbering, at)?.adoptedLabel?.replace(/[.:]$/, "")
+      || placesOf(lines).findLast((place) => place.line <= at)?.text || titleOf(docId);
+    return `${title}: ${label.slice(0, 80).trimEnd()}`;
+  }
   const locations = (p: Passage, v: PassageView) => {
     const docId = p.seed.docId;
     const projection = combined.numbering[docId]!;
@@ -660,6 +672,31 @@
     for (const e of events) node.addEventListener(e, on);
     return { destroy: () => { for (const e of events) node.removeEventListener(e, on); } };
   };
+  function focusHighlight(): boolean {
+    const matches = ordered.flatMap((p) => {
+      const highlight = p.seed.highlight;
+      if (p.kind !== "wording" || p.text !== null || typeof highlight?.text !== "string" || !highlight.text.trim()) return [];
+      const wording = shown(p);
+      const { text, block } = highlight;
+      // The rendered paragraph gives the selected occurrence even when its wording repeats within the field.
+      if (typeof block?.text === "string" && Number.isSafeInteger(block.start) && block.start >= 0 && block.text.startsWith(text, block.start)) {
+        const at = wording.indexOf(block.text);
+        if (at >= 0 && wording.indexOf(block.text, at + 1) < 0) {
+          const start = at + block.start;
+          return [{ key: p.key, start, end: start + text.length }];
+        }
+      }
+      const found = wording.indexOf(text);
+      return found >= 0 && wording.indexOf(text, found + 1) < 0 ? [{ key: p.key, start: found, end: found + text.length }] : [];
+    });
+    if (matches.length !== 1) return false;
+    const { key, start, end } = matches[0]!;
+    const field = document.getElementById(`${uid}-p${key}`);
+    if (!(field instanceof HTMLTextAreaElement)) return false;
+    field.focus();
+    field.setSelectionRange(start, end);
+    return true;
+  }
   let card = $state<{ passage: number; start: number; end: number; label: string; options: string[]; error: string } | null>(null);
   const openCard = async () => {
     const target = (cursor && passages.find((p) => p.key === cursor!.passage)) ?? passages.find((p) => p.kind === "wording") ?? passages[0];
@@ -767,7 +804,8 @@
       if (behindParent) throw new Error(`#${behindParent.id} is behind: update it first (its author, the chair or an admin can), then ${agreeing ? "record it" : proposal ? "edit" : "amend"}.`);
       const first = ordered[0];
       const fallback = first ? (first.kind === "section" ? first.heading.trim() : first.initial.split("\n")[0]!.slice(0, 80)) : "";
-      const name = title.trim() || (proposal ? proposal.title : parent ? `Amendment to #${parent.id}` : fallback || "Proposed change");
+      const firstFiled = ordered.find((p) => sectionsFiled.includes(p) || filing.some((change) => change.passage === p.key));
+      const name = title.trim() || (proposal ? proposal.title : parent ? amendmentTitle(parent.id, firstFiled ?? first) : fallback || "Proposed change");
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
       if (proposal) {
         const changes = await editChanges(set, proposal, edited);
@@ -913,9 +951,11 @@
   const heading = $derived(agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change");
   // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
   onMount(() => {
-    if (!inPlace) return;
     const first = ordered[0];
-    if (first) void tick().then(() => focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`));
+    if (inPlace || open.passages.some((p) => p.highlight)) void tick().then(() => {
+      if (!focusHighlight() && inPlace && first) focusId(`${uid}-p${first.key}${first.kind === "section" ? "-heading" : ""}`);
+    });
+    if (!inPlace) return;
     // shortcut: the back button is not guarded; the typed wording survives as the draft. Add a route guard if members lose titles this way.
     // Bubble phase: a link whose own handler already stopped navigation (Skip to content) is not a way out; a modified click opens another tab.
     const guard = (e: MouseEvent) => {

@@ -5,11 +5,12 @@
   import { editionDesignation, editionPlacementText } from "../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet } from "../core/compute";
-  import { fmtDate } from "../core/format";
+  import { flushSync } from "svelte";
+  import { fmtDate, fmtLocalDate } from "../core/format";
   import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
   import { mayComment, session } from "../core/session";
-  import { behindInPackage, docTitle as docTitleOf, packageEntries, packageParts, publicationFieldProblems, illustratedReport } from "../core/report";
+  import { behindInPackage, docTitle as docTitleOf, packageEntries, packageParts, publicationFieldProblems, illustratedReport, type ReportPassage } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
   import { numberedSegments } from "../core/structuralNumbering";
@@ -28,6 +29,7 @@
   let compareOlder = $state("");
   let compareNewer = $state("");
 
+  let printedAt = $state(new Date());
   let view = $state<"report" | "notice" | "composite">("report");
   const illustrated = $derived(illustration ? illustratedReport(set, illustration) : undefined);
   const choices = $derived(Object.fromEntries(set.proposals.map(p => [p.id, p.blanks])));
@@ -53,6 +55,8 @@
   // Items to ratify come first under their own heading when the package also has new ones (SPEC §5, R12).
   const parts = $derived(packageParts(entries.map(({ p }) => p), (p) => statusDef.get(p.status)?.label ?? p.status));
   const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
+  // Dates on screen read as "9 Nov 2026"; editions and the interim record keep date-only values as recorded.
+  const reportDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) ? fmtDate(date) : fmtLocalDate(date);
   const docTitle = (id: string) => docTitleOf(set, id);
   const docsOf = (passages: { doc: string }[]) => [...new Set(passages.map((x) => x.doc))];
 
@@ -69,9 +73,9 @@
       try {
         const link = document.createElement("a");
         link.href = url;
-        link.download = kind === "zip"
-          ? `${setId}-interim-record-${generatedAt.toISOString().slice(0, 10)}.zip`
-          : `${setId}-interim-report-${generatedAt.toISOString().slice(0, 10)}.docx`;
+        const pad = (n: number) => String(n).padStart(2, "0");
+        const date = `${generatedAt.getFullYear()}-${pad(generatedAt.getMonth() + 1)}-${pad(generatedAt.getDate())}`;
+        link.download = kind === "zip" ? `${setId}-interim-record-${date}.zip` : `${setId}-interim-report-${date}.docx`;
         link.click();
       } finally {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -84,12 +88,27 @@
   }
 </script>
 
+{#snippet wording(x: ReportPassage)}
+  {#if x.insertionContext}
+    <p>Unchanged context:</p>
+    <p class="insertion-context">{x.insertionContext.join(" ")}</p>
+  {:else}
+    <p>Current:</p>
+    {#each (x.current.length > 0 ? x.current : ["(insertion point)"]) as l, k (k)}<p>{l}</p>{/each}
+  {/if}
+  <p>Proposed:</p>
+  {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
+{/snippet}
+
+<svelte:window onbeforeprint={() => flushSync(() => { printedAt = new Date(); })} />
+
 {#if edition || compare}
   <PublishedEdition {set} {edition} {complete} {compare} visibility={snapshot.visibility} revision={snapshot.revision} />
 {:else}
 <main class:print-composite={shown === "composite" && !illustrated?.problem && behind.length === 0}>
-  <h1>Reports</h1>
+  <h1 class="no-print">Reports</h1>
   <p class="meta">Live draft from the current record — not a published edition.</p>
+  <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
   {#if canPublish}<div class="no-print"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
   {#if history.length}
     <section class="no-print" aria-label="Published editions">
@@ -97,7 +116,7 @@
       <p><a href={hashFor({ kind: "reports", set: set.id, edition: "latest" })}>Latest edition</a></p>
       <ul>
         {#each history as item (item.slug)}
-          <li><a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a> · {editionDesignation(item)} · published {fmtDate(item.date)}</li>
+          <li><a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a> · {editionDesignation(item)} · published {reportDate(item.date)}</li>
         {/each}
       </ul>
       {#if history.length > 1}
@@ -122,10 +141,12 @@
     <button type="button" class="btn" disabled={downloading} onclick={() => downloadInterim("docx")}>
       {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
     </button>
-    <button type="button" class="btn is-plain" disabled={downloading} onclick={() => downloadInterim("zip")}>
+    <button type="button" class="btn" disabled={downloading} onclick={() => downloadInterim("zip")}>
       Download full record (.zip)
     </button>
   </p>
+  <p class="meta no-print">{entries.length ? "The DOCX includes the package wording and an index of proposals and amendments outside the package." : "The DOCX is an index of proposals and amendments; none is in the package yet."} See <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.</p>
+  {#if shown === "report"}<p class="meta no-print">Proposals outside the package are left out of the Report.</p>{/if}
   {#if downloadError}
     <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
   {/if}
@@ -203,7 +224,7 @@
             <h3>Illustrated locations</h3>
             <p>Selection · {illustrated.ids.map(id => "#" + id).join(", ")}</p>
             {#each illustrated.documents as d (d.id)}
-              {#each d.locations as loc (`${loc.id}:${loc.line}`)}
+              {#each d.locations.filter(loc => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
                 <p><a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> · <span>adopted {loc.adopted} → projected {loc.projected}</span></p>
               {/each}
             {/each}
@@ -219,17 +240,14 @@
             {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
             <CitationWarnings {set} warnings={citations ?? []} />
             <p>Report position {position + 1} ·
-              <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} placement={placement?.placement} />{#if decision?.date} · {fmtDate(decision.date)}{/if}
+              <StatusChip def={statusDef.get(p.status) ?? null} id={p.status} entry={decision} placement={placement?.placement} />{#if decision?.date} · {reportDate(decision.date)}{/if}
             </p>
-            {#if placement?.vote}<p class="meta">{editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) })}</p>{/if}
+            {#if placement?.vote}<p class="meta">{editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: reportDate(placement.vote.date) }) })}</p>{/if}
             {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
             {#each passages as x, i (i)}
               <div>
                 <h4>{docTitle(x.doc)}</h4>
-                <p>Current:</p>
-                {#each (x.current.length > 0 ? x.current : ["(insertion point)"]) as l, k (k)}<p>{l}</p>{/each}
-                <p>Proposed:</p>
-                {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
+                {@render wording(x)}
                 {#if x.consequential}<p>{x.consequential}</p>{/if}
               </div>
             {/each}
@@ -259,10 +277,7 @@
             {#each passages as x, i (i)}
               <div>
                 <p>{x.statement}</p>
-                <p>Current:</p>
-                {#each (x.current.length > 0 ? x.current : ["(insertion point)"]) as l, k (k)}<p>{l}</p>{/each}
-                <p>Proposed:</p>
-                {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
+                {@render wording(x)}
               </div>
             {/each}
             {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
@@ -306,6 +321,10 @@
 {/if}
 
 <style>
+  @media screen {
+    .print-only { display: none; }
+  }
+  .insertion-context { color: var(--ink-2); }
   @media print {
     main.print-composite {
       page: composite;

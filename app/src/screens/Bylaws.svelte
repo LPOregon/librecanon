@@ -1,8 +1,9 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
-  import { onDestroy, tick } from "svelte";
+  import { flushSync, onDestroy, tick } from "svelte";
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
   import { isDecided } from "../core/decision";
+  import { fmtLocalDate } from "../core/format";
   import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
   import { hashFor } from "../core/route";
   import type { SetSnapshot } from "../core/snapshot";
@@ -26,6 +27,7 @@
   const porcupineVisit = Math.random() < 0.25;
 
   let edit = $state<EditOpen | null>(null);
+  let printedAt = $state(new Date());
   const titleOf = (id: string): string => {
     const docDef = set.config.documents.find((d) => d.id === id);
     return docDef ? docDef.title : id;
@@ -62,6 +64,7 @@
   const spanOf = (b: (typeof blocks)[number]): [number, number] => b.kind === "heading" ? [b.line, b.line + 1] : [b.start, b.start + b.lines.length];
   const before = $derived(cut ? blocks.filter((b) => spanOf(b)[1] <= cut.start) : blocks);
   const after = $derived(cut ? blocks.filter((b) => spanOf(b)[0] >= cut.end) : []);
+  const covered = $derived(cut ? blocks.filter((b) => spanOf(b)[1] > cut.start && spanOf(b)[0] < cut.end) : []);
   /** Close the editor; from in place, focus goes back to the first block it covered. */
   const closeEditor = async () => {
     const first = cut ? blocks.find((b) => spanOf(b)[1] > cut.start) : undefined;
@@ -251,21 +254,24 @@
   </div>
 {/snippet}
 
-{#snippet block(b: (typeof blocks)[number])}
+{#snippet block(b: (typeof blocks)[number], printing = false)}
   {#if b.kind === "heading"}
+    {@const headingId = printing ? undefined : `h-${b.line}`}
     <div class="sec-head">
-      {#if b.level === 2}<h2 id={`h-${b.line}`} tabindex="-1">{b.text}</h2>
-      {:else}<h3 id={`h-${b.line}`} tabindex="-1">{b.text}</h3>{/if}
-      {#if mayPropose($session, set.id)}
+      {#if b.level === 2}<h2 id={headingId} tabindex="-1">{b.text}</h2>
+      {:else}<h3 id={headingId} tabindex="-1">{b.text}</h3>{/if}
+      {#if !printing && mayPropose($session, set.id)}
         <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
       {/if}
-      {@render ideaLinks(atPassage(b.line, b.line + 1))}
-      {#if touched.get(b.line)?.length}
-        <p class="note"><span class="label">Proposals</span>
+      {#if !printing}{@render ideaLinks(atPassage(b.line, b.line + 1))}{/if}
+      {#if !printing && touched.get(b.line)?.length}
+        <p class="note no-print"><span class="label">Proposals</span>
           {#each touched.get(b.line)! as id (id)}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id })} title={titles.get(id)}>#{id}</a>{/each}
         </p>
       {/if}
     </div>
+  {:else if printing}
+    <p>{b.lines.join(" ")}</p>
   {:else}
     <p data-para={`${b.start}-${b.start + b.lines.length}`}>{#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}</p>
     {@render ideaLinks(atPassage(b.start, b.start + b.lines.length))}
@@ -284,8 +290,10 @@
   {/if}
 {/snippet}
 
+<svelte:window onbeforeprint={() => flushSync(() => { printedAt = new Date(); })} />
+
 <main>
-  <RecoveryBar />
+  <div class="no-print"><RecoveryBar /></div>
   {#if !edit}
     <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
   {:else if !cut && edit.passages[0]?.docId === cur.id}
@@ -295,11 +303,11 @@
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
     <div>
       {#if !edit && set.documents.length >= 2 && set.documents.length <= 4}
-        <div class="scroll-x doc-switch">
+        <div class="scroll-x doc-switch no-print">
           <Seg label="Document" name="doc" options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} bind:value={() => cur.id, showDoc} />
         </div>
       {:else if !edit && set.documents.length > 4}
-        <div class="doc-switch">
+        <div class="doc-switch no-print">
           <ChoicePicker label="Document" searchLabel="Find a document" value={cur.id}
             options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} nativeForShortList onChoose={showDoc} />
         </div>
@@ -307,8 +315,9 @@
       <div class="head">
         <p class="label">Adopted text</p>
         <h1>{titleOf(cur.id)}</h1>
-        <p class="meta">{statusLine}</p>
-        {#if !edit}<div class="new-proposal"><NewProposal {set} docId={cur.id} /></div>{/if}
+        <p class="meta print-only">Edition {cur.base.sha.slice(0, 12)} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
+        <p class="meta no-print">{statusLine}</p>
+        {#if !edit}<div class="new-proposal no-print"><NewProposal {set} docId={cur.id} /></div>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
           <button type="button" class="btn is-plain no-print" aria-pressed={showResolved} onclick={() => (showResolved = !showResolved)}>{showResolved ? "Hide resolved" : "Show resolved"}</button>
         {/if}
@@ -321,6 +330,9 @@
       {/if}
       {#if cut && edit}
         <Editor {set} inPlace open={edit} onClose={closeEditor} />
+        <div class="doc print-only">
+          {#each covered as b, i (i)}{@render block(b, true)}{/each}
+        </div>
         <article class="doc" data-doc-id={cur.id}>
           {#each after as b, i (i)}{@render block(b)}{/each}
         </article>
@@ -347,5 +359,11 @@
 <style>
   .doc-switch {
     margin-bottom: var(--s-5);
+  }
+  @media screen {
+    .print-only { display: none; }
+  }
+  @media print {
+    main :global(dialog) { display: none; }
   }
 </style>

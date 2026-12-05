@@ -2,7 +2,7 @@
 // grouping for the Redline component.
 import { diffWordsWithSpace } from "diff";
 import type { Selection } from "./select";
-import { BLANK_SRC, type Segment } from "./merge/merge";
+import { BLANK_SRC, type Edit, type Segment } from "./merge/merge";
 import { paragraphAt } from "./outline";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
@@ -12,6 +12,20 @@ export type BlankDef = { label: string; candidates: string[] };
 export type Changed = Exclude<Segment, { kind: "base" }>;
 
 export type Hunk = { segments: Changed[]; baseStart: number; baseEnd: number };
+
+/** Adopted paragraph beside an insertion. Skip blank lines, stopping at a heading. */
+export function insertionContext(base: string[], at: number): [number, number] | null {
+  const body = bodyStart(base);
+  let before = at - 1, after = at;
+  while (before >= body && !base[before]?.trim()) before--;
+  while (after < base.length && !base[after]?.trim()) after++;
+  return paragraphAt(base, before) ?? paragraphAt(base, after);
+}
+
+export function insertionParagraph(base: string[], [start, end, proposed]: Edit): string[] | undefined {
+  const context = start === end && proposed.some((line) => line.trim()) && insertionContext(base, start);
+  return context ? base.slice(...context) : undefined;
+}
 
 export function proposedPassage(base: string[], range: [number, number], replacement: string[], changes?: Changed[]): string[] {
   const first = paragraphAt(base, range[0]);

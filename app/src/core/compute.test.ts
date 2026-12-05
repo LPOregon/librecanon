@@ -216,7 +216,7 @@ it("names every composition source and distinguishes conflict reasons", () => {
   expect(conflictText("adjacent")).toBe("These changes touch, with no unchanged word between them");
   expect(conflictText("lines")).toBe("One proposal adds, removes or splits a sentence that another changes");
   expect(conflictText("same-sentence")).toBe("These proposals change the same sentence");
-  expect(conflictText("ambiguous")).toBe("These changes could apply to more than one occurrence");
+  expect(conflictText("ambiguous", ["#4.2", "#4.3"])).toBe("#4.2 and #4.3 change wording that occurs more than once");
 });
 
 it("projects the same adopted provision and warns about its citation under each selection", async () => {

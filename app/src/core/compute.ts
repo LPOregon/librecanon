@@ -16,12 +16,13 @@ export function composedText(ids: string[], named?: Record<string, string>): str
   return `Combined from ${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}. Check the sentence reads as intended.`;
 }
 
-export const conflictText = (reason: ConflictReason): string => ({
+export const conflictText = (reason: ConflictReason, labels: string[] = []): string => reason === "ambiguous"
+  ? `${new Intl.ListFormat("en").format(labels) || "These proposals"} change wording that occurs more than once`
+  : ({
   overlap: "These proposals change the same words",
   adjacent: "These changes touch, with no unchanged word between them",
   lines: "One proposal adds, removes or splits a sentence that another changes",
   "same-sentence": "These proposals change the same sentence",
-  ambiguous: "These changes could apply to more than one occurrence",
 })[reason];
 
 export type CombineResult = {

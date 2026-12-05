@@ -58,7 +58,7 @@ it("records the package in report order, rebases, proceedings, and every remaini
   const report = files["report.md"]!;
   expect(report).toMatch(/## Approved package[\s\S]*### #2 .*First in report order[\s\S]*### #1 .*First by number[\s\S]*## Other proposals and amendments/);
   expect(report).toContain("interim and unofficial");
-  expect(report).toContain(generatedAt.toISOString());
+  expect(report).toContain(`Generated ${generatedAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}`);
   expect(report).toContain("5 minutes");
   expect(report).toContain("verified sign-ins");
   expect(report).toMatch(/#1[^\n]*shown as if updated/);
@@ -73,6 +73,15 @@ it("records the package in report order, rebases, proceedings, and every remaini
   const other = report.split("## Other proposals and amendments\n")[1]!;
   expect(other).toMatch(/#3 .*Draft/i);
   expect(other).toMatch(/#3\.a1 .*Draft/i);
+});
+
+it("lists an automatically titled amendment without repeating its parent", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.proposals.find(p => p.id === "3.a1")!.title = "Amendment to #3: Nominations";
+  const report = extract(await buildInterimRecord(snapshot, set.id, origin, generatedAt))["report.md"]!;
+  expect(report).toContain("#3.a1 — Amendment to \\#3: Nominations —");
+  expect(report).not.toContain("Nominations (amendment to");
 });
 
 it("keeps the tally of an unbound decision in the interim report and withholds its unrecorded wording", async () => {

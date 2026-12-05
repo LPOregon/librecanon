@@ -4,10 +4,12 @@ import type { ActivitySection } from "./proposalActivity";
 import { IDEA_ID } from "./passageIdeas";
 import type { Selection } from "./select";
 
+export type PassageAnchor = { doc: string; line: number };
+
 export type Route =
   | { kind: "picker" }
-  | { kind: "set"; set: string; sel?: Selection }
-  | { kind: "combine"; set: string; sel: Selection }
+  | { kind: "set"; set: string; sel?: Selection; filter?: "pending" }
+  | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
   | { kind: "text"; set: string; doc?: string; line?: number }
@@ -25,6 +27,7 @@ export function screenOf(r: Route): string {
 /** A route that names its own landing place: that screen moves focus there itself, so its heading must not take it first. */
 export function landsItself(r: Route): boolean {
   return (r.kind === "proposal" && r.activity !== undefined) || (r.kind === "text" && r.line !== undefined)
+    || (r.kind === "combine" && r.passage !== undefined)
     || (r.kind === "reports" && (r.edition !== undefined || r.compare !== undefined));
 }
 
@@ -76,7 +79,10 @@ export function parseHash(hash: string): Route {
   const set = path[0] as string;
   const page = path[1];
   const arg = path[2];
-  if (page === "combine") return { kind: "combine", set, sel: parseQuery(query) };
+  if (page === "combine") {
+    const at = /^([a-z0-9][a-z0-9-]*):(\d{1,9})$/.exec(new URLSearchParams(query).get("passage") ?? "");
+    return { kind: "combine", set, sel: parseQuery(query), ...(at && { passage: { doc: at[1]!, line: Number(at[2]) } }) };
+  }
   if (page === "idea" && arg !== undefined && IDEA_ID.test(arg) && path.length === 3) return { kind: "idea", set, ideaId: arg };
   if (page === "p" && arg !== undefined) {
     const activity = new URLSearchParams(query).get("activity");
@@ -95,7 +101,7 @@ export function parseHash(hash: string): Route {
     if (path.length === 3 && slug(arg)) return { kind: "reports", set, edition: arg, ...(new URLSearchParams(query).get("view") === "complete" && { complete: true }) };
     return { kind: "reports", set, ...(query.startsWith("sel=") && { illustration: parseQuery(query) }) };
   }
-  return { kind: "set", set, sel: parseQuery(query) };
+  return { kind: "set", set, sel: parseQuery(query), ...(new URLSearchParams(query).get("filter") === "pending" && { filter: "pending" }) };
 }
 
 export function hashFor(route: Route): string {
@@ -103,6 +109,7 @@ export function hashFor(route: Route): string {
   if (route.kind === "set") {
     const sel = route.sel;
     const parts = sel && sel.ids.length > 0 ? [`sel=${sel.ids.join(",")}`, ...extraParts(sel)] : [];
+    if (route.filter) parts.push(`filter=${route.filter}`);
     return parts.length > 0 ? `#/${route.set}?${parts.join("&")}` : `#/${route.set}`;
   }
   if (route.kind === "idea") return `#/${route.set}/idea/${route.ideaId}`;
@@ -117,6 +124,7 @@ export function hashFor(route: Route): string {
   }
   if (route.kind === "instance") return "#/admin";
   const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
+  if (route.passage) parts.push(`passage=${route.passage.doc}:${route.passage.line}`);
   return `#/${route.set}/combine?${parts.join("&")}`;
 }
 

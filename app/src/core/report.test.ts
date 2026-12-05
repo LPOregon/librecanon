@@ -316,6 +316,21 @@ describe("published packets", () => {
     return { ...frozen.payload, set: s.id, slug: input.slug, name: input.title, designation: input.designation, publishedAt: "2026-11-20", publishedBy: "Chair" };
   };
 
+  it("renders adopted context for separate insertions from a frozen edition", () => {
+    const base = "# Rules\n\nFirst paragraph.\n\nSecond paragraph.\n";
+    const documents = s.documents.map((d, i) => i ? d : { ...d, base: { ...d.base, text: base } });
+    const p = recommended("2", 2, "", { edits: { [doc(s)]: [[3, 3, ["New rule.", ""]], [5, 5, ["New rule."]]] } });
+    const set = withProposals({ ...s, documents }, [p]);
+    const e = published(set, { composite: { included: false, reason: "Omitted" } });
+    expect(e.proposals[0]!.passages?.every(passage => !Object.hasOwn(passage, "insertionContext"))).toBe(true);
+    for (const view of ["report", "notice"] as const) {
+      const out = editionOutput(e, view, true);
+      expect(out).toContain("Unchanged context:\nFirst paragraph.");
+      expect(out).toContain("Unchanged context:\nSecond paragraph.");
+      expect(out).not.toContain("(insertion point)");
+    }
+  });
+
   it("keeps alternatives and raw blank candidates in Notice while an explicit Composite selection fills its own blank", () => {
     const a = recommended("2", 2, "The limit is [[DAYS]] days.", { alternatives: ["4"], blanks: { DAYS: { label: "Days", candidates: ["20", "30"] } } });
     const b = recommended("4", 4, "There is no time limit.", { alternatives: ["2"], condition: "If time permits" });

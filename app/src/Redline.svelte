@@ -6,6 +6,7 @@
     bodyStart,
     groupHunks,
     headingContext,
+    insertionContext,
     mergedBlankValue,
     lineParts,
     passageBlocks,
@@ -178,6 +179,7 @@
   const valueFor = (name: string, owners: string[]) => scopedBlanks && scopedPicks
     ? mergedBlankValue(name, owners, scopedPicks, scopedBlanks)
     : Object.hasOwn(picks, name) ? picks[name] || undefined : undefined;
+  const participants = (s: Extract<Changed, { kind: "conflict" }>) => s.sides.map(({ id }) => named?.[id] ?? `#${id}`);
 </script>
 
 {#snippet marks(parts: BlankPart[], owners: string[] = [])}
@@ -265,7 +267,7 @@
 {/snippet}
 
 {#snippet conflictBlock(s: Extract<Changed, { kind: "conflict" }>)}
-  {@const reason = conflictText(s.reason)}
+  {@const reason = conflictText(s.reason, participants(s))}
   {@const label = conflictLabel ? conflictLabel(s) : reason}
   <div class="conflict" role="group" aria-label={label} tabindex="-1" data-owners={s.sides.map((side) => side.id).join(" ")}>
     <div class="heading"><Icon name="conflict" />{label}</div>
@@ -287,7 +289,7 @@
             {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
           {/each}
         {:else}<p class="text">{@render diffParts(diffWithBlanks(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
-        {#if onDrop && named?.[side.id] === undefined}<button type="button" class="btn" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
+        {#if onDrop && named?.[side.id] === undefined}<button type="button" class="btn no-print" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
       </div>
     {/each}
     {#if conflictActions}{@render conflictActions(s)}{/if}
@@ -295,6 +297,8 @@
 {/snippet}
 
 {#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
+  {@const insertion = proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
+  {@const context = insertion ? insertionContext(base, h.baseStart) : null}
   {#if headed}
     {#each contextOf(h) as line, i (i)}
       {#if line.startsWith("### ")}<h3 class="context-head">{line.slice(4)}</h3>{:else}<h2 class="context-head">{line.slice(3)}</h2>{/if}
@@ -302,9 +306,10 @@
   {/if}
   <div class="hunk" data-composed={h.segments.some((s) => s.kind === "edit" && s.composed) ? "" : undefined} class:conflict-only={h.segments.every((s) => s.kind === "conflict")} id={idPrefix ? `${idPrefix}-${index}` : undefined} data-base-start={h.baseStart} data-base-end={h.baseEnd} data-parent-relative={parentRelative ? "" : undefined} data-owners={hunkIds(h).join(" ")} data-editor-preview-focus={focusBaseLine !== undefined && h.baseStart <= focusBaseLine && focusBaseLine <= h.baseEnd ? "" : undefined}>
     {@render note(hunkIds(h), hunkBlanks(h), h.segments.flatMap((s) => s.kind === "edit" && s.composed ? [s.from] : []))}
+    {#if context && context[0] < h.baseStart}<p class="insertion-context">{base.slice(context[0], Math.min(context[1], h.baseStart)).join(" ")}</p>{/if}
     {#if proposed && h.segments.every((s) => s.kind === "edit")}
-      {@const passage = proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
-      {@const paragraphStart = paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart}
+      {@const passage = insertion ? h.segments.flatMap((s) => s.lines) : proposedPassage(base, [h.baseStart, h.baseEnd], [], h.segments)}
+      {@const paragraphStart = insertion ? h.baseStart : paragraphAt(base, h.baseStart)?.[0] ?? h.baseStart}
       {@const preceding = segments.slice(0, segments.indexOf(h.segments[0]!))}
       {@const safeOffset = preceding.every((segment) => segment.kind !== "edit" || segment.base[1] <= paragraphStart)}
       {@const offset = preceding.reduce((delta, segment) => segment.kind === "edit" ? delta + segment.lines.length - (segment.base[1] - segment.base[0]) : delta, 0)}
@@ -315,6 +320,7 @@
         {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
       {/each}
     {/if}
+    {#if context && context[1] > h.baseStart}<p class="insertion-context">{base.slice(Math.max(context[0], h.baseStart), context[1]).join(" ")}</p>{/if}
   </div>
 {/snippet}
 
@@ -323,8 +329,13 @@
     {#each segments as s, i (i)}
       {#if s.kind === "edit"}
         <div class="changed" data-composed={s.composed ? "" : undefined} data-base-start={s.base[0]} data-base-end={s.base[1]} data-owners={s.from.join(" ")}>{@render flow(s.lines, 0, s.lines.length, s.from, false, undefined, s.blankOwners)}</div>
+      {:else if s.kind === "conflict"}
+        {@const label = `Conflict · ${conflictText(s.reason, participants(s))}`}
+        <div class="conflict" role="group" aria-label={label} tabindex="-1" data-base-start={s.base[0]} data-base-end={s.base[1]} data-owners={s.sides.map(({ id }) => id).join(" ")}>
+          <div class="heading"><Icon name="conflict" />{label}</div>
+          {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}
+        </div>
       {:else}
-        <!-- A conflict is unresolved in the clean text: it reads as the adopted wording. -->
         {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}
       {/if}
     {/each}
@@ -333,7 +344,7 @@
       {#if piece.kind === "hunk"}
         {@render hunkBlock(piece.hunk, piece.index, needsHeadings(i))}
       {:else if isGap(i)}
-        {#if expanded.has(piece.start)}
+        {#if expanded.has(piece.start) || (focusBaseLine !== undefined && piece.start <= focusBaseLine && focusBaseLine < piece.end)}
           {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
         {:else}
           <button type="button" class="gap btn is-plain" onclick={() => (expanded = new Set(expanded).add(piece.start))}>
@@ -354,6 +365,10 @@
 </div>
 
 <style>
+  .insertion-context {
+    color: var(--ink-2);
+  }
+
   mark {
     color: var(--warn);
     background: var(--warn-bg);

@@ -15,6 +15,7 @@
   import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
   import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
+  import { conflictMap } from "../core/report";
   import { boundWording, countOf, droppedByReopening, guidanceOf, isDecided, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording, type Guidance } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
   import Seg from "../Seg.svelte";
@@ -47,6 +48,7 @@
   let { set, id, activity }: { set: SetSnapshot; id: string; activity?: ActivitySection | "explanation" } = $props();
 
   const p = $derived(set.proposals.find((q) => q.id === id));
+  const conflicts = $derived(p && p.state === "open" ? conflictMap(set, p.id).get(p.id) ?? [] : []);
   let picks = $state<Record<string, string>>({});
   let wordingView = $state<"proposed" | "redline">("proposed");
   let comparison = $state<"parent" | "current">("parent");
@@ -410,6 +412,7 @@
   const decidedLock = $derived(p !== undefined && p.locked && decided);
   // The chair's gold button is the decision while the committee has the proposal under consideration; otherwise Comment, as for a member (DESIGN §8).
   const chairDecides = $derived(!!p && isChair && p.state === "open" && p.locked && !decided && proposing && eligibleDecided.length > 0);
+  const canAmend = $derived(!!p && inCommittee && proposing && p.state === "open" && p.passedFirst === undefined && !thirdDegreeWarning(p.depth));
   const actions = $derived.by((): Action[] => {
     if (!p) return [];
     const proposal = p;
@@ -429,7 +432,7 @@
     if (mayUnsign) list.push({ label: "Withdraw my signature", zone: 2, run: () => void act(redacted ? "If you had signed, your signature is withdrawn." : "Signature withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "unsign" })) });
     if (proposing && declaredByMe) list.push({ label: "Withdraw the declaration", zone: 2, run: () => void act("Declaration withdrawn.", () => send(`/api/proposal/${proposal.number}/minority-report`, { set: set.id, action: "undeclare" })) });
     if (proposing && open && rule?.allowed && !proposal.minorityReport && answeredBy.length === 0 && forChoices.length > 0) list.push({ label: "Declare as minority report", zone: 2, run: openDeclare });
-    if (proposing && open && !passedFirst && !thirdDegreeWarning(proposal.depth)) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
+    if (canAmend) list.push({ label: "Amend", zone: 2, run: () => startEdit("amend") });
     if (proposing && open && passedFirst) list.push({ label: "Re-file as a new first-passage proposal", zone: 2, run: () => { fresh = { passages: docs.flatMap((d) => changedSeeds(set, proposal, d.def.id)), sources: { ids: [proposal.id], blanks: {} }, refiledFrom: proposal.number }; } });
     // The wording preview (SPEC §9): anyone in the committee can compare wording; only the chair, on an undecided item, can record it, so the chair's is a stage action named for that.
     const records = isChair && !decidedLock;
@@ -1070,6 +1073,14 @@
           <span class="pair">·&nbsp;<BehindBadge onto={proposal.behind.onto} result={proposal.behind.result} /></span>
         {/if}
       </p>
+      {#if conflicts.length > 0}
+        <p class="meta">
+          {#each conflicts as other, i (other)}
+            {#if i > 0}{" · "}{/if}
+            <a href={hashFor({ kind: "combine", set: set.id, sel: { ids: [proposal.id, other], blanks: {} } })}>Conflicts with #{other}</a>
+          {/each}
+        </p>
+      {/if}
       {#if LETTER_ID.test(proposal.id.split(".")[0]!)}<p class="meta">#{proposal.id} is a working id: it names this item while the committee works on it, and is not a section or report number.</p>{/if}
       {#if proposal.origin}<p class="meta">origin: {proposal.origin}</p>{/if}
       {#if proposal.passedFirst}<p class="meta">Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.</p>{/if}
@@ -1094,7 +1105,7 @@
         {/if}
         {#each displayDocs as d (d.def.id)}
           <section data-doc-id={d.def.id}>
-            <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : wordingView === "redline" ? "Redline" : "Proposed wording"}</h2>
+            <h2>{displayDocs.length > 1 ? titleOf(d.def.id) : "Wording"}</h2>
             <Redline
               base={d.base}
               segments={d.result.segments}
@@ -1188,6 +1199,7 @@
             }}
             updating={privateDiscussion.currentRevision !== proposal.revision}
             textOf={(docId) => suggestionText(proposal, docId)}
+            onAmend={canAmend ? () => startEdit("amend") : undefined}
             onOffer={mayPropose($session, set.id) && proposal.depth < 2 ? offerWording : undefined}
             onPreview={isChair && proposal.state === "open" && !decided && privateDiscussion.revision === proposal.revision ? previewSuggestion : undefined} />
         {/if}
@@ -1227,6 +1239,7 @@
                 Add a comment
                 <textarea
                   id="comment-field"
+                  aria-describedby="comment-support"
                   bind:this={commentField}
                   bind:value={commentBody}
                   oninput={(e) => {
@@ -1234,8 +1247,8 @@
                   }}
                   rows={3}
                 ></textarea>
-                <span class="help">Comments are part of the permanent record.</span>
               </label>
+              <p class="help" id="comment-support">You can use a comment to show support.</p>
               <button type="button" class="btn" class:is-primary={!dialogOpen && typing} disabled={busy || blocked || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
                 Post comment
               </button>

@@ -15,6 +15,7 @@ export const remembered = atom<Record<string, Selection>>({});
 /** The Proposals list as the reader left it (#89), per set, in memory only. `row` is the proposal whose row they left by. */
 export type ListView = { filter: string; query: string; section: string; cycle?: string | undefined; row?: string | undefined };
 export const LIST_VIEW: ListView = { filter: "all", query: "", section: "" };
+export const AWAITING_DECISION = "@pending";
 export const listViews = atom<Record<string, ListView>>({});
 export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });
@@ -35,6 +36,10 @@ function accept(next: Route, how: How): void {
   if (next.kind === "set" || next.kind === "combine") remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
   followed = hashFor(next);
   const prev = route.get();
+  if (next.kind === "set" && next.filter === "pending" && (prev.kind !== "set" || prev.set !== next.set || prev.filter !== next.filter)
+    && !(how === "traverse" && listViews.get()[next.set]?.filter === AWAITING_DECISION)) {
+    listViews.set({ ...listViews.get(), [next.set]: { ...LIST_VIEW, filter: AWAITING_DECISION } });
+  }
   const entering = how !== "quiet" && screenOf(prev) !== screenOf(next);
   if (entering) {
     // Returning from a proposal that was not opened from a row (a shared link): its own row is the place to come back to.

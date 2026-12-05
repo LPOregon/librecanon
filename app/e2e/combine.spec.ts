@@ -3,6 +3,41 @@ import { expect, test, type Page } from "@playwright/test";
 import { patchStructuralFixture, birthdayParty, patch, proposal } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
 
+test("sharing a Combined passage lands a fresh reader on that change", async ({ page, browser, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
+  const hunk = page.locator(".doc [data-composed]");
+  await hunk.locator("ins").last().evaluate(el => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await page.getByRole("button", { name: "Share this passage" }).click();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const reader = await browser.newPage();
+  try {
+    await reader.goto(link);
+    await expect(rail(reader).getByRole("checkbox", { name: "Select #4.0", exact: true })).toBeChecked();
+    await expect(rail(reader).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeChecked();
+    await expect(reader.locator(".doc [data-composed]")).toBeFocused();
+    await expect(reader.locator(".doc [data-composed]")).toBeInViewport();
+  } finally {
+    await reader.close();
+  }
+});
+
+test("Combined Markdown starts with the illustration notice and omits adopted metadata", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=2");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Markdown", exact: true }).click()]);
+  const wording = await readFile((await download.path())!, "utf8");
+  expect(wording).toMatch(/^Selections and blank choices are an unofficial what-if illustration\./);
+  expect(wording).not.toMatch(/^(adopted|source):/m);
+});
+
 test("disjoint edits to one sentence combine with both sources and a review note", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
   await expect(page.getByRole("button", { name: /Jump to conflict/ })).toHaveCount(0);
@@ -330,6 +365,24 @@ test("the conflicts link jumps to the first conflict", async ({ page }) => {
   const top = await block.evaluate((el) => el.getBoundingClientRect().top);
   const toolbarBottom = await page.locator(".sticky-tools").evaluate((el) => el.getBoundingClientRect().bottom);
   expect(top).toBeGreaterThanOrEqual(toolbarBottom - 1);
+});
+
+test("Clean view and print identify the unresolved passage and the illustration withholds a composite", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
+  await page.getByRole("radio", { name: "Clean" }).check({ force: true });
+  const conflict = page.locator(".doc .conflict");
+  await expect(conflict).toBeVisible();
+  await expect(conflict).toContainText("Conflict");
+  await page.emulateMedia({ media: "print" });
+  await expect(conflict).toBeVisible();
+  await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByRole("link", { name: "Illustrated report" }).click();
+  await page.getByRole("group", { name: "Document" }).getByText("Composite", { exact: true }).click();
+  await expect(page.getByText("Resolve the overlapping proposals before printing a composite.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Print", exact: true })).toBeDisabled();
+  await expect(page.locator("main .doc")).toHaveCount(0);
 });
 
 test("multiple conflicts name the first document when it has no heading", async ({ page }) => {

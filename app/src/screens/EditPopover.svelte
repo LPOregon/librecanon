@@ -129,7 +129,22 @@
     }
     const docId = doc.closest<HTMLElement>("[data-doc-id]")?.dataset["docId"];
     const action = docId && suggest?.(docId, range.cloneRange());
-    const found = [...(action ? [action] : []), ...(text.trim().length >= 3 ? resolve({ quote: text, docId, paras, hunks }) : [])];
+    const block = start?.closest("p, h2, h3");
+    let highlight: SelectionHit["highlight"];
+    if (!start?.closest(`del, ${chrome}`) && !end?.closest(`del, ${chrome}`)) highlight = { text: text.trim() };
+    if (highlight && block && block === end?.closest("p, h2, h3")) {
+      const readable = (part: DocumentFragment) => {
+        part.querySelectorAll(`del, ${chrome}`).forEach((el) => el.remove());
+        return part.textContent ?? "";
+      };
+      const before = document.createRange();
+      before.selectNodeContents(block);
+      const context = readable(before.cloneContents());
+      before.setEnd(range.startContainer, range.startOffset);
+      highlight = { text: readable(range.cloneContents()), block: { text: context, start: readable(before.cloneContents()).length } };
+    }
+    const pick: SelectionHit = { quote: text, docId, paras, hunks, ...(highlight && { highlight }) };
+    const found = [...(action ? [action] : []), ...(text.trim().length >= 3 ? resolve(pick) : [])];
     if (found.length === 0) return dismiss();
     restored = undefined;
     notice = "";
@@ -138,9 +153,9 @@
     intent = undefined;
     const signIn = found.find((a) => "signIn" in a);
     if (signIn && docId) {
-      const pick = { quote: text, docId, paras, hunks };
-      const source = passageSource(set, pick, sourceIds);
-      if (source !== undefined) intent = { hash: hashFor(route.get()), pick, source, action: signIn.signIn, comparison };
+      const resumePick = { ...pick, docId };
+      const source = passageSource(set, resumePick, sourceIds);
+      if (source !== undefined) intent = { hash: hashFor(route.get()), pick: resumePick, source, action: signIn.signIn, comparison };
     }
     actions = found;
     clearTimeout(pending);

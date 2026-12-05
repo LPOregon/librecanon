@@ -19,7 +19,7 @@
 
   type Bounds = { start: number; end: number; startColumn?: number; endColumn?: number };
   type Highlight = { query?: string; docId: string; revision: number; source: string; origin: HTMLElement; bounds?: Bounds };
-  let { set, target, record, read, textOf, defaultSpan, proposalLabel, unseen = 0, updating = false, returnToRange, onOffer, onPreview }: {
+  let { set, target, record, read, textOf, defaultSpan, proposalLabel, unseen = 0, updating = false, returnToRange, onAmend, onOffer, onPreview }: {
     set: SetSnapshot;
     target: IdeaSelector;
     record: PassageRecord;
@@ -30,10 +30,12 @@
     updating?: boolean;
     returnToRange?: (range: SuggestionRange) => boolean;
     unseen?: number;
+    onAmend?: () => void;
     onOffer?: (suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) => boolean;
     onPreview?: (suggestion: WordingSuggestion, range: SuggestionRange, expectedRev: number) => boolean;
   } = $props();
 
+  const formId = $props.id();
   let form = $state<null | { revision: number; docId: string; suggestion?: WordingSuggestion; offer: boolean; preview?: boolean; id: string }>(null);
   let opened = $state(false);
   let selected = $state<SuggestionRange>();
@@ -65,7 +67,9 @@
   const excerpt = $derived(selected ? applySuggestion(source, selected, "")?.excerpt ?? "" : "");
   const location = $derived(selected ? placesOf(splitlines(source)).filter((place) => place.line <= selected!.start).at(-1)?.text : undefined);
   const stale = $derived(!!form && (restoredStale || form.revision !== record.revision || source !== textOf(form.docId)));
-  const canSave = $derived(!!selected && !!excerpt.trim() && !choosing && !needsReview && !updating && !stale && !$writeRecovery
+  const showSubmit = $derived(!!selected && !choosing && !updating && !stale);
+  const showAmend = $derived(!!form && !form.suggestion && !!onAmend);
+  const canSave = $derived(showSubmit && !!excerpt.trim() && !needsReview && !$writeRecovery
     && (!!form?.suggestion || (replacement !== excerpt && (replacement !== "" || removal))));
   const draft = $derived(!!form && !form.suggestion
     && (removal || needsReview || restoredStale || replacement !== (selected ? excerpt : earlier)));
@@ -145,6 +149,13 @@
       destination?.focus({ preventScroll: true });
       destination?.scrollIntoView({ block: "nearest" });
     });
+  }
+
+  async function amend() {
+    persist();
+    opened = false;
+    await tick();
+    onAmend?.();
   }
 
   function confirmed(id: string) {
@@ -347,6 +358,7 @@
 <section class="no-print" aria-label="Committee wording suggestions">
   <h2 id="proposal-suggestions" tabindex="-1" bind:this={heading}>Wording suggestions ({record.suggestions.length}){unseen ? ` · ${unseen} new` : ""}</h2>
   {#if success}<p role="status">{success}</p>{/if}
+  {#if savedId && onAmend}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={onAmend}>Amend</button>{/if}
   {#if savedId && record.suggestions.some((entry) => entry.suggestionId === savedId)}
     <button type="button" class="btn is-plain" onclick={() => document.getElementById(`wording-${savedId}`)?.focus()}>View saved suggestion</button>
   {/if}
@@ -393,10 +405,22 @@
   {/each}</p></div>
 {/snippet}
 
-<Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"} wide beforeClose={() => { if ($writeRecovery !== "pending") close(); return false; }}>
+{#snippet footer()}
+  {#if showAmend}
+    <button type="button" class="btn" disabled={!!$writeRecovery} onclick={() => void amend()}>Amend</button>
+  {/if}
+  {#if form && showSubmit}
+    <button type="submit" form={formId} class="btn is-primary" disabled={!canSave}>{form.preview ? "Open chair preview" : form.offer ? "Prepare amendment" : form.suggestion ? "Accept reviewed wording" : "Save suggestion"}</button>
+  {/if}
+{/snippet}
+
+<Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"} wide footer={showAmend || showSubmit ? footer : undefined} beforeClose={() => { if ($writeRecovery !== "pending") close(); return false; }}>
   {#if form}
     {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
-    <p class="help">Visible only to people with a role in {set.config.name}.{#if !form.suggestion} Saving a suggestion does not file a proposal or amendment.{/if}</p>
+    <p class="help">Visible only to people with a role in {set.config.name}.</p>
+    {#if !form.suggestion}
+      <p class="help">{proposalLabel ? "Saving a suggestion does not change the proposal or file an amendment." : "Saving a suggestion does not file a proposal or amendment."}</p>
+    {/if}
     {#if form.suggestion}
       <h3>Original suggestion · revision {form.suggestion.sourceRev}</h3>
       {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}
@@ -419,7 +443,7 @@
     {:else if selected}
       <p class="meta">{set.config.documents.find((doc) => doc.id === selected?.docId)?.title}{location ? ` · ${location}` : ""} · Revision {form.revision}</p>
       <p><button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={() => find()}>Change target</button></p>
-      <form onsubmit={(event) => { event.preventDefault(); void saveSuggestion(); }}>
+      <form id={formId} onsubmit={(event) => { event.preventDefault(); void saveSuggestion(); }}>
         {#if !form.suggestion}
           <label class="field">Replacement wording<textarea maxlength={MAX_SUGGESTION_CHARS} rows={4} disabled={!!$writeRecovery} bind:this={field} value={replacement}
             oninput={(event) => { replacement = event.currentTarget.value; removal = false; persist(); }}></textarea></label>
@@ -443,7 +467,6 @@
         {#if retargeting}
           <label><input type="checkbox" disabled={!!$writeRecovery} checked={!needsReview} onchange={(event) => { needsReview = !event.currentTarget.checked; persist(); }} /> I reviewed this replacement against the current target.</label>
         {/if}
-        <p><button type="submit" class="btn is-primary" disabled={!canSave}>{form.preview ? "Open chair preview" : form.offer ? "Prepare amendment" : form.suggestion ? "Accept reviewed wording" : "Save suggestion"}</button></p>
       </form>
     {/if}
     <button type="button" class="btn" disabled={$writeRecovery === "pending"} onclick={close}>Return to passage</button>

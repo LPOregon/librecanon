@@ -2,12 +2,13 @@ import { countOf, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
 import { formalStatement } from "./notice";
-import { packageParts } from "./report";
-import { fmtDate } from "./format";
-import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenPassage, FrozenProposal } from "./snapshot";
+import { packageParts, type ReportPassage } from "./report";
+import { fmtLocalDate } from "./format";
+import { insertionParagraph } from "./redline";
+import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal } from "./snapshot";
 
 /** Who accepted a report explanation after the vote, and when (SPEC §5, #65): printed under the heading it fills. */
-const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtDate(r.acceptedAt)}.`;
+const rationaleNote = (r: AcceptedRationale): string => `Explanation accepted after the vote by ${r.acceptedBy}, ${fmtLocalDate(r.acceptedAt)}.`;
 /** The note for the body section `heading`, if an acceptance filled it. */
 export const rationaleFor = (rationales: AcceptedRationale[] | undefined, heading: string): string | undefined => {
   const r = rationales?.find(x => x.heading === heading);
@@ -26,7 +27,7 @@ export const editionIllustrationText = (composite: Extract<EditionDoc["composite
   return [`Illustrated selection: ${ids.map(id => "#" + id).join(", ")}`, ...picks].join(" · ");
 };
 export const editionMasthead = (e: EditionDoc) =>
-  [e.organization, [e.committee, "Report", e.cycle].join(" "), editionDesignation(e), e.date].filter(Boolean).join(" · ");
+  [e.organization, [e.committee, "Report", e.cycle].join(" "), editionDesignation(e), fmtLocalDate(e.date)].filter(Boolean).join(" · ");
 export const editionItems = (e: EditionDoc, view: EditionView) => {
   const byId = new Map(e.proposals.map(p => [p.id, p]));
   const all = [...new Set([...e.package, ...e.proposals.filter(p => p.minorityReport).map(p => p.id)])];
@@ -45,12 +46,12 @@ type Roll = NonNullable<Correction["roll"]>;
 export const editionDecisionText = (p: DecisionOwner, e: Status, manner = mannerText(e)) =>
   [
     p.statusHistory.some(event => event.reconsiders === e.id) ? "Reconsidered decision" : p.decisionId === e.id ? "Standing decision" : "Earlier decision",
-    e.status === p.status ? p.statusLabel ?? p.status : e.status, manner, e.date, e.by, e.note, e.ballot,
+    e.status === p.status ? p.statusLabel ?? p.status : e.status, manner, e.date && fmtLocalDate(e.date), e.by, e.note, e.ballot,
   ].filter(Boolean).join(" · ");
 
 /** A placement vote: `label` says whether it applies (see `editionPlacementLabelOf`), then the question, what it proposed, whether it carried, how, when, by whom and on what reference. */
 export const editionPlacementText = (e: PlacementVote, label = "Placement vote", manner = mannerText(e)) =>
-  [label, e.question, PLACEMENT_PHRASE[e.placement], e.carried ? "carried" : "did not carry", manner, e.date, e.by, e.ballot].filter(Boolean).join(" · ");
+  [label, e.question, PLACEMENT_PHRASE[e.placement], e.carried ? "carried" : "did not carry", manner, e.date && fmtLocalDate(e.date), e.by, e.ballot].filter(Boolean).join(" · ");
 
 /** Whether a frozen placement vote applies to the standing recommendation: only the last carried vote on that decision does (as `placementOf`). */
 export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, "placementHistory">, vote: PlacementVote): string {
@@ -58,7 +59,7 @@ export function editionPlacementLabelOf(p: DecisionOwner & Pick<FrozenProposal, 
     const target = p.statusHistory.find(e => e.id === vote.decision);
     const kind = p.statusHistory.some(e => e.reconsiders === vote.decision) ? "a reconsidered" : "an earlier";
     const count = target && countOf(target).tally;
-    const which = [target?.date && `of ${target.date}`, count && `(${dash(count)})`].filter(Boolean).join(" ");
+    const which = [target?.date && `of ${fmtLocalDate(target.date)}`, count && `(${dash(count)})`].filter(Boolean).join(" ");
     return `Placement vote on ${kind} decision${which ? ` ${which}` : ""}${vote.carried ? ", no longer applies" : ""}`;
   }
   if (!vote.carried) return "Placement vote";
@@ -96,7 +97,7 @@ function voteLines(e: Status | PlacementVote, head: (manner: string) => string):
   list.forEach((c, i) => {
     const last = i === list.length - 1;
     const what = tally && same(tally, c.tally) ? `Correction kept the count at ${dash(c.tally)}` : `Count corrected ${tally ? `from ${dash(tally)} ` : ""}to ${dash(c.tally)}`;
-    lines.push([what, c.reason, `source ${c.source}`, c.date, c.by, last && "this count stands"].filter(Boolean).join(" · "));
+    lines.push([what, c.reason, `source ${c.source}`, fmtLocalDate(c.date), c.by, last && "this count stands"].filter(Boolean).join(" · "));
     if (c.roll && roll) { const change = rollChange(roll, c.roll); if (change) lines.push(change); }
     else if (c.roll) lines.push(last ? "Roll call first recorded with this correction (shown as corrected)" : `Roll call recorded with this correction: ${rollText(c.roll)}`);
     else if (roll) lines.push("Roll call not recorded with this correction");
@@ -131,7 +132,25 @@ export const editionBlankCandidates = (blanks: FrozenProposal["blanks"]) =>
   Object.entries(blanks).map(([key, blank]) => `[[${key}]] ${blank.label}: ${blank.candidates.join(", ")}`);
 export const editionDocumentTitle = (e: EditionDoc, id: string) => e.documents.find(d => d.id === id)?.title ?? id;
 
-export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: FrozenProposal["statusHistory"][number]): FrozenPassage[] | undefined {
+/** Report passages and their insertion context, from the edition's adopted text and ordered edits. */
+export function editionPassages(e: EditionDoc, p: FrozenProposal): ReportPassage[] {
+  const inserted = new Map(e.documents.flatMap(({ id, sha }) => {
+    const text = e.baseTexts[sha];
+    const edits = (p.edits[id] ?? []).filter(([start, end, lines]) => start === end && lines.length > 0);
+    return text !== undefined && edits.length ? [[id, { base: splitlines(text), edits }] as const] : [];
+  }));
+  return (p.passages ?? []).map(passage => {
+    if (passage.current.length) return passage;
+    const doc = inserted.get(passage.doc);
+    // Pair by order, skipping insertions that made no passage; a length mismatch means the pairing can't be trusted.
+    const at = doc?.edits.findIndex(([, , lines]) => lines.length === passage.proposed.length) ?? -1;
+    const edit = at >= 0 ? doc!.edits.splice(0, at + 1).at(-1) : undefined;
+    const insertionContext = doc && edit && insertionParagraph(doc.base, edit);
+    return insertionContext ? { ...passage, insertionContext } : passage;
+  });
+}
+
+export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: FrozenProposal["statusHistory"][number]): ReportPassage[] | undefined {
   const binding = event.wording;
   if (!binding || binding.edits === null) return undefined;
   const edits = binding.edits === "current" ? Object.fromEntries(e.documents.map(d => [d.id, { baseSha: d.sha, edits: p.edits[d.id] ?? [] }])) : binding.edits;
@@ -139,10 +158,11 @@ export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: Fr
     const text = e.baseTexts[bound.baseSha];
     if (text === undefined) throw new Error("Published wording base is unavailable");
     const base = splitlines(text);
-    return bound.edits.map(edit => ({
-      doc, current: base.slice(edit[0], edit[1]), proposed: edit[2],
-      statement: formalStatement(base, edit, editionDocumentTitle(e, doc)),
-    }));
+    return bound.edits.map(edit => {
+      const insertionContext = insertionParagraph(base, edit);
+      return { doc, current: base.slice(edit[0], edit[1]), proposed: edit[2],
+        statement: formalStatement(base, edit, editionDocumentTitle(e, doc)), ...(insertionContext && { insertionContext }) };
+    });
   });
 }
 
@@ -180,10 +200,10 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
   const items = editionItems(e, view);
   const primary = items.filter(p => !p.minorityReport);
   const minority = items.filter(p => p.minorityReport);
-  function addPassage(passage: FrozenPassage) {
+  function addPassage(passage: ReportPassage) {
     lines.push(heading(editionDocumentTitle(e, passage.doc), 4));
     if (view === "notice") lines.push(passage.statement);
-    lines.push(`Current wording:\n${passage.current.join("\n") || "(insertion point)"}`,
+    lines.push(passage.insertionContext ? `Unchanged context:\n${passage.insertionContext.join("\n")}` : `Current wording:\n${passage.current.join("\n") || "(insertion point)"}`,
       `Proposed amendment:\n${[...passage.current.map(line => "− " + line), ...passage.proposed.map(line => "+ " + line)].join("\n")}`,
       `Will read:\n${passage.proposed.join("\n") || "(deletion)"}`);
     if (passage.consequential && view !== "notice") lines.push(passage.consequential);
@@ -219,7 +239,7 @@ export function editionOutput(e: EditionDoc, view: EditionView, markdown: boolea
       }
       for (const vote of p.placementHistory ?? []) lines.push(...editionPlacementLines(vote, editionPlacementLabelOf(p, vote)));
     }
-    for (const passage of p.passages ?? []) addPassage(passage);
+    for (const passage of editionPassages(e, p)) addPassage(passage);
     lines.push(...editionBlankCandidates(p.blanks ?? {}));
   }
   const parts = packageParts(primary, (p) => p.statusLabel ?? p.status);

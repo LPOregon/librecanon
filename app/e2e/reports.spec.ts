@@ -25,6 +25,39 @@ test("Reports is in the nav with no editions and an empty package", async ({ pag
   await expect.poll(() => page.title()).toMatch(/^Reports · /);
 });
 
+test("the interim report links to pending proposals and live prints keep the edition label", async ({ page }) => {
+  await patch(page, pack);
+  await page.goto("/#/birthday-party/reports");
+  await expect(page.getByText(/index of proposals and amendments/i)).toBeVisible();
+  await expect(page.getByText("Proposals outside the package are left out of the Report.")).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeHidden();
+  await expect(page.getByText(/Live draft from the current record/)).toBeVisible();
+  await expect(page.getByText(/^Record revision .+ · Printed \d{1,2} [A-Za-z]+ \d{4}$/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Committee Report" })).toBeVisible();
+  await page.emulateMedia({ media: "screen" });
+  await page.getByRole("link", { name: "pending proposals" }).click();
+  await expect(page.getByRole("button", { name: /^Awaiting decision\b/ })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a pure insertion has its unchanged paragraph in Proposed wording, Redline and Report", async ({ page }) => {
+  await patch(page, (json) => {
+    const d = birthdayParty(json).documents[0]!;
+    d.base.text = "# Bylaws\n\n## Article I – Purpose\n\nThe charter stands.\nIt lasts until amended.\n\nFirst procedure.\n";
+    proposal(json, "2").edits = { [d.id]: [[7, 7, ["New procedure.", ""]]] };
+    pack(json);
+  });
+  await page.goto("/#/birthday-party/p/2");
+  const paragraph = "The charter stands. It lasts until amended.";
+  await expect(page.locator(".insertion-context")).toHaveText(paragraph);
+  await page.getByRole("radio", { name: "Redline", exact: true }).check({ force: true });
+  await expect(page.locator(".insertion-context")).toHaveText(paragraph);
+  await expect(page.locator(".hunk ins")).toContainText("New procedure.");
+  await page.goto("/#/birthday-party/reports");
+  await expect(page.locator("#report .insertion-context")).toHaveText(paragraph);
+  await expect(page.locator("#report")).not.toContainText("(insertion point)");
+});
+
 test("the live report retains a vote with no bound wording and withholds its unrecorded wording", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
   await patch(page, (json) => {
@@ -262,15 +295,13 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await page.emulateMedia({ media: "screen" });
   await page.goto("/#/birthday-party/reports?sel=B");
   await page.getByRole("group", { name: "Document" }).getByText("Report", { exact: true }).click();
-  await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
+  await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 2");
   reportOrder = ["B", "A"];
   await page.reload();
-  await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
+  await expect(report.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("article").filter({ has: page.getByRole("heading", { name: "#B — Fixture B" }) })).toContainText("Report position 1");
-  await expect(b).toHaveAttribute("href", "#/birthday-party/p/B");
-  await b.click();
-  await expect(page).toHaveURL(/#\/birthday-party\/p\/B$/);
+  await expect(b).toHaveCount(0);
   await page.goto("/#/birthday-party/reports");
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
   await expect(page.getByText(/Renumber Sections 4 and 5 as Sections 5 and 6, respectively/).first()).toBeVisible();

@@ -624,7 +624,7 @@ test("an amendment with no title gets one, and Make a blank asks what is chosen 
   await dialog.getByRole("button", { name: "Amend #4.2" }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]!.body["blanks"]).toEqual({ B1: { label: "The fee", candidates: ["X", "10, or 25"] } });
-  expect(sent[0]!.body["title"]).toBe("Amendment to #4.2");
+  expect(sent[0]!.body["title"]).toBe("Amendment to #4.2: Article XI");
 });
 
 test("a blank with no option is explained on Save, in its opened disclosure, before anything is sent", async ({ page }) => {

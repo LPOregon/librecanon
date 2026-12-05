@@ -40,6 +40,7 @@ export function selectionActions(o: {
 }): PopoverAction[] {
   const { set, who, pick } = o;
   const doc = pick.docId ?? o.docId;
+  const withHighlight = (seed: Seed): Seed => pick.highlight ? { ...seed, highlight: pick.highlight } : seed;
   // On changed text (a hunk, with the proposals that made it): Amend #x and Comment.
   if (pick.hunks.length > 0) {
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
@@ -52,7 +53,7 @@ export function selectionActions(o: {
         const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
         const edits = relative && parent ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc))) : p.edits[doc] ?? [];
         const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)), edits);
-        out.push({ label: `Amend #${p.id}`, run: () => o.amend(p, seeds.length > 0 ? seeds : changedSeeds(set, p, doc)) });
+        out.push({ label: `Amend #${p.id}`, run: () => o.amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)) });
       }
     }
     if (mayComment(who, set.id)) for (const p of owners) out.push({ label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
@@ -67,7 +68,7 @@ export function selectionActions(o: {
   if (!range) {
     if (!parent) return [];
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
-    const seed: Seed = { docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) };
+    const seed = withHighlight({ docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) });
     const out: PopoverAction[] = [];
     if (parent.state === "open" && parent.passedFirst === undefined && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend(parent, [seed]) });
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
@@ -77,7 +78,7 @@ export function selectionActions(o: {
   if (!who) return [{ label: "Sign in to propose", signIn: "propose" }];
   const out: PopoverAction[] = [];
   if (mayPropose(who, set.id)) {
-    out.push({ label: "Propose a change", propose: true, run: () => o.propose(seed) });
+    out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
     if (o.ask) out.push({ label: "Ask a question", run: () => o.ask?.(seed) });
   }
   if (mayComment(who, set.id)) for (const p of proposalsTouching(set, doc, range[0], range[1])) out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });

@@ -88,7 +88,7 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
     const structure = set.config.documents.find(config => config.id === d.id)?.structure;
     return { id: d.id, sha: d.base.sha, title: docTitle(set, d.id), ...(structure !== undefined && { structure }) };
   });
-  const entries = included.map(p => proposalEntry(set, p));
+  const entries = included.map(p => proposalEntry(set, p, { showContext: false }));
   const byDocument = new Map(set.documents.map(d => [d.id, splitlines(d.base.text)]));
   const locations = new Map(included.map(p => [p.id, [...new Set(documents.flatMap(d =>
     articlesTouched(byDocument.get(d.id)!, p.edits[d.id] ?? []).map(shortCite).filter(Boolean)
