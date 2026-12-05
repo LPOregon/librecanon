@@ -4,7 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 // `npm run build` first), so specs run with no network and no GitHub calls.
 export default defineConfig({
   testDir: "./e2e",
-  testIgnore: "**/backend/**", // the real-Worker suite has its own config: `npm run e2e:backend`
+  testIgnore: ["**/backend/**", "**/site.spec.ts"], // the real-Worker suite has its own config: `npm run e2e:backend`
   fullyParallel: true,
   workers: process.env.CI ? 2 : undefined, // a runner has 2 vCPUs; the default there is 1
   forbidOnly: !!process.env.CI, // a committed .only must fail CI, not run one spec

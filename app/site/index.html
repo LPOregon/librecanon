@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'">
+  <title>LibreCanon · From proposal to adopted text</title>
+  <meta name="description" content="Free software for bylaws and platform committees. Compare proposed wording, record votes, and publish the text your members adopted.">
+  <link rel="canonical" href="%SITE_URL%">
+  <meta property="og:title" content="LibreCanon · From proposal to adopted text">
+  <meta property="og:description" content="Free software for bylaws and platform committees. Compare proposed wording, record votes, and publish the text your members adopted.">
+  <meta property="og:image" content="%SITE_URL%og.png">
+  <meta property="og:image:alt" content="LibreCanon. From proposal to adopted text. For bylaws and platform committees.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="./site.css">
+  <script type="module" src="./site.ts"></script>
+</head>
+<body>
+  <header class="site-header wrap">
+    <span class="wordmark"><i>Libre</i>Canon</span>
+    <span class="chip">Beta</span>
+    <nav class="site-nav" aria-label="Project">
+      <a href="https://github.com/LPOregon/librecanon/tree/main/docs/help">Docs</a>
+      <a href="https://github.com/LPOregon/librecanon" aria-label="LibreCanon on GitHub">
+        <svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"></path>
+        </svg>
+      </a>
+    </nav>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <h1 id="hero-title">From proposal to adopted text.</h1>
+      <div class="intro">
+        <p>Free software for bylaws and platform committees.</p>
+        <p>Compare changes, record votes, and publish the adopted text.</p>
+      </div>
+      <div class="demo-shell">
+        <div class="demo app-preview" role="region" aria-label="LibreCanon demo">
+          <div class="app-preview-header demo-header">
+            <strong>LibreCanon</strong>
+            <span class="document-title"><!-- document --></span>
+          </div>
+          <div class="demo-body">
+            <h2><!-- heading --></h2>
+            <div class="toggles" role="group" aria-label="Proposals to combine" hidden>
+              <p>Try adding proposal #<!-- conflict-proposal --> to see where the notice periods conflict.</p>
+              <!-- toggles -->
+            </div>
+            <div id="demo-results"><!-- states --></div>
+            <div id="demo-status" class="visually-hidden" role="status"></div>
+          </div>
+        </div>
+        <!-- At public launch, replace the disabled button with a link to SETUP.md. -->
+        <button class="btn is-primary" type="button" disabled>Set it up</button>
+      </div>
+    </section>
+
+    <section class="wrap band comparison" aria-label="From a shared document to LibreCanon">
+      <div>
+        <h2>From this <span aria-hidden="true">→</span></h2>
+        <div class="shared-doc">
+          <h3 class="visually-hidden">A shared document</h3>
+          <div class="draft-file"><strong>Bylaws amendments — final (2)</strong><span>Shared draft</span></div>
+          <div class="draft-toolbar" aria-hidden="true"><span>Body text ▾</span><span><b>B</b>　<i>I</i>　<u>U</u></span></div>
+          <div class="draft-workspace">
+            <div class="draft-page">
+              <p class="draft-heading">Meeting minutes</p>
+              <p>The secretary circulates the minutes <s><span class="visually-hidden">Deleted: </span>on Friday</s> <mark><span class="visually-hidden">Inserted: </span>before the next meeting</mark>.</p>
+            </div>
+            <div class="margin-note"><strong>Secretary</strong><p>Which wording passed? Friday is still in my copy.</p></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <h2>To this</h2>
+        <div class="app-preview">
+          <div class="app-preview-header">
+            <h3>LibreCanon</h3>
+            <p class="queue-title">Proposals from <!-- organization --></p>
+          </div>
+          <ul class="rows"><!-- rows --></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap band" aria-labelledby="cycle-title">
+      <h2 id="cycle-title">The amendment cycle</h2>
+      <ol class="cycle">
+        <li><strong>Proposals</strong><p>File changes against the current text.</p></li>
+        <li><strong>Revisions</strong><p>Refine wording and keep earlier versions.</p></li>
+        <li><strong>Comments</strong><p>Keep discussion with each proposal.</p></li>
+        <li><strong>Decisions</strong><p>Combine proposals and record what was adopted.</p></li>
+        <li><strong>Editions</strong><p>Publish the adopted text as a new edition.</p></li>
+      </ol>
+    </section>
+
+    <section class="wrap band run" aria-labelledby="run-title">
+      <h2 id="run-title">Run it in your own account</h2>
+      <p>LibreCanon is free and open source under The Unlicense. Most committees can host it for free. Usage beyond Cloudflare’s free limits may require a paid plan. <a href="https://developers.cloudflare.com/workers/platform/pricing/">Workers Paid</a> starts at $5 a month.</p>
+      <p>Cloudflare Access handles sign-in. Your account holds one Worker and one D1 database. Export and restore backups from&nbsp;the&nbsp;admin&nbsp;panel.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,7 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["scripts/**/*.ts", "e2e/**/*.ts"],
-  "project": ["src/**/*.{ts,svelte}", "worker/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts", "test/**/*.ts"],
+  "project": ["src/**/*.{ts,svelte}", "worker/**/*.ts", "scripts/**/*.ts", "e2e/**/*.ts", "test/**/*.ts", "site/**/*.ts"],
   // Exceptions, each with its reason:
   // the two fonts are read by path from src/fonts.css (a url(), not an import); @types/js-yaml types an import knip cannot attribute.
   "ignoreDependencies": ["@fontsource-variable/schibsted-grotesk", "@fontsource-variable/source-serif-4", "@types/js-yaml"],

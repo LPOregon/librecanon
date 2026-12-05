@@ -1,0 +1,122 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { load } from "js-yaml";
+import { defineConfig } from "vite";
+import { merge, splitlines, statusOf, type MergeResult } from "./src/core/merge/merge";
+import { diffWithBlanks, headingContext } from "./src/core/redline";
+import { validateSetConfig } from "./src/core/setConfig";
+
+const site = new URL("./site/", import.meta.url);
+const pageUrl = "https://lporegon.github.io/librecanon/";
+const ids = ["4.0", "4.2", "4.3"];
+const combined = 3;
+
+type Proposal = { id: string; title: string; edits: { find: string; replace: string }[] };
+
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const selected = (mask: number, index: number) => Boolean(mask & (1 << index));
+
+function redline(before: string[], after: string[]) {
+  return diffWithBlanks(before, after).map(({ change, tokens }) => {
+    const text = tokens.map((token) => escape("text" in token ? token.text : `[[${token.blank}]]`)).join("");
+    return change === "same" ? text : `<${change}>${text}</${change}>`;
+  }).join("");
+}
+
+function renderDemo() {
+  const seed = load(read("seed/birthday-party-2027.yml")) as { proposals: Proposal[] };
+  const { config, errors } = validateSetConfig(load(read("texts/birthday-party/config.yml")));
+  if (!config) throw new Error(errors.join("\n"));
+
+  const doc = config.documents.find(({ id }) => id === "bylaws");
+  const status = config.statuses.find((s) => s.default && s.applies_to.includes("proposal"));
+  if (!doc || !status) throw new Error("Marketing demo needs the fixture document and default proposal status");
+
+  const source = read(`texts/birthday-party/${doc.file}`);
+  const base = splitlines(source);
+  const proposals = ids.map((id) => {
+    const proposal = seed.proposals.find((p) => p.id === id);
+    if (!proposal) throw new Error(`Missing marketing demo proposal #${id}`);
+    return proposal;
+  });
+  const sides = proposals.map(({ id, edits }): [string, string[]] => {
+    let text = source;
+    for (const { find, replace } of edits) {
+      const start = text.indexOf(find);
+      if (!find || start < 0 || text.indexOf(find, start + 1) >= 0) {
+        throw new Error(`Marketing demo proposal #${id} must match its source exactly once`);
+      }
+      text = text.slice(0, start) + replace + text.slice(start + find.length);
+    }
+    return [id, splitlines(text)];
+  });
+  const states = Array.from({ length: 1 << sides.length }, (_, mask) =>
+    merge(base, sides.filter((_, index) => selected(mask, index))));
+  if (statusOf(states[combined]!) !== "clean" || statusOf(states[6]!) !== "conflict") {
+    throw new Error("Marketing demo requires A+B to combine cleanly and B+C to conflict");
+  }
+
+  // Show the same excerpt in every state. The source heading supplies its own structure label.
+  const changes = states.flatMap(({ segments }) => segments.filter(({ kind }) => kind !== "base"));
+  const start = Math.min(...changes.map(({ base }) => base[0]));
+  const end = Math.max(...changes.map(({ base }) => base[1]));
+  const headings = headingContext(base, start);
+  const heading = headings.at(-1);
+  if (!heading || headings.join("\n") !== headingContext(base, end).join("\n")) {
+    throw new Error("Marketing demo proposals must share a passage");
+  }
+
+  function renderState(result: MergeResult, mask: number) {
+    const passage = result.segments.map((segment) => {
+      const [from, to] = segment.base;
+      if (segment.kind === "base") {
+        return base.slice(Math.max(from, start), Math.min(to, end)).map((line) => `<p>${escape(line)}</p>`).join("");
+      }
+      const before = base.slice(from, to);
+      if (segment.kind === "edit") return `<p>${redline(before, segment.lines)}</p>`;
+      return `<div class="conflict"><p class="heading">These proposals set different notice periods</p>
+        ${segment.sides.map(({ id, lines }) => `<div class="version"><strong>Proposal #${escape(id)}</strong>
+          <p class="text">${redline(before, lines)}</p></div>`).join("")}</div>`;
+    }).join("");
+    const summary = statusOf(result) === "conflict"
+      ? `Drop proposal #${ids[1]} or #${ids[2]} to combine the rest.`
+      : mask === 0 ? "Current text" : mask === combined ? `Proposals #${ids[0]} and #${ids[1]} combine cleanly` : "Proposed changes";
+    return `<div class="demo-state" data-state="${mask}"${mask === combined ? "" : " hidden"}>
+      <p class="demo-summary">${summary}</p><div class="passage doc">${passage}</div></div>`;
+  }
+
+  const toggles = proposals.map(({ id, title }, i) =>
+    `<button class="btn" type="button" data-toggle="${1 << i}" aria-pressed="${selected(combined, i)}" aria-controls="demo-results"><span class="id">#${escape(id)}</span> ${escape(title)}</button>`).join("");
+  const rows = proposals.map(({ id, title }, i) =>
+    `<li class="row no-check${selected(combined, i) ? " is-selected" : ""}"><span class="id">#${escape(id)}</span><span class="title">${escape(title)}</span><span class="status chip">${escape(status.label)}</span></li>`).join("");
+
+  return {
+    "<!-- document -->": escape(doc.title),
+    "<!-- heading -->": escape(heading.replace(/^#{2,3} /, "")),
+    "<!-- toggles -->": toggles,
+    "<!-- states -->": states.map(renderState).join(""),
+    "<!-- conflict-proposal -->": escape(ids[2]!),
+    "<!-- organization -->": escape(config.name),
+    "<!-- rows -->": rows,
+    "%SITE_URL%": pageUrl,
+  };
+}
+
+export default defineConfig({
+  root: fileURLToPath(site),
+  base: "./",
+  publicDir: false,
+  build: { outDir: "../dist-site", emptyOutDir: true },
+  server: { fs: { allow: [fileURLToPath(new URL(".", import.meta.url))] } },
+  plugins: [{
+    name: "librecanon-marketing",
+    transformIndexHtml(html, { filename }) {
+      if (filename !== fileURLToPath(new URL("index.html", site))) return html;
+      return Object.entries(renderDemo()).reduce((result, [key, value]) => result.replaceAll(key, () => value), html);
+    },
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "og.png", source: readFileSync(new URL("og.png", site)) });
+    },
+  }],
+});

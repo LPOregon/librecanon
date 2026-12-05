@@ -1,0 +1,63 @@
+import { expect, test } from "@playwright/test";
+
+test("the merge responds to keyboard toggles in all eight states", async ({ page }) => {
+  await page.goto("./");
+  const hero = page.getByRole("heading", { level: 1 });
+  const demo = page.locator(".demo");
+  await expect(demo).toBeVisible();
+  expect((await demo.boundingBox())!.x - (await hero.boundingBox())!.x).toBeGreaterThanOrEqual(44);
+  const controls = page.getByRole("group", { name: "Proposals to combine" });
+  const buttons = controls.getByRole("button");
+  const visible = page.locator("[data-state]:visible");
+  await expect(buttons).toHaveCount(3);
+  await expect(visible).toHaveAttribute("data-state", "3");
+  const controlsBox = (await controls.boundingBox())!;
+  const resultsBox = (await visible.boundingBox())!;
+  expect(resultsBox.x).toBeGreaterThan(controlsBox.x + controlsBox.width);
+  expect(resultsBox.y).toBeCloseTo(controlsBox.y, 0);
+  await expect(visible.locator("ins").first()).toBeVisible();
+  await expect(page.locator(".btn.is-primary")).toHaveCount(1);
+  await expect(page.locator("img")).toHaveCount(0);
+
+  for (const [index, pressed, mask] of [
+    [2, true, 7], [0, false, 6], [1, false, 4], [2, false, 0],
+    [0, true, 1], [2, true, 5], [1, true, 7], [2, false, 3], [0, false, 2],
+  ] as const) {
+    const button = buttons.nth(index);
+    await button.focus();
+    await page.keyboard.press("Space");
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute("aria-pressed", String(pressed));
+    await expect(visible).toHaveAttribute("data-state", String(mask));
+    const conflict = mask === 6 || mask === 7;
+    await expect(visible.locator(".conflict")).toHaveCount(conflict ? 1 : 0);
+    if (conflict) await expect(page.getByRole("status")).toHaveText("Drop proposal #4.2 or #4.3 to combine the rest.");
+  }
+});
+
+test("the conflict fits 360px and respects reduced motion", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.goto("./");
+  const wordmark = (await page.locator(".site-header .wordmark").boundingBox())!;
+  const title = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  const controls = (await page.getByRole("group", { name: "Proposals to combine" }).boundingBox())!;
+  const results = (await page.locator("[data-state]:visible").boundingBox())!;
+  expect(title.x).toBeCloseTo(wordmark.x, 0);
+  expect(results.y).toBeGreaterThan(controls.y + controls.height);
+  await page.getByRole("button", { name: /Sixty-day/ }).click();
+  await expect(page.locator("[data-state]:visible")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".conflict:visible")).toHaveCount(1);
+  expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(360);
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the clean combination is visible and controls are hidden", async ({ page }) => {
+    await page.goto("./");
+    await expect(page.locator("[data-state]:visible")).toHaveAttribute("data-state", "3");
+    await expect(page.locator("[data-state]:visible ins").filter({ hasText: "forty-five" }).last()).toBeVisible();
+    await expect(page.getByRole("group", { name: "Proposals to combine" })).toHaveCount(0);
+  });
+});
