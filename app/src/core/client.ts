@@ -254,6 +254,7 @@ const WORDS: Record<string, string> = {
   conflict: "Another change landed first. Reload and try again.",
   "term-incomplete": "Finish the previous new term (clear its committee's roles) before closing another cycle.",
   "cycle-report-too-large": "The frozen cycle report is too large to store. The cycle remains open.",
+  "import-backup-too-large": "This import would exceed the 10 MB backup limit. Reduce the import size and try again.",
   "cycle-backup-too-large": "Closing this cycle would exceed the 10 MB backup limit. The cycle remains open.",
   "term-advanced": "This new term has already moved on. Check the current record.",
   "archive-changed": "The record changed after the archive was downloaded. Download the cycle archive again before clearing roles.",

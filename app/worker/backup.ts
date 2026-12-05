@@ -75,7 +75,7 @@ export const TABLES: Record<string, Table> = {
 const NAMES = Object.keys(TABLES);
 
 /** Check the resulting backup size inside a write batch, so refusal rolls back the whole write. */
-export function backupSizeGuard(db: D1, now: string): D1Statement {
+export function backupSizeGuard(db: D1, now: string, reason: "cycle-backup-too-large" | "import-backup-too-large" = "cycle-backup-too-large"): D1Statement {
   // Count each JSON-quoted column separately. Count large text in byte slices so escaping never makes a value too big for D1.
   const jsonBytes = (cols: Cols) => {
     const fields = Object.entries(cols);
@@ -101,8 +101,8 @@ export function backupSizeGuard(db: D1, now: string): D1Statement {
   });
   const settings = `(SELECT ${jsonBytes(SETTINGS)} + CASE WHEN visibility = 'private' THEN 0 ELSE ? END FROM instance_settings WHERE id = 1)`;
   // An invalid JSON path supplies a distinct rollback reason for the size check.
-  return db.prepare(`SELECT CASE WHEN ? + ${settings} + ${arrays.join(" + ")} <= ? THEN 1 ELSE json_extract('{}', 'cycle-backup-too-large') END AS ok`)
-    .bind(byteLength(envelope) - 2, ',"confirmOpen":true'.length, MAX_BACKUP_BYTES);
+  return db.prepare(`SELECT CASE WHEN ? + ${settings} + ${arrays.join(" + ")} <= ? THEN 1 ELSE json_extract('{}', ?) END AS ok`)
+    .bind(byteLength(envelope) - 2, ',"confirmOpen":true'.length, MAX_BACKUP_BYTES, reason);
 }
 
 /** POST /api/admin/export: the whole instance as one download. Every table is read in ONE batch, so the archive is one moment of it. */

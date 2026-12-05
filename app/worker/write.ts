@@ -184,7 +184,8 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   if (body instanceof Response) return body;
   try {
     return await route.run({ deps, db, member, body, now: deps.now?.() ?? new Date().toISOString(), route: route.label, queries: () => usedQueries }, params);
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("import-backup-too-large")) return refuse(409, "import-backup-too-large");
     console.error("write: failed"); // the step only: an error here can hold SQL
     return refuse(503, "unavailable");
   }
