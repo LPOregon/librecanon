@@ -80,6 +80,7 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
   const fields = [set, slug, title, designation, member.name, now, serialized];
   // Leave room for SQLite's row encoding within the D1 2 MB row limit.
   if (fields.reduce((sum, field) => sum + byteLength(field), 0) > 1_999_900) return refuse(413, "edition-too-large");
+  editionDoc({ title, designation, published_by_name: member.name, published_at: now, snapshot_json: serialized }, set, slug);
   const result = await commit(db, [
     roleGuard(db, member.fingerprint, set, CHAIR),
     guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND data_version = ?)", expectedRevision),

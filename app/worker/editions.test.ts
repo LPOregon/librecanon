@@ -61,6 +61,41 @@ it("publishes one immutable readable edition for simultaneous confirmations", as
   expect((await publish({ expectedRevision: 2 })).status).toBe(409);
 });
 
+it("reads, supplements and exports a published edition with passed-first wording", async () => {
+  await t.db.prepare("UPDATE proposals SET passed_first = '2026' WHERE id = '2'").run();
+  await t.db.prepare("UPDATE members SET admin = 1").run();
+
+  expect((await publish({ designation: "final", slug: "final" })).status).toBe(201);
+  const final = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/final`), deps()))!;
+  expect.soft(final.status).toBe(200);
+  expect.soft(await json(final)).toMatchObject({ proposals: [{ id: "2", passedFirst: "2026" }] });
+
+  const supplement = await publish({ expectedRevision: 2, designation: "supplement", slug: "supplement-1" });
+  expect.soft(supplement.status).toBe(201);
+  const next = (await handleRead(new Request(`${ORIGIN}/api/editions/birthday-party/supplement-1`), deps()))!;
+  expect.soft(await json(next)).toMatchObject({
+    proposals: [{ id: "2", passedFirst: "2026" }],
+    supplement: { final: "final", previous: "final", changed: [] },
+  });
+  const exported = await call("/api/admin/export", {}, chair);
+  expect(exported.status).toBe(200);
+  const archive = await exported.json() as { editions: { slug: string; snapshot_json: string }[] };
+  expect(archive.editions.map(({ slug, snapshot_json }) => ({ slug, proposals: JSON.parse(snapshot_json).proposals }))).toMatchObject([
+    { slug: "final", proposals: [{ id: "2", passedFirst: "2026" }] },
+    { slug: "supplement-1", proposals: [{ id: "2", passedFirst: "2026" }] },
+  ]);
+});
+
+it("refuses to save an edition the reader cannot open", async () => {
+  await t.db.prepare("UPDATE proposals SET passed_first = ? WHERE id = '2'").bind("2026\n2027").run();
+
+  const refused = await publish();
+  expect(refused.status).toBe(503);
+  expect(await json(refused)).toEqual({ error: "unavailable" });
+  expect(await count()).toBe(0);
+  expect(await version()).toBe(1);
+});
+
 it("refuses to publish the wording of an unbound recommendation", async () => {
   await t.db.prepare("UPDATE status_events SET bound_rev = NULL, tally_json = ? WHERE proposal_id = '2'")
     .bind(JSON.stringify({ yes: 7, no: 1, abstain: 0 })).run();

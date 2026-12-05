@@ -15,7 +15,7 @@ import { adminReviewRead } from "./reviewSettings";
 import { assembleSnapshot } from "./snapshot";
 import { PLACEHOLDER_ENGINE, readStored, storeSnapshot, storingEngine } from "./storedBody";
 import { PROPOSAL_ID } from "./propose";
-import { SET_ID, isObj, memberOf, type Member } from "./writeKit";
+import { SET_ID, isObj, memberOf, oneLine, type Member } from "./writeKit";
 import { driftOf, driftStatement } from "./signInState";
 
 /** The slice of the Cloudflare Cache API used (`caches.default`). Keys are synthetic URLs the Worker builds itself. */
@@ -106,11 +106,11 @@ const matches = (header: string | null, etag: string): boolean => (header ?? "")
 /** A built body, with the visibility and `data_version` it was actually built from (not the ones read a moment earlier). */
 type Built = { body: string; revision: number; visibility: Visibility } | Response;
 
-const FROZEN_PROPOSAL_FIELDS = new Set<string>([
-  "id", "title", "number", "author", "cycle", "status", "statusHistory", "considerationHistory",
-  "reportNumber", "origin", "minorityReport", "condition", "revision", "blanks", "body", "edits",
-  "alternatives", "statusLabel", "decisionId", "passages", "procedure", "locations", "placementHistory", "placement", "rationales",
-] satisfies (keyof FrozenProposal)[]);
+const FROZEN_PROPOSAL_FIELDS = {
+  id: true, title: true, number: true, author: true, cycle: true, status: true, statusHistory: true, considerationHistory: true,
+  reportNumber: true, origin: true, passedFirst: true, minorityReport: true, condition: true, revision: true, blanks: true, body: true, edits: true,
+  alternatives: true, statusLabel: true, decisionId: true, passages: true, procedure: true, locations: true, placementHistory: true, placement: true, rationales: true,
+} satisfies Record<keyof FrozenProposal, true>;
 
 const counted = (v: unknown): boolean => isObj(v) && Object.keys(v).length === 3 && ["yes", "no", "abstain"].every((k) => Number.isSafeInteger(v[k]));
 /** Fields the edition reader prints as text, a count and a roll: each absent or of the printed shape. */
@@ -140,7 +140,8 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
   if (typeof f !== "object" || f === null || f["v"] !== EDITION_FORMAT_V || !Array.isArray(f["package"]) || !Array.isArray(f["documents"]) || !Array.isArray(f["proposals"]) || typeof f["composite"] !== "object" || f["composite"] === null) throw new Error("edition unreadable");
   if (f["proposals"].some((p: unknown) => !isObj(p) || typeof p["id"] !== "string" || !PROPOSAL_ID.test(p["id"])
-      || Object.keys(p).some((field) => !FROZEN_PROPOSAL_FIELDS.has(field))
+      || Object.keys(p).some((field) => !Object.hasOwn(FROZEN_PROPOSAL_FIELDS, field))
+      || (p["passedFirst"] !== undefined && oneLine(p["passedFirst"], 200) === undefined)
       || !recorded(p["statusHistory"]) || !recorded(p["placementHistory"]) || !accepted(p["rationales"]) || (p["placement"] !== undefined && p["placement"] !== "reserve"))) throw new Error("edition has unsupported proposal fields");
   const common = {
     set,
