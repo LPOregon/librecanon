@@ -17,6 +17,13 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 - **Suggest wording** on a proposal offers exact replacement wording that the author can take or leave; it files nothing by itself.
 - **Comments** are part of the permanent record and visible to everyone who can read this committee's proposals.
 
+## Minority reports and history
+
+A proposal's history lists its revisions and decisions from the start; it has entries as soon as the proposal is filed or changed.
+A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** and pick the decided proposal it answers.
+It is offered only when the committee's settings allow minority reports and the decided proposal has a standing decision, so there is nothing to declare before the first decision.
+Other members can then **Sign** it, and its wording is frozen once declared.
+
 ## The Report explanation
 
 Before an edition can be published, each recommendation in the committee's package needs text under every heading the committee's template requires.
