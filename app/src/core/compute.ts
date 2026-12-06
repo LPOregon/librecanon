@@ -2,7 +2,7 @@ import { projectNumbering, type Projection } from "./structuralNumbering";
 import { structuralCitations, type CitationWarning } from "./structuralCitations";
 import { combinedStatus, mergeEdits, rebase, splitlines, type ConflictReason, type Edit, type MergeResult, type Segment, type SoftConflict } from "./merge/merge";
 import { placedInPackage, placementOf } from "./decision";
-import type { Placement, SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
+import type { DocStructure, Placement, SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
 type OrderSwap = { doc: string; a: string; b: string; swappable: boolean };
@@ -34,7 +34,11 @@ export type CombineResult = {
   orderSwaps: OrderSwap[];
 };
 
-export type Touched = { article: string; section: string };
+/** `unit` is the document's own word for a `### ` heading (`structure.level2`), set only when it has one: the cite's label when a heading names none (#103). */
+export type Touched = { article: string; section: string; unit?: string };
+
+/** The document's own word for a `### ` heading ("Plank"), or undefined when its structure does not say. */
+export const subUnitOf = (structure: DocStructure | string | undefined): string | undefined => (typeof structure === "object" ? structure.level2 : undefined);
 
 /** "VII" for "## Article VII – …", "Rule 8" for "## Rule 8 – …", else the heading text up to its first dash. */
 export const articleToken = (heading: string): string => {
@@ -54,16 +58,17 @@ const isNumberedArticle = (a: string) => /^(?:[IVXLC]+|\d+)$/.test(a);
 // The heading's own label word ("Section", "Sec.", "Plank") only when a number follows ("Secretary" is a word, not a label).
 // The word comes from the heading, so a Plank document is cited as a plank and never as a section (CLAUDE.md trap 7).
 const LABEL = /^([A-Za-z]+)\.?\s+(?=\d|[IVXLC]+\b)/;
-const labelOf = (section: string): { unit: string; bare: string } => {
+const unitWord = (w: string) => (/^sec(?:tion)?\.?$/i.test(w) ? "Section" : w);
+const labelOf = (section: string, fallback = "Section"): { unit: string; bare: string } => {
   const m = LABEL.exec(section);
-  if (!m) return { unit: "Section", bare: section };
-  return { unit: /^sec(?:tion)?$/i.test(m[1]!) ? "Section" : m[1]!, bare: section.slice(m[0].length) };
+  if (!m) return { unit: unitWord(fallback), bare: section };
+  return { unit: unitWord(m[1]!), bare: section.slice(m[0].length) };
 };
 
 /** "Art. VII §4", "Rule 8 §1"; the article alone when no section was touched. */
 export const shortCite = (t: Touched): string => {
   const art = isNumberedArticle(t.article) ? `Art. ${t.article}` : t.article;
-  const { unit, bare } = labelOf(t.section);
+  const { unit, bare } = labelOf(t.section, t.unit);
   // "5. Meetings" -> "5", "4.1 Quorum" -> "4.1", "12(a) Votes" -> "12(a)", "1: Name" -> "1"; any other heading stays whole up to a dash.
   const sec = SECTION_NUM.exec(bare)?.[0] ?? bare.split(DASH)[0]!.trim();
   return sec ? `${art} ${unit === "Section" ? "§" : `${unit} `}${sec}` : art;
@@ -73,7 +78,7 @@ export const shortCite = (t: Touched): string => {
 export const citeParts = (t: Touched): { art: string; unit: string; num?: string; quoted?: string } => {
   const art = isNumberedArticle(t.article) ? `Article ${t.article}` : t.article;
   if (!t.section) return { art, unit: "" };
-  const { unit, bare } = labelOf(t.section);
+  const { unit, bare } = labelOf(t.section, t.unit);
   const num = SECTION_NUM.exec(bare)?.[0];
   return num ? { art, unit, num } : { art, unit, quoted: bare.split(DASH)[0]!.trim() };
 };
@@ -91,7 +96,7 @@ export const ruleRank = (set: SetSnapshot, label: string): number => {
 };
 
 /** Context and headings consumed by each edit, in encounter order. */
-export function articlesTouched(baseLines: string[], edits: Edit[]): Touched[] {
+export function articlesTouched(baseLines: string[], edits: Edit[], unit?: string): Touched[] {
   const out: Touched[] = [];
   const seen = new Set<string>();
   for (const [i1, i2] of edits) {
@@ -110,7 +115,7 @@ export function articlesTouched(baseLines: string[], edits: Edit[]): Touched[] {
       const key = `${article}|${section}`;
       if (!seen.has(key)) {
         seen.add(key);
-        out.push({ article, section });
+        out.push({ article, section, ...(unit && section && { unit }) });
       }
     };
     emit();

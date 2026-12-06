@@ -35,7 +35,7 @@ export type TemplateEntry = {
 
 type AmendmentRule = { articles?: string[]; label: string; detail?: string };
 
-type DocStructure = { level1: string; level2: string; numbering: "roman" | "arabic" | "decimal"; level2_marker: string; item_markers: string[] };
+export type DocStructure = { level1: string; level2: string; numbering: "roman" | "arabic" | "decimal"; level2_marker: string; item_markers: string[] };
 
 export type DocDef = {
   id: string;

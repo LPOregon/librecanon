@@ -11,7 +11,7 @@
   import ReportOrder from "./ReportOrder.svelte";
   import { conflictMap, conflictPairs, conflictsWith } from "../core/report";
   import { splitlines } from "../core/merge/merge";
-  import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, type Touched } from "../core/compute";
+  import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../core/compute";
   import { isDecided, placementOf } from "../core/decision";
   import { hashFor } from "../core/route";
   import { AWAITING_DECISION, LIST_VIEW, listViews, navigate, patchListView, readPassively, snapshot } from "../core/state";
@@ -32,7 +32,7 @@
     const out: TouchedDoc[] = [];
     for (const doc of set.documents) {
       const edits = p.edits[doc.id] ?? [];
-      const touched = articlesTouched(linesByDoc.get(doc.id) ?? [], edits);
+      const touched = articlesTouched(linesByDoc.get(doc.id) ?? [], edits, subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure));
       if (touched.length > 0) out.push({ docId: doc.id, touched });
     }
     return out;

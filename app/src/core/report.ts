@@ -1,5 +1,5 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5, §6, §8, §18; #10 slice 3, #26). No Svelte, no app state.
-import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank } from "./compute";
+import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUnitOf } from "./compute";
 import { boundWording, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
@@ -184,7 +184,9 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
     const edits = (p.edits[doc.id] ?? []) as unknown as Edit[];
     if (edits.length === 0) continue;
     const lines = splitlines(doc.base.text);
-    procs.push(procedureFor(set, doc.id, articlesTouched(lines, edits)));
+    const structure = set.config.documents.find((d) => d.id === doc.id)?.structure;
+    const unit = subUnitOf(structure);
+    procs.push(procedureFor(set, doc.id, articlesTouched(lines, edits, unit)));
     const title = set.documents.length > 1 ? docTitle(set, doc.id) : null;
     const projection = single?.numbering[doc.id];
     const merge = single?.perDoc[doc.id];
@@ -200,7 +202,7 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
       if (h.adoptedLine === null || !h.adoptedLabel || !h.resultLabel || h.adoptedLabel === h.resultLabel) continue;
       const depth = HEADING.exec(lines[h.adoptedLine]!)?.[1]?.length;
       const parent = depth === 3 ? headingContext(lines, h.adoptedLine).find(l => l.startsWith("## ")) : undefined;
-      const noun = /^Plank /i.test(h.adoptedLabel) ? "Plank" : depth === 3 ? "Section" : /^Rule /i.test(h.adoptedLabel) ? "Rule" : "Article";
+      const noun = /^Plank /i.test(h.adoptedLabel) ? "Plank" : depth === 3 ? (unit ?? "Section") : /^Rule /i.test(h.adoptedLabel) ? "Rule" : typeof structure === "object" ? structure.level1 : "Article";
       const key = JSON.stringify([noun, parent?.slice(3) ?? ""]);
       groups.set(key, [...(groups.get(key) ?? []), h]);
     }
@@ -221,10 +223,10 @@ export function proposalEntry(set: SetSnapshot, p: SnapProposal, { verifyWording
       cursor = end;
       const current = lines.slice(start, end);
       if (current.length === proposed.length && current.every((line, i) => line === proposed[i])) continue;
-      let statement = formalStatement(lines, [start, end, proposed], title);
+      let statement = formalStatement(lines, [start, end, proposed], title, unit);
       const after = lines.findIndex((line, i) => i >= start && HEADING.test(line));
       if (proposedHeads && start === end && proposed.some(l => HEADING.test(l)) && after >= 0 && lines.slice(start, after).every(l => !l.trim())) {
-        const touched = articlesTouched(lines, [[after, after + 1, []]]).at(-1);
+        const touched = articlesTouched(lines, [[after, after + 1, []]], unit).at(-1);
         const where = touched ? formalCite(touched) : lines[after]!.replace(HEADING, "$2");
         statement = `To amend ${title ?? "the document"} by inserting “${proposed.filter(l => l.trim()).map(l => l.replace(HEADING, "$2")).join(" ")}” before ${where}.`;
       }

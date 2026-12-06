@@ -1,4 +1,4 @@
-import { articlesTouched, combineSet, orderIds, shortCite } from "./compute";
+import { articlesTouched, combineSet, orderIds, shortCite, subUnitOf } from "./compute";
 import { minorityView, ruleFor } from "./minority";
 import { splitlines } from "./merge/merge";
 import { fillMergedBlanks } from "./redline";
@@ -91,7 +91,7 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
   const entries = included.map(p => proposalEntry(set, p, { showContext: false }));
   const byDocument = new Map(set.documents.map(d => [d.id, splitlines(d.base.text)]));
   const locations = new Map(included.map(p => [p.id, [...new Set(documents.flatMap(d =>
-    articlesTouched(byDocument.get(d.id)!, p.edits[d.id] ?? []).map(shortCite).filter(Boolean)
+    articlesTouched(byDocument.get(d.id)!, p.edits[d.id] ?? [], subUnitOf(d.structure)).map(shortCite).filter(Boolean)
       .map(location => documents.length > 1 ? `${d.title} · ${location}` : location),
   ))]]));
   const applied = (p: SnapProposal) => appliedRationales(set, p);

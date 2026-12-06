@@ -35,14 +35,14 @@ function unique(words: string[], hay: string, fromEnd: boolean): string | null {
   return null;
 }
 
-export function formalStatement(base: string[], edit: Edit, docTitle: string | null): string {
+export function formalStatement(base: string[], edit: Edit, docTitle: string | null, unit?: string): string {
   const [i1, i2] = edit;
   const old = base.slice(i1, i2).filter((l) => l.trim() !== "");
   const next = edit[2].filter((l) => l.trim() !== "");
 
   // Where: each article or section the edit reaches. An article-only entry is dropped when a section of it is also named.
   // An edit that consumes a heading names that heading's place, not the section it started in.
-  const all = articlesTouched(base, [edit]);
+  const all = articlesTouched(base, [edit], unit);
   const own = i1 < i2 && base[i1]?.startsWith("#") && all.length > 1 ? all.slice(1) : all;
   const touched = own.filter((t) => t.article);
   const kept: Touched[] = touched.filter((t) => t.section || !touched.some((o) => o.article === t.article && o.section));

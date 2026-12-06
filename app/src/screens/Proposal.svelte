@@ -14,7 +14,7 @@
   import { loadRoster, refusalText, saveWrite, type WriteRequest, type Person } from "../core/client";
   import type { SnapProposal } from "../core/snapshot";
   import { commentRev, getCommentForm, patchCommentForm, refreshSnapshot, readPassively, remembered, snapshot, writeRecovery } from "../core/state";
-  import { articlesTouched, procedureFor, statusChipOf } from "../core/compute";
+  import { articlesTouched, procedureFor, statusChipOf, subUnitOf } from "../core/compute";
   import { conflictMap } from "../core/report";
   import { boundWording, countOf, droppedByReopening, guidanceOf, isDecided, mannerText, PLACEMENT_PHRASE, placementOf, rollTally, stageOf, standingDecision, type BoundWording, type Guidance } from "../core/decision";
   import { declarable, minorityView, reportsAgainst, ruleFor } from "../core/minority";
@@ -313,7 +313,7 @@
       .map((d) => {
         const base = splitlines(d.base.text);
         const result = mergeEdits(base, [[p.id, [...(p.edits[d.id] ?? [])]]]);
-        return { def: d, base, result, touched: articlesTouched(base, [...(p.edits[d.id] ?? [])]) };
+        return { def: d, base, result, touched: articlesTouched(base, [...(p.edits[d.id] ?? [])], subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure)) };
       });
   });
   const againstParent = (q: SnapProposal, parent: SnapProposal) =>
@@ -321,7 +321,7 @@
       if (q.behind?.result === "conflict" && !(q.edits[def.id] ?? []).length) return [];
       const base = splitlines(effectiveText(set, parent, def.id));
       const edits = editsOf(base, splitlines(effectiveText(set, q, def.id)));
-      return edits.length ? [{ def, base, result: mergeEdits(base, [[q.id, edits]]), touched: articlesTouched(base, edits) }] : [];
+      return edits.length ? [{ def, base, result: mergeEdits(base, [[q.id, edits]]), touched: articlesTouched(base, edits, subUnitOf(set.config.documents.find((c) => c.id === def.id)?.structure)) }] : [];
     });
   const displayDocs = $derived.by(() => {
     const parent = p && ownParent(set, p);

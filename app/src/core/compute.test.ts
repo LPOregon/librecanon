@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { splitlines, type Edit } from "./merge/merge";
-import type { SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
-import { composedText, conflictText, articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, ruleScope, statusChipOf, wordDelta } from "./compute";
+import type { DocStructure, SnapProposal, SetSnapshot, Snapshot } from "./snapshot";
+import { composedText, conflictText, articlesTouched, articleToken, combineSet, formalCite, isSwappable, mergeDocument, orderIds, shortCite, softText, procedureFor, rebaseProposal, ruleLines, ruleScope, statusChipOf, subUnitOf, wordDelta } from "./compute";
 
 // Same root pattern as merge.test.ts; this file lives in app/src/core so the
 // relative path climbs one more level than it did in app/src.
@@ -182,6 +182,17 @@ it("a Plank document is cited as a plank, never as a section (trap 7)", () => {
   expect(formalCite({ article: "II", section: "Plank 3 Housing" })).toBe("Article II, Plank 3");
   expect(shortCite({ article: "II", section: "Plank 3 Housing" })).toBe("Art. II Plank 3");
   expect(shortCite({ article: "II", section: "Plank 1.1 First" })).toBe("Art. II Plank 1.1");
+});
+
+it("a heading with no label word takes the document's own word for a ### heading (#103)", () => {
+  const base = ["## Section 1 – Housing", "", "### 3. Rent", "text"];
+  const [t] = articlesTouched(base, [[3, 4, ["new"]]], "Plank");
+  expect(formalCite(t!)).toBe("Section 1, Plank 3");
+  expect(shortCite(t!)).toBe("Section 1 Plank 3");
+  expect(formalCite(articlesTouched(base, [[3, 4, ["new"]]])[0]!)).toBe("Section 1, Section 3");
+  expect(subUnitOf({ level1: "Section", level2: "Plank" } as DocStructure)).toBe("Plank");
+  expect(subUnitOf("bylaws")).toBeUndefined();
+  expect(formalCite(articlesTouched(base, [[3, 4, ["new"]]], "section")[0]!)).toBe("Section 1, Section 3");
 });
 
 it("formalCite names Article and Section the way a notice does (RONR 57:14)", () => {

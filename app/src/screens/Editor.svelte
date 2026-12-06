@@ -34,7 +34,7 @@
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
   import { acceptSource, freshOffers, keptPicks, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
-  import { articlesTouched, combineSet, isSwappable, shortCite, softText } from "../core/compute";
+  import { articlesTouched, combineSet, isSwappable, shortCite, softText, subUnitOf } from "../core/compute";
   import { docTitle, missingRequiredHeadings } from "../core/report";
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
@@ -459,7 +459,7 @@
     const seed = open.passages[0];
     const doc = seed && set.documents.find((d) => d.id === seed.docId);
     if (!seed || !doc) return "";
-    const [first] = articlesTouched(splitlines(doc.base.text), [[seed.start, seed.end, []]]);
+    const [first] = articlesTouched(splitlines(doc.base.text), [[seed.start, seed.end, []]], subUnitOf(set.config.documents.find((c) => c.id === doc.id)?.structure));
     return first ? `Change to ${shortCite(first)}` : "";
   }
   let title = $state(untrack(() => proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle())));

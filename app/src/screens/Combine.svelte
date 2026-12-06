@@ -3,7 +3,7 @@
   import CitationWarnings from "./CitationWarnings.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import { onMount, tick, untrack } from "svelte";
-  import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, ruleScope, softText, wordDelta } from "../core/compute";
+  import { articlesTouched, combineSet, composedText, procedureFor, ruleLines, ruleRank, ruleScope, softText, subUnitOf, wordDelta } from "../core/compute";
   import { textBlocks, tocOf } from "../core/outline";
   import { splitlines, type Edit } from "../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -133,7 +133,7 @@
       const segments = numberedSegments(r.segments, numbering);
       const merged = numbering.cleanLines ? fillMergedBlanks(base, segments, cur.blanks, blanks) : null;
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
-      const touched = articlesTouched(base, edits);
+      const touched = articlesTouched(base, edits, subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure));
       const locations = proposalLocations(base, numbering, mergeIds.map(id => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]));
       return { def: d, base, edits, result: r, numbering, segments, locations, merged, touched, toc: tocOf(textBlocks(base)), proc: procedureFor(set, d.id, touched) };
     }),

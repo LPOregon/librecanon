@@ -29,6 +29,8 @@ describe("formal statement of an amendment (RONR 57:14)", () => {
   it("quotes a heading without its marker", () =>
     expect(st([2, 3, ["### Section 2. Yearly meeting"]])).toBe(
       "To amend Article IV, Section 2, by striking out “Section 2. Annual meeting” and inserting “Section 2. Yearly meeting”."));
+  it("cites unlabelled ### headings by the document's own unit word and groups them (#103)", () =>
+    expect(formalStatement(["## Section 1 – Housing", "### 3. Rent", "Rent is fair.", "### 4. Deposits", "Deposits are fair."], [2, 5, ["Rent and deposits are fair."]], null, "Plank")).toContain("Section 1, Planks 3 and 4"));
   it("cites the article alone, without a comma, for article-level text", () =>
     expect(formalStatement(["## Article IV – Meetings", "Meetings are public."], [1, 2, []], null)).toBe(
       "To amend Article IV by striking out the sentence “Meetings are public.”"));

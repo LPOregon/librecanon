@@ -1,6 +1,7 @@
 import { countOf, mannerText, PLACEMENT_PHRASE } from "./decision";
 import { splitlines } from "./merge/merge";
 import { hashFor } from "./route";
+import { subUnitOf } from "./compute";
 import { formalStatement } from "./notice";
 import { packageParts, type ReportPassage } from "./report";
 import { fmtLocalDate } from "./format";
@@ -162,7 +163,7 @@ export function editionBoundPassages(e: EditionDoc, p: FrozenProposal, event: Fr
     return bound.edits.map(edit => {
       const insertionContext = insertionParagraph(base, edit);
       return { doc, current: base.slice(edit[0], edit[1]), proposed: edit[2],
-        statement: formalStatement(base, edit, editionDocumentTitle(e, doc)), ...(insertionContext && { insertionContext }) };
+        statement: formalStatement(base, edit, editionDocumentTitle(e, doc), subUnitOf(e.documents.find(d => d.id === doc)?.structure)), ...(insertionContext && { insertionContext }) };
     });
   });
 }
