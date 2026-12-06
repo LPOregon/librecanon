@@ -84,7 +84,7 @@ test("composed blanks keep separate picks in Redline and Clean", async ({ page }
 
 test("deletion versus rewrite names its reason", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=5,5-alt");
-  await expect(page.getByText("One proposal adds, removes or splits a sentence that another changes")).toBeVisible();
+  await expect(page.getByText("#5 and #5-alt: one adds, removes or splits a sentence that another changes")).toBeVisible();
 });
 
 // #2 and #6 are made to insert after the same line, which selection order alone breaks.
@@ -126,12 +126,12 @@ test("blank pick fills the clean view", async ({ page }) => {
 test("conflict block versions and drop", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   const block = page.locator(".doc .conflict");
-  await expect(block.getByText("These proposals change the same words")).toBeVisible();
+  await expect(block.getByText("#4.2 and #4.3 change the same words")).toBeVisible();
   await expect(block.locator(".version")).toHaveCount(2);
   await expect(block.locator("del").first()).toBeVisible();
   await expect(block.locator("ins").first()).toBeVisible();
   await expect(block.locator(".version").nth(1).locator("ins", { hasText: "sixty" })).toBeVisible();
-  await page.getByRole("button", { name: /^Drop #/ }).first().click();
+  await page.getByRole("button", { name: /^Show only #/ }).first().click();
   await expect(page).toHaveURL(/sel=(4\.2|4\.3)$/);
 });
 
@@ -180,7 +180,7 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(conflict).toContainText("days before the convention");
     await expect(conflict.locator(".version").nth(1).locator("ins")).not.toHaveCount(0);
     await expect(blank).toHaveCount(0);
-    await conflict.getByRole("button", { name: "Drop #4.3 from the selection", exact: true }).click();
+    await conflict.getByRole("button", { name: "Show only #4.2", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.2$/);
     await expect(selected("4.3")).not.toBeChecked();
     await expect(conflict).toHaveCount(0);
@@ -373,7 +373,8 @@ test("Clean view and print identify the unresolved passage and the illustration 
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
   const conflict = page.locator(".doc .conflict");
   await expect(conflict).toBeVisible();
-  await expect(conflict).toContainText("Conflict");
+  await expect(conflict).toContainText("#4.2 and #4.3 change the same words");
+  await expect(conflict.locator(".version")).toHaveCount(2);
   await page.emulateMedia({ media: "print" });
   await expect(conflict).toBeVisible();
   await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
@@ -549,12 +550,12 @@ for (const mobile of [false, true]) {
     await menu();
     const reason = page.getByText("Merged text is unavailable while 1 conflict is unresolved.", { exact: false }).filter({ visible: true });
     await expect(reason).toBeVisible();
-    await expect(page.locator(".doc .conflict").getByText("These proposals change the same words")).toBeVisible();
+    await expect(page.locator(".doc .conflict").getByText("#4.2 and #4.3 change the same words")).toBeVisible();
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Print", exact: true })).toBeEnabled();
     await menu();
-    await page.locator(".doc .conflict").getByRole("button", { name: "Drop #4.3 from the selection" }).click();
+    await page.locator(".doc .conflict").getByRole("button", { name: "Show only #4.2" }).click();
     await menu();
     await expect(reason).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();

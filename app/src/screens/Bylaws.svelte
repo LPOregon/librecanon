@@ -74,6 +74,11 @@
     const ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
     navigate({ kind: "text", set: set.id, ...(doc !== undefined && { doc }), ...(line !== undefined && { line }), sel: { ...sel, ids } }, "replace");
   };
+  // "Show only #x" on a conflict hides the other versions, proposals and ideas alike (#119 S3).
+  const hide = (ids: string[]) => {
+    shownIdeas = shownIdeas.filter((x) => !ids.includes(x));
+    if (sel.ids.some((x) => ids.includes(x))) navigate({ kind: "text", set: set.id, ...(doc !== undefined && { doc }), ...(line !== undefined && { line }), sel: { ...sel, ids: sel.ids.filter((x) => !ids.includes(x)) } }, "replace");
+  };
   const byId = $derived(new Map(set.proposals.map((p) => [p.id, p])));
   const openIds = $derived(new Set(openEdits.map(([x]) => x)));
   const MORE = 3;
@@ -421,7 +426,7 @@
               {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{#if hb.kind === "heading"}<div class="sec-head">{@render headExtras(hb)}</div>{/if}{/each}
               <div class="no-print">
                 <Redline base={base} segments={u.hunks.flatMap((x) => hunks[x]!.segments)} mode="redline" visibleRanges={[[u.lo, u.hi]]}
-                  titles={Object.fromEntries(titles)} linkFor={(id) => ideaCards.some((i) => i.ideaId === id) ? hashFor({ kind: "idea", set: set.id, ideaId: id }) : hashFor({ kind: "proposal", set: set.id, id })} idPrefix={`shown-${u.first}`} plainHeadingIds />
+                  titles={Object.fromEntries(titles)} linkFor={(id) => ideaCards.some((i) => i.ideaId === id) ? hashFor({ kind: "idea", set: set.id, ideaId: id }) : hashFor({ kind: "proposal", set: set.id, id })} idPrefix={`shown-${u.first}`} plainHeadingIds onDrop={hide} />
               </div>
               <!-- Printed as "Adopted text": the adopted wording, never the proposed change. -->
               <div class="print-only">{#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{@render block(hb, true)}{/each}</div>

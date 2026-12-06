@@ -378,10 +378,10 @@ carrying `data-line` spans for selection (SPEC §4, §9). A copy-link control fo
   600, or the blank's name in `--ink-3` if none is chosen; the picker lives in the margin note,
   using plain human text for its unpicked option (`Choose…` or the unbracketed label, full label
   in `title`/`aria-label`), never raw `[[…]]` syntax.
-- **Conflict `.conflict`**: `--surface` ground, the hazard edge on the left, a heading “These
-  proposals change the same words” or other reason with the conflict icon, the competing versions stacked each
+- **Conflict `.conflict`**: `--surface` ground, the hazard edge on the left, a heading naming the proposals and
+  the reason (“#4.2 and #4.3 change the same words”) with the conflict icon, the competing versions stacked each
   under its `#id` as an inline `<del>`/`<ins>` redline against the shared base passage, and a
-  quiet button per version (“Drop #7 from the selection”).
+  quiet button per version (“Show only #7”). Redline, Clean and the Text screen's shown changes all use it.
 
 **Panel / rail `.rail`**: a `--surface` column (18rem) with its own scroll, used for the
 Combine selection and the Text table of contents. On phones a rail becomes a `.sheet`.

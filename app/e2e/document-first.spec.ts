@@ -125,6 +125,16 @@ test("two shown changes to the same text name each other on their cards", async 
   await expect(card(page, "5-alt")).toContainText("Changes the same text as #5.");
 });
 
+test("Show only on a conflicting version hides the other change and leaves that one in the text (#119 S3)", async ({ page }) => {
+  await page.goto("/#/birthday-party/text?sel=5,5-alt");
+  const conflict = page.locator(".doc .conflict").first();
+  await expect(conflict.locator(".version")).toHaveCount(2);
+  await conflict.getByRole("button", { name: "Show only #5-alt", exact: true }).click();
+  await expect(page).toHaveURL(/sel=5-alt(&|$)/);
+  await expect(page.locator(".doc .conflict")).toHaveCount(0);
+  await expect(hunkOf(page, "5-alt")).not.toHaveCount(0);
+});
+
 test("showing a change keeps the rest of the shared selection and the line, and leaves every heading its contents anchor", async ({ page }) => {
   await page.goto("/#/birthday-party/text?line=1&sel=1");
   await card(page, "7").getByRole("button", { name: "Show change" }).click();

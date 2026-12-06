@@ -16,14 +16,17 @@ export function composedText(ids: string[], named?: Record<string, string>): str
   return `Combined from ${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}. Check the sentence reads as intended.`;
 }
 
-export const conflictText = (reason: ConflictReason, labels: string[] = []): string => reason === "ambiguous"
-  ? `${new Intl.ListFormat("en").format(labels) || "These proposals"} change wording that occurs more than once`
-  : ({
-  overlap: "These proposals change the same words",
-  adjacent: "These changes touch, with no unchanged word between them",
-  lines: "One proposal adds, removes or splits a sentence that another changes",
-  "same-sentence": "These proposals change the same sentence",
-})[reason];
+/** The conflict heading names the proposals when it can (#106): "#2 and #5 change the same words". */
+export const conflictText = (reason: ConflictReason, labels: string[] = []): string => {
+  const who = new Intl.ListFormat("en").format(labels) || "These proposals";
+  return ({
+    ambiguous: `${who} change wording that occurs more than once`,
+    overlap: `${who} change the same words`,
+    adjacent: `${who} change touching words, with no unchanged word between them`,
+    lines: labels.length ? `${who}: one adds, removes or splits a sentence that another changes` : "One proposal adds, removes or splits a sentence that another changes",
+    "same-sentence": `${who} change the same sentence`,
+  })[reason];
+};
 
 export type CombineResult = {
   perDoc: Record<string, MergeResult>;

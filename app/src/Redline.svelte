@@ -57,7 +57,8 @@
     blanks?: Record<string, BlankDef>;
     picks?: Record<string, string>;
     onPick?: (name: string, candidate: string) => void;
-    onDrop?: (id: string) => void;
+    /** Where shown changes conflict, each version offers "Show only #x": called with the other versions' ids to take out of the selection. */
+    onDrop?: (ids: string[]) => void;
     titles: Record<string, string>;
     linkFor?: (id: string) => string;
     idPrefix?: string;
@@ -291,7 +292,7 @@
             {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
           {/each}
         {:else}<p class="text">{@render diffParts(diffWithBlanks(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
-        {#if onDrop && named?.[side.id] === undefined}<button type="button" class="btn no-print" onclick={() => onDrop(side.id)}>Drop #{side.id} from the selection</button>{/if}
+        {#if onDrop && named?.[side.id] === undefined}<button type="button" class="btn no-print" onclick={() => onDrop(s.sides.map(({ id }) => id).filter((id) => id !== side.id))}>Show only #{side.id}</button>{/if}
       </div>
     {/each}
     {#if conflictActions}{@render conflictActions(s)}{/if}
@@ -332,11 +333,8 @@
       {#if s.kind === "edit"}
         <div class="changed" data-composed={s.composed ? "" : undefined} data-base-start={s.base[0]} data-base-end={s.base[1]} data-owners={s.from.join(" ")}>{@render flow(s.lines, 0, s.lines.length, s.from, false, undefined, s.blankOwners)}</div>
       {:else if s.kind === "conflict"}
-        {@const label = `Conflict · ${conflictText(s.reason, participants(s))}`}
-        <div class="conflict" role="group" aria-label={label} tabindex="-1" data-base-start={s.base[0]} data-base-end={s.base[1]} data-owners={s.sides.map(({ id }) => id).join(" ")}>
-          <div class="heading"><Icon name="conflict" />{label}</div>
-          {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}
-        </div>
+        <!-- One conflict display in every view (#119 S3): an unmarked clean passage would read as the outcome. -->
+        {@render conflictBlock(s)}
       {:else}
         {@render flow(base, Math.max(s.base[0], body), s.base[1], [], true)}
       {/if}

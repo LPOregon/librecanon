@@ -110,7 +110,7 @@
     await tick();
     root?.querySelector<HTMLInputElement>(`input[data-id="${CSS.escape(id)}"]`)?.focus();
   };
-  const drop = (id: string) => write({ ...cur, ids: cur.ids.filter((x) => x !== id) });
+  const drop = (ids: string[]) => write({ ...cur, ids: cur.ids.filter((x) => !ids.includes(x)) });
 
   // Rail: the explicit selection first, then the rest (filtered). The filter shows above 12 proposals.
   const showFilter = $derived(set.proposals.length > 12);

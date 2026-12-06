@@ -15,7 +15,7 @@ test("dark mode keeps text legible", async ({ page }) => {
 test("360px wide has no horizontal scroll", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
-  await expect(page.getByText("These proposals change the same words")).toBeVisible();
+  await expect(page.getByText("#4.2 and #4.3 change the same words")).toBeVisible();
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(over).toBeLessThanOrEqual(1);
 });

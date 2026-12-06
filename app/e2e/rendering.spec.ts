@@ -44,11 +44,11 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Stop presenting", exact: true }).click();
     await page.getByText("Clean", { exact: true }).click();
-    await expect(page.locator(".doc")).toContainText(baseWording);
-    await expect(page.locator(".doc")).not.toContainText("Attendance eligibility");
-    await expect(page.locator(".doc")).not.toContainText("Residency eligibility");
+    // Clean shows the same conflict display as Redline, each version under its proposal (#119 S3).
+    await expect(conflict.locator(".version")).toHaveCount(2);
+    await expect(conflict).toContainText("Attendance eligibility");
     await page.getByText(view, { exact: true }).click();
-    await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
+    await conflict.getByRole("button", { name: "Show only #4.0", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.0&/);
     await expect(conflict).toHaveCount(0);
     await expect(page.locator(".doc").getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();

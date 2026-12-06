@@ -230,7 +230,9 @@ it("names every composition source and distinguishes conflict reasons", () => {
   expect(composedText(["4.0", "4.2"])).toBe("Combined from #4.0 and #4.2. Check the sentence reads as intended.");
   expect(composedText(["A", "B", "C"])).toBe("Combined from #A, #B and #C. Check the sentence reads as intended.");
   expect(conflictText("overlap")).toBe("These proposals change the same words");
-  expect(conflictText("adjacent")).toBe("These changes touch, with no unchanged word between them");
+  expect(conflictText("adjacent")).toBe("These proposals change touching words, with no unchanged word between them");
+  expect(conflictText("overlap", ["#2", "#5"])).toBe("#2 and #5 change the same words");
+  expect(conflictText("lines", ["#2", "#5"])).toBe("#2 and #5: one adds, removes or splits a sentence that another changes");
   expect(conflictText("lines")).toBe("One proposal adds, removes or splits a sentence that another changes");
   expect(conflictText("same-sentence")).toBe("These proposals change the same sentence");
   expect(conflictText("ambiguous", ["#4.2", "#4.3"])).toBe("#4.2 and #4.3 change wording that occurs more than once");

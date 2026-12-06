@@ -947,7 +947,7 @@ Expected results from the current proposals (in `fixtures/birthday-party-2027/co
   across proposals. In the committed **Notice** view (§8, §18), proposals render their committed
   text with raw `[[blank]]` placeholders and full candidate lists only, ignoring interactive
   Combined URL picks (`cur.blanks`).
-- Modes: **Redline**, **Clean** (merged text only), **Changes only** (unchanged runs collapsed
+- Modes: **Redline**, **Clean** (merged text only; a hard conflict shows the same conflict display as Redline, because an unmarked passage would read as the outcome, #119 S3), **Changes only** (unchanged runs collapsed
   to `"· N unchanged sections ·"`).
 ### Conflict view
 
@@ -956,9 +956,9 @@ conflict in reading order, e.g. “Jump to conflict in Article XI”. Use the go
 or the document title if there is no heading. For multiple conflicts, include the total in
 the same control. Activation scrolls to the conflict and moves keyboard focus there.
 
-Each hard conflict names the reason, marks the possible locations of an ambiguous edit, and stacks the competing proposals' versions under their `#id`s as inline
+Each hard conflict names the proposals and the reason (“#4.2 and #4.3 change the same words”), marks the possible locations of an ambiguous edit, and stacks the competing proposals' versions under their `#id`s as inline
 `<del>`/`<ins>` redlines against the shared base passage (DESIGN.md §7), with actions:
-- **Drop #x** from the selection;
+- **Show only #x** on each version: takes the other versions' proposals out of the selection;
 - **Write a reconciling amendment** (members): selecting the conflict's text offers **Amend #x** for each side. The editor opens
   on the working passage (§9 Working passage) with a local copy of the selection, so the other side is already ticked and the
   conflict is there to reconcile, as when #4.2 sets a forty-five-day notice period and #4.3 sets sixty days.
@@ -1535,7 +1535,7 @@ may remember a selection in memory for the same ruleset only.
    stays on the Proposal screen, which owns drafts and unconfirmed sends. Toggling redlines that proposal in place without leaving the screen or moving the scroll
    position. Shown changes are the remembered selection Proposals and Combined use; while any is
    shown, each card's **Open in Combined** carries that selection, with that proposal added, there. An amendment standing alone has no **Show change** (show its proposal; the editor being open also withholds it). With nothing shown the screen is the
-   plain adopted text. Shown changes ride the route as `sel=` (the same encoding as Proposals and Combined; toggling replaces the history entry, so Back leaves the screen and focus and scroll stay put). Each shown change's hunks replace the adopted blocks they overlap; where shown changes hard-conflict the passage shows the conflict as Combined does, and each card says “Changes the same text as #x.” (a **Show this one** choice per version is #106). More than three cards on a section fold under **+N more**; an amendment is named on its proposal's card (“Amended by #x”). Below the margin breakpoint the cards sit under the
+   plain adopted text. Shown changes ride the route as `sel=` (the same encoding as Proposals and Combined; toggling replaces the history entry, so Back leaves the screen and focus and scroll stay put). Each shown change's hunks replace the adopted blocks they overlap; where shown changes hard-conflict the passage shows the conflict as Combined does, and each card says “Changes the same text as #x.” (each version offers **Show only #x**, which takes the others out of the shown changes, #119 S3). More than three cards on a section fold under **+N more**; an amendment is named on its proposal's card (“Amended by #x”). Below the margin breakpoint the cards sit under the
    section heading. Under the title, one orientation line (the status line) says how many proposals still to be decided would change the text (not amendments, not decided items) and whether they combine; while any would and no editor is open, that **Show change** on a card redlines a proposal in place and **Open in Combined** reads it together with any others shown; and, to those who may propose, that selecting text comments or suggests wording (#115).
    Highlight-to-edit starts new wording here (**Suggest wording**, §9). The route `#/<set>/text/<doc>?line=N` opens a section
    (citations link with it); a visible copy-link control is deferred (decided 2026-11-14; DESIGN §8).
@@ -1749,8 +1749,8 @@ member to choose wording or reconcile in the wording field.
 - **Same coordinates as Combined.** The passage is merged with Combined's own merge, so before any local edit its segments equal
   Combined's segments over the same lines. The passage grows to cover every change that crosses its edge, so a source is never
   half-applied.
-- **Conflicts.** A conflict stays highlighted in **Selected changes** and the wording field reads the current wording there, as
-  Combined's Clean view does. It is reconciled by choosing one version (**Use #x’s wording**, **Keep the current wording**) or by
+- **Conflicts.** A conflict stays highlighted in **Selected changes** and the wording field reads the current wording there.
+  It is reconciled by choosing one version (**Use #x’s wording**, **Keep the current wording**) or by
   rewording it in the field, and its heading says which ("Choose a version or reword it", "Reconciled here: …", "Reconciled in
   your wording"). Save is refused with a linked problem while any conflict in the filed passage is unreconciled. A summary lists every
   conflict with **Go to** buttons, and one polite status line gives the count left. Adjacent insertions that tie show Combined's

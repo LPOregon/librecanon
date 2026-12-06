@@ -48,7 +48,7 @@ test("a conflict stays highlighted, reads as the current wording and blocks Save
   await expect(dialog.getByRole("radio", { name: "Use #4.3’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Use #4.2’s wording" })).toBeVisible();
   await expect(dialog.getByRole("radio", { name: "Keep the current wording" })).toBeVisible();
-  await expect(dialog.locator(".editor-selected").getByText("These proposals change the same words")).toBeVisible();
+  await expect(dialog.locator(".editor-selected").getByText(/change the same words$/)).toBeVisible();
   await expect(dialog.getByText("1 conflict to reconcile")).toBeVisible();
   await expect(field(dialog)).toHaveValue(has(L247));
   await dialog.getByLabel("Justification").fill("Because.");
