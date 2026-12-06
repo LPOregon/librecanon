@@ -64,6 +64,11 @@
   const byId = $derived(new Map(set.proposals.map((p) => [p.id, p])));
   const openIds = $derived(new Set(openEdits.map(([x]) => x)));
   const MORE = 3;
+  // The heading's own word for its level (Article, Rule, Plank, Section), never a hardcoded one (#103).
+  const unitWord = (level: number) => {
+    const st = set.config.documents.find((d) => d.id === cur.id)?.structure;
+    return ((typeof st === "object" ? (level === 2 ? st.level1 : st.level2) : undefined) ?? "section").toLowerCase();
+  };
   let allCards = $state<Set<string>>(new Set()); // `${doc}:${line}`, so a document switch starts collapsed
   /** The cards of a heading: open proposals touching it, with their amendments named on them; an amendment whose proposal is not among them stands alone. */
   const cardsAt = (line: number) => {
@@ -76,14 +81,15 @@
   const statusLine = $derived.by(() => {
     const n = openEdits.length;
     // A quiet reminder for proposers that selecting text is how a comment or a change starts. Commenters get none: Comment is offered only on text an open proposal touches.
+    const cards = edit ? "" : " Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown.";
     const hint = mayPropose($session, set.id) ? " Select text to comment or suggest wording." : "";
     if (n === 0) return `No open proposals change this document.${hint}`;
     const status = statusOf(mergeEdits(base, openEdits));
     const lead = n === 1 ? "1 open proposal changes this document." : `${n} open proposals change this document.`;
-    if (n === 1) return `${lead}${hint}`;
-    if (status === "conflict") return `${lead} Some of them change the same text.${hint}`;
-    if (status === "clean-ordered") return `${lead} They combine in automatic order.${hint}`;
-    return `${lead} They combine cleanly.${hint}`;
+    if (n === 1) return `${lead}${cards}${hint}`;
+    if (status === "conflict") return `${lead} Some of them change the same text.${cards}${hint}`;
+    if (status === "clean-ordered") return `${lead} They combine in automatic order.${cards}${hint}`;
+    return `${lead} They combine cleanly.${cards}${hint}`;
   });
   // Text's Propose a change opens where the passage sat (#25): the document is cut around the blocks the selection touches.
   // shortcut: only the seed's lines are hidden; if ticked sources grow the span past them, neighbouring paragraphs show twice. Pass the span up if that matters.
@@ -290,11 +296,7 @@
     <div class="sec-head">
       {#if b.level === 2}<h2 id={headingId} tabindex="-1">{b.text}</h2>
       {:else}<h3 id={headingId} tabindex="-1">{b.text}</h3>{/if}
-      {#if !printing && mayPropose($session, set.id)}
-        <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
-      {/if}
-      {#if !printing}{@render ideaLinks(atPassage(b.line, b.line + 1))}{/if}
-      {#if !printing}{@render cards(b.line)}{/if}
+      {#if !printing}{@render headExtras(b)}{/if}
     </div>
   {:else if printing}
     <p>{b.lines.join(" ")}</p>
@@ -304,7 +306,15 @@
   {/if}
 {/snippet}
 
-{#snippet cards(line: number)}
+{#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
+  {#if mayPropose($session, set.id)}
+    <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
+  {/if}
+  {@render ideaLinks(atPassage(b.line, b.line + 1))}
+  {@render cards(b.line, b.level)}
+{/snippet}
+
+{#snippet cards(line: number, level: number)}
   {@const list = cardsAt(line)}
   {#if list.length > 0}
     {@const key = `${cur.id}:${line}`}
@@ -324,7 +334,7 @@
         </MarginCard>
       {/each}
       {#if list.length > MORE}
-        <button type="button" class="btn is-plain" aria-expanded={all} onclick={() => { const next = new Set(allCards); if (all) next.delete(key); else next.add(key); allCards = next; }}>{all ? "Show fewer" : `+${list.length - MORE} more`}</button>
+        <button type="button" class="btn is-plain" aria-expanded={all} onclick={() => { const next = new Set(allCards); if (all) next.delete(key); else next.add(key); allCards = next; }}>{all ? "Show fewer" : `+${list.length - MORE} more in this ${unitWord(level)}`}</button>
       {/if}
     </div>
   {/if}
@@ -380,7 +390,7 @@
           {#each before as b, i (i)}
             {#if unitAt.has(i)}
               {@const u = unitAt.get(i)!}
-              {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{#if hb.kind === "heading"}{@render cards(hb.line)}{/if}{/each}
+              {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{#if hb.kind === "heading"}<div class="sec-head">{@render headExtras(hb)}</div>{/if}{/each}
               <div class="no-print">
                 <Redline base={base} segments={u.hunks.flatMap((x) => hunks[x]!.segments)} mode="redline" visibleRanges={[[u.lo, u.hi]]}
                   titles={Object.fromEntries(titles)} linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })} idPrefix={`shown-${u.first}`} plainHeadingIds />

@@ -1588,6 +1588,14 @@ dialog.sheet > .body {
 .margin-card .comment {
   margin-bottom: var(--s-3);
 }
+/* Touch: the card's buttons and link are 44 px tall. */
+@media (pointer: coarse) {
+  .margin-card .acts > * {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
 @container (width >= 52rem) {
   .sec-head > .cards {
     grid-column: 2;

@@ -1536,9 +1536,7 @@ may remember a selection in memory for the same ruleset only.
    position. Shown changes are the remembered selection Proposals and Combined use; while any is
    shown, each card's **Open in Combined** carries that selection, with that proposal added, there. An amendment standing alone has no **Show change** (show its proposal; the editor being open also withholds it). With nothing shown the screen is the
    plain adopted text. Shown changes ride the route as `sel=` (the same encoding as Proposals and Combined; toggling replaces the history entry, so Back leaves the screen and focus and scroll stay put). Each shown change's hunks replace the adopted blocks they overlap; where shown changes hard-conflict the passage shows the conflict as Combined does, and each card says “Changes the same text as #x.” (a **Show this one** choice per version is #106). More than three cards on a section fold under **+N more**; an amendment is named on its proposal's card (“Amended by #x”). Below the margin breakpoint the cards sit under the
-   section heading. Under the title, one orientation sentence says what the text is, how many
-   proposals would change it, and that selecting text proposes or comments (#115).
-   The status line under the title counts only those still to be decided: not amendments, not decided items.
+   section heading. Under the title, one orientation line (the status line) says how many proposals still to be decided would change the text (not amendments, not decided items) and whether they combine; while any would and no editor is open, that **Show change** on a card redlines a proposal in place and **Open in Combined** reads it together with any others shown; and, to those who may propose, that selecting text comments or suggests wording (#115).
    Highlight-to-edit starts new wording here (**Suggest wording**, §9). The route `#/<set>/text/<doc>?line=N` opens a section
    (citations link with it); a visible copy-link control is deferred (decided 2026-11-14; DESIGN §8).
 5. **Sign-in** (in place) — The browser asks `/api/session` at load and again whenever the window regains focus. The rights held

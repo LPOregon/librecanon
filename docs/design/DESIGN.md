@@ -612,7 +612,7 @@ block, newest last, read-only, then a plain “Comment” link to the proposal's
 nothing else. Nothing moves when a change is shown: keep the scroll position. Where shown changes
 collide, the passage uses `.conflict` as Combined does and each card says “Changes the same text as #x.” (“Show this one” per version is #106).
 Below the margin breakpoint the cards sit under the section heading. This is the screen a set
-opens on (#119): under the title, one `.meta` orientation sentence (#115), no panel.
+opens on (#119): under the title, one `.meta` orientation line (#115), no panel.
 Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above
 the title; no switch for one. Selecting text offers “Suggest wording” to eligible members
 or “Sign in to propose” to a signed-out reader, and “Comment on #x” when the selection overlaps an

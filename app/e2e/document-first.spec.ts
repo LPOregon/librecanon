@@ -135,3 +135,39 @@ test("showing a change keeps the rest of the shared selection and the line, and 
   await page.getByRole("link", { name: "Open in Combined" }).first().click();
   await expect(page).toHaveURL(/#\/birthday-party\/combine/);
 });
+
+test("Open in Combined carries the shown change there and Back returns to the same text", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  await card(page, "7").getByRole("button", { name: "Show change" }).click();
+  await card(page, "7").getByRole("link", { name: "Open in Combined" }).click();
+  await expect(page).toHaveURL(/#\/birthday-party\/combine.*sel=7/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/birthday-party\/text.*sel=7/);
+  await expect(hunkOf(page, "7")).toHaveCount(1);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test("the card's controls are at least 44 px tall and a conflict note sits under its heading", async ({ page }) => {
+    await page.goto("/#/birthday-party/text?sel=5,5-alt");
+    const c = card(page, "5-alt");
+    await expect(c).toContainText("Changes the same text as #5.");
+    for (const control of [c.getByRole("button", { name: "Show change" }), c.getByRole("link", { name: "Open in Combined" }), c.getByRole("button", { name: /comments?$/ })]) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    const head = page.locator(".sec-head", { has: c });
+    const box = (await c.boundingBox())!;
+    const title = (await head.locator("h2, h3").boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+});
+
+test("the orientation line names Show change and Open in Combined, signed out, and is absent with no proposals", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByText("Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown.")).toBeVisible();
+  await patch(page, (json) => { for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) p.state = "withdrawn"; });
+  await page.reload();
+  await expect(page.getByText("No open proposals change this document.")).toBeVisible();
+  await expect(page.getByText("Show change on a card")).toHaveCount(0);
+});

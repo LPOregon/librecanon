@@ -50,7 +50,7 @@ for (const { draw, enabled } of [
 test("view the bylaws text", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(page.getByRole("heading", { level: 1, name: "The Birthday Party Bylaws" })).toBeVisible();
-  await secHead(page, "Article XI – Nominating Conventions").getByRole("button", { name: /more$/ }).click();
+  await secHead(page, "Article XI – Nominating Conventions").getByRole("button", { name: /^\+\d+ more/ }).click();
   await expect(page.locator('a[href="#/birthday-party/p/4.2"]').first()).toBeVisible();
 });
 
@@ -110,7 +110,7 @@ test("a section with more than three cards folds the rest under a +N more button
   await page.goto("/#/birthday-party/text");
   const head = secHead(page, "Article XI – Nominating Conventions");
   await expect(head.locator(".margin-card")).toHaveCount(3);
-  const more = head.getByRole("button", { name: /^\+\d+ more$/ });
+  const more = head.getByRole("button", { name: /^\+\d+ more in this (article|section)$/ });
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await more.click();
   await expect(head.locator(".margin-card").nth(3)).toBeVisible();
