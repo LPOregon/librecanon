@@ -241,7 +241,7 @@ test("pasted double brackets are named on Save, single brackets go through", asy
   expect(sent.find((s) => s.path === "/api/propose")!.body.changes[0].text).toContain("[insert amount]");
 });
 
-// A member cannot select across a heading (its "Ask about this section" button stops the selection menu); someone signed out can,
+// A member cannot select across a heading (its "Comment on this section" button stops the selection menu); someone signed out can,
 // and the sign-in trip brings that selection back as the open edit.
 test("a cut across a heading hides every block it covers; Cancel restores them and focuses the first", async ({ page }) => {
   await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));

@@ -107,7 +107,7 @@ test("a selection inside a shown change offers Comment and no Amend", async ({ p
     const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range);
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
-  await expect(page.getByRole("button", { name: /^Comment/ })).toBeVisible();
+  await expect(page.locator(".selection-menu").getByRole("button", { name: /^Comment/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Amend/ })).toHaveCount(0);
 });
 
@@ -170,4 +170,14 @@ test("the orientation line names Show change and Open in Combined, signed out, a
   await page.reload();
   await expect(page.getByText("No open proposals change this document.")).toBeVisible();
   await expect(page.getByText("Show change on a card")).toHaveCount(0);
+});
+
+// #119 S4: comment anywhere. The section button and the selection menu open the same sheet, titled from the heading.
+test("a member's Comment on this section opens the comment sheet titled from the heading", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  await page.getByRole("button", { name: "Comment on Article I – Name" }).click();
+  const sheet = page.getByRole("dialog", { name: "Comment", exact: true });
+  await expect(sheet.getByLabel("Title")).toHaveValue("Article I – Name");
+  await expect(sheet.getByRole("button", { name: "Save comment" })).toBeVisible();
 });

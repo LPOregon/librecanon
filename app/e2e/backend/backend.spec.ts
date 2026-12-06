@@ -607,12 +607,13 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await author.goto("/#/lp-national/text/bylaws");
     await expect(author.getByRole("button", { name: /signed in as idea author/i })).toBeVisible();
     await selectSentence(author, files["bylaws-2024-excerpt.md"].split("\n")[6]!);
-    await author.getByRole("button", { name: "Ask a question", exact: true }).click();
-    const capture = author.getByRole("dialog", { name: "Ask a question" });
+    await author.getByRole("button", { name: "Comment", exact: true }).click();
+    const capture = author.getByRole("dialog", { name: "Comment" });
     await expect(capture.getByText(/Visible only to people with a role in/)).toBeVisible();
+    await expect(capture.getByLabel("Title")).not.toHaveValue("");
     await capture.getByLabel("Title").fill("Notice timing");
-    await capture.getByLabel("Question").fill("Should this rule change?");
-    await capture.getByRole("button", { name: "Save question" }).click();
+    await capture.getByLabel("Comment").fill("Should this rule change?");
+    await capture.getByRole("button", { name: "Save comment" }).click();
     await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
     const ideaUrl = author.url();
     // #25: Propose a change on the same passage opens in place, hiding the paragraph and its question link with it.

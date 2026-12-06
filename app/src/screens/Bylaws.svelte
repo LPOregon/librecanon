@@ -159,7 +159,8 @@
     if (!seed.baseSha || seed.start >= seed.end) return;
     ask = seed;
     captureId = crypto.randomUUID();
-    captureTitle = "";
+    // The nearest heading above the passage names it; the person can retitle.
+    captureTitle = ([...blocks].reverse().find((h) => h.kind === "heading" && h.line <= seed.start) as { text: string } | undefined)?.text.slice(0, 120) ?? "";
     question = "";
     captureMessage = "";
     captureOpen = true;
@@ -308,7 +309,7 @@
 
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
   {#if mayPropose($session, set.id)}
-    <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
+    <button type="button" class="btn is-plain no-print" aria-label={`Comment on ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Comment on this section</button>
   {/if}
   {@render ideaLinks(atPassage(b.line, b.line + 1))}
   {@render cards(b.line, b.level)}
@@ -415,13 +416,13 @@
   </div>
   {#if !edit}<button type="button" class="btn sel-btn no-print" onclick={() => (sheetOpen = true)}>Contents</button>{/if}
   <Sheet bind:open={sheetOpen} title="Contents">{@render contents(false)}</Sheet>
-  <Sheet bind:open={captureOpen} title="Ask a question">
+  <Sheet bind:open={captureOpen} title="Comment">
     <p class="help">Visible only to people with a role in {set.config.name}.</p>
     <form onsubmit={(event) => { event.preventDefault(); void saveQuestion(); }}>
       <label class="field">Title<input bind:value={captureTitle} maxlength={120} required /></label>
-      <label class="field">Question<textarea bind:value={question} maxlength={20000} required rows={4}></textarea></label>
+      <label class="field">Comment<textarea bind:value={question} maxlength={20000} required rows={4}></textarea></label>
       {#if captureMessage}<p role="status" class="notice">{captureMessage}</p>{/if}
-      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery}>Save question</button>
+      <button type="submit" class="btn is-primary" disabled={!!$writeRecovery}>Save comment</button>
       {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
         <button class="btn" type="button" onclick={() => void checkWriteRecord().catch(() => { captureMessage = "Couldn’t read the record. Try again."; })}>Check the record</button>
       {/if}

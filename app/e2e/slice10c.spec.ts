@@ -69,7 +69,7 @@ test("Comment on #x is offered once per open proposal that changes the selected 
   await expect(page.locator("#comment-field")).toHaveValue(/^> .+\n\n$/);
 });
 
-test("text no open proposal touches offers Propose a change and no Comment", async ({ page }) => {
+test("text no open proposal touches offers Propose a change and Comment (a passage question, not a proposal comment)", async ({ page }) => {
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await expect(async () => {
@@ -84,7 +84,8 @@ test("text no open proposal touches offers Propose a change and no Comment", asy
     });
     await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await expect(menu(page).getByRole("button", { name: /Comment/ })).toHaveCount(0);
+  await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await expect(menu(page).getByRole("button", { name: /^Comment on #/ })).toHaveCount(0);
 });
 
 test("a selection from adopted text into changed text resolves to the hunk, not nothing", async ({ page }) => {

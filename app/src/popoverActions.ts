@@ -81,7 +81,7 @@ export function selectionActions(o: {
   const out: PopoverAction[] = [];
   if (mayPropose(who, set.id)) {
     out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
-    if (o.ask) out.push({ label: "Ask a question", run: () => o.ask?.(seed) });
+    if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(seed) });
   }
   if (mayComment(who, set.id)) for (const p of proposalsTouching(set, doc, range[0], range[1])) out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
   return out;
