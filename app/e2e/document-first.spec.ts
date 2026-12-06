@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { patch, proposal, signIn } from "./helpers";
+import { patch, proposal, selectSentence, signIn } from "./helpers";
 
 // #119 S1: a visitor opens a set on its adopted text.
 test("the set picker opens the adopted text", async ({ page }) => {
@@ -244,4 +244,31 @@ test("a member whose role is refused the idea list sees no Idea card", async ({ 
   await page.goto("/#/birthday-party/text");
   await expect(page.locator(".doc").first()).toBeVisible();
   await expect(page.locator(".margin-card", { hasText: "Quorum idea" })).toHaveCount(0);
+});
+
+// #119 S5: the first minute. From the landing page a newcomer shows three changes in the text with one click each, takes the second out with one,
+// reads one proposal's comments with one, and reaches a comment box on a sentence in two.
+test("the first minute: show three changes, take the middle one out, read one card's comments, comment on a sentence", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [{ by: "Alex", createdAt: "2026-11-15T20:00:00Z", body: "Fine by me." }];
+    proposal(json, "9").comments = [{ by: "Sam", createdAt: "2026-11-15T21:00:00Z", body: "Too strict." }];
+  });
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/");
+  await page.getByRole("link", { name: /The Birthday Party/ }).click(); // one click from the landing page to the adopted text
+  await expect(page.locator(".margin-card").first()).toBeVisible();
+  for (const id of ["7", "9", "2"]) {
+    await card(page, id).getByRole("button", { name: "Show change" }).click(); // one click each
+    await expect(hunkOf(page, id)).not.toHaveCount(0);
+  }
+  await card(page, "9").getByRole("button", { name: "Show change" }).click(); // one click takes the second out
+  await expect(hunkOf(page, "9")).toHaveCount(0);
+  await expect(hunkOf(page, "7")).not.toHaveCount(0);
+  await expect(hunkOf(page, "2")).not.toHaveCount(0);
+  await card(page, "7").getByRole("button", { name: "1 comment" }).click(); // one click: this proposal's comments, no other's
+  await expect(card(page, "7").getByText("Fine by me.")).toBeVisible();
+  await expect(page.getByText("Too strict.")).toBeHidden();
+  await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members."); // action one
+  await page.locator(".selection-menu").getByRole("button", { name: /^Comment/ }).click(); // action two
+  await expect(page.getByRole("dialog", { name: "Comment", exact: true }).getByRole("button", { name: "Save comment" })).toBeVisible();
 });
