@@ -23,6 +23,8 @@ export type IdeaSummary = {
   resolvedAt: string | null;
   earlierExcerpt?: string;
   filed: { id: string; number: number } | null;
+  /** The unfiled wording for this document, from the list read only. */
+  changes?: { docId: string; baseSha: string; text: string }[];
 };
 type IdeaRevision = { revision: number; editor: string; reason: string; at: string; draft: PassageDraft };
 export type IdeaDetail = IdeaSummary & {
@@ -59,6 +61,8 @@ export type PassageRecord = {
   /** May write an idea's wording and accept suggestions: the author, or the set's chair where there is none (SPEC §9). */
   canEdit: boolean;
   canDismiss: boolean;
+  /** May file this idea as a proposal: its author, or the set's chair (SPEC §9). */
+  canFile: boolean;
   canResolve: boolean;
   canSuggest: boolean;
   replies: IdeaReply[];

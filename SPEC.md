@@ -1687,6 +1687,20 @@ text field keeps native plain-text input, undo, mobile keyboards and screen-read
 surface, wording that is under consideration or decided is never edited directly: selecting it
 offers **Amend**, as below (§5 locks).
 
+**Suggest wording saves an idea, not a proposal** (decided 2026-12-05; #119 S7/S8). On Text the selection menu leads with
+**Comment**, then **Suggest wording**; **Amend #x**, **Comment on #x** and **Share this passage** sit under **More**. Suggest wording
+opens the editor in capture mode, which asks for nothing but the wording: **Save** stores a private passage idea
+(`POST /api/passage-ideas` with a `draft`; the question is optional when wording is present) titled from the nearest heading
+above the passage, and a toast says only people with a role in the set can see it. **File as a proposal now** switches the same
+editor to filing, which asks for the template's required fields (one-tap reasons fill the first) and a title, and
+files through `/api/propose`; a new proposal's empty title starts as "Change to {short cite}". An idea with wording on the current
+text is drawn as an **Idea** card in the margin of its heading, visible only to people with a role in the set; **Show change**
+redlines it in place, locally: its id and wording never reach the Text URL, a remembered view, print, the snapshot, editions or exports,
+and Combined never lists it. **File proposal** on the idea (`POST /api/passage-ideas/:id/file`, with optional `title` and `sections`,
+both or neither) is open to the idea's author and to the set's chair (`canFile`); the proposer stays the author. The procedure
+badge on a Proposals row and **Select package** are the chair's or an admin's (as Set report order); Combined is unchanged. The comment box says a comment shows
+support or concern and cannot be voted on.
+
 **Paste** (decided 2026-11-29; #25). Rule-text fields read only the clipboard's plain text, never
 its HTML. Each pasted line break becomes a paragraph break, except before a short list item,
 which keeps its own line; zero-width, text-direction and tag characters are removed (the Worker refuses text-direction
@@ -3700,6 +3714,7 @@ the documented bounds; it cannot retract downloaded records or previously public
 
 - A wording suggestion's id and author stay committee-only when the chair records it as agreed: the `agree` event, snapshot, editions and interim report name the recorder, never the suggestion or its author.
 - A report rationale supplied after the vote (#65) stays committee-only until the chair accepts it, and its submitter stays committee-only after: the snapshot, interim report and ordinary downloads carry only the accepted text the Report uses, editions the text accepted when they were published, each with the acceptor's name and time only (`redacted` hides the name). Pending and superseded text and every submitter are read through `GET /api/report-rationales` (a current role in the set, every visibility, `private, no-store`, no fingerprint) and travel only in the admin backup.
+- An unfiled passage idea's wording reaches a browser only through the committee-only `GET /api/passage-ideas?doc=` read (`changes`, for a caller with a role in the set), and the Idea card that draws it is local state: its id and wording are never in the Text URL, a remembered view, print, the snapshot, editions or exports (§9, #119 S8). Filing an idea is the author's or the chair's; the Worker re-checks the role, the revision and the visibility at the write.
 - On private instances, operators must cover the static site with Access. The Worker
   independently gates snapshot, version and edition reads on a verified identity and current
   D1 membership. The filed-wording comparison read uses the same visibility gate and serves only

@@ -15,7 +15,9 @@ Adoption happens only as the organization's rules provide, usually by a vote of 
 ## Starting from the text
 
 Each section lists the open proposals that touch it; **Show change** redlines one in place, and **Open in Combined** carries what is shown to the combined view.
-Select words in the text to **Suggest wording** for that passage, or **Comment** on it before you have wording.
+Select words in the text and choose **Comment** to say you support or are concerned about a passage. A comment is not a proposal and can't be voted on.
+Choose **Suggest wording** to save replacement wording as an idea. Only people with a current role in this document set can see it, and nothing is filed until you choose **File as a proposal now**, or the idea's author or the chair files it later.
+**More** holds the other actions for the selection, such as **Amend** and **Comment on** a proposal that touches it.
 A question, like any idea not yet filed, is visible only to people with a current role in this document set, including the members of later committees.
 
 ## Scope of notice

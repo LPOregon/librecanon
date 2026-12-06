@@ -421,7 +421,7 @@
     if (doc && Number.isFinite(at)) actions.push({ label: "Share this passage", run: () => {
       const hash = hashFor({ kind: "combine", set: set.id, sel: cur, passage: { doc, line: at } });
       void copy(new URL(hash, window.location.href).href, "Link copied", "Couldn’t copy the link");
-    } });
+    }, more: true });
     return actions;
   };
   const copyText = () => {

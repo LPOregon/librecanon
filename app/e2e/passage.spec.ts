@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { chooseSection, patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { chooseSection, patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, selectSentence, signIn, openMore, fileNow } from "./helpers";
 
 const CHAIR = { name: "Seed import", roles: { "birthday-party": "chair" } };
 const snap = JSON.parse(readFileSync("public/data/snapshot.json", "utf8"));
@@ -17,7 +17,8 @@ const has = (s: string) => new RegExp(esc(s));
 async function openPropose(page: Page, sentence: string, doc = "") {
   await page.goto(`/#/birthday-party/text${doc ? `/${doc}` : ""}`);
   await selectSentence(page, sentence);
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   return page.getByRole("region", { name: "Propose a change" });
 }
 const tick = (dialog: ReturnType<Page["getByRole"]>, id: string) => dialog.getByRole("checkbox", { name: `Select #${id}`, exact: true });
@@ -322,6 +323,7 @@ test("Amend from Combined carries the selection and leaves Combined alone", asyn
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/combine?sel=4.2,4.3");
   await selectIn(page, ".doc .conflict .version p.text");
+  await openMore(page);
   await page.locator(".selection-menu").getByRole("button", { name: "Amend #4.3", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Amend #4.3" });
   await expect(tick(dialog, "4.2")).toBeChecked();
@@ -495,7 +497,7 @@ test("a reload does not offer a filed change for filing again", async ({ page })
   await dialog.getByRole("button", { name: "Propose", exact: true }).click();
   await expect(dialog.getByText("Filed as #A.")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Propose a change" }).waitFor({ state: "hidden", timeout: 500 }).catch(() => {});
+  await page.getByRole("button", { name: "Suggest wording" }).waitFor({ state: "hidden", timeout: 500 }).catch(() => {});
   dialog = await openPropose(page, NOTICE("30", "mail"));
   await expect(review(dialog).getByRole("checkbox", { name: /30.*50/ })).toBeDisabled();
 });
@@ -687,8 +689,8 @@ for (const choice of ["keep", "accept"] as const) {
     await dialog.getByRole("button", { name: "Propose", exact: true }).click();
     await expect.poll(() => sent.length).toBe(1);
     const body = sent[0]!.body;
-    // No title was typed: the motion is named from the passage's first line (its paragraph opens at line 244), as for any new draft.
-    expect(body["title"]).toBe(LINES[244]!.slice(0, 80));
+    // No title was typed: Suggest wording on Text names the idea after the nearest heading above the passage, and filing keeps it.
+    expect(body["title"]).toBe("Article XI – Nominating Conventions");
     const text = body["changes"][0].text as string;
     expect(text).toContain(chosen);
     expect(text).not.toContain(other);
@@ -822,7 +824,8 @@ test("an expired session that Access redirects to its login ends the shared view
   await page.getByRole("button", { name: "Sign in" }).first().click();
   await expect(page.getByRole("heading", { name: "Your access has ended." })).toHaveCount(0);
   await selectSentence(page, L245);
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(field(dialog)).toHaveValue(typed);
 });
 

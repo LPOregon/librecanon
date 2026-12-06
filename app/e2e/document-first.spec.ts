@@ -181,3 +181,57 @@ test("a member's Comment on this section opens the comment sheet titled from the
   await expect(sheet.getByLabel("Title")).toHaveValue("Article I – Name");
   await expect(sheet.getByRole("button", { name: "Save comment" })).toBeVisible();
 });
+
+// #119 S8: an unfiled idea with wording is drawn as an Idea card; showing it is local to the view.
+async function mockIdea(page: Page) {
+  const snap = await (await page.request.get("/data/snapshot.json")).json();
+  const doc = snap.sets[0].documents[0];
+  const lines = (doc.base.text as string).split("\n");
+  const at = lines.findIndex((l) => l.startsWith("A quorum of the Executive Committee"));
+  const text = [...lines.slice(0, at), "A quorum of the Executive Committee is one-third of its members.", ...lines.slice(at + 1)].join("\n");
+  const idea = { ideaId: "11111111-1111-4111-8111-111111111111", anchor: { docId: doc.id, sha: doc.base.sha, start: at, end: at + 1 }, title: "Quorum idea", author: "Pat Member", filed: null, changes: [{ docId: doc.id, baseSha: doc.base.sha, text }] };
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [idea] } }));
+  return idea;
+}
+
+test("a saved idea shows as an Idea card; Show change redlines it with no URL change and no trace in Combined", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await mockIdea(page);
+  await page.goto("/#/birthday-party/text");
+  const idea = page.locator(".margin-card", { hasText: "Quorum idea" });
+  await expect(idea).toBeVisible();
+  await expect(idea.getByText("Only people with a role in")).toBeVisible();
+  const url = page.url();
+  await idea.getByRole("button", { name: "Show change" }).click();
+  await expect(idea.getByRole("button", { name: "Show change" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".doc .hunk")).toHaveCount(1);
+  expect(page.url()).toBe(url);
+  await page.goto("/#/birthday-party/combine");
+  await expect(page.getByText("one-third")).toHaveCount(0);
+});
+
+test("a signed-out reader sees no Idea card", async ({ page }) => {
+  await mockIdea(page);
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".margin-card", { hasText: "Quorum idea" })).toHaveCount(0);
+});
+
+test("printing hides the Idea card and the redline an idea draws", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await mockIdea(page);
+  await page.goto("/#/birthday-party/text");
+  const idea = page.locator(".margin-card", { hasText: "Quorum idea" });
+  await idea.getByRole("button", { name: "Show change" }).click();
+  await expect(page.locator(".doc .hunk")).toHaveCount(1);
+  await page.emulateMedia({ media: "print" });
+  await expect(idea).toBeHidden();
+  await expect(page.locator(".doc .hunk:visible")).toHaveCount(0);
+});
+
+test("a member whose role is refused the idea list sees no Idea card", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ status: 403, json: { error: "forbidden" } }));
+  await page.goto("/#/birthday-party/text");
+  await expect(page.locator(".doc").first()).toBeVisible();
+  await expect(page.locator(".margin-card", { hasText: "Quorum idea" })).toHaveCount(0);
+});

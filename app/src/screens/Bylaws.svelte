@@ -1,7 +1,8 @@
 <script lang="ts">
   import RecoveryBar from "../RecoveryBar.svelte";
   import { flushSync, onDestroy, tick } from "svelte";
-  import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
+  import { editsOf as diffEdits } from "../core/merge/difflib";
+  import { mergeEdits, splitlines, statusOf, type Edit } from "../core/merge/merge";
   import { isDecided } from "../core/decision";
   import { fmtLocalDate } from "../core/format";
   import { shownUnits, textBlocks, tocOf, touchedHeadings } from "../core/outline";
@@ -28,6 +29,7 @@
   import Contents from "../Contents.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
+  import Toast from "../Toast.svelte";
 
   let { set, doc, line, sel }: { set: SetSnapshot; doc?: string; line?: number; sel: Selection } = $props();
   const porcupineVisit = Math.random() < 0.25;
@@ -48,10 +50,20 @@
   const touched = $derived(touchedHeadings(base, editsOf(openHere))); // the margin links every open one
   // The status line counts the proposals still to be decided: not amendments, not decided items (#116).
   const openEdits = $derived(editsOf(openHere.filter((p) => !p.parentId && !isDecided(set, p))));
-  const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
+  let ideas = $state.raw<IdeaSummary[]>([]);
+  let showResolved = $state(false);
+  const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt));
+  const currentSha = $derived(set.documents.find((d) => d.id === cur.id)?.base.sha);
+  // Ideas shown in place stay local to this view: no URL, no Combined (#119 S8). Only an idea whose wording is on the current text can be drawn.
+  let shownIdeas = $state<string[]>([]);
+  const ideaCards = $derived(visibleIdeas.filter((i) => i.changes?.some((c) => c.docId === cur.id && c.baseSha === currentSha) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined));
+  const titles = $derived(new Map([...set.proposals.map((p) => [p.id, p.title] as const), ...ideaCards.map((i) => [i.ideaId, `Idea: ${i.title}`] as const)]));
   // Changes shown in place (#119): the selection's open changes to this document, drawn as a redline where they sit.
   const shownIds = $derived(sel.ids.filter((id) => openIds.has(id)));
-  const merged = $derived(shownIds.length > 0 && !edit ? mergeDocument(set, cur.id, orderIds(shownIds, sel.order)) : null);
+  const shownIdeaEdits = $derived(ideaCards.filter((i) => shownIdeas.includes(i.ideaId)).map((i) => [i.ideaId, diffEdits(base, splitlines(i.changes!.find((c) => c.docId === cur.id)!.text))] as [string, Edit[]]));
+  const merged = $derived((shownIds.length > 0 || shownIdeaEdits.length > 0) && !edit
+    ? mergeEdits(base, [...orderIds(shownIds, sel.order).map((id) => [id, [...(byId.get(id)?.edits[cur.id] ?? [])]] as [string, Edit[]]), ...shownIdeaEdits])
+    : null);
   const hunks = $derived(merged ? groupHunks(merged.segments) : []);
   const units = $derived(shownUnits(blocks, hunks));
   const unitAt = $derived(new Map(units.map((u) => [u.first, u])));
@@ -71,6 +83,7 @@
   };
   let allCards = $state<Set<string>>(new Set()); // `${doc}:${line}`, so a document switch starts collapsed
   /** The cards of a heading: open proposals touching it, with their amendments named on them; an amendment whose proposal is not among them stands alone. */
+  const headingOf = (start: number) => headLines.filter((h) => h <= start).at(-1);
   const cardsAt = (line: number) => {
     const ids = touched.get(line) ?? [];
     const tops = ids.filter((id) => openIds.has(id));
@@ -120,8 +133,6 @@
     window.location.hash = hashFor({ kind: "text", set: set.id, doc: id, sel });
   };
 
-  let ideas = $state.raw<IdeaSummary[]>([]);
-  let showResolved = $state(false);
   let mounted = true;
   onDestroy(() => { mounted = false; });
 
@@ -129,6 +140,7 @@
     const who = $session;
     const setId = set.id;
     const docId = cur.id;
+    void refetch;
     ideas = [];
     if (!mayComment(who, setId)) return;
     let mounted = true;
@@ -155,6 +167,14 @@
   let captureTitle = $state("");
   let question = $state("");
   let captureMessage = $state("");
+  let refetch = $state(0);
+  let toaster: { show: (text: string) => void } | undefined = $state();
+  /** "Suggest wording": the editor opens to save an idea, titled from the heading above (#119 S8). */
+  function ideaAt(seed: Seed) {
+    if (!seed.baseSha) return;
+    const title = ([...blocks].reverse().find((h) => h.kind === "heading" && h.line <= seed.start) as { text: string } | undefined)?.text.slice(0, 120) ?? "";
+    edit = { passages: [seed], capture: { ideaId: crypto.randomUUID(), title, saved: () => { refetch++; toaster?.show(`Saved as an idea. Only people with a role in ${set.config.name} can see it.`); } } };
+  }
   function askAt(seed: Seed) {
     if (!seed.baseSha || seed.start >= seed.end) return;
     ask = seed;
@@ -194,10 +214,8 @@
     const who = $session, docId = cur.id;
     if (!mayPropose(who, set.id) || (ask && ask.docId !== docId)) clearCapture();
   });
-  const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt));
-  const currentSha = $derived(set.documents.find((d) => d.id === cur.id)?.base.sha);
   const atPassage = (start: number, end: number) => visibleIdeas.filter((idea) =>
-    idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end);
+    !ideaCards.includes(idea) && idea.anchor.sha === currentSha && start <= idea.anchor.start && idea.anchor.start < end);
 
   let sheetOpen = $state(false);
   let current = $state(-1);
@@ -317,7 +335,8 @@
 
 {#snippet cards(line: number, level: number)}
   {@const list = cardsAt(line)}
-  {#if list.length > 0}
+  {@const sketches = ideaCards.filter((i) => headingOf(i.anchor.start) === line)}
+  {#if list.length > 0 || sketches.length > 0}
     {@const key = `${cur.id}:${line}`}
     {@const all = allCards.has(key)}
     <div class="cards no-print">
@@ -330,8 +349,14 @@
           {#if amendedBy.length > 0}<p class="meta">Amended by {#each amendedBy as a, i (a)}{#if i > 0}, {/if}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id: a })} title={titles.get(a)}>#{a}</a>{/each}</p>{/if}
           {#if merged && shownIds.includes(p.id)}
             {@const other = merged.segments.flatMap((x) => x.kind === "conflict" && x.sides.some((side) => side.id === p.id) ? x.sides.map((side) => side.id).filter((id) => id !== p.id) : [])}
-            {#if other.length > 0}<p class="meta">Changes the same text as {[...new Set(other)].map((id) => `#${id}`).join(", ")}.</p>{/if}
+            {#if other.length > 0}<p class="meta">Changes the same text as {[...new Set(other)].map((id) => titles.get(id)?.startsWith("Idea: ") ? "an idea" : `#${id}`).join(", ")}.</p>{/if}
           {/if}
+        </MarginCard>
+      {/each}
+      {#each sketches as idea (idea.ideaId)}
+        <MarginCard id={idea.ideaId} label="Idea" href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })} title={idea.title} shown={shownIdeas.includes(idea.ideaId)}
+          onToggle={edit ? undefined : () => { shownIdeas = shownIdeas.includes(idea.ideaId) ? shownIdeas.filter((x) => x !== idea.ideaId) : [...shownIdeas, idea.ideaId]; }}>
+          {#snippet chip()}<span class="meta">Only people with a role in {set.config.name} can see this · {idea.author}</span>{/snippet}
         </MarginCard>
       {/each}
       {#if list.length > MORE}
@@ -358,7 +383,7 @@
 <main>
   <div class="no-print"><RecoveryBar /></div>
   {#if !edit}
-    <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, ask: askAt })} />
+    <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, ask: askAt, idea: ideaAt })} />
   {:else if !cut && edit.passages[0]?.docId === cur.id}
     <Editor {set} open={edit} onClose={closeEditor} />
   {/if}
@@ -394,7 +419,7 @@
               {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{#if hb.kind === "heading"}<div class="sec-head">{@render headExtras(hb)}</div>{/if}{/each}
               <div class="no-print">
                 <Redline base={base} segments={u.hunks.flatMap((x) => hunks[x]!.segments)} mode="redline" visibleRanges={[[u.lo, u.hi]]}
-                  titles={Object.fromEntries(titles)} linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })} idPrefix={`shown-${u.first}`} plainHeadingIds />
+                  titles={Object.fromEntries(titles)} linkFor={(id) => ideaCards.some((i) => i.ideaId === id) ? hashFor({ kind: "idea", set: set.id, ideaId: id }) : hashFor({ kind: "proposal", set: set.id, id })} idPrefix={`shown-${u.first}`} plainHeadingIds />
               </div>
               <!-- Printed as "Adopted text": the adopted wording, never the proposed change. -->
               <div class="print-only">{#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{@render block(hb, true)}{/each}</div>
@@ -428,6 +453,7 @@
       {/if}
     </form>
   </Sheet>
+  <Toast bind:this={toaster} />
 </main>
 
 <style>

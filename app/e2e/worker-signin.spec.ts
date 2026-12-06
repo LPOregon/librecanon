@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, selectSentence, signIn, openMore } from "./helpers";
 
 function selectPassage(locator: Locator) {
   return locator.evaluate((el) => {
@@ -104,8 +104,8 @@ test("Text sign-in in place opens the selected passage once", async ({ page }) =
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, text);
   signedIn = true;
-  await page.locator(".selection-menu").getByRole("button", { name: "Sign in to propose" }).click();
-  const editor = page.getByRole("region", { name: "Propose a change" });
+  await page.locator(".selection-menu").getByRole("button", { name: "Sign in to suggest wording" }).click();
+  const editor = page.getByRole("region", { name: "Suggest wording" });
   await expect(editor.getByLabel("Your wording").first()).toHaveValue(new RegExp(text.replaceAll(".", "\\.")));
   await page.keyboard.press("Escape");
   await expect(editor).toHaveCount(0);
@@ -192,6 +192,7 @@ test("Combined Amend after Access keeps picked sources, blank and insertion orde
   await page.goto(url);
   await expect(page.getByRole("button", { name: /signed in as member/i })).toBeVisible();
   await selectPassage(insertion);
+  await openMore(page);
   await page.getByRole("button", { name: "Amend #2", exact: true }).click();
   await expect(source).toContainText(/The second addition costs 25 dollars\.[\s\S]*The first addition\./);
   const original = await dialog.getByLabel("Your wording").first().inputValue();

@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { selectSentence } from "../helpers";
+import { selectSentence, fileNow } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -469,7 +469,8 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
     await page.goto(`/#/lp-national/text/${doc}`);
     await signedIn(page);
     await selectRun(page, first, last);
-    await page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
+    await page.locator(".selection-menu").getByRole("button", { name: "Suggest wording", exact: true }).click();
+    await fileNow(page);
     await expect(dialogOf(page)).toBeVisible();
   };
 
@@ -477,7 +478,8 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   await a.page.goto("/#/lp-national/text/bylaws");
   await signedIn(a.page);
   await selectSentence(a.page, ARTICLE);
-  await a.page.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
+  await a.page.locator(".selection-menu").getByRole("button", { name: "Suggest wording", exact: true }).click();
+  await fileNow(a.page);
   await tick(sourcesOf(a.page), "4").check();
   await tick(sourcesOf(a.page), "8").check();
   await expect(resultOf(a.page)).toContainText("Changes from #4, #8.");
@@ -621,7 +623,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
     const asked = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
     await selectSentence(author, asked);
-    await author.locator(".selection-menu").getByRole("button", { name: "Propose a change", exact: true }).click();
+    await author.locator(".selection-menu").getByRole("button", { name: "Suggest wording", exact: true }).click();
+    await fileNow(author);
     const inPlace = author.getByRole("region", { name: "Propose a change" });
     await expect(inPlace).toBeVisible();
     await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(0);
@@ -689,6 +692,9 @@ test("carries one passage idea from question to filing", async ({ browser, reque
       expect(response.status(), await response.text()).toBe(201);
       await route.abort();
     });
+    await expect(filing.getByRole("button", { name: "File proposal" })).toBeDisabled();
+    await filing.getByRole("button", { name: "Clarifies the wording" }).click();
+    await expect(filing.getByLabel("Problem")).toHaveValue("Clarifies the wording.");
     await filing.getByRole("button", { name: "File proposal" }).click();
     await filing.getByRole("button", { name: "Check the record" }).click();
     await expect(author.getByRole("link", { name: /Open proposal/ })).toBeVisible();

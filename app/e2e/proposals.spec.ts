@@ -237,6 +237,7 @@ test("selection survives a filter", async ({ page }) => {
 });
 
 test("Select package selects the in-package proposals", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await patchBirthdayParty(page, (set) => {
     set.proposals.find((p) => p.id === "1")!.status = "recommended";
   });
@@ -255,6 +256,7 @@ test("a row checkbox works from the keyboard", async ({ page }) => {
 });
 
 test("row meta: location, proposer, relations, exceptional procedure only", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party");
   await expect(rowOf(page, "8")).toContainText("Rowan Tull");
   await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toHaveCount(1);
@@ -347,6 +349,7 @@ test("the #id chip links to the proposal", async ({ page }) => {
 });
 
 test("Select package is disabled, with its reason, when no open proposal is in a package status", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await patchBirthdayParty(page, (set) => { for (const p of set.proposals) p.status = "discussing"; });
   await page.goto("/#/birthday-party");
   const btn = page.getByRole("button", { name: /^Select package/ });
@@ -415,7 +418,7 @@ test.describe("Set report order", () => {
   test("a member does not see it, an admin who is not chair does", async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": "member" } });
     await page.goto("/#/birthday-party");
-    await expect(page.getByRole("button", { name: "Select package" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Set report order" })).toHaveCount(0);
     await signIn(page, { admin: true, roles: { "birthday-party": "member" } });
     await page.reload();
@@ -473,4 +476,19 @@ test("the cycle picker shows the current cycle and, when chosen, an earlier one'
   await expect(rowOf(page, "Z")).toHaveCount(0);
   await expect(rowOf(page, "1")).toContainText("closed with the cycle");
   await expect(page.locator(".head .meta")).toHaveText(/^18 proposals\b/);
+});
+
+test("the procedure badge and Select package are the chair's: a member sees neither", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party");
+  await expect(rowOf(page, "8")).toContainText("Rowan Tull");
+  await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Select package/ })).toHaveCount(0);
+});
+
+test("an admin who is not the chair sees the procedure badge and Select package", async ({ page }) => {
+  await signIn(page, { admin: true, roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party");
+  await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Select package/ })).toBeVisible();
 });

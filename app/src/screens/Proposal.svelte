@@ -1262,7 +1262,7 @@
                   rows={3}
                 ></textarea>
               </label>
-              <p class="help" id="comment-support">You can use a comment to show support.</p>
+              <p class="help" id="comment-support">A comment shows support or concern; it is not a proposal and can’t be voted on.</p>
               <button type="button" class="btn" class:is-primary={!dialogOpen && typing} disabled={busy || blocked || commentMode !== "idle" || !commentBody.trim()} onclick={() => submitComment(proposal.number)}>
                 Post comment
               </button>

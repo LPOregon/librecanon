@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { patch, proposal, signIn, selectSentence } from "./helpers";
+import { patch, proposal, signIn, selectSentence, fileNow } from "./helpers";
 
 const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
 const editor = (page: Page) => page.locator("section[aria-label='Proposal editor']");
@@ -85,7 +85,8 @@ test("printing adopted text identifies the edition and leaves out editing contro
   await expect(newProposal).toBeHidden();
   await page.emulateMedia({ media: "screen" });
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(editor(page)).toBeVisible();
   await page.emulateMedia({ media: "print" });
   await expect(edition).toBeVisible();
@@ -141,7 +142,8 @@ test("highlight to edit: Propose a change opens the editor on the selected line"
   await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(page.getByRole("region", { name: "Propose a change" })).toBeVisible();
   const para = editor(page).getByLabel("Your wording");
   // The selected sentence opens with the whole paragraph it belongs to, flowing as one block.
@@ -169,7 +171,8 @@ test("a selection across sentences opens the whole paragraph they flow in", asyn
     getSelection()!.addRange(r);
     b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
   });
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(editor(page).getByLabel("Your wording")).toHaveValue(/of the Executive Committee\. A quorum of the Executive Committee/);
 });
 
@@ -177,7 +180,7 @@ test("selection does not offer a comment without a proposal", async ({ page }) =
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
   const menu = page.locator(".selection-menu");
-  await expect(menu.getByRole("button", { name: "Sign in to propose" })).toBeVisible();
+  await expect(menu.getByRole("button", { name: "Sign in to suggest wording" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "Comment", exact: true })).toHaveCount(0);
 });
 
@@ -187,12 +190,14 @@ test("the editor opens on the document shown, with its saved draft", async ({ pa
   await expect(page.getByRole("heading", { level: 1, name: "Convention Special Rules of Order" })).toBeVisible();
   const rule = "Nominations for Party officers shall be from the floor.";
   await selectSentence(page, rule);
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await editor(page).getByLabel("Your wording").fill("A saved draft of Rule 8.");
   await page.keyboard.press("Escape");
   await page.reload();
   await selectSentence(page, rule);
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(editor(page).getByLabel("Your wording")).toHaveValue("A saved draft of Rule 8.");
 });
 
@@ -338,7 +343,7 @@ test("selection menu dismisses on Escape and ignores interface text", async ({ p
   await page.goto("/#/birthday-party/text");
   const line = page.locator(".doc p").first();
   await line.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
-  const menu = page.getByRole("button", { name: "Propose a change" });
+  const menu = page.getByRole("button", { name: "Suggest wording" });
   await expect(menu).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
@@ -357,7 +362,7 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
     selection.addRange(range);
     el.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowRight", shiftKey: true, bubbles: true }));
   });
-  const menu = page.getByRole("button", { name: "Propose a change" });
+  const menu = page.getByRole("button", { name: "Suggest wording" });
   await expect(menu).toBeVisible();
   await expect(menu).not.toBeFocused();
   for (let i = 0; i < 12; i++) {
@@ -366,14 +371,14 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
   }
   await expect(menu).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/A quorum of the Executive Committee is one-fourth of its members\.$/);
+  await expect(page.getByRole("region", { name: "Suggest wording" }).getByLabel("Your wording")).toHaveValue(/A quorum of the Executive Committee is one-fourth of its members\.$/);
 });
 
 test("selection in document margin cards does not offer editing", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   const note = page.locator(".doc .margin-card").first();
   await note.evaluate(el => { const range = document.createRange(); range.selectNodeContents(el); const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
-  await expect(page.getByRole("button", { name: "Propose a change" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Suggest wording" })).toBeHidden();
 });
 
 test("selection followed by navigation leaves no popover callback error", async ({ page }) => {
@@ -431,6 +436,7 @@ test("remounting Text leaves one selection menu and one action", async ({ page }
   }
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, "A quorum of the Executive Committee is one-fourth of its members.");
-  await page.getByRole("button", { name: "Propose a change" }).click();
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(page.getByRole("region", { name: "Propose a change" })).toHaveCount(1);
 });

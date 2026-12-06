@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -23,6 +24,7 @@ test("the last lines of Text and Combined scroll clear of the floating controls"
 });
 
 test("the Proposals toolbar fits without sideways page scroll", async ({ page }) => {
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party");
   await expect(page.getByRole("searchbox", { name: "Find a proposal" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, selectSentence, signIn } from "./helpers";
+import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fileNow } from "./helpers";
 
 // Text's Propose a change opens where the passage sat (#25).
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
@@ -16,7 +16,8 @@ async function openOnQuorum(page: Page): Promise<string> {
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
   const para = (await page.locator(".doc p[data-para]").filter({ hasText: QUORUM }).getAttribute("data-para"))!;
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(region(page)).toBeVisible();
   return para;
 }
@@ -73,9 +74,10 @@ test("multi-paragraph cut", async ({ page }) => {
       b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
       return [a.getAttribute("data-para")!, b.getAttribute("data-para")!];
     });
-    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   for (const p of paras) await expect(docPara(page, p)).toHaveCount(0);
   await expect(field(page)).toHaveValue(/\n\n/);
   await region(page).getByRole("button", { name: "Cancel" }).click();
@@ -90,7 +92,7 @@ test("no second editor while one is open", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(0);
   await selectSentence(page, "A majority of the registered members signed in at the convention is a quorum.");
   await page.waitForTimeout(300);
-  await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+  await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
   await region(page).getByRole("region", { name: "Preview of this motion" }).evaluate((el) => {
     const r = document.createRange();
     r.selectNodeContents(el);
@@ -137,7 +139,8 @@ test("back button keeps the wording draft", async ({ page }) => {
   await page.goto("/#/birthday-party/proposals");
   await page.goBack();
   await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await expect(field(page)).toHaveValue("Kept as the draft.");
 });
 
@@ -166,16 +169,18 @@ for (const [label, state] of [["considering", { locked: true }], ["decided", { l
         getSelection()!.addRange(r);
         el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
       });
+      await openMore(page);
       await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
     }).toPass();
-    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+    await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
     await menu(page).getByRole("button", { name: "Amend #4.2" }).click();
     await expect(page.getByRole("dialog", { name: "Amend #4.2" })).toBeVisible();
     await expect(region(page)).toHaveCount(0);
 
     await page.goto("/#/birthday-party/text");
     await selectSentence(page, ADOPTED);
-    await menu(page).getByRole("button", { name: "Propose a change" }).click();
+    await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+    await fileNow(page);
     await field(page).fill(ADOPTED.replace("Every registered", "Each registered"));
     await region(page).getByRole("button", { name: "Propose" }).click();
     await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
@@ -259,17 +264,17 @@ test("a cut across a heading hides every block it covers; Cancel restores them a
       b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
       return { first: a.getAttribute("data-para")!, heading: head.querySelector("h2, h3")!.id, last: b.getAttribute("data-para")! };
     });
-    await expect(menu(page).getByRole("button", { name: "Sign in to propose" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Sign in to suggest wording" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await menu(page).getByRole("button", { name: "Sign in to propose" }).click();
+  await menu(page).getByRole("button", { name: "Sign in to suggest wording" }).click();
   await page.waitForURL("**/api/login");
   await signIn(page, MEMBER);
   await page.goto("/");
-  await expect(region(page)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Suggest wording" })).toBeVisible();
   await expect(docPara(page, ids.first)).toHaveCount(0);
   await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(0);
   await expect(docPara(page, ids.last)).toHaveCount(0);
-  await region(page).getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("region", { name: "Suggest wording" }).getByRole("button", { name: "Cancel" }).click();
   await expect(docPara(page, ids.first)).toBeFocused();
   await expect(page.locator(`article.doc[data-doc-id] #${ids.heading}`)).toHaveCount(1);
   await expect(docPara(page, ids.last)).toHaveCount(1);
@@ -319,7 +324,8 @@ test("a document switch while editing in place closes it without flashing a shee
   await signIn(page, { name: "Member", roles: { "lp-national": "member" } });
   await page.goto("/#/lp-national/text/bylaws");
   await selectSentence(page, "The convention special rules of order may authorize specified forms of preferential voting.");
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   await field(page).fill("Typed before switching.");
   await page.evaluate(() => {
     (window as any).sawSheet = false;

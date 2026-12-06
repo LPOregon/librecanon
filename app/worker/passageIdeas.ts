@@ -67,7 +67,7 @@ type SuggestionRow = {
   excerpt: string; replacement: string; author_name: string; created_at: string; reviewed_by: string | null;
   reviewed_at: string | null; applied_rev: number | null; offered_id: string | null; applied_reason?: string | null;
 };
-type SummaryRow = Pick<PassageTarget, "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"> & { idea_id: string; earlier_text?: string | null };
+type SummaryRow = Pick<PassageTarget, "id" | "number" | "title" | "proposer_name" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at"> & { idea_id: string; earlier_text?: string | null; changes_json?: string };
 const PENDING_EVENT = "(SELECT id FROM status_events WHERE set_id = p.set_id AND proposal_id = p.id AND (event_kind IN ('consider', 'agree') OR reconsiders_event_id IS NOT NULL) ORDER BY id DESC LIMIT 1)";
 const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, pe.id AS pending_event, r.*, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.resolved_by, i.resolved_at
   FROM proposals p
@@ -103,11 +103,15 @@ function anchorOf(row: Pick<SummaryRow, "doc_id" | "base_sha" | "start_line" | "
 
 function summary(row: SummaryRow): IdeaSummary {
   const anchor = anchorOf(row);
+  // Only the list read passes changes_json: an unfiled idea's wording for this document (SPEC §20).
+  const wording = row.number === null && row.changes_json
+    ? (JSON.parse(row.changes_json) as Draft["changes"]).filter((c) => c.docId === row.doc_id).map(({ docId, baseSha, text }) => ({ docId, baseSha, text })) : [];
   const earlierExcerpt = row.earlier_text ? excerptOf(row.earlier_text, anchor) : undefined;
   return {
     ideaId: row.idea_id, title: row.title, author: row.proposer_name, anchor,
     resolvedAt: row.resolved_at, filed: row.number === null ? null : { id: row.id, number: row.number },
     ...(earlierExcerpt && { earlierExcerpt }),
+    ...(wording.length && { changes: wording }),
   };
 }
 
@@ -144,7 +148,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     if (doc != null) {
       const [ctx, result] = (await db.batch([
         signed,
-        db.prepare(`SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text
+        db.prepare(`SELECT p.id, p.number, p.proposer_name, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.resolved_at, b.text AS earlier_text, r.changes_json
           FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id
           JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
           JOIN documents d ON d.set_id = i.set_id AND d.id = i.doc_id
@@ -188,6 +192,9 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       // A passed-first item's wording stays as the convention passed it, and a declared minority report's as its signers signed it (SPEC §5): no edit and no suggestion to accept.
       canEdit: canDismiss && row.passed_first === null && row.declared === 0,
       canDismiss,
+      // Filing is the author's or the set's chair's (SPEC §9), not the chair-only-when-authorless rule of editing.
+      canFile: canDraft && row.idea_id !== null && row.number === null && row.state === "open" && row.lock_state === "draft" && row.passed_first === null && row.declared === 0
+        && (row.proposer_fingerprint === print || auth.role === "chair"),
       canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
       canSuggest: row.state === "open" && row.lock_state !== "decided" && row.passed_first === null,
       replies: internalReplies?.results as unknown as IdeaReply[], suggestions: (suggestions?.results as unknown as SuggestionRow[]).map(viewSuggestion),
@@ -234,9 +241,12 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   if (set instanceof Response) return set;
   const { ideaId } = body;
   const title = oneLine(body["title"], 120);
-  const question = text(body["question"], 20_000);
+  const question = body["question"] === undefined ? "" : text(body["question"], 20_000);
   const anchor = parseRange(body["anchor"]);
-  if (typeof ideaId !== "string" || !IDEA_ID.test(ideaId) || !title || !question || !anchor) return bad();
+  // Wording may stand in for the question: "Suggest wording" saves the change alone (#119 S8).
+  const wording = body["draft"] === undefined ? undefined : isObj(body["draft"]) && Object.keys(body["draft"]).every((k) => k === "sections" || k === "changes") ? parseDraft({ ...body["draft"], title }, false) : undefined;
+  if (typeof ideaId !== "string" || !IDEA_ID.test(ideaId) || !title || question === undefined || !anchor
+      || (body["draft"] !== undefined && !wording) || (!question && !wording)) return bad();
   const previous = await targetOf(db, set, ideaId);
   const lookup = previous
     ? db.prepare("SELECT text FROM base_texts WHERE set_id = ? AND doc_id = ? AND sha = ?")
@@ -245,32 +255,43 @@ export async function captureIdea(ctx: Ctx): Promise<Response> {
   if (!source) return refuse(409, "stale-base");
   if (excerptOf(source.text, anchor) === undefined) return bad();
   if (previous) {
-    const original = await db.prepare("SELECT title FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = 1").bind(set, previous.id).first<{ title: string }>();
+    const original = await db.prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = 1").bind(set, previous.id).first<RevisionRow>();
     return previous.proposer_fingerprint === member.fingerprint && original?.title === title && previous.question === question
-      && JSON.stringify(anchorOf(previous)) === JSON.stringify(anchor) ? created({ ideaId, revision: 1 }) : refuse(409, "conflict");
+      && JSON.stringify(anchorOf(previous)) === JSON.stringify(anchor)
+      && original && sameWording(storedDraft(original), wording) ? created({ ideaId, revision: 1 }) : refuse(409, "conflict");
   }
   const config = await setInfo(db, set);
   if (!config) return refuse(404, "not-found");
   const id = `~${ideaId}`;
+  const bases = wording ? await chainBases(db, set, null, true) : undefined;
+  const refusal = wording && bases ? baseRefusal(wording.changes, bases) : null;
+  if (refusal) return refusal;
+  // Wording equal to the base would draw an Idea card that shows nothing.
+  if (wording && bases && wording.changes.every((c) => splitlines(c.text).join("\n") === splitlines(bases.text.get(c.docId) ?? "").join("\n"))) return refuse(409, "needs-wording");
   return finishWrite(ctx, set, "propose", [
-    docGuard(db, set, anchor), configGuard(db, set, config.raw),
+    docGuard(db, set, anchor), configGuard(db, set, config.raw), ...(wording && bases ? baseGuards(db, set, wording.changes, bases) : []),
     db.prepare("INSERT INTO proposals (set_id, id, number, filed_rev, cycle, proposer_fingerprint, proposer_name, status_id, current_rev, created_at, updated_at) VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, 1, ?, ?)")
       .bind(set, id, config.cycle, member.fingerprint, member.name, config.status, now, now),
-    revisionRow(db, set, id, 1, "create", ctx, { title, sections: [], blanks: {}, alternatives: [], changes: [] }, { origin: null, report: null }),
+    revisionRow(db, set, id, 1, "create", ctx, wording ?? { title, sections: [], blanks: {}, alternatives: [], changes: [] }, { origin: null, report: null }),
     db.prepare("INSERT INTO passage_ideas (idea_id, set_id, proposal_id, doc_id, base_sha, start_line, end_line, question) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(ideaId, set, id, anchor.docId, anchor.sha, anchor.start, anchor.end, question),
   ], { ideaId, revision: 1 });
 }
 
-async function editableIdea(ctx: Ctx, ideaId: string) {
+/** A resent capture is the same request only when its wording is the stored first revision's. */
+const sameWording = (stored: Draft, sent: Draft | undefined): boolean =>
+  JSON.stringify([stored.sections, stored.changes]) === JSON.stringify([sent?.sections ?? [], sent?.changes ?? []]);
+
+async function editableIdea(ctx: Ctx, ideaId: string, chairToo = false) {
   const set = writeSet(ctx, "propose");
   if (set instanceof Response) return set;
   const expectedRev = ctx.body["expectedRev"];
   if (!IDEA_ID.test(ideaId) || typeof expectedRev !== "number" || !Number.isSafeInteger(expectedRev) || expectedRev < 1) return bad();
   const row = await targetOf(ctx.db, set, ideaId);
   if (!row) return refuse(404, "not-found");
-  if (row.proposer_fingerprint !== ctx.member.fingerprint) return refuse(403, "forbidden");
-  return { set, row, expectedRev };
+  const author = row.proposer_fingerprint === ctx.member.fingerprint;
+  if (!author && !(chairToo && ctx.member.roles[set] === "chair")) return refuse(403, "forbidden");
+  return { set, row, expectedRev, author };
 }
 
 export async function editIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> {
@@ -297,14 +318,23 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
   const { db, now, member, body } = ctx;
   const visibility = body["expectedVisibility"];
   if (visibility !== "private" && visibility !== "public" && visibility !== "redacted") return bad();
+  // Filing is the author's or the set's chair's (SPEC §9); the fields asked at filing replace the saved title and sections.
+  const given = body["title"] === undefined && body["sections"] === undefined ? null
+    : parseDraft({ title: body["title"], sections: body["sections"] ?? [], changes: [] }, true);
+  if (given === undefined || (body["title"] === undefined) !== (body["sections"] === undefined)) return bad();
   for (let attempt = 0; attempt < 12; attempt++) {
-    const target = await editableIdea(ctx, ideaId!);
+    const target = await editableIdea(ctx, ideaId!, true);
     if (target instanceof Response) return target;
-    const { set, row, expectedRev } = target;
-    if (row.number !== null) return row.filed_rev === expectedRev + 1
-      ? created({ ideaId, id: row.id, number: row.number, revision: row.filed_rev }) : refuse(409, "already-filed");
+    const { set, row, expectedRev, author } = target;
+    // A resend only when the filed revision is this caller's own with the same title and sections: the author and the chair can race, and the loser must not be told theirs landed.
+    if (row.number !== null) {
+      const filed = await db.prepare("SELECT * FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?").bind(set, row.id, row.filed_rev).first<RevisionRow & { editor_fingerprint: string | null }>();
+      return row.filed_rev === expectedRev + 1 && filed?.editor_fingerprint === member.fingerprint
+        && (!given || (filed.title === given.title && JSON.stringify(storedDraft(filed).sections) === JSON.stringify(given.sections)))
+        ? created({ ideaId, id: row.id, number: row.number, revision: row.filed_rev }) : refuse(409, "already-filed");
+    }
     if (row.rev !== expectedRev) return refuse(409, "stale-revision");
-    const draft = storedDraft(row);
+    const draft = { ...storedDraft(row), ...(given && { title: given.title, sections: given.sections }) };
     const bases = await chainBases(db, set, null, true);
     const refusal = baseRefusal(draft.changes, bases) ?? await alternativesRefusal(db, set, draft.alternatives);
     if (refusal) return refusal;
@@ -318,7 +348,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
     const id = nextLetter(used.results.map((r) => r.id));
     const revision = row.rev + 1;
     const out = await commitStored(ctx, [
-      roleGuard(db, member.fingerprint, set, MAY.propose), targetGuard(db, set, row), configGuard(db, set, config.raw),
+      roleGuard(db, member.fingerprint, set, author ? MAY.propose : ["chair"]), targetGuard(db, set, row), configGuard(db, set, config.raw),
       guard(db, "EXISTS (SELECT 1 FROM instance_settings WHERE id = 1 AND visibility = ?)", visibility),
       ...baseGuards(db, set, draft.changes, bases),
       db.prepare("UPDATE proposals SET id = ?, number = (SELECT COALESCE(MAX(number), 0) + 1 FROM proposals), filed_rev = ?, current_rev = ?, cycle = ?, status_id = ?, updated_at = ? WHERE set_id = ? AND id = ?")
@@ -331,7 +361,7 @@ export async function fileIdea(ctx: Ctx, [ideaId]: string[]): Promise<Response> 
       scheduleAutoReview(ctx, set, Number(number), revision);
       return created({ ideaId, id, number, revision, dataVersion: out.results.at(-1)?.results?.[0]?.["dataVersion"] });
     }
-    if (!await roleStill(db, member.fingerprint, set, MAY.propose)) return refuse(403, "forbidden");
+    if (!await roleStill(db, member.fingerprint, set, author ? MAY.propose : ["chair"])) return refuse(403, "forbidden");
   }
   return refuse(409, "conflict");
 }

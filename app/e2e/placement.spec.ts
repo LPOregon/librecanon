@@ -25,6 +25,7 @@ const notice = async (page: Page) => {
 
 test("a carried cut takes the item out of the package, and its chip is quiet and says so", async ({ page }) => {
   await recommend(page, [{ placement: "cut", carried: true }]);
+  await signIn(page, { roles: { "birthday-party": "chair" } });
   await page.goto("/#/birthday-party");
   const chip = row(page, "2").locator(".chip", { hasText: "Recommended" });
   await expect(chip).toContainText("removed from report");

@@ -14,7 +14,7 @@ Later edits never carry an earlier decision over to new words, so a changed prop
 ## Amendments, suggestions and comments
 
 - **Amend** files an amendment to this proposal, with its own wording and its own decision.
-- **Suggest wording** offers exact replacement wording that the author can take or leave; it files nothing by itself.
+- **Suggest wording** on a proposal offers exact replacement wording that the author can take or leave; it files nothing by itself.
 - **Comments** are part of the permanent record and visible to everyone who can read this committee's proposals.
 
 ## The Report explanation

@@ -3,7 +3,7 @@
 // role/text-based so these specs survive a framework change. The real Worker + D1 is covered by backend.spec.ts.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { Locator, Page, Route } from "@playwright/test";
+import { expect, type Locator, type Page, type Route } from "@playwright/test";
 
 export async function chooseSection(scope: Locator, label: string) {
   await scope.getByRole("button", { name: /^Section / }).click();
@@ -126,4 +126,19 @@ export function patchStructuralFixture(page: Page, configure?: (set: any) => voi
     }
     configure?.(set);
   });
+}
+
+/** Open the selection menu's More list (Amend, Comment on #id, Share this passage live there). */
+export async function openMore(page: Page) {
+  const more = page.locator(".selection-menu").getByRole("button", { name: "More", exact: true });
+  await expect(more).toBeVisible({ timeout: 1000 });
+  if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+}
+
+/** On Text, "Suggest wording" opens the save-only editor; this files it as a proposal, giving the required reason with its one-tap chip. */
+export async function fileNow(page: Page) {
+  await page.getByRole("button", { name: "File as a proposal now" }).click();
+  const chip = page.getByRole("button", { name: "Fixes a typo" });
+  if (await chip.count()) await chip.click();
+  await page.getByRole("region", { name: "Propose a change" }).getByLabel(/^Your wording/).first().focus();
 }

@@ -95,9 +95,9 @@ async function comment(ctx: Ctx): Promise<Response> {
 const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
 const ROUTES: Route[] = [
   { label: "editions", path: /^\/api\/editions$/, keys: ["set", "expectedRevision", "slug", "title", "designation", "date", "notes", "composite"], maxBytes: 60_000, run: publishEdition },
-  { label: "idea", path: /^\/api\/passage-ideas$/, keys: ["set", "ideaId", "anchor", "title", "question"], maxBytes: 130_000, run: captureIdea },
+  { label: "idea", path: /^\/api\/passage-ideas$/, keys: ["set", "ideaId", "anchor", "title", "question", "draft"], maxBytes: 1_300_000, run: captureIdea },
   { label: "idea-edit", path: /^\/api\/passage-ideas\/([^/]+)\/edit$/, keys: [...DRAFT, "expectedRev"], maxBytes: 1_300_000, run: editIdea },
-  { label: "idea-file", path: /^\/api\/passage-ideas\/([^/]+)\/file$/, keys: ["set", "expectedRev", "expectedVisibility"], maxBytes: 10_000, run: fileIdea },
+  { label: "idea-file", path: /^\/api\/passage-ideas\/([^/]+)\/file$/, keys: ["set", "expectedRev", "expectedVisibility", "title", "sections"], maxBytes: 130_000, run: fileIdea },
   { label: "idea-reply", path: /^\/api\/passage-ideas\/([^/]+)\/reply$/, keys: ["set", "replyId", "body"], maxBytes: 130_000, run: replyToIdea },
   { label: "idea-resolve", path: /^\/api\/passage-ideas\/([^/]+)\/resolve$/, keys: ["set", "resolved"], maxBytes: 10_000, run: resolveIdea },
   { label: "suggest", path: /^\/api\/wording-suggestions$/, keys: ["set", "target", "suggestionId", "sourceRev", "range", "replacement"], maxBytes: 130_000, run: suggestWording },

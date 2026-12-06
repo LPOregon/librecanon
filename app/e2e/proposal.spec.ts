@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
+import { failSnapshot, birthdayParty, mockRoster, mockWrites, patch, proposal, signIn, openMore } from "./helpers";
 
 /** Who wrote the seeded proposals, so the person is their author and may edit them. */
 const AUTHOR = "Seed import";
@@ -183,6 +183,7 @@ for (const [passage, label, hunkWording] of [
     } else {
       await line.dblclick();
     }
+    if (label.startsWith("Amend")) await openMore(page);
     const action = page.locator(".selection-menu").getByRole("button", { name: label, exact: true });
     await action.click({ timeout: 5000 });
     await expect(page.getByRole("dialog", { name: label }).getByLabel("Your wording").first()).toHaveValue(hunkWording ?? passage);
@@ -275,7 +276,7 @@ test("posting a comment clears the field and says so", async ({ page }) => {
   await page.goto("/#/birthday-party/p/4.2");
   const post = page.getByRole("button", { name: "Post comment" });
   await expect(post).toBeDisabled();
-  await expect(page.getByLabel("Add a comment")).toHaveAccessibleDescription("You can use a comment to show support.");
+  await expect(page.getByLabel("Add a comment")).toHaveAccessibleDescription("A comment shows support or concern; it is not a proposal and can’t be voted on.");
   await expect(page.getByText(/comments are permanent/i)).toHaveCount(1);
   await page.getByLabel("Add a comment").fill("Thirty is workable.");
   await post.click();

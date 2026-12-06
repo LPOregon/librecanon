@@ -76,6 +76,57 @@ it("captures a question without wording on the second identical line", async () 
   expect(await json(await get("doc=bylaws", pat))).toMatchObject({ ideas: [{ ideaId: IDEA, earlierExcerpt: "Allow 30 days." }] });
 });
 
+const worded = (text: string) => ({ sections: [], changes: [{ doc: "bylaws", baseSha: sha, text }] });
+const with45 = () => BASE.replace(/30 days\.(?=\n$)/, "Allow 45 days.");
+
+it("captures wording without a question", async () => {
+  const saved = await capture({ question: undefined, draft: worded(with45()) });
+  expect(saved.status, await saved.clone().text()).toBe(201);
+  expect(await detail()).toMatchObject({ idea: { ideaId: IDEA, revision: 1, draft: { changes: [{ docId: "bylaws", baseSha: sha, text: with45() }] } } });
+  expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals").first())?.["count"]).toBe(1);
+  expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toEqual([]);
+});
+
+it("refuses a capture with neither question nor wording, and one whose wording has a stale base", async () => {
+  expect((await capture({ question: undefined })).status).toBe(400);
+  expect((await capture({ question: undefined, draft: { sections: [], changes: [] } })).status).toBe(400);
+  expect((await capture({ question: undefined, draft: { sections: [], changes: [{ doc: "bylaws", baseSha: "0".repeat(64), text: with45() }] } })).status).toBe(409);
+  expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals").first())?.["count"]).toBe(0);
+});
+
+// SPEC §20 pin: an unfiled idea's wording reaches the per-document list only for a current set role.
+it("lists an unfiled idea's wording for this document to a set role and to no one else", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const listed = await get("doc=bylaws", alex);
+  expect(listed.headers.get("cache-control")).toBe("private, no-store");
+  expect(await json(listed)).toMatchObject({ ideas: [{ ideaId: IDEA, filed: null, changes: [{ docId: "bylaws", baseSha: sha, text: with45() }] }] });
+  expect((await get("doc=rules", alex)).status).toBe(200);
+  for (const outsider of ["missing@example.org", "outsider@example.org", "admin@example.org"]) {
+    const refused = await get("doc=bylaws", outsider);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain("Allow 45 days.");
+  }
+  expect((await get("doc=bylaws")).status).toBe(401);
+  expect((await edit(1, with45())).status).toBe(201);
+  expect((await file(2)).status).toBe(201);
+  expect((await json(await get("doc=bylaws", alex)) as { ideas: Record<string, unknown>[] }).ideas[0]).not.toHaveProperty("changes");
+});
+
+it("does not list an idea's wording after the member loses the set role mid-read", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const revoked = await fingerprint(alex, KEY);
+  const readDeps = deps({ db: {
+    prepare: (statement) => t.db.prepare(statement),
+    batch: async (batch) => {
+      await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ? AND set_id = 'birthday-party'").bind(revoked).run();
+      return t.db.batch(batch);
+    },
+  } });
+  const refused = await get("doc=bylaws", alex, readDeps);
+  expect(refused.status).toBe(403);
+  expect(await refused.text()).not.toContain("Allow 45 days.");
+});
+
 it.each(["private", "public", "redacted"])("requires a current same-set role in %s", async (visibility) => {
   expect((await capture()).status).toBe(201);
   await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
@@ -201,6 +252,49 @@ it("rolls back filing when the author loses their role or the batch fails after 
   expect((await call(`${route}/${IDEA}/file`, fileArgs, pat, broken)).status).toBe(503);
   expect(await detail()).toMatchObject({ idea: { revision: 2, filed: null } });
   expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toEqual([]);
+});
+
+const chairAddr = "chair@example.org";
+const withChair = async () => addMember(t.db, { fingerprint: await fingerprint(chairAddr, KEY), name: "Chris Chair", roles: { "birthday-party": "chair" } });
+const fileWith = (extra: Record<string, unknown>, as = pat, d = deps()) =>
+  call(`${route}/${IDEA}/file`, { set: "birthday-party", expectedRev: 1, expectedVisibility: "private", ...extra }, as, d);
+
+it("lets the set's chair file a member's idea; the author stays the proposer and the chair is the revision editor (#119 S8)", async () => {
+  await withChair();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await fileWith({}, chairAddr)).status).toBe(201);
+  expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toMatchObject([{ id: "A", author: "Pat Member" }]);
+  const editor = await t.db.prepare("SELECT editor_name FROM proposal_revisions WHERE set_id = 'birthday-party' AND proposal_id = 'A' ORDER BY rev DESC LIMIT 1").first();
+  expect(editor).toEqual({ editor_name: "Chris Chair" });
+});
+
+it("refuses filing by a member who is not the author, a chair of another set, and an alternate", async () => {
+  await withChair();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  for (const who of [lee, alex, "outsider@example.org"]) expect((await fileWith({}, who)).status).toBe(403);
+  expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals WHERE number IS NOT NULL").first())?.["count"]).toBe(0);
+});
+
+it("writes the given title and sections into the filed revision atomically, and refuses a stale revision", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const sections = [{ heading: "Justification", text: "Fixes a typo." }];
+  expect((await fileWith({ title: "Change to 4.1", sections, expectedRev: 9 })).status).toBe(409);
+  expect((await fileWith({ title: "", sections })).status).toBe(400);
+  expect((await fileWith({ title: "Change to 4.1", sections: [{ heading: "#x", text: "y" }] })).status).toBe(400);
+  expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals WHERE number IS NOT NULL").first())?.["count"]).toBe(0);
+  expect((await fileWith({ title: "Change to 4.1", sections })).status).toBe(201);
+  expect((await assembleSnapshot(t.db)).sets[0]?.proposals).toMatchObject([{ id: "A", title: "Change to 4.1", body: [{ heading: "Justification", text: "Fixes a typo." }] }]);
+});
+
+it("refuses and rolls back a chair filing when the chair loses the role mid-file", async () => {
+  await withChair();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const print = await fingerprint(chairAddr, KEY);
+  const demoted = deps({ db: afterRead("SELECT id FROM proposals WHERE set_id = ?", async () => {
+    await t.db.prepare("UPDATE member_roles SET role = 'alternate' WHERE set_id = 'birthday-party' AND fingerprint = ?").bind(print).run();
+  }) });
+  expect((await fileWith({}, chairAddr, demoted)).status).toBe(403);
+  expect((await t.db.prepare("SELECT COUNT(*) AS count FROM proposals WHERE number IS NOT NULL").first())?.["count"]).toBe(0);
 });
 
 it("gives suggestion activity markers only to a current role in the set (#58)", async () => {
@@ -352,6 +446,25 @@ it("keeps private history out of cached snapshots, interim exports and frozen ed
   expect(snapshots.map((s) => s.sets[0]?.proposals.length)).toEqual([1, 1]);
 });
 
+it("keeps wording captured in one step out of snapshots, interim exports and frozen editions", async () => {
+  await addEdition(t.db, {});
+  const cached = new Map<string, Response>();
+  const cache: EdgeCache = { match: async (key) => cached.get(key)?.clone(), put: async (key, response) => { cached.set(key, response.clone()); } };
+  const sentinel = "Captured sentinel.";
+  for (const visibility of ["public", "redacted"]) {
+    expect((await call("/api/admin/settings", { visibility, confirmOpen: true })).status).toBe(201);
+    if (visibility === "public") expect((await capture({ question: undefined, draft: worded(BASE.replace(/30 days\.(?=\n$)/, sentinel)) })).status).toBe(201);
+    const shared = (path: string) => handleRead(new Request(`${ORIGIN}${path}`), { ...deps(), cache }).then((r) => r!.text());
+    const cold = await shared("/api/snapshot");
+    expect(await shared("/api/snapshot")).toBe(cold); // the second read is served from the cache, and carries nothing either
+    const interim = readStoredZip(await buildInterimRecord(JSON.parse(cold) as Snapshot, "birthday-party", ORIGIN));
+    for (const seen of [cold, await shared("/api/editions/birthday-party/draft-1"), Object.values(interim).join(" ")]) {
+      expect(seen).not.toContain(sentinel);
+      expect(seen).not.toContain(IDEA);
+    }
+  }
+});
+
 it("refuses to file wording that only changes the trailing newline", async () => {
   expect((await capture()).status).toBe(201);
   expect((await edit(1, BASE.trimEnd())).status).toBe(201);
@@ -483,4 +596,49 @@ it("leaves an authored proposal's suggestions to its author, not the chair (#112
   }
   expect(await json(await get("number=1", chair))).toMatchObject({ canEdit: false });
   expect(await json(await get("number=1", pat))).toMatchObject({ canEdit: true });
+});
+
+it("a resent capture is the same request only with the same wording; unknown draft keys and base-equal wording are refused", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await capture({ question: undefined, draft: worded(BASE.replace("30 days.", "Allow 60 days.")) })).status).toBe(409);
+  expect((await capture({ ideaId: FIRST, question: undefined, draft: { ...worded(with45()), alternatives: ["1"] } })).status).toBe(400);
+  expect((await capture({ ideaId: FIRST, question: undefined, draft: worded(BASE) })).status).toBe(409);
+});
+
+it("a chair and the author filing the same idea: the loser is told already-filed, not that theirs landed", async () => {
+  await withChair();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const sections = [{ heading: "Justification", text: "Fixes a typo." }];
+  expect((await fileWith({ title: "By the author", sections }, pat)).status).toBe(201);
+  expect(await json(await fileWith({ title: "By the chair", sections }, chairAddr))).toEqual({ error: "already-filed" });
+  expect((await fileWith({ title: "By the author", sections }, pat)).status).toBe(201);
+});
+
+it("a resend after a lost reply succeeds only for the filer, with the same fields, even after later edits or a same-named chair", async () => {
+  await withChair();
+  await t.db.prepare("UPDATE members SET name = 'Pat Member' WHERE name = 'Chris Chair'").run();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const sections = [{ heading: "Justification", text: "Fixes a typo." }];
+  expect((await fileWith({ title: "By the author", sections }, pat)).status).toBe(201);
+  expect((await fileWith({ title: "By the author", sections }, chairAddr)).status).toBe(409);
+  expect((await fileWith({ title: "Another title", sections }, pat)).status).toBe(409);
+  expect((await fileWith({ title: "By the author", sections }, pat)).status).toBe(201);
+});
+
+it("a resent capture with different wording is refused after the idea was edited", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await edit(1, BASE.replace("30 days.", "Allow 50 days."))).status).toBe(201);
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await capture({ question: undefined, draft: worded(BASE.replace("30 days.", "Allow 60 days.")) })).status).toBe(409);
+});
+
+it("offers filing (canFile) to the author and the chair, to no other member who can read it, and no longer once filed", async () => {
+  await withChair();
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  const can = async (as: string) => (await json(await get(`idea=${IDEA}`, as)) as { canFile: boolean }).canFile;
+  expect([await can(pat), await can(chairAddr)]).toEqual([true, true]);
+  expect(await can(lee)).toBe(false);
+  expect((await fileWith({}, pat)).status).toBe(201);
+  expect(await can(pat)).toBe(false);
 });

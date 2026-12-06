@@ -6,11 +6,13 @@
   import { loadPassages, savePassage } from "../core/passageClient";
   import { watchPassage } from "../core/passageUpdates";
   import type { IdeaDetail, PassageRecord } from "../core/passageIdeas";
+  import { missingRequiredHeadings } from "../core/report";
   import { hashFor } from "../core/route";
   import { ensureWorkerSession, mayComment, session } from "../core/session";
   import type { SetSnapshot, SnapProposal, Visibility } from "../core/snapshot";
   import { checkWriteRecord, writeRecovery } from "../core/state";
   import Markdown from "../Markdown.svelte";
+  import ReasonChips, { withReason } from "../ReasonChips.svelte";
   import RecoveryBar from "../RecoveryBar.svelte";
   import Redline from "../Redline.svelte";
   import Sheet from "../Sheet.svelte";
@@ -27,6 +29,20 @@
   let replyId = $state("");
   let fileOpen = $state(false);
   let filing = $state.raw<{ idea: IdeaDetail; visibility: Visibility } | null>(null);
+  // The sheet's own fields: what filing will write (the title, and the explanation the template requires).
+  let fileTitle = $state("");
+  let fileSections = $state<{ heading: string; text: string }[]>([]);
+  const owed = $derived(missingRequiredHeadings(set.config.template, fileSections));
+  const startFiling = (found: IdeaDetail) => {
+    filing = { idea: found, visibility };
+    fileTitle = found.draft.title;
+    const saved = found.draft.sections;
+    fileSections = [
+      ...set.config.template.filter((t) => t.required).map(({ heading }) => ({ heading, text: saved.find((x) => x.heading === heading)?.text ?? "" })),
+      ...saved.filter((x) => !set.config.template.some((t) => t.required && t.heading === x.heading)),
+    ];
+    fileOpen = true;
+  };
   let editor = $state.raw<{ open: EditOpen; proposal: SnapProposal } | null>(null);
   let choosing = $state(false);
   let getRecord = $state<() => Promise<PassageRecord | null>>(async () => null);
@@ -129,6 +145,7 @@
     if (!filing) return;
     message = await savePassage(`/api/passage-ideas/${ideaId}/file`, {
       set: set.id, expectedRev: filing.idea.revision, expectedVisibility: filing.visibility,
+      title: fileTitle.trim(), sections: fileSections.map(({ heading, text }) => ({ heading, text: text.trim() })).filter((x) => x.text),
     }, getRecord, () => { fileOpen = false; });
     if (!message && record?.idea?.filed) message = `Filed as #${record.idea.filed.id}. The committee can see it.`;
   }
@@ -185,10 +202,10 @@
       {#if idea.draft.changes.length === 0}<p class="meta">Needs wording.</p>{:else}{@render draftText(idea.draft)}{/if}
       {#if idea.filed}
         <a class="btn" href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id })}>Open proposal #{idea.filed.id}</a>
-      {:else if record.canEdit}
-        <button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>{currentAnchor && !outdatedDraft ? "Develop wording" : "Select a current passage"}</button>
-        {#if idea.draft.changes.length && !outdatedDraft}
-          <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => { filing = { idea: idea!, visibility }; fileOpen = true; }}>File proposal</button>
+      {:else}
+        {#if record.canEdit}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>{currentAnchor && !outdatedDraft ? "Develop wording" : "Select a current passage"}</button>{/if}
+        {#if record.canFile && idea.draft.changes.length && !outdatedDraft}
+          <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
         {/if}
       {/if}
     </section>
@@ -216,9 +233,14 @@
             : "Anyone can read the filed wording and its author."}
           The title, explanation, alternatives, conditions and blank choices are filed with the wording. The question, internal replies and suggestions stay within {set.config.name}.
         </p>
-        <p>{filing.idea.title} · Revision {filing.idea.revision}</p>
+        <p class="meta">Revision {filing.idea.revision}</p>
+        <label class="field">Title<input bind:value={fileTitle} maxlength={120} /></label>
         {@render draftText(filing.idea.draft)}
-        {#each filing.idea.draft.sections as part}<p class="label">{part.heading}</p><Markdown text={part.text} />{/each}
+        {#each fileSections as part, i (i)}
+          <label class="field">{part.heading}<textarea rows="3" bind:value={fileSections[i]!.text}></textarea></label>
+        {/each}
+        {#if set.config.template.some((t) => t.required)}<ReasonChips pick={(reason) => { const i = fileSections.findIndex((x) => set.config.template.some((t) => t.required && t.heading === x.heading)); if (i >= 0) fileSections[i]!.text = withReason(fileSections[i]!.text, reason); }} />{/if}
+        {#if owed.length}<p class="help">Add {owed.join(", ")}.</p>{/if}
         {#if filing.idea.draft.condition}<p class="meta">Condition · {filing.idea.draft.condition}</p>{/if}
         {#if filing.idea.draft.alternatives.length}<p class="meta">Alternatives · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}</p>{/if}
         {#each Object.values(filing.idea.draft.blanks) as blank}
@@ -226,7 +248,7 @@
           <ul>{#each blank.candidates as candidate}<li>{candidate}</li>{/each}</ul>
         {/each}
         {#if message}<p class="notice" role="status">{message}</p>{/if}
-        <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={file}>File proposal</button>
+        <button type="button" class="btn is-primary" disabled={!!$writeRecovery || owed.length > 0 || !fileTitle.trim()} onclick={file}>File proposal</button>
         {#if $writeRecovery === "uncertain" || $writeRecovery === "refresh"}
           <button type="button" class="btn" onclick={() => void checkWriteRecord().catch(() => { message = "Couldn’t read the record. Try again."; })}>Check the record</button>
         {/if}

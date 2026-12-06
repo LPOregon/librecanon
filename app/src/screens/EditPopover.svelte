@@ -18,6 +18,11 @@
   } = $props();
   let menu: HTMLDivElement = $state()!;
   let actions = $state<PopoverAction[]>([]);
+  let more = $state(false);
+  // Only More-actions: show them flat rather than behind a lone "More".
+  const flat = $derived(actions.every((a) => "more" in a));
+  const lead = $derived(flat ? actions : actions.filter((a) => !("more" in a)));
+  const rest = $derived(flat ? [] : actions.filter((a) => "more" in a));
   let intent: PassageResume | undefined;
   let restored = $state<PassageResume>();
   let restoredMenu = $state<HTMLDivElement>();
@@ -25,6 +30,7 @@
   let active = true;
   $effect(() => () => { active = false; });
   const currentHash = () => hashFor(parseHash(window.location.hash));
+  // The restored menu is flat on purpose: the person already chose, so there is nothing to disclose.
   const choices = $derived(restored ? resolve(restored.pick, restored.comparison).filter((a) => "run" in a) : []);
   const unavailable = "That passage or action has changed. Select the passage again to continue.";
 
@@ -144,7 +150,10 @@
       highlight = { text: readable(range.cloneContents()), block: { text: context, start: readable(before.cloneContents()).length } };
     }
     const pick: SelectionHit = { quote: text, docId, paras, hunks, ...(highlight && { highlight }) };
-    const found = [...(action ? [action] : []), ...(text.trim().length >= 3 ? resolve(pick) : [])];
+    // Comment leads, the wording action is second, and what `more` marks sits under More (#119 S7).
+    const offered = text.trim().length >= 3 ? resolve(pick) : [];
+    const primary = offered.filter((a) => !("more" in a));
+    const found = [...primary.slice(0, 1), ...(action ? [action] : []), ...primary.slice(1), ...offered.filter((a) => "more" in a)];
     if (found.length === 0) return dismiss();
     restored = undefined;
     notice = "";
@@ -158,6 +167,7 @@
       if (source !== undefined) intent = { hash: hashFor(route.get()), pick: resumePick, source, action: signIn.signIn, comparison };
     }
     actions = found;
+    more = false;
     clearTimeout(pending);
     pending = setTimeout(() => {
       pending = undefined;
@@ -174,6 +184,8 @@
       y = Math.max(0, Math.min(window.innerHeight - box.height, fits(first) ? first : fits(second) ? second : first));
     });
   };
+  // More makes the menu taller after it was placed: pull it back up so every item stays inside the window.
+  const keepOnScreen = () => { y = Math.max(0, Math.min(y, window.innerHeight - menu.getBoundingClientRect().height)); };
   const onMouseUp = (event: MouseEvent) => { if (!(event.target as Element).closest("[popover]")) capture(); };
   const onScroll = () => {
     const current = window.getSelection();
@@ -204,7 +216,11 @@
 </script>
 
 <div bind:this={menu} popover="auto" class="menu selection-menu" style={`--selection-x: ${x}px; --selection-y: ${y}px`} ontoggle={(e) => { if (e.newState === "closed") quote = ""; }}>
-  {#each actions as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
+  {#each lead as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}
+  {#if rest.length > 0}
+    <button type="button" aria-expanded={more} aria-controls="more-actions" onclick={() => { more = !more; void tick().then(keepOnScreen); }}>More</button>
+    {#if more}<div id="more-actions">{#each rest as a (a.label)}<button type="button" onclick={() => runAction(a)}>{a.label}</button>{/each}</div>{/if}
+  {/if}
 </div>
 
 {#if notice}<p class="meta" role="status">{notice}</p>{/if}

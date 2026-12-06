@@ -11,6 +11,8 @@
   export type EditOpen = {
     passages: Seed[];
     sources?: Sources;
+    /** "Suggest wording" on the text (#119 S8): Save keeps the wording as an unfiled idea; "File as a proposal now" turns this into the ordinary new-proposal form. `saved` runs after a save. */
+    capture?: { ideaId: string; title: string; saved: () => void };
     idea?: { ideaId: string; read: () => Promise<PassageRecord | null>; currentRevision: () => number | undefined };
     suggestionOffer?: { suggestionId: string; expectedRev: number; range: SuggestionRange; replacement: string; suggestedBy: string };
     /** Preview wording against `proposal` and, for the chair, record it as agreed (SPEC §9). `suggestion` is a saved suggestion the preview was opened from. */
@@ -32,11 +34,12 @@
   import { editsOf } from "../core/merge/difflib";
   import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
   import { acceptSource, freshOffers, keptPicks, pinnedSet, pinSources, sourceUpdates, wordingOver, type Pins } from "../core/edit/passageSources";
-  import { combineSet, isSwappable, softText } from "../core/compute";
+  import { articlesTouched, combineSet, isSwappable, shortCite, softText } from "../core/compute";
   import { docTitle, missingRequiredHeadings } from "../core/report";
   import { adoptedRange, comparePassage, conflictStates, conflictWords, LOCAL, lineageOf, mergeIdsFor, offersFor, overlappingSpans, passageView, sameWording, type Comparison, type ConflictState, type Offer, type PassageView } from "../core/edit/workbench";
   import Redline from "../Redline.svelte";
   import Help from "../Help.svelte";
+  import ReasonChips, { withReason } from "../ReasonChips.svelte";
   import Sheet from "../Sheet.svelte";
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
@@ -451,7 +454,16 @@
       [...captured].some(([doc, text]) => workingText(liveSet, parent && liveTarget(parent), proposal && liveTarget(proposal), doc) !== text),
   );
 
-  let title = $state(untrack(() => proposal?.title ?? ""));
+  /** A new proposal's starting title, "Change to Art. V §2", from where its first passage sits in the adopted text (#119 Q9). */
+  function defaultTitle(): string {
+    const seed = open.passages[0];
+    const doc = seed && set.documents.find((d) => d.id === seed.docId);
+    if (!seed || !doc) return "";
+    const [first] = articlesTouched(splitlines(doc.base.text), [[seed.start, seed.end, []]]);
+    return first ? `Change to ${shortCite(first)}` : "";
+  }
+  let title = $state(untrack(() => proposal?.title ?? open.capture?.title ?? (parent ? "" : defaultTitle())));
+  let capturing = $state(untrack(() => open.capture !== undefined));
   let sections = $state<Section[]>(untrack(() => {
     const saved = proposal?.body ?? [];
     return [
@@ -463,6 +475,8 @@
     ];
   }));
   const missingFields = $derived(parent || proposal?.parentId ? [] : missingRequiredHeadings(set.config.template, sections));
+  /** The disclosed new-proposal form of a capture asks for what publication needs before it files (Q5). */
+  const owing = $derived(open.capture && !capturing ? missingFields : []);
   const isRequired = (heading: string) => set.config.template.some((t) => t.heading === heading && t.required);
   let openSection = $state(untrack(() => sections.map((s) => s.text.trim() !== "")));
   let blanks = $state<Blank[]>(untrack(() => Object.entries(proposal?.blanks ?? {}).map(([name, b]) => ({ name, label: b.label, options: [...b.candidates] }))));
@@ -780,7 +794,7 @@
     // Both are read here, from the screen the person saw, before the request: the refresh inside saveWrite can change what follows.
     const filing = reviewPassages.flatMap((r) => r.changes.filter((c) => c.included).flatMap((c) => c.parts.map((part) => ({ passage: r.key, ...part }))));
     const sectionsFiled = passages.filter((p) => p.kind === "section" && dirty(p));
-    const stay = !proposal && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
+    const stay = !proposal && !capturing && reviewPassages.some((r) => r.changes.some((c) => !c.included && c.filedAs === undefined));
     // Preparation runs lazily, after the version check and before the one POST; its errors keep the draft and show as feedback.
     let submittedIdeaDraft: string | undefined;
     const request: WriteRequest = async (post) => {
@@ -840,6 +854,14 @@
           changes,
         });
       }
+      if (capturing && open.capture) {
+        const seed = open.passages[0]!;
+        return post("/api/passage-ideas", {
+          set: set.id, ideaId: open.capture.ideaId, title: name,
+          anchor: { docId: seed.docId, sha: seed.baseSha, start: seed.start, end: seed.end },
+          draft: { sections: [], changes: await newChanges(set, undefined, edited, working) },
+        });
+      }
       return post("/api/propose", {
             set: set.id,
             ...(parent && { parent: parent.number }),
@@ -887,8 +909,9 @@
         filedId = saved;
         if (proposal && !open.idea && typeof data["revision"] === "number") void markOwnActivity(set.id, proposal.number, "wording", data["revision"]);
         if (parent && typeof data["number"] === "number") void markOwnActivity(set.id, parent.number, "amendments", data["number"]);
-        goTo = !proposal && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
+        goTo = !proposal && !capturing && saved ? hashFor({ kind: "proposal", set: set.id, id: saved }) : undefined;
         if (goTo && !stay) justFiled.set(goTo);
+        if (capturing) open.capture?.saved();
       }, open.idea ? async () => {
         const fresh = await open.idea?.read();
         const saved = fresh?.idea?.revisions.find((revision) => revision.revision === (openedRevision ?? 0) + 1);
@@ -949,7 +972,7 @@
   };
 
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
-  const heading = $derived(agreeing ? `Preview wording · #${proposal?.id}` : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change");
+  const heading = $derived(agreeing ? `Preview wording · #${proposal?.id}` : capturing ? "Suggest wording" : open.idea ? "Develop wording" : proposal ? `Edit #${proposal.id}` : parent ? `Amend #${parent.id}` : "Propose a change");
   // In place the app around the editor is not inert as it is under the sheet: start in the wording, and a link out asks first, as Cancel does.
   onMount(() => {
     const first = ordered[0];
@@ -967,15 +990,15 @@
     document.addEventListener("click", guard);
     return () => document.removeEventListener("click", guard);
   });
-  const saveLabel = $derived(agreeing ? "Record agreed wording" : open.idea ? "Save wording" : proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
+  const saveLabel = $derived(agreeing ? "Record agreed wording" : capturing ? "Save" : open.idea ? "Save wording" : proposal ? `Save edit` : parent ? `Amend #${parent.id}` : "Propose");
 </script>
 
 {#snippet footer()}
   <div class="editor-footer">
-    <p>{agreeing ? (canRecord ? "Agreed wording is part of the permanent record." : "") : open.idea ? `Visible only to people with a role in ${set.config.name}.` : "Your name and this wording become part of the permanent record."}{#if $snapshot?.visibility === "redacted" && !open.idea && (!agreeing || canRecord)} Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}</p>
+    <p>{agreeing ? (canRecord ? "Agreed wording is part of the permanent record." : "") : open.idea || capturing ? `Visible only to people with a role in ${set.config.name}.` : "Your name and this wording become part of the permanent record."}{#if $snapshot?.visibility === "redacted" && !open.idea && !capturing && (!agreeing || canRecord)} Names are hidden from the public on this site, but a name or email address you type here stays visible.{/if}</p>
     <div class="editor-actions">
       <button class="btn is-plain" type="button" onclick={() => { if (beforeClose()) sheetOpen = false; }}>{agreeing && !canRecord ? "Done" : "Cancel"}</button>
-      {#if !agreeing || canRecord}<button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>{/if}
+      {#if !agreeing || canRecord}<button class="btn is-primary" type="button" bind:this={saveBtn} disabled={busy || blocked || after !== null || owing.length > 0 || (capturing && !title.trim()) || !mayWrite || stale || !!warnThird || overlaps.length > 0} onclick={save}>{saveLabel}</button>{/if}
     </div>
   </div>
 {/snippet}
@@ -1204,8 +1227,12 @@
     </fieldset>
   {/if}
   {#if !agreeing}
-  <label class="field">Title<input value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
-  {#if missingFields.length}<p class="help">Before publication, add {missingFields.join(", ")}.</p>{/if}
+  <label class="field">Title<input maxlength={120} value={title} oninput={(e) => (title = e.currentTarget.value)} /></label>
+  {#if capturing}
+    <button class="btn is-plain" type="button" onclick={() => { capturing = false; void tick().then(() => document.getElementById(missingFields.length ? `${uid}-section-${sections.findIndex((x) => isRequired(x.heading) && !x.text.trim())}` : `${uid}-p${wordingPassages[0]?.key}`)?.focus()); }}>File as a proposal now</button>
+  {:else}
+  {#if missingFields.length}<p class="help">{open.capture ? "Add" : "Before publication, add"} {missingFields.join(", ")}.</p>{/if}
+  {#if open.capture}<ReasonChips pick={(reason) => { const i = sections.findIndex((x) => isRequired(x.heading)); if (i >= 0) sections = sections.map((x, j) => (j === i ? { ...x, text: withReason(x.text, reason) } : x)); }} />{/if}
   {#each sections as s, index (index)}
     {#if isRequired(s.heading)}
       {@render sectionField(s, index)}
@@ -1217,7 +1244,8 @@
     {/if}
   {/each}
   {/if}
-  <details bind:open={blanksOpen}>
+  {/if}
+  {#if !capturing}<details bind:open={blanksOpen}>
     <summary>Blanks{blanks.length ? ` (${blanks.length})` : ""}</summary>
     {#if blanks.length === 0}<p class="help">A blank lets the convention choose between options. Use Make a blank in the wording.</p>{/if}
     {#each blanks as b, i (b.name)}
@@ -1237,7 +1265,7 @@
         <button class="btn is-plain" type="button" onclick={() => (blanks = blanks.map((x, j) => (j === i ? { ...x, options: [...x.options, ""] } : x)))}>Add an option</button>
       </fieldset>
     {/each}
-  </details>
+  </details>{/if}
 {/snippet}
 
 {#if inPlace}

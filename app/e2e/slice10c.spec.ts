@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { chooseSection, mockWrites, selectSentence, signIn } from "./helpers";
+import { chooseSection, mockWrites, selectSentence, signIn, openMore, fileNow } from "./helpers";
 
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
 const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
@@ -39,9 +39,10 @@ test("a selection across two paragraphs opens both, blank line kept", async ({ p
       getSelection()!.addRange(r);
       b.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
     });
-    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   const wording = page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording").first();
   await expect(wording).toHaveValue(/\n\n/);
 });
@@ -60,8 +61,9 @@ test("Comment on #x is offered once per open proposal that changes the selected 
       getSelection()!.addRange(r);
       line.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
     });
-    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "More", exact: true })).toBeVisible({ timeout: 1000 });
   }).toPass();
+  await openMore(page);
   const comments = menu(page).getByRole("button", { name: /^Comment on #/ });
   expect((await comments.allInnerTexts()).length).toBeGreaterThanOrEqual(1);
   await comments.first().click();
@@ -82,9 +84,9 @@ test("text no open proposal touches offers Propose a change and Comment (a passa
       getSelection()!.addRange(r);
       line.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
     });
-    await expect(menu(page).getByRole("button", { name: "Propose a change" })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible({ timeout: 1000 });
+    await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await expect(menu(page).getByRole("button", { name: /^Comment on #/ })).toHaveCount(0);
 });
 
@@ -104,9 +106,10 @@ test("a selection from adopted text into changed text resolves to the hunk, not 
       getSelection()!.addRange(r);
       hunk.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: 200, clientY: 200 }));
     });
+    await openMore(page);
     await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+  await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
 });
 
 test("the popover on a Proposal page comments with the selected changed wording quoted", async ({ page }) => {
@@ -125,7 +128,8 @@ test("pressing Escape twice on typed wording never deletes the draft", async ({ 
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   await dialog.getByLabel("Your wording").first().fill("Typed and precious.");
   await page.keyboard.press("Escape");
@@ -140,7 +144,7 @@ test("a selection made while signed out comes back as the open editor after the 
   await page.route("**/api/login", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>login" }));
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Sign in to propose" }).click();
+  await menu(page).getByRole("button", { name: "Sign in to suggest wording" }).click();
   await page.waitForURL("**/api/login");
   const stash = await page.evaluate(() => JSON.parse(sessionStorage.getItem("librecanon/return")!));
   expect(stash.resume.passage).toMatchObject({ action: "propose", pick: { docId: "bylaws", quote: QUORUM } });
@@ -149,7 +153,7 @@ test("a selection made while signed out comes back as the open editor after the 
   await page.route("**/api/whoami", (route) => route.fulfill({ json: { email: "e2e@example.org" } }));
   await page.route("**/api/session", (route) => route.fulfill({ json: { name: "Member", admin: false, roles: { "birthday-party": "member" } } }));
   await page.goto("/");
-  const dialog = page.getByRole("region", { name: "Propose a change" });
+  const dialog = page.getByRole("region", { name: "Suggest wording" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Your wording").first()).toHaveValue(/A quorum of the Executive Committee/);
 });
@@ -175,7 +179,7 @@ test("on Combined, selecting changed text offers Amend and Comment, and the amen
     await selectNode(page, ".doc .hunk ins");
     await expect(menu(page).getByRole("button", { name: "Comment", exact: true })).toBeVisible({ timeout: 1000 });
   }).toPass();
-  await expect(menu(page).getByRole("button", { name: "Propose a change" })).toHaveCount(0);
+  await expect(menu(page).getByRole("button", { name: "Suggest wording" })).toHaveCount(0);
   await menu(page).getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page).toHaveURL(/#\/birthday-party\/p\/4\.2$/);
   await expect(page.locator("#comment-field")).toHaveValue(/^> .+/);
@@ -184,6 +188,7 @@ test("on Combined, selecting changed text offers Amend and Comment, and the amen
   await expect(page.locator("#comment-field")).toHaveCount(0);
   await expect(async () => {
     await selectNode(page, ".doc .hunk ins");
+    await openMore(page);
     await expect(menu(page).getByRole("button", { name: "Amend #4.2" })).toBeVisible({ timeout: 1000 });
   }).toPass();
   await menu(page).getByRole("button", { name: "Amend #4.2" }).click();
@@ -247,7 +252,8 @@ test("the editor asks for wording, not syntax: no error before Save, a blank car
   await signIn(page, MEMBER);
   await page.goto("/#/birthday-party/text");
   await selectSentence(page, QUORUM);
-  await menu(page).getByRole("button", { name: "Propose a change" }).click();
+  await menu(page).getByRole("button", { name: "Suggest wording" }).click();
+  await fileNow(page);
   const dialog = page.getByRole("region", { name: "Propose a change" });
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect(dialog.locator("details").first()).not.toHaveAttribute("open", "");

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { patchStructuralFixture, birthdayParty, patch, proposal } from "./helpers";
+import { patchStructuralFixture, birthdayParty, patch, proposal, openMore } from "./helpers";
 const rail = (page: Page) => page.getByRole("complementary", { name: "Selection" });
 
 test("sharing a Combined passage lands a fresh reader on that change", async ({ page, browser, context }) => {
@@ -15,6 +15,7 @@ test("sharing a Combined passage lands a fresh reader on that change", async ({ 
     selection.addRange(range);
     el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
+  await openMore(page);
   await page.getByRole("button", { name: "Share this passage" }).click();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   const reader = await browser.newPage();

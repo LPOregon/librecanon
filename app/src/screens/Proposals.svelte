@@ -172,6 +172,8 @@
   });
 
   let owner = $state<string>();
+  // Procedure badges and Select package are the chair's or an admin's tools, as Set report order (#119 Q7); Combined is unchanged.
+  const isChair = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
   let privateActivity = $state.raw<{ who: typeof $session; byNumber: Map<number, string[]> }>();
   let privateError = $state(false);
   let reloadActivity = $state(0);
@@ -307,7 +309,7 @@
       {#if p.alternatives.length > 0}
         <span class="item">alternative to {#each p.alternatives as a, i (a)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{/each}</span>
       {/if}
-      {#if proc.exceptional}
+      {#if proc.exceptional && isChair}
         <span class="item"><ProcBadge label={proc.label} detail={proc.detail} warn /></span>
       {/if}
       {#if words}<span class="item narrow">{words}</span>{/if}
@@ -358,7 +360,7 @@
       <ChoicePicker label="Filter by article" searchLabel="Find an article" value={section} compact onChoose={(key) => show({ section: key })}
         options={[{ value: "", label: "All articles", pinned: true }, ...sections.map((key) => ({ value: key, label: sectionLabel(key) }))]} />
     </div>
-    <button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>
+    {#if isChair}<button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>{/if}
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
     <NewProposal {set} />
