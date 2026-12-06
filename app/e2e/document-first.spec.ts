@@ -220,6 +220,33 @@ test("a saved idea shows as an Idea card; Show change redlines it with no URL ch
   await expect(page.getByText("one-third")).toHaveCount(0);
 });
 
+test("a question with no wording is an Idea card too, with a link to it and nothing to show", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  const idea = await mockIdea(page);
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [{ ...idea, changes: undefined, title: "Why one-third?" }] } }));
+  await page.goto("/#/birthday-party/text");
+  const card = page.locator(".margin-card", { hasText: "Why one-third?" });
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("button", { name: "Show change" })).toHaveCount(0);
+  await expect(card.getByRole("link", { name: "Why one-third?" })).toHaveAttribute("href", /#\/birthday-party\/idea\//);
+});
+
+test("a filed idea is a link, not an Idea card, and its redline is gone", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  const idea = await mockIdea(page);
+  let filed = false;
+  await page.route("**/api/passage-ideas?*", (route) => route.fulfill({ json: { dataVersion: 1, ideas: [filed ? { ...idea, changes: undefined, filed: { id: "99", number: 99 } } : idea] } }));
+  await page.goto("/#/birthday-party/text");
+  const card = page.locator(".margin-card", { hasText: "Quorum idea" });
+  await card.getByRole("button", { name: "Show change" }).click();
+  await expect(page.locator(".doc .hunk")).toHaveCount(1);
+  filed = true;
+  await page.reload();
+  await expect(page.locator(".doc").first()).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Quorum idea" })).toBeVisible();
+});
+
 test("a signed-out reader sees no Idea card", async ({ page }) => {
   await mockIdea(page);
   await page.goto("/#/birthday-party/text");

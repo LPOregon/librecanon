@@ -1693,8 +1693,9 @@ opens the editor in capture mode, which asks for nothing but the wording: **Save
 (`POST /api/passage-ideas` with a `draft`; the question is optional when wording is present) titled from the nearest heading
 above the passage, and a toast says only people with a role in the set can see it. **File as a proposal now** switches the same
 editor to filing, which asks for the template's required fields (one-tap reasons fill the first) and a title, and
-files through `/api/propose`; a new proposal's empty title starts as "Change to {short cite}". An idea with wording on the current
-text is drawn as an **Idea** card in the margin of its heading, visible only to people with a role in the set; **Show change**
+files through `/api/propose`; a new proposal's empty title starts as "Change to {short cite}". An unfiled idea with wording on the current
+text is drawn as an **Idea** card in the margin of its heading, visible only to people with a role in the set (an unfiled question with no
+wording is drawn the same way, without **Show change**; a filed idea is a proposal and stays a link); **Show change**
 redlines it in place, locally: its id and wording never reach the Text URL, a remembered view, print, the snapshot, editions or exports,
 and Combined never lists it. **File proposal** on the idea (`POST /api/passage-ideas/:id/file`, with optional `title` and `sections`,
 both or neither) is open to the idea's author and to the set's chair (`canFile`); the proposer stays the author. The procedure

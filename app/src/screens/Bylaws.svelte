@@ -55,13 +55,15 @@
   let showResolved = $state(false);
   const visibleIdeas = $derived(ideas.filter((idea) => showResolved || !idea.resolvedAt));
   const currentSha = $derived(set.documents.find((d) => d.id === cur.id)?.base.sha);
-  // Ideas shown in place stay local to this view: no URL, no Combined (#119 S8). Only an idea whose wording is on the current text can be drawn.
+  // Ideas shown in place stay local to this view: no URL, no Combined (#119 S8). A card is drawn for a question (no toggle) or for wording on the current text.
   let shownIdeas = $state<string[]>([]);
-  const ideaCards = $derived(visibleIdeas.filter((i) => i.changes?.some((c) => c.docId === cur.id && c.baseSha === currentSha) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined));
+  /** An unfiled idea whose wording is on the current text, or an unfiled question (no wording) on this document. A filed idea is a proposal and stays a link. */
+  const drawable = (i: IdeaSummary) => !i.filed && (i.changes?.length ? i.changes.some((c) => c.docId === cur.id && c.baseSha === currentSha) : i.anchor.docId === cur.id);
+  const ideaCards = $derived(visibleIdeas.filter((i) => drawable(i) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined));
   const titles = $derived(new Map([...set.proposals.map((p) => [p.id, p.title] as const), ...ideaCards.map((i) => [i.ideaId, `Idea: ${i.title}`] as const)]));
   // Changes shown in place (#119): the selection's open changes to this document, drawn as a redline where they sit.
   const shownIds = $derived(sel.ids.filter((id) => openIds.has(id)));
-  const shownIdeaEdits = $derived(ideaCards.filter((i) => shownIdeas.includes(i.ideaId)).map((i) => [i.ideaId, diffEdits(base, splitlines(i.changes!.find((c) => c.docId === cur.id)!.text))] as [string, Edit[]]));
+  const shownIdeaEdits = $derived(ideaCards.filter((i) => i.changes?.length && shownIdeas.includes(i.ideaId)).map((i) => [i.ideaId, diffEdits(base, splitlines(i.changes!.find((c) => c.docId === cur.id)!.text))] as [string, Edit[]]));
   const merged = $derived((shownIds.length > 0 || shownIdeaEdits.length > 0) && !edit
     ? mergeEdits(base, [...orderIds(shownIds, sel.order).map((id) => [id, [...(byId.get(id)?.edits[cur.id] ?? [])]] as [string, Edit[]]), ...shownIdeaEdits])
     : null);
@@ -360,9 +362,9 @@
         </MarginCard>
       {/each}
       {#each sketches as idea (idea.ideaId)}
-        <MarginCard id={idea.ideaId} label="Idea" href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })} title={idea.title} shown={shownIdeas.includes(idea.ideaId)}
-          onToggle={edit ? undefined : () => { shownIdeas = shownIdeas.includes(idea.ideaId) ? shownIdeas.filter((x) => x !== idea.ideaId) : [...shownIdeas, idea.ideaId]; }}>
-          {#snippet chip()}<span class="meta">Only people with a role in {set.config.name} can see this · {idea.author}</span>{/snippet}
+        <MarginCard id={idea.ideaId} label="Idea" href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })} title={idea.title} shown={!!idea.changes?.length && shownIdeas.includes(idea.ideaId)}
+          onToggle={edit || !idea.changes?.length ? undefined : () => { shownIdeas = shownIdeas.includes(idea.ideaId) ? shownIdeas.filter((x) => x !== idea.ideaId) : [...shownIdeas, idea.ideaId]; }}>
+          {#snippet chip()}<span class="meta">Only people with a role in {set.config.name} can see this · {idea.author}{idea.resolvedAt ? " · Resolved" : ""}</span>{/snippet}
         </MarginCard>
       {/each}
       {#if list.length > MORE}
