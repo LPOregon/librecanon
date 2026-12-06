@@ -1,6 +1,6 @@
 // Moving between screens: the list is as it was left (#89), a new screen opens at its top (#110) with its heading focused (#91),
 // and the bar holds enlarged text (#95).
-import { expect, test, type Page } from "@playwright/test";
+import { chromium, expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
 const search = (page: Page) => page.getByRole("searchbox", { name: "Find a proposal" });
@@ -114,7 +114,7 @@ for (const signedIn of [false, true]) {
   }
 }
 
-// #118: at 200% text these screens used to scroll sideways on narrow windows. The Text screen is not here: its rail breakpoint is in rem, which the style.fontSize stand-in cannot move (#124).
+// #118: at 200% text these screens used to scroll sideways on narrow windows. The Text screen is tested below with a real browser text size: its rail breakpoint is in rem, which the style.fontSize stand-in cannot move (#124).
 for (const [name, width, hash, admin] of [
   ["the set picker", 360, "/#/", false],
   ["the proposal list", 390, "/#/birthday-party/proposals", false],
@@ -131,3 +131,18 @@ for (const [name, width, hash, admin] of [
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+// #124: the stand-in above leaves the rem breakpoint at 768px, so the Text screen needs the browser's own default text size.
+test("Text screen at the browser's own 200% text size moves the rail into the sheet and has no sideways scroll", async ({ baseURL }) => {
+  const browser = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
+  try {
+    const page = await browser.newPage({ baseURL, viewport: { width: 800, height: 800 } });
+    await page.goto("/#/birthday-party/text");
+    await expect(h1(page).first()).toBeVisible();
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).fontSize)).toBe("32px");
+    await expect(page.locator(".workspace > .rail")).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  } finally {
+    await browser.close();
+  }
+});
