@@ -178,6 +178,12 @@ it("articleToken and shortCite handle articles, numbered rules and bare headings
   expect(shortCite({ article: "VII", section: "4.1 Quorum" })).toBe("Art. VII §4.1");
 });
 
+it("a Plank document is cited as a plank, never as a section (trap 7)", () => {
+  expect(formalCite({ article: "II", section: "Plank 3 Housing" })).toBe("Article II, Plank 3");
+  expect(shortCite({ article: "II", section: "Plank 3 Housing" })).toBe("Art. II Plank 3");
+  expect(shortCite({ article: "II", section: "Plank 1.1 First" })).toBe("Art. II Plank 1.1");
+});
+
 it("formalCite names Article and Section the way a notice does (RONR 57:14)", () => {
   expect(formalCite({ article: "VII", section: "Sec. 5. Meetings" })).toBe("Article VII, Section 5");
   expect(formalCite({ article: "Rule 8", section: "1: Name" })).toBe("Rule 8, Section 1");

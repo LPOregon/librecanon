@@ -1,7 +1,7 @@
 // The amendment stated formally, for the Notice (RONR 57:14; forms of Amend 12:8-9, 12:26, 12:46-47, 12:56). Pure: no Svelte, no app state.
 // shortcut: no paragraph forms (12:8 1(b), 2(b), 3(b) substitute); a whole paragraph or section is quoted as sentences, which is exact but not RONR's terminology, and a passage that spans headings is quoted flat. Upgrade if a committee wants "substitute" in its Notice.
 import { labelNumber, type Provision } from "./structuralNumbering";
-import { articlesTouched, formalCite, type Touched } from "./compute";
+import { articlesTouched, citeParts, formalCite, type Touched } from "./compute";
 import type { Edit } from "./merge/merge";
 import { diffWithBlanks, type DiffPart } from "./redline";
 
@@ -71,18 +71,19 @@ export function formalStatement(base: string[], edit: Edit, docTitle: string | n
   return `${lead}${body}${(lead + body).endsWith("”") && last && ".?!".includes(last) ? "" : "."}`;
 }
 
-/** "Article IV, Section 2"; sections of one article join as "Article IV, Sections 2 and 3"; other places join with " and ". */
+/** "Article IV, Section 2"; sections of one article join as "Article IV, Sections 2 and 3" (Planks for a plank document); other places join with " and ". */
 function citeAll(entries: Touched[]): string {
-  const groups = new Map<string, string[]>();
+  const groups = new Map<string, { unit: string; nums: string[] }>();
   for (const t of entries) {
-    const m = /^(.+), Section (\S+)$/.exec(formalCite(t));
-    const key = m ? m[1]! : formalCite(t);
-    groups.set(key, [...(groups.get(key) ?? []), ...(m ? [m[2]!] : [])]);
+    const { art, unit, num } = citeParts(t);
+    if (num === undefined) { groups.set(formalCite(t), { unit: "", nums: [] }); continue; }
+    const key = `${art}, ${unit}`;
+    groups.set(key, { unit, nums: [...(groups.get(key)?.nums ?? []), num] });
   }
-  return [...groups].map(([art, secs]) => {
-    if (secs.length === 0) return art;
-    const list = secs.length === 1 ? secs[0]! : `${secs.slice(0, -1).join(", ")}${secs.length > 2 ? "," : ""} and ${secs.at(-1)}`;
-    return `${art}, Section${secs.length > 1 ? "s" : ""} ${list}`;
+  return [...groups].map(([key, { unit, nums }]) => {
+    if (nums.length === 0) return key;
+    const list = nums.length === 1 ? nums[0]! : `${nums.slice(0, -1).join(", ")}${nums.length > 2 ? "," : ""} and ${nums.at(-1)}`;
+    return `${key.slice(0, -unit.length)}${unit}${nums.length > 1 ? "s" : ""} ${list}`;
   }).join(" and ");
 }
 
