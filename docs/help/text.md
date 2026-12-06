@@ -14,6 +14,7 @@ Adoption happens only as the organization's rules provide, usually by a vote of 
 
 ## Starting from the text
 
+Each section lists the open proposals that touch it; **Show change** redlines one in place, and **Open in Combined** carries what is shown to the combined view.
 Select words in the text to **Suggest wording** for that passage, or **Comment** on it before you have wording.
 A question, like any idea not yet filed, is visible only to people with a current role in this document set, including the members of later committees.
 

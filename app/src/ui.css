@@ -1540,16 +1540,7 @@ dialog.sheet > .body {
   background: var(--gold);
 }
 
-/* A heading and the proposals that touch its section: under it when narrow, in the margin when wide. */
-.sec-head > .note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-1) var(--s-2);
-  margin: 0 0 var(--s-2);
-  font: 400 var(--t-small) / 1.4 var(--sans);
-  color: var(--ink-2);
-}
+/* A heading and the cards of the proposals that touch its section (below): wide, the heading and cards sit in two columns. */
 @container (width >= 52rem) {
   .doc .sec-head {
     display: grid;
@@ -1557,8 +1548,55 @@ dialog.sheet > .body {
     column-gap: var(--s-6);
     align-items: baseline;
   }
-  .sec-head > .note {
+}
+
+/* A change's card beside the text it touches (#119): under the heading when narrow, in the margin when wide. */
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  margin: 0 0 var(--s-2);
+  font: 400 var(--t-small) / 1.4 var(--sans);
+  color: var(--ink-2);
+}
+.margin-card {
+  display: grid;
+  gap: var(--s-1);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--surface);
+}
+.margin-card.is-shown {
+  border-left: 3px solid var(--gold);
+}
+.margin-card > p {
+  margin: 0;
+}
+.margin-card .head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-2);
+  align-items: baseline;
+}
+.margin-card .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1) var(--s-3);
+  align-items: baseline;
+}
+.margin-card .comment {
+  margin-bottom: var(--s-3);
+}
+@container (width >= 52rem) {
+  .sec-head > .cards {
+    grid-column: 2;
+    grid-row: 1 / span 9; /* as .hunk > .note: spans the heading rows so the card column does not stretch the heading row */
+    align-self: start;
     margin: 0;
+  }
+  .sec-head > :not(.cards) {
+    grid-column: 1;
   }
 }
 

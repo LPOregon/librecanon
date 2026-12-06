@@ -606,13 +606,11 @@ the current heading marked with the gold bar as you scroll, by scroll position a
 landing line a jump uses, not `IntersectionObserver`), the `.doc`, and in the margin beside each
 section a card for each open proposal that touches it (withdrawn and closed ones do not count):
 the `#id` in mono, the title in `--ink-2`, its status chip, a comment count, and a plain
-“Show change” toggle (`aria-pressed`). No border or fill: a card is marginalia, separated from the
-next by space. Toggled on, the proposal is redlined in place with the usual margin attribution, the
-card takes the gold bar (a person marked it), and one plain “Open in Combined” link appears under
-the title. The comment count is a disclosure: it opens that proposal's comments under the card (the Comment
+“Show change” toggle (`aria-pressed`; the label stays, the state is the pressed attribute). The card has a hairline `--line` border on `--surface` with `--r-2`. Toggled on, the proposal is redlined in place with the usual margin attribution and the
+card takes a 3 px gold bar on its left edge (a person marked it). Every card carries a plain “Open in Combined” link. The comment count is a disclosure: it opens that proposal's comments under the card (the Comment
 block, newest last, read-only, then a plain “Comment” link to the proposal's comment field), so a reader sees what was said about this change and
 nothing else. Nothing moves when a change is shown: keep the scroll position. Where shown changes
-collide, the passage uses `.conflict` with each version under its proposal and “Show this one”.
+collide, the passage uses `.conflict` as Combined does and each card says “Changes the same text as #x.” (“Show this one” per version is #106).
 Below the margin breakpoint the cards sit under the section heading. This is the screen a set
 opens on (#119): under the title, one `.meta` orientation sentence (#115), no panel.
 Several documents: a segmented control for 2–4, a labelled native select for 5 or more, above

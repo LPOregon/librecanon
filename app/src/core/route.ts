@@ -12,7 +12,7 @@ export type Route =
   | { kind: "combine"; set: string; sel: Selection; passage?: PassageAnchor }
   | { kind: "idea"; set: string; ideaId: string }
   | { kind: "proposal"; set: string; id: string; activity?: ActivitySection | "explanation" }
-  | { kind: "text"; set: string; doc?: string; line?: number }
+  | { kind: "text"; set: string; doc?: string; line?: number; sel?: Selection }
   | { kind: "admin"; set: string }
   | { kind: "reports"; set: string; illustration?: Selection; edition?: string; complete?: boolean; compare?: [string, string] }
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
@@ -90,7 +90,8 @@ export function parseHash(hash: string): Route {
   }
   if (page === "text") {
     const at = new URLSearchParams(query).get("line");
-    return { kind: "text", set, ...(arg !== undefined && { doc: arg }), ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }) };
+    const sel = parseQuery(query);
+    return { kind: "text", set, ...(arg !== undefined && { doc: arg }), ...(at !== null && /^\d{1,9}$/.test(at) && { line: Number(at) }), ...(sel.ids.length > 0 && { sel }) };
   }
   if (page === "admin") return { kind: "admin", set };
   if (page === "reports") {
@@ -114,7 +115,11 @@ export function hashFor(route: Route): string {
   }
   if (route.kind === "idea") return `#/${route.set}/idea/${route.ideaId}`;
   if (route.kind === "proposal") return `#/${route.set}/p/${route.id}${route.activity ? `?activity=${route.activity}` : ""}`;
-  if (route.kind === "text") return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${route.line === undefined ? "" : `?line=${route.line}`}`;
+  if (route.kind === "text") {
+    const parts = route.line === undefined ? [] : [`line=${route.line}`];
+    if (route.sel && route.sel.ids.length > 0) parts.push(`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel));
+    return `#/${route.set}/text${route.doc === undefined ? "" : `/${route.doc}`}${parts.length > 0 ? `?${parts.join("&")}` : ""}`;
+  }
   if (route.kind === "admin") return `#/${route.set}/admin`;
   if (route.kind === "reports") {
     if (route.compare) return `#/${route.set}/reports/compare/${route.compare.join("/")}`;

@@ -87,12 +87,27 @@ describe("proposal activity", () => {
   });
 });
 
+describe("text route selection (#119)", () => {
+  it("round-trips a shown selection with its line, order and blanks", () => {
+    const hash = "#/s/text/rules?line=4&sel=2,3&order=2>3&blank.2.X=10";
+    const route = parseHash(hash);
+    expect(route).toMatchObject({ kind: "text", set: "s", doc: "rules", line: 4, sel: { ids: ["2", "3"], order: ["2", "3"] } });
+    expect(hashFor(route)).toBe(hash);
+  });
+
+  it("an empty selection writes nothing and parses to no selection", () => {
+    expect(hashFor({ kind: "text", set: "s", sel: { ids: [], blanks: {} } })).toBe("#/s/text");
+    expect(parseHash("#/s/text?sel=")).toEqual({ kind: "text", set: "s" });
+  });
+});
+
 describe("screens", () => {
   const screen = (hash: string) => screenOf(parseHash(hash));
 
   it("a selection, a document, a line or a section stays on the same screen", () => {
     expect(screen("#/s?sel=2")).toBe(screen("#/s"));
     expect(screen("#/s/text/rules?line=4")).toBe(screen("#/s/text"));
+    expect(screen("#/s/text?sel=2")).toBe(screen("#/s/text"));
     expect(screen("#/s/p/2?activity=comments")).toBe(screen("#/s/p/2"));
     expect(screen("#/s/reports?sel=2")).toBe(screen("#/s/reports"));
   });

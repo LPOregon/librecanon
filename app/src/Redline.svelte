@@ -36,6 +36,7 @@
     titles,
     linkFor = undefined,
     idPrefix = undefined,
+    plainHeadingIds = false,
     visibleRanges = undefined,
     focusBaseLine = undefined,
     scopedBlanks = undefined,
@@ -60,6 +61,8 @@
     titles: Record<string, string>;
     linkFor?: (id: string) => string;
     idPrefix?: string;
+    /** Headings keep the Text screen's `h-<line>` anchor (the contents list and `?line=` find them there). */
+    plainHeadingIds?: boolean;
     visibleRanges?: Array<[number, number]>;
     focusBaseLine?: number;
     scopedBlanks?: Record<string, Record<string, BlankDef>>;
@@ -194,7 +197,7 @@
 {/snippet}
 
 {#snippet heading(b: Extract<TextBlock, { kind: "heading" }>, focus: boolean, owners: string[], source: boolean, blankOwners: string[][] | undefined = undefined, suggestionLine: number | undefined = undefined)}
-  {@const anchor = source && idPrefix ? `${idPrefix}-h-${b.line}` : undefined}
+  {@const anchor = source && idPrefix ? (plainHeadingIds ? `h-${b.line}` : `${idPrefix}-h-${b.line}`) : undefined}
   {#if b.level === 2}<h2 id={anchor} data-line={source ? b.line : undefined} data-suggestion-line={suggestionLine} data-line-prefix={3} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h2>
   {:else}<h3 id={anchor} data-line={source ? b.line : undefined} data-suggestion-line={suggestionLine} data-line-prefix={4} data-editor-preview-focus={focus ? "" : undefined}>{@render marks(lineParts(b.text, blankOwners), owners)}</h3>{/if}
 {/snippet}

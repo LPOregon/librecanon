@@ -74,7 +74,7 @@ test("text no open proposal touches offers Propose a change and no Comment", asy
   await page.goto("/#/birthday-party/text");
   await expect(async () => {
     await page.evaluate(() => {
-      const head = [...document.querySelectorAll(".sec-head")].find((h) => !h.querySelector(".note") && h.nextElementSibling?.matches("p[data-para]"))!;
+      const head = [...document.querySelectorAll(".sec-head")].find((h) => !h.querySelector(".cards") && h.nextElementSibling?.matches("p[data-para]"))!;
       const line = head.nextElementSibling!.querySelector(".line")!;
       const r = document.createRange();
       r.selectNodeContents(line);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksOf, paragraphAt, textBlocks, tocOf, touchedHeadings } from "./outline";
+import { blocksOf, paragraphAt, shownUnits, textBlocks, tocOf, touchedHeadings } from "./outline";
 
 const DOC = [
   "---",
@@ -124,5 +124,24 @@ describe("touchedHeadings", () => {
   it("a range starting above the first heading still marks headings it replaces", () => {
     const lines = ["Intro.", "## A", "Text.", "## B"];
     expect([...touchedHeadings(lines, [["6", [[0, 3, []]]]])]).toEqual([[1, ["6"]]]);
+  });
+});
+
+describe("shownUnits (#119)", () => {
+  const blocks = [
+    { kind: "heading", level: 2, text: "A", line: 1 },
+    { kind: "para", start: 3, lines: ["x", "y"] },
+    { kind: "para", start: 6, lines: ["z"] },
+    { kind: "para", start: 8, lines: ["w"] },
+  ] as import("./outline").TextBlock[];
+  it("covers the blocks a change overlaps and merges changes that share one", () => {
+    expect(shownUnits(blocks, [{ baseStart: 3, baseEnd: 4 }, { baseStart: 4, baseEnd: 5 }, { baseStart: 8, baseEnd: 9 }])).toEqual([
+      { first: 1, last: 1, lo: 3, hi: 5, hunks: [0, 1] },
+      { first: 3, last: 3, lo: 8, hi: 9, hunks: [2] },
+    ]);
+  });
+  it("a change spanning blocks takes them all; an insertion past the end sticks to the last block", () => {
+    expect(shownUnits(blocks, [{ baseStart: 4, baseEnd: 7 }])[0]).toMatchObject({ first: 1, last: 2 });
+    expect(shownUnits(blocks, [{ baseStart: 20, baseEnd: 20 }])[0]).toMatchObject({ first: 3, last: 3 });
   });
 });

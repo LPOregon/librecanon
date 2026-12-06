@@ -202,7 +202,7 @@
         <span class="set-name" title={set.config.name}>{set.config.name}</span>
       {/if}
       <nav class="nav" aria-label="Main">
-        <a href={`#/${set.id}/text`} aria-current={tab === "text" ? "page" : undefined}>
+        <a href={hashFor({ kind: "text", set: set.id, sel: selForNav })} aria-current={tab === "text" ? "page" : undefined}>
           <Icon name="text" />
           {textLabel}
         </a>
@@ -353,7 +353,7 @@
             <Proposal {set} id={r.id} activity={r.activity} />
           {/key}
         {:else if r.kind === "text"}
-          <Bylaws {set} doc={r.doc} line={r.line} />
+          <Bylaws {set} doc={r.doc} line={r.line} sel={r.sel ?? selForNav} />
         {:else if r.kind === "idea"}
           {#key r.ideaId}<PassageIdea {set} ideaId={r.ideaId} visibility={snap.visibility} />{/key}
         {:else if r.kind === "reports"}

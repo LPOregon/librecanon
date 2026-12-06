@@ -34,6 +34,8 @@ let followed = "";
 
 function accept(next: Route, how: How): void {
   if (next.kind === "set" || next.kind === "combine") remembered.set({ ...remembered.get(), [next.set]: next.sel ?? { ids: [], blanks: {} } });
+  // A Text route carries the selection when it names one; without `sel` it leaves the remembered one alone (#119).
+  else if (next.kind === "text" && next.sel) remembered.set({ ...remembered.get(), [next.set]: next.sel });
   followed = hashFor(next);
   const prev = route.get();
   if (next.kind === "set" && next.filter === "pending" && (prev.kind !== "set" || prev.set !== next.set || prev.filter !== next.filter)

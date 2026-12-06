@@ -4,8 +4,14 @@
   import { mergeEdits, splitlines, statusOf } from "../core/merge/merge";
   import { isDecided } from "../core/decision";
   import { fmtLocalDate } from "../core/format";
-  import { textBlocks, tocOf, touchedHeadings } from "../core/outline";
+  import { shownUnits, textBlocks, tocOf, touchedHeadings } from "../core/outline";
+  import { groupHunks } from "../core/redline";
+  import { mergeDocument, orderIds, statusChipOf } from "../core/compute";
+  import type { Selection } from "../core/select";
   import { hashFor } from "../core/route";
+  import Redline from "../Redline.svelte";
+  import MarginCard from "../MarginCard.svelte";
+  import StatusChip from "../StatusChip.svelte";
   import type { SetSnapshot } from "../core/snapshot";
   import { mayComment, mayPropose, session } from "../core/session";
   import { selectionActions } from "../popoverActions";
@@ -23,7 +29,7 @@
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
 
-  let { set, doc, line }: { set: SetSnapshot; doc?: string; line?: number } = $props();
+  let { set, doc, line, sel }: { set: SetSnapshot; doc?: string; line?: number; sel: Selection } = $props();
   const porcupineVisit = Math.random() < 0.25;
 
   let edit = $state<EditOpen | null>(null);
@@ -43,6 +49,30 @@
   // The status line counts the proposals still to be decided: not amendments, not decided items (#116).
   const openEdits = $derived(editsOf(openHere.filter((p) => !p.parentId && !isDecided(set, p))));
   const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
+  // Changes shown in place (#119): the selection's open changes to this document, drawn as a redline where they sit.
+  const shownIds = $derived(sel.ids.filter((id) => openIds.has(id)));
+  const merged = $derived(shownIds.length > 0 && !edit ? mergeDocument(set, cur.id, orderIds(shownIds, sel.order)) : null);
+  const hunks = $derived(merged ? groupHunks(merged.segments) : []);
+  const units = $derived(shownUnits(blocks, hunks));
+  const unitAt = $derived(new Map(units.map((u) => [u.first, u])));
+  const hidden = $derived(new Set(units.flatMap((u) => Array.from({ length: u.last - u.first }, (_, k) => u.first + 1 + k))));
+  // Toggling edits the shared selection itself: ids that change other documents, or are decided, stay in it for Proposals and Combined.
+  const toggle = (id: string) => {
+    const ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
+    navigate({ kind: "text", set: set.id, ...(doc !== undefined && { doc }), ...(line !== undefined && { line }), sel: { ...sel, ids } }, "replace");
+  };
+  const byId = $derived(new Map(set.proposals.map((p) => [p.id, p])));
+  const openIds = $derived(new Set(openEdits.map(([x]) => x)));
+  const MORE = 3;
+  let allCards = $state<Set<string>>(new Set()); // `${doc}:${line}`, so a document switch starts collapsed
+  /** The cards of a heading: open proposals touching it, with their amendments named on them; an amendment whose proposal is not among them stands alone. */
+  const cardsAt = (line: number) => {
+    const ids = touched.get(line) ?? [];
+    const tops = ids.filter((id) => openIds.has(id));
+    const amends = ids.filter((id) => byId.get(id)?.parentId !== undefined && !tops.includes(id));
+    const standing = amends.filter((id) => !tops.includes(byId.get(id)!.parentId!));
+    return [...tops, ...standing].map((id) => ({ p: byId.get(id)!, amendedBy: amends.filter((a) => byId.get(a)!.parentId === id) }));
+  };
   const statusLine = $derived.by(() => {
     const n = openEdits.length;
     // A quiet reminder for proposers that selecting text is how a comment or a change starts. Commenters get none: Comment is offered only on text an open proposal touches.
@@ -81,7 +111,7 @@
     if (edit && edit.passages[0] && edit.passages[0].docId !== cur.id) edit = null;
   });
   const showDoc = (id: string) => {
-    window.location.hash = hashFor({ kind: "text", set: set.id, doc: id });
+    window.location.hash = hashFor({ kind: "text", set: set.id, doc: id, sel });
   };
 
   let ideas = $state.raw<IdeaSummary[]>([]);
@@ -264,17 +294,39 @@
         <button type="button" class="btn is-plain no-print" aria-label={`Ask about ${b.text}`} onclick={() => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}>Ask about this section</button>
       {/if}
       {#if !printing}{@render ideaLinks(atPassage(b.line, b.line + 1))}{/if}
-      {#if !printing && touched.get(b.line)?.length}
-        <p class="note no-print"><span class="label">Proposals</span>
-          {#each touched.get(b.line)! as id (id)}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id })} title={titles.get(id)}>#{id}</a>{/each}
-        </p>
-      {/if}
+      {#if !printing}{@render cards(b.line)}{/if}
     </div>
   {:else if printing}
     <p>{b.lines.join(" ")}</p>
   {:else}
     <p data-para={`${b.start}-${b.start + b.lines.length}`}>{#each b.lines as l, k (k)}{#if k > 0}{" "}{/if}<span class="line" data-line={b.start + k}>{l}</span>{/each}</p>
     {@render ideaLinks(atPassage(b.start, b.start + b.lines.length))}
+  {/if}
+{/snippet}
+
+{#snippet cards(line: number)}
+  {@const list = cardsAt(line)}
+  {#if list.length > 0}
+    {@const key = `${cur.id}:${line}`}
+    {@const all = allCards.has(key)}
+    <div class="cards no-print">
+      {#each all ? list : list.slice(0, MORE) as { p, amendedBy } (p.id)}
+        {@const { def, entry, placement } = statusChipOf(set, p)}
+        <MarginCard id={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })} title={p.title} shown={shownIds.includes(p.id)} onToggle={edit || p.parentId ? undefined : () => toggle(p.id)}
+          combineHref={hashFor({ kind: "combine", set: set.id, sel: { ...sel, ids: [...new Set([...sel.ids, p.id])] } })}
+          comments={p.comments} commentHref={hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "comments" })}>
+          {#snippet chip()}<StatusChip {def} id={p.status} {entry} {placement} />{/snippet}
+          {#if amendedBy.length > 0}<p class="meta">Amended by {#each amendedBy as a, i (a)}{#if i > 0}, {/if}<a class="id" href={hashFor({ kind: "proposal", set: set.id, id: a })} title={titles.get(a)}>#{a}</a>{/each}</p>{/if}
+          {#if merged && shownIds.includes(p.id)}
+            {@const other = merged.segments.flatMap((x) => x.kind === "conflict" && x.sides.some((side) => side.id === p.id) ? x.sides.map((side) => side.id).filter((id) => id !== p.id) : [])}
+            {#if other.length > 0}<p class="meta">Changes the same text as {[...new Set(other)].map((id) => `#${id}`).join(", ")}.</p>{/if}
+          {/if}
+        </MarginCard>
+      {/each}
+      {#if list.length > MORE}
+        <button type="button" class="btn is-plain" aria-expanded={all} onclick={() => { const next = new Set(allCards); if (all) next.delete(key); else next.add(key); allCards = next; }}>{all ? "Show fewer" : `+${list.length - MORE} more`}</button>
+      {/if}
+    </div>
   {/if}
 {/snippet}
 
@@ -295,7 +347,7 @@
 <main>
   <div class="no-print"><RecoveryBar /></div>
   {#if !edit}
-    <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, amend: () => {}, ask: askAt })} />
+    <EditPopover {set} resolve={(pick) => selectionActions({ set, who: $session, pick, docId: cur.id, propose: (seed) => { edit = { passages: [seed] }; }, ask: askAt })} />
   {:else if !cut && edit.passages[0]?.docId === cur.id}
     <Editor {set} open={edit} onClose={closeEditor} />
   {/if}
@@ -325,7 +377,18 @@
       </div>
       {#if before.length > 0 || !cut}
         <article class="doc" data-doc-id={cur.id}>
-          {#each before as b, i (i)}{@render block(b)}{/each}
+          {#each before as b, i (i)}
+            {#if unitAt.has(i)}
+              {@const u = unitAt.get(i)!}
+              {#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{#if hb.kind === "heading"}{@render cards(hb.line)}{/if}{/each}
+              <div class="no-print">
+                <Redline base={base} segments={u.hunks.flatMap((x) => hunks[x]!.segments)} mode="redline" visibleRanges={[[u.lo, u.hi]]}
+                  titles={Object.fromEntries(titles)} linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })} idPrefix={`shown-${u.first}`} plainHeadingIds />
+              </div>
+              <!-- Printed as "Adopted text": the adopted wording, never the proposed change. -->
+              <div class="print-only">{#each blocks.slice(u.first, u.last + 1) as hb, k (k)}{@render block(hb, true)}{/each}</div>
+            {:else if !hidden.has(i)}{@render block(b)}{/if}
+          {/each}
         </article>
       {/if}
       {#if cut && edit}

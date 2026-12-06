@@ -66,8 +66,10 @@ test("an admin on an empty instance imports the first set from the app", async (
   await page.locator('input[type="file"][multiple]').setInputFiles([resolve(root, "texts/birthday-party/config.yml"), resolve(root, "texts/birthday-party/bylaws.md")]);
   await page.getByRole("button", { name: "Check and import" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Set imported." })).toContainText("Set imported.");
+  // One set: the picker has nothing to choose, so `#/` opens its text.
   await page.goto("/#/");
-  await expect(page.getByRole("link", { name: /The Birthday Party/ })).toBeVisible();
+  await expect(page).toHaveURL(/#\/birthday-party\/text$/);
+  await expect(page.getByRole("heading", { level: 1, name: "The Birthday Party Bylaws" })).toBeVisible();
 });
 
 test("an admin imports a set and seeds it, and the app shows its proposals", async ({ page, request }) => {

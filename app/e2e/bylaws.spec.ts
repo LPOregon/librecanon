@@ -5,6 +5,8 @@ const toc = (page: Page) => page.getByRole("navigation", { name: "Contents" });
 const editor = (page: Page) => page.locator("section[aria-label='Proposal editor']");
 const secHead = (page: Page, name: string) =>
   page.locator(".sec-head", { has: page.getByRole("heading", { name, exact: true }) });
+/** The ids of a section's margin cards, in order. */
+const cardIds = (page: Page, name: string) => secHead(page, name).locator(".margin-card .head .id");
 
 for (const { draw, enabled } of [
   { draw: 0.24, enabled: true },
@@ -48,7 +50,8 @@ for (const { draw, enabled } of [
 test("view the bylaws text", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await expect(page.getByRole("heading", { level: 1, name: "The Birthday Party Bylaws" })).toBeVisible();
-  await expect(page.locator('a[href="#/birthday-party/p/4.2"]')).toBeVisible();
+  await secHead(page, "Article XI – Nominating Conventions").getByRole("button", { name: /more$/ }).click();
+  await expect(page.locator('a[href="#/birthday-party/p/4.2"]').first()).toBeVisible();
 });
 
 test("head: context label, one title, the status line, no switch for one document", async ({ page }) => {
@@ -90,18 +93,28 @@ test("printing adopted text identifies the edition and leaves out editing contro
   await expect(page.locator(".doc.print-only").getByText("A quorum of the Executive Committee is one-fourth of its members.")).toBeVisible();
 });
 
-test("the margin lists the open proposals touching each section", async ({ page }) => {
+test("the margin holds a card for each open proposal touching a section", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
-  const links = secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link");
+  const links = cardIds(page, "Sec. 5. Meetings");
   await expect(links).toHaveText(["#2", "#7", "#9"]);
   await expect(links.nth(1)).toHaveAttribute("href", "#/birthday-party/p/7");
-  await expect(links.nth(1)).toHaveAttribute("title", /meeting notices to the whole membership/i);
-  await expect(secHead(page, "Article XI – Nominating Conventions").locator(".note").getByRole("link")).toHaveText(["#3", "#4.0", "#4.1", "#4.2", "#4.3", "#4.4", "#6", "#3a"]);
-  await expect(secHead(page, "Article I – Name").locator(".note")).toHaveCount(0);
+  await expect(secHead(page, "Sec. 5. Meetings").locator('.margin-card[data-proposal-id="7"] a.title')).toHaveText(/meeting notices to the whole membership/i);
+  await expect(secHead(page, "Article I – Name").locator(".margin-card")).toHaveCount(0);
   await page.goto("/#/lp-national/text/special-rules");
-  await expect(secHead(page, "Section 2").locator(".note").getByRole("link")).toHaveText(["#4", "#8"]);
-  await expect(secHead(page, "Section 3").locator(".note").getByRole("link")).toHaveText(["#10", "#11"]);
-  await expect(secHead(page, "Section 4").locator(".note").getByRole("link")).toHaveText(["#8", "#9"]);
+  await expect(cardIds(page, "Section 2")).toHaveText(["#4", "#8"]);
+  await expect(cardIds(page, "Section 3")).toHaveText(["#10", "#11"]);
+  await expect(cardIds(page, "Section 4")).toHaveText(["#8", "#9"]);
+});
+
+test("a section with more than three cards folds the rest under a +N more button", async ({ page }) => {
+  await page.goto("/#/birthday-party/text");
+  const head = secHead(page, "Article XI – Nominating Conventions");
+  await expect(head.locator(".margin-card")).toHaveCount(3);
+  const more = head.getByRole("button", { name: /^\+\d+ more$/ });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(head.locator(".margin-card").nth(3)).toBeVisible();
+  await expect(head.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
 });
 
 test("closed proposals leave the margin and the count", async ({ page }) => {
@@ -109,18 +122,19 @@ test("closed proposals leave the margin and the count", async ({ page }) => {
     Object.assign(proposal(json, "7"), { state: "withdrawn" });
   });
   await page.goto("/#/birthday-party/text");
-  await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#9"]);
+  await expect(cardIds(page, "Sec. 5. Meetings")).toHaveText(["#2", "#9"]);
   await expect(page.getByText(/^17 open proposals change this document\./)).toBeVisible();
 });
 
-test("the status line leaves out amendments and decided items, which the margin still links", async ({ page }) => {
+test("the status line leaves out amendments and decided items; an amendment is named on its proposal's card", async ({ page }) => {
   await patch(page, (json) => {
     Object.assign(proposal(json, "7"), { parentId: "2", status: "pending" });
     Object.assign(proposal(json, "9"), { status: "recommended", locked: true });
   });
   await page.goto("/#/birthday-party/text");
   await expect(page.getByText(/^16 open proposals change this document\./)).toBeVisible();
-  await expect(secHead(page, "Sec. 5. Meetings").locator(".note").getByRole("link")).toHaveText(["#2", "#7", "#9"]);
+  await expect(cardIds(page, "Sec. 5. Meetings")).toHaveText(["#2"]);
+  await expect(secHead(page, "Sec. 5. Meetings").locator(".margin-card")).toContainText("Amended by #7");
 });
 
 test("highlight to edit: Propose a change opens the editor on the selected line", async ({ page }) => {
@@ -355,9 +369,9 @@ test("keyboard selection keeps focus and opens the captured quote", async ({ pag
   await expect(page.getByRole("region", { name: "Propose a change" }).getByLabel("Your wording")).toHaveValue(/A quorum of the Executive Committee is one-fourth of its members\.$/);
 });
 
-test("selection in document margin notes does not offer editing", async ({ page }) => {
+test("selection in document margin cards does not offer editing", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
-  const note = page.locator(".doc .note").first();
+  const note = page.locator(".doc .margin-card").first();
   await note.evaluate(el => { const range = document.createRange(); range.selectNodeContents(el); const selection = getSelection()!; selection.removeAllRanges(); selection.addRange(range); el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true })); });
   await expect(page.getByRole("button", { name: "Propose a change" })).toBeHidden();
 });

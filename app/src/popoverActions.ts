@@ -36,7 +36,8 @@ export function selectionActions(o: {
   comparisonParent?: SnapProposal;
   propose: (seed: Seed) => void;
   ask?: (seed: Seed) => void;
-  amend: (parent: SnapProposal, seeds: Seed[]) => void;
+  /** Absent where amending is not offered (the Text screen: amend from the proposal). */
+  amend?: (parent: SnapProposal, seeds: Seed[]) => void;
 }): PopoverAction[] {
   const { set, who, pick } = o;
   const doc = pick.docId ?? o.docId;
@@ -46,14 +47,15 @@ export function selectionActions(o: {
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const owners = [...new Set(pick.hunks.flatMap((h) => h.owners))].flatMap((id) => set.proposals.find((p) => p.id === id) ?? []);
     const out: PopoverAction[] = [];
-    if (mayPropose(who, set.id)) {
+    if (o.amend && mayPropose(who, set.id)) {
+      const amend = o.amend;
       // A passed-first proposal takes no amendment (SPEC §5): its wording is ratified as it stands.
       for (const p of owners.filter((x) => x.state === "open" && x.passedFirst === undefined)) {
         const parent = ownParent(set, p);
         const relative = pick.hunks.some((h) => h.parentRelative && h.owners.includes(p.id));
         const edits = relative && parent ? editsOf(splitlines(effectiveText(set, parent, doc)), splitlines(effectiveText(set, p, doc))) : p.edits[doc] ?? [];
         const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)), edits);
-        out.push({ label: `Amend #${p.id}`, run: () => o.amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)) });
+        out.push({ label: `Amend #${p.id}`, run: () => amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)) });
       }
     }
     if (mayComment(who, set.id)) for (const p of owners) out.push({ label: owners.length === 1 ? "Comment" : `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote) });
@@ -70,7 +72,7 @@ export function selectionActions(o: {
     if (!who) return [{ label: "Sign in to amend or comment", signIn: "menu" }];
     const seed = withHighlight({ docId: doc, start: passage[0], end: passage[1], ...(sha && { baseSha: sha }) });
     const out: PopoverAction[] = [];
-    if (parent.state === "open" && parent.passedFirst === undefined && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend(parent, [seed]) });
+    if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id)) out.push({ label: `Amend #${parent.id}`, run: () => o.amend!(parent, [seed]) });
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
     return out;
   }

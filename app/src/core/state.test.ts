@@ -244,6 +244,11 @@ describe("route-owned, ruleset-scoped selection", () => {
     navigate({ kind: "set", set: "birthday-party", sel: sel("2") }, "replace");
     navigate({ kind: "text", set: "birthday-party" });
     expect(remembered.get()["birthday-party"]).toEqual(sel("2"));
+    navigate({ kind: "text", set: "birthday-party", sel: sel("3") }, "replace");
+    expect(remembered.get()["birthday-party"]).toEqual(sel("3")); // Text with a selection is the one other writer (#119)
+    navigate({ kind: "text", set: "birthday-party", sel: sel() }, "replace");
+    expect(remembered.get()["birthday-party"]).toEqual(sel());
+    navigate({ kind: "set", set: "birthday-party", sel: sel("2") });
     navigate({ kind: "set", set: "birthday-party", sel: sel() });
     expect(remembered.get()["birthday-party"]).toEqual(sel());
   });

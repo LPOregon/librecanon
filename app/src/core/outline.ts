@@ -89,3 +89,26 @@ export function touchedHeadings(lines: string[], edits: Array<[id: string, edits
   }
   return out;
 }
+
+export type ShownUnit = { first: number; last: number; lo: number; hi: number; hunks: number[] };
+
+/** Blocks a set of shown changes covers: the blocks a change overlaps, merged where changes share one (#119). `hunks` index into the caller's list. */
+export function shownUnits(blocks: TextBlock[], hunks: { baseStart: number; baseEnd: number }[]): ShownUnit[] {
+  const span = (b: TextBlock): [number, number] => b.kind === "heading" ? [b.line, b.line + 1] : [b.start, b.start + b.lines.length];
+  const units: ShownUnit[] = [];
+  if (blocks.length === 0) return units;
+  hunks.forEach((h, index) => {
+    let first = blocks.findIndex((b) => span(b)[1] > h.baseStart);
+    if (first < 0) first = blocks.length - 1;
+    let last = first;
+    while (last + 1 < blocks.length && span(blocks[last + 1]!)[0] < h.baseEnd) last++;
+    const prev = units.at(-1);
+    if (prev && first <= prev.last) {
+      prev.last = Math.max(prev.last, last);
+      prev.lo = Math.min(prev.lo, h.baseStart);
+      prev.hi = Math.max(prev.hi, h.baseEnd, span(blocks[prev.last]!)[1]);
+      prev.hunks.push(index);
+    } else units.push({ first, last, lo: Math.min(h.baseStart, span(blocks[first]!)[0]), hi: Math.max(h.baseEnd, span(blocks[last]!)[1]), hunks: [index] });
+  });
+  return units;
+}
