@@ -19,6 +19,8 @@
     {"ids": ["G"], "resultLine": 5, "label": "Sec. 5.", "body": "Residents qualify."}
   ],
   "extraCases": [
+    {"name": "article appended after Provisos", "base": ["## Article I – First", "## Article II – Second", "## Provisos", "Nothing else applies."], "structure": null, "edits": [[4, 4, ["## Appeals", "Appeals are heard."]]], "cleanLines": null, "message": "Review the numbering convention for these headings."},
+    {"name": "trailing unnumbered Provisos", "base": ["## Article I – First", "## Article II – Second", "## Provisos", "Nothing else applies."], "structure": null, "edits": [[1, 1, ["## Appeals", "Appeals are heard."]]], "cleanLines": ["## Article I – First", "## Article II Appeals", "Appeals are heard.", "## Article III – Second", "## Provisos", "Nothing else applies."], "message": null},
     {"name": "malformed Roman", "base": ["## Article III – First", "## Article IV – Second"], "structure": null, "edits": [[1, 1, ["## Article IIII – Appeals"]]], "cleanLines": null, "message": "Review the explicit number in Article IIII – Appeals."},
     {"name": "lowercase Roman", "base": ["## Article III – First", "## Article IV – Second"], "structure": null, "edits": [[1, 1, ["## Article iv – Appeals"]]], "cleanLines": null, "message": "Review the explicit number in Article iv – Appeals."},
     {"name": "wrong adopted decimal parent", "base": ["## Article I – First", "### Plank 1.1 First", "### Plank 2.2 Second"], "structure": null, "edits": [[2, 2, ["### New"]]], "cleanLines": null, "message": "Review the numbering convention for these headings."},

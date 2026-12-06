@@ -251,6 +251,30 @@ it("warns when an article number in a cross-document section citation changes", 
   }]);
 });
 
+it("warns for every number in a plural citation list", () => {
+  const set = loadSnapshotTest().sets.find(s => s.id === "lp-national")!;
+  const target = set.documents.find(d => d.id === "bylaws")!;
+  const source = set.documents.find(d => d.id !== "bylaws")!;
+  const title = set.config.documents.find(d => d.id === target.id)!.title;
+  target.base.text = "## Article II – A\n## Article III – B\n## Article IV – C\n## Article V – D";
+  source.base.text = `## Rule 8\nSee Articles II, III, and V of the ${title}.`;
+  set.proposals = [{ ...set.proposals[0]!, id: "A", edits: { [target.id]: [[1, 1, ["## New article", "New wording."]]] } }];
+  expect(combineSet(set, ["A"]).citations.map(w => [w.from, w.to])).toEqual([["Article III", "Article IV"], ["Article V", "Article VI"]]);
+});
+
+it("resolves plural section and rule lists, §§, and the article they sit under", () => {
+  const set = loadSnapshotTest().sets.find(s => s.id === "lp-national")!;
+  const target = set.documents.find(d => d.id === "bylaws")!;
+  const source = set.documents.find(d => d.id !== "bylaws")!;
+  const title = set.config.documents.find(d => d.id === target.id)!.title;
+  target.base.text = "## Article 1 – A\n### Section 1\nx\n### Section 2\ny\n## Article 2 – B\n### Section 1\nz\n### Section 2\nw";
+  source.base.text = `## Rule 8\nSee Article 2, Sections 1 and 2 of the ${title}, §§ 1, 2 of the ${title}, and Sections 1, i.e. one.`;
+  set.proposals = [{ ...set.proposals[0]!, id: "A", edits: { [target.id]: [[6, 6, ["### Registration", "New."]]] } }];
+  const froms = combineSet(set, ["A"]).citations.map(w => w.from);
+  expect(froms).toContain("Article 2 §1");
+  expect(froms).toContain("Article 2 §2");
+});
+
 it("keeps an adopted citation on review when a multiline edit retains it", async () => {
   const { default: fixture } = await import("../../../fixtures/structural-numbering.json");
   const set = loadSnapshotTest().sets.find(s => s.id === "birthday-party")!;

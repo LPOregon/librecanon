@@ -25,9 +25,9 @@ for (const view of ["Redline", "Changes only"]) {
     const conflict = page.locator(".doc .conflict");
     const attendance = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.0", exact: true }) });
     const residency = conflict.locator(".version").filter({ has: page.getByRole("link", { name: "#4.2", exact: true }) });
-    await expect(attendance.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
+    await expect(attendance.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();
     await expect(attendance.getByRole("heading", { level: 3, name: "Inserted: Registered members", exact: true })).toBeVisible();
-    await expect(residency.getByRole("heading", { level: 2, name: "Inserted: Residency eligibility", exact: true })).toBeVisible();
+    await expect(residency.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Residency eligibility$/ })).toBeVisible();
     await expect(residency.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
     await expect(attendance.getByText("Attendance requires X registered members.", { exact: true })).toBeVisible();
     await expect(attendance.locator(".blank.is-empty")).toHaveText("X");
@@ -40,7 +40,7 @@ for (const view of ["Redline", "Changes only"]) {
     await expect(attendance.getByText("Attendance requires 12 registered members.", { exact: true })).toBeVisible();
     await expect(attendance.locator(".blank")).toHaveText("12");
     await page.getByRole("button", { name: "Present", exact: true }).click();
-    await expect(conflict.getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
+    await expect(conflict.getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();
     await expect(conflict.getByRole("heading", { level: 3, name: "Inserted: Resident members", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Stop presenting", exact: true }).click();
     await page.getByText("Clean", { exact: true }).click();
@@ -51,7 +51,7 @@ for (const view of ["Redline", "Changes only"]) {
     await conflict.getByRole("button", { name: "Drop #4.2 from the selection", exact: true }).click();
     await expect(page).toHaveURL(/sel=4\.0&/);
     await expect(conflict).toHaveCount(0);
-    await expect(page.locator(".doc").getByRole("heading", { level: 2, name: "Inserted: Attendance eligibility", exact: true })).toBeVisible();
+    await expect(page.locator(".doc").getByRole("heading", { level: 2, name: /^Inserted: (Article [IVXLC]+ )?Attendance eligibility$/ })).toBeVisible();
     expect(errors).toEqual([]);
   });
 }

@@ -536,10 +536,21 @@ def project_numbering(base, structure, segments):
         parent = new_by_line.get(parent_line)
         old_parent = parent and parent["old"]
         before = [h for h in old if h["depth"] == depth and h["parent"] == (old_parent and old_parent["line"])] if not parent or old_parent else []
+        # Trailing unnumbered headings (Provisos) are outside the sequence: neither counted nor renumbered.
+        while before and not before[-1]["number"] and not before[-1]["unsupported"]:
+            before = before[:-1]
+        while after and _bare(after[-1]):
+            after = after[:-1]
+        if not after:
+            continue
         changed = len(after) != len(before) or any(h["old"] is not o for h, o in zip(after, before))
         authored = any(h["old"] and _number_label(h) != _number_label(h["old"]) for h in after)
         parent_shift = old_parent and old_parent["number"] and parent["result"] and old_parent["number"][1] != parent["result"][1]
         if not changed and not authored and not parent_shift:
+            continue
+        if any(_bare(h) for h in after):
+            fail(after[0]["line"], list(dict.fromkeys(owner for h in after for owner in h["owners"])),
+                 "Review the numbering convention for these headings.")
             continue
         if any(h["old"] and h["old"]["parent"] != (old_parent and old_parent["line"]) for h in after):
             fail(after[0]["line"], list(dict.fromkeys([owner for h in after + ([parent] if parent else []) for owner in h["owners"]])),
@@ -597,6 +608,10 @@ def project_numbering(base, structure, segments):
     return dict(provisions=[provision(o, surviving.get(o["line"])) for o in old]
                 + [provision(None, h) for h in new if not h["old"]],
                 cleanLines=None if diagnostics else projected, diagnostics=diagnostics)
+
+
+def _bare(h):
+    return bool(h["old"] and not h["owners"] and not h["old"]["number"] and not h["number"] and not h["unsupported"])
 
 
 def _number_label(heading):

@@ -3097,7 +3097,7 @@ The committee-flexibility assessment’s remaining proposals have these disposit
   adopted and historical wording and proposal IDs. Detect ambiguity, including explicit numbering in
   older proposals, before offering a clean result. Report, Notice and Composite use the numbering
   for their own inputs (§18); the Notice states the consequential renumbering. Flag recognizable
-  references whose original target moves or disappears, even if the old number still exists (#51).
+  references whose original target moves or disappears, even if the old number still exists (#51). A plural list ("Articles II, III, and V") is one citation per listed number; a "through" range yields its endpoints only. Trailing unnumbered headings (`## Provisos`) sit outside the numbering sequence: they are neither counted nor renumbered.
   Members review conforming citation changes. For #39 and #52, insert a section before §4 while
   another proposal edits old §4 and a third passage cites it. Toggle the insertion and verify the
   edited provision, displayed number, reference warning and printed wording both ways. Repeat for

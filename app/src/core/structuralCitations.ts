@@ -21,8 +21,39 @@ export function structuralCitations(
   const reference = new RegExp(`(${article})(?:,? +${section})?|${section}|\\bPlank +(${token})`, "gi");
   const named = titlePattern ? new RegExp(`^[ \t]+(?:of|in)[ \t]+(?:the[ \t]+)?(${titlePattern})(?=[.,;:)\\s]|$)`, "i") : undefined;
 
-  const referencesIn = (text: string) => [...text.matchAll(reference)].map(m =>
-    m[0] + (named?.exec(text.slice(m.index + m[0].length))?.[0] ?? ""));
+  // "Articles II, III, and V": each listed number is one citation. shortcut: a "through"/"to" range yields its endpoints only.
+  const plural = new RegExp(`(?<![\\w§])(Articles|Arts\\.|Rules|Sections|Secs\\.?|Planks|§§) *(${token})\\b((?:(?:,? +(?:and|or) +|, *| +(?:through|to) +)(?:${token})\\b)*)`, "gi");
+  type Ref = { text: string; end: number; kind?: string; article?: string; section?: string; plank?: string };
+  const owning = new RegExp(`(?:\\b(Art(?:icle)?\\.?|Rule) +(${token}),? +$)`, "i");
+  const owned = new RegExp(`^,? +of +(Art(?:icle)?\\.?|Rule) +(${token})\\b`, "i");
+  const refsIn = (text: string): Ref[] => {
+    const lists = [...text.matchAll(plural)].filter(m => m[3]);
+    const out: Ref[] = lists.flatMap(m => {
+      const word = m[1]!.toLowerCase();
+      let end = m.index + m[0].length;
+      // A lowercase Roman-looking item ("i.e.", "md") is a word, not a number.
+      const numbers = [m[2]!, ...[...m[3]!.matchAll(new RegExp(token, "gi"))].map(x => x[0])].filter(n => !/^[a-z]+$/.test(n));
+      if (word.startsWith("art") || word === "rules") {
+        const kind = word.startsWith("art") ? "Article" : "Rule";
+        return numbers.map((n): Ref => ({ text: `${kind} ${n}`, end, kind, article: n }));
+      }
+      if (word === "planks") return numbers.map((n): Ref => ({ text: `Plank ${n}`, end, plank: n }));
+      // Sections listed under an article ("Article II, Sections 3 and 4", "Sections 3 and 4 of Article II") belong to it.
+      const before = owning.exec(text.slice(0, m.index));
+      const after = before ? null : owned.exec(text.slice(end));
+      const up = before ?? after;
+      if (after) end += after[0].length;
+      const [, kind, article] = up ?? [];
+      const label = up ? `${/^rule/i.test(kind!) ? "Rule" : "Article"} ${article}, ` : "";
+      return numbers.map((n): Ref => ({ text: `${label}Section ${n}`, end, section: n, ...(up ? { kind, article } : {}) }));
+    });
+    const inList = (i: number) => lists.some(m => i >= m.index && i < m.index + m[0].length);
+    for (const m of text.matchAll(reference)) {
+      if (!inList(m.index)) out.push({ text: m[0], end: m.index + m[0].length, kind: m[2], article: m[3], section: m[4] ?? m[5], plank: m[6] });
+    }
+    return out.sort((a, b) => a.end - b.end);
+  };
+  const referencesIn = (text: string) => refsIn(text).map(r => r.text + (named?.exec(text.slice(r.end))?.[0] ?? ""));
   for (const [sourceDoc, lines] of sources) {
     const possible = new Map<number, string>();
     for (const s of merges[sourceDoc]?.segments ?? []) {
@@ -46,20 +77,19 @@ export function structuralCitations(
       if (line.startsWith("## ")) localArticle = sourceLine;
       const survivingText = possible.get(sourceLine);
       if (line.startsWith("#") || survivingText === undefined) continue;
-      for (const match of line.matchAll(reference)) {
-        const [, articleText, articleKind, articleNo, qualifiedSection, localSection, plank] = match;
-        const next = line.slice(match.index + match[0].length);
+      for (const match of refsIn(line)) {
+        const { kind: articleKind, article: articleNo, section: sec, plank } = match;
+        const next = line.slice(match.end);
         if (/^[A-Za-z\d]/.test(next)) continue;
         const name = named?.exec(next)?.[1];
-        if (line !== survivingText && ![...survivingText.matchAll(reference)].some(found =>
-          found[0] === match[0] && named?.exec(survivingText.slice(found.index + found[0].length))?.[1] === name)) continue;
+        if (line !== survivingText && !refsIn(survivingText).some(found =>
+          found.text === match.text && named?.exec(survivingText.slice(found.end))?.[1] === name)) continue;
         const targetDoc = titles.find(d => d.title.toLowerCase() === name?.toLowerCase())?.id ?? sourceDoc;
         const target = projections[targetDoc];
         const targetLines = sources.get(targetDoc);
         if (!target?.cleanLines || !targetLines) continue;
         const equalNumber = (label: string, n: string) => labelNumber(label).toUpperCase() === n.toUpperCase();
-        const sec = qualifiedSection ?? localSection;
-        const articles = articleText && target.provisions.filter(h => h.adoptedLine !== null && h.adoptedLabel &&
+        const articles = articleNo && target.provisions.filter(h => h.adoptedLine !== null && h.adoptedLabel &&
           targetLines[h.adoptedLine]?.startsWith("## ") && h.adoptedLabel.toLowerCase().startsWith(/^rule/i.test(articleKind!) ? "rule " : "article ") &&
           equalNumber(h.adoptedLabel, articleNo!));
         const parent = articles ? (articles.length === 1 ? articles[0]!.adoptedLine : null) : targetDoc === sourceDoc ? localArticle : null;

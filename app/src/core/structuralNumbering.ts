@@ -100,6 +100,9 @@ function convention(scope: Heading[], peers: Heading[], structure: DocDef["struc
   }
 }
 
+// Trailing unnumbered headings (Provisos) are outside the sequence: neither counted nor renumbered.
+const bare = (h: Heading) => !!h.old && !h.owners.length && !h.old.number && !h.number && !h.unsupportedNumber;
+const trim = (list: Heading[], isBare: (h: Heading) => boolean) => { let n = list.length; while (n && isBare(list[n - 1]!)) n--; return list.slice(0, n); };
 const last = (h: Heading) => h.number?.path.at(-1);
 const unique = (values: string[]) => [...new Set(values)];
 
@@ -164,14 +167,20 @@ export function projectNumbering(base: string[], structure: DocDef["structure"],
   };
   const oldScopes = scopes(adopted);
   const resultScopes = [...scopes(next).values()].sort((x, y) => x[0]!.depth - y[0]!.depth);
-  for (const after of resultScopes) {
-    const { parent, depth } = after[0]!;
+  for (const scope of resultScopes) {
+    const { parent, depth } = scope[0]!;
     const oldParent = parent ? parent.old : null;
-    const before = oldParent === undefined ? [] : oldScopes.get(scopeKey(oldParent, depth)) ?? [];
+    const before = trim(oldParent === undefined ? [] : oldScopes.get(scopeKey(oldParent, depth)) ?? [], h => !h.number && !h.unsupportedNumber);
+    const after = trim(scope, bare);
+    if (!after.length) continue;
     const changed = before.length !== after.length || after.some((h, i) => h.old !== before[i]);
     const authored = after.some(h => h.old && h.number?.label !== h.old.number?.label);
     const parentShift = parent?.old?.number && parent.result && String(parent.old.number.path) !== String(parent.result.path);
     if (!changed && !authored && !parentShift) continue;
+    if (after.some(bare)) {
+      fail(after[0]!.line, unique(after.flatMap(h => h.owners)), "Review the numbering convention for these headings.");
+      continue;
+    }
     if (after.some(h => h.old && h.old.parent !== (h.parent?.old ?? null))) {
       fail(after[0]!.line, unique([...after.flatMap(h => h.owners), ...(parent?.owners ?? [])]), "Review which article or plank contains these sections.");
       continue;
