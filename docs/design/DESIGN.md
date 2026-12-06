@@ -227,7 +227,7 @@ phone (< 48rem)
 ├───────────────────────────┤
 │  screen                   │
 ├───────────────────────────┤
-│ Proposals Combined Text ⋯ │  fixed bottom nav, 56px + safe-area inset, icons over labels
+│ Text Proposals Combined ⋯ │  fixed bottom nav, 56px + safe-area inset, icons over labels
 └───────────────────────────┘
 ```
 

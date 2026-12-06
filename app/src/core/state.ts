@@ -89,6 +89,9 @@ export function init(): Promise<void> {
     const seen = window.history.state?.librecanon === true;
     if (!seen) window.history.replaceState(SEEN, "");
     const next = parseHash(window.location.hash || "#/");
+    // With one set the picker has nothing to choose: replace it (Back must not bounce off it) with the set's text.
+    const only = next.kind === "picker" ? singleSet() : undefined;
+    if (only) return window.location.replace(hashFor({ kind: "text", set: only.id }));
     const url = hashFor(next);
     if (url === followed) return; // the route is set inside a view transition, so it can lag the event that asked for it
     followed = url;
@@ -98,15 +101,19 @@ export function init(): Promise<void> {
   window.addEventListener("hashchange", follow);
   window.addEventListener("popstate", follow);
   return refreshSnapshot().then(() => {
-    // `#/` with a single set goes straight to that set.
-    const sets = snapshot.get()?.sets ?? [];
-    const only = sets.length === 1 ? sets[0] : undefined;
+    const only = singleSet();
     if (only && route.get().kind === "picker") {
-      redirect = hashFor({ kind: "set", set: only.id });
+      redirect = hashFor({ kind: "text", set: only.id });
       window.location.hash = redirect;
     }
   });
 }
+
+/** The one set of an instance that has exactly one: `#/` goes straight to it. */
+const singleSet = () => {
+  const sets = snapshot.get()?.sets ?? [];
+  return sets.length === 1 ? sets[0] : undefined;
+};
 
 /** Reads are numbered as they begin: the record held says which read published it, so an older read of another audience cannot undo it. */
 let seq = 0;

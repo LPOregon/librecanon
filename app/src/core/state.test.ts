@@ -110,7 +110,7 @@ describe("snapshot reads", () => {
     startup.resolve(fixture(11, "old"));
     await pending;
     expect(snapshot.get()).toBe(current);
-    expect(window.location.hash).toBe("#/current");
+    expect(window.location.hash).toBe("#/current/text");
   });
 
   it("redirects using the latest snapshot when another read finishes before startup navigation", async () => {
@@ -125,7 +125,7 @@ describe("snapshot reads", () => {
     refresh.resolve(current);
     await Promise.all([pending, other]);
     expect(snapshot.get()).toBe(current);
-    expect(window.location.hash).toBe("#/current");
+    expect(window.location.hash).toBe("#/current/text");
   });
 
   it("preserves an explicit startup route", async () => {
@@ -433,8 +433,8 @@ describe("entering a screen (#89, #91, #110)", () => {
 
   it("the first load, the single-set redirect and a selection edit enter nothing", async () => {
     const { state, go } = await booted();
-    expect(window.location.hash).toBe("#/a");
-    go("#/a", "follow"); // the hashchange the boot redirect causes
+    expect(window.location.hash).toBe("#/a/text");
+    go("#/a/text", "follow"); // the hashchange the boot redirect causes
     state.navigate({ ...list, sel: { ids: ["2"], blanks: {} } }, "replace");
     expect(state.arrived.get()).toBeNull();
     expect(window.scrollTo).not.toHaveBeenCalled();

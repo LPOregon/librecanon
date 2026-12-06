@@ -202,6 +202,10 @@
         <span class="set-name" title={set.config.name}>{set.config.name}</span>
       {/if}
       <nav class="nav" aria-label="Main">
+        <a href={`#/${set.id}/text`} aria-current={tab === "text" ? "page" : undefined}>
+          <Icon name="text" />
+          {textLabel}
+        </a>
         <a href={hashFor({ kind: "set", set: set.id, sel: selForNav })} aria-current={tab === "proposals" ? "page" : undefined}>
           <Icon name="proposals" />
           Proposals
@@ -212,10 +216,6 @@
         >
           <Icon name="combine" />
           Combined{#if selForNav.ids.length > 0} <span class="count">{selForNav.ids.length}</span>{/if}
-        </a>
-        <a href={`#/${set.id}/text`} aria-current={tab === "text" ? "page" : undefined}>
-          <Icon name="text" />
-          {textLabel}
         </a>
         <a href={`#/${set.id}/reports`} aria-current={tab === "reports" ? "page" : undefined}>
           <Icon name="reports" />
@@ -322,7 +322,7 @@
           {#each snap.sets as s (s.id)}
             {@const open = s.proposals.filter((p) => p.state === "open").length}
             <li>
-              <a href={`#/${s.id}`}>
+              <a href={`#/${s.id}/text`}>
                 <span class="picker-name">{s.config.name}</span>
                 <span class="meta">
                   {s.config.documents.length}

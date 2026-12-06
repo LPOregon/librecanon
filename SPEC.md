@@ -1619,7 +1619,7 @@ containing a proposal that is behind (rebased only in memory) and link each such
 Reports. The Combined view, Present mode and the Markdown / plain-text copies may use
 rebased text, with the badge.
 
-Set picker at `#/` once there is more than one set. Opening a set (from the picker, the wordmark, the set name, or `#/` with one set) lands on its document, `#/<set>/text`; the navigation lists the document first, then Proposals, Combined, Reports and Admin; routes are unchanged (decided 2026-12-05; #119). With no sets, an admin sees "No documents yet" and a link to `#/admin` to invite people or import documents; a holder of a pending founding grant (§10) a link to import documents, also in the person menu and the picker once sets exist; anyone else sees a plain empty state. Screens call a set a "document set": it may be bylaws, rules or a platform.
+Set picker at `#/` once there is more than one set. Opening a set (from the picker, or `#/` with one set) lands on its document, `#/<set>/text`; the navigation lists the document first, then Proposals, Combined, Reports and Admin; routes are unchanged (decided 2026-12-05; #119). With no sets, an admin sees "No documents yet" and a link to `#/admin` to invite people or import documents; a holder of a pending founding grant (§10) a link to import documents, also in the person menu and the picker once sets exist; anyone else sees a plain empty state. Screens call a set a "document set": it may be bylaws, rules or a platform.
 
 ### Easter eggs
 

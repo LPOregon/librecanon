@@ -71,7 +71,7 @@ test("printing adopted text identifies the edition and leaves out editing contro
   await signIn(page, { roles: { "birthday-party": "member" } });
   await page.goto("/#/birthday-party/text");
   const newProposal = page.getByRole("button", { name: "New proposal", exact: true });
-  const selectHint = page.getByText(/Select text to propose a change\./);
+  const selectHint = page.getByText(/Select text to comment or suggest wording\./);
   const edition = page.getByText(/^Edition [a-f0-9]{12} · Printed \d{1,2} [A-Za-z]+ \d{4}$/);
   await expect(newProposal).toBeVisible();
   await expect(selectHint).toBeVisible();

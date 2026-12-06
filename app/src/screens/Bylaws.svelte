@@ -45,8 +45,8 @@
   const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
   const statusLine = $derived.by(() => {
     const n = openEdits.length;
-    // A quiet reminder for proposers that selecting text is how a change starts.
-    const hint = mayPropose($session, set.id) ? " Select text to propose a change." : "";
+    // A quiet reminder for proposers that selecting text is how a comment or a change starts. Commenters get none: Comment is offered only on text an open proposal touches.
+    const hint = mayPropose($session, set.id) ? " Select text to comment or suggest wording." : "";
     if (n === 0) return `No open proposals change this document.${hint}`;
     const status = statusOf(mergeEdits(base, openEdits));
     const lead = n === 1 ? "1 open proposal changes this document." : `${n} open proposals change this document.`;
