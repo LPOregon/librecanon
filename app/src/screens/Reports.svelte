@@ -138,10 +138,10 @@
   {/if}
 
   <p class="no-print">
-    <button type="button" class="btn" disabled={downloading} onclick={() => downloadInterim("docx")}>
+    <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("docx")}>
       {downloading ? "Preparing interim report…" : "Download interim report (.docx)"}
     </button>
-    <button type="button" class="btn" disabled={downloading} onclick={() => downloadInterim("zip")}>
+    <button type="button" class="btn is-wrap" disabled={downloading} onclick={() => downloadInterim("zip")}>
       Download full record (.zip)
     </button>
   </p>

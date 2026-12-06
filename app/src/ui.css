@@ -110,7 +110,7 @@ ins::before {
      squeezed before anything wraps, and grows to its own width. */
   flex: 1 1 var(--s-6);
   max-width: max-content;
-  min-width: 0;
+  min-width: min(100%, 6ch); /* at 200% text a bar that cannot give it this wraps it onto its own row instead of squeezing it to "T." (#118) */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -209,7 +209,7 @@ a.meta:focus-visible {
   .set-name {
     border: 0;
     padding: 0;
-    min-width: 0;
+    min-width: min(100%, 6ch); /* as above: wrap rather than squeeze (#118) */
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -296,6 +296,14 @@ a.meta:focus-visible {
 }
 .btn:active {
   scale: 0.98;
+}
+/* A long label wraps instead of widening the page (large text, #118). */
+.btn.is-wrap {
+  max-width: 100%;
+  padding-block: var(--s-2);
+  line-height: 1.25;
+  white-space: normal;
+  text-align: center;
 }
 .btn.is-primary {
   border-color: transparent;
@@ -499,6 +507,12 @@ label.chip:has(:checked) {
   transition:
     background-color var(--d-1) var(--ease),
     color var(--d-1) var(--ease);
+}
+/* The view switch beside a toolbar wraps its options at large text rather than widening the page (#118); strips in .scroll-x scroll instead. */
+.toolbar > .seg {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  max-width: 100%;
 }
 .seg input {
   position: absolute;
@@ -750,6 +764,19 @@ label.chip:has(:checked) {
   .row.is-child {
     padding-left: var(--s-5);
   }
+}
+
+/* A list narrower than 16rem (large text on a phone) leaves the title almost no width beside the id column, so title, status and meta take the full width under the id (#118). */
+@container (width < 16rem) {
+  .row:not(.is-compact) {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    grid-template-areas:
+      "check id"
+      ".     title"
+      ".     status"
+      ".     meta";
+  }
+  .row.no-check { grid-template-columns: 0 minmax(0, 1fr); }
 }
 
 /* ---- Selection tray ---- */
@@ -1357,6 +1384,10 @@ dialog.sheet > .body {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--s-4);
+}
+.proposal-title h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .proposal-title .id {
   font-size: var(--t-title);

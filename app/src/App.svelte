@@ -383,6 +383,7 @@
     margin: var(--s-6) 0 0;
     padding: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--s-4);
     max-width: 40rem;
   }
@@ -399,6 +400,7 @@
   .picker-name {
     display: block;
     margin-bottom: var(--s-1);
+    overflow-wrap: anywhere;
     font: 600 var(--t-title) / 1.3 var(--serif);
     color: var(--ink);
   }

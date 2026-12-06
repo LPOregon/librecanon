@@ -113,3 +113,21 @@ for (const signedIn of [false, true]) {
     });
   }
 }
+
+// #118: at 200% text these screens used to scroll sideways on narrow windows. The Text screen is not here: its rail breakpoint is in rem, which the style.fontSize stand-in cannot move (#124).
+for (const [name, width, hash, admin] of [
+  ["the set picker", 360, "/#/", false],
+  ["the proposal list", 390, "/#/birthday-party/proposals", false],
+  ["a proposal page", 390, "/#/birthday-party/p/8", false],
+  ["Combined", 360, "/#/birthday-party/combine?sel=4.2", false],
+  ["Reports", 390, "/#/birthday-party/reports", true],
+] as const) {
+  test(`${name} at root text 32px and ${width}px wide has no sideways scroll`, async ({ page }) => {
+    if (admin) await signIn(page, { admin: true });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(hash);
+    await expect(h1(page).first()).toBeVisible();
+    await page.evaluate(() => { document.documentElement.style.fontSize = "32px"; });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+}

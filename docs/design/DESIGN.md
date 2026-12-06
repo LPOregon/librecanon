@@ -291,6 +291,8 @@ sans 500 `--t-small`, radius `--r-1`.
 - `.btn.is-plain`: no outline until hover; for toolbars and icon buttons.
 - `.btn.is-danger`: `--danger` text and outline; ground `--danger-bg` on hover. Destructive
   actions always confirm in a `<dialog>`.
+- `.btn.is-wrap`: a button whose long label must wrap onto lines at large text instead of widening the page
+  (Reports downloads). Short labels keep `white-space: nowrap`.
 - Disabled: 45% opacity, `not-allowed`, and say why in adjacent text or `title`.
 - Busy: label stays, a 14 px ring replaces the icon; the button keeps its width.
 - Verbs on buttons: “Combine 3 proposals”, “Post comment”, “Record the committee’s decision”. Never “OK”, “Submit”.
@@ -468,6 +470,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   configured rule `detail` as text and shows the `label` second as a chip. If the rule has no `detail`, show the chip alone.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
 - Opened with one proposal (“Read in context”; not when opened presenting) the view is Redline, scrolled to the first change; otherwise it opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The pinned “Convention adoption” guidance first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
+- A segmented control directly in a `.toolbar` wraps its options onto a second line when large text leaves no
+  room (#118); one in a `.scroll-x` strip scrolls instead.
 - Above the document, one sticky toolbar: the view segmented control on the left; on the
   right Share (copies the URL, toast), Export (popover menu: Markdown, Copy as plain text,
   Print; when conflicts disable the merged-text items, one `.meta` line above them states why and Print stays enabled; the Notice lives in Reports), Present. Under it one summary line: the word-count chip (omitted while any
