@@ -3,6 +3,7 @@
   import { activityChanged, activityLabel, activityOwner, forgetPrivateActivity, readActivity, unseenItems } from "../core/proposalActivity";
   import { mayComment, session } from "../core/session";
   import { watchPassage } from "../core/passageUpdates";
+  import { setUnitWords } from "../core/edit/sections";
   import { loadSuggestionActivity, SuggestionActivityDenied } from "../core/passageClient";
   import ProposalActivity from "./ProposalActivity.svelte";
   import UpdateAll from "./UpdateAll.svelte";
@@ -113,6 +114,8 @@
   const filtered = (f: string) => f === AWAITING_DECISION
     ? inView.filter((p) => p.state === "open" && !isDecided(set, p))
     : visibleProposals(inView, f);
+  // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
+  const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words (#103)
   const countOf = (f: string): number => filtered(f).length;
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
@@ -357,8 +360,8 @@
     <span class="spacer"></span>
     <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" bind:value={() => view.query, (query) => show({ query })} />
     <div class="article-filter">
-      <ChoicePicker label="Filter by article" searchLabel="Find an article" value={section} compact onChoose={(key) => show({ section: key })}
-        options={[{ value: "", label: "All articles", pinned: true }, ...sections.map((key) => ({ value: key, label: sectionLabel(key) }))]} />
+      <ChoicePicker label={`Filter by ${words.top}`} searchLabel={`Find ${/^[aeiou]/.test(words.top) ? "an" : "a"} ${words.top}`} value={section} compact onChoose={(key) => show({ section: key })}
+        options={[{ value: "", label: `All ${words.top}s`, pinned: true }, ...sections.map((key) => ({ value: key, label: sectionLabel(key) }))]} />
     </div>
     {#if isChair}<button type="button" class="btn" onclick={selectPackage} disabled={!hasPackage} title={hasPackage ? undefined : NO_PACKAGE}>Select package{#if !hasPackage}<span class="visually-hidden">: {NO_PACKAGE}</span>{/if}</button>{/if}
     <UpdateAll {set} scope="all" />
@@ -372,7 +375,7 @@
         <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>
       {:else}
         <p class="lead">No proposals match these filters.</p>
-        <p>Try another status, article or search.</p>
+        <p>Try another status, {words.top} or search.</p>
         <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
       {/if}
     </div>

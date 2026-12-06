@@ -897,7 +897,9 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   await expect(dialog.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("region", { name: "Citations to review" })).toBeVisible();
   await tick(dialog, "A").uncheck();
-  await expect(dialog.getByText("adopted §4 → projected §4", { exact: true })).toBeVisible();
+  // An unchanged number says nothing, so the line is not shown (#116).
+  await expect(dialog.getByText("adopted §4 → projected §4", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText(/→ projected/)).toHaveCount(0);
   await expect(dialog.getByRole("region", { name: "Citations to review" })).toHaveCount(0);
   await expect(field(dialog)).toHaveValue("All residents qualify.");
 });

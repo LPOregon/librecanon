@@ -419,10 +419,7 @@
 <Sheet bind:open={opened} title={form?.preview ? "Review suggested wording" : form?.offer ? "Review amendment wording" : form?.suggestion ? "Review against current wording" : "Suggest wording"} wide footer={showAmend || showSubmit ? footer : undefined} beforeClose={() => { if ($writeRecovery !== "pending") close(); return false; }}>
   {#if form}
     {#if proposalLabel && !form.suggestion}<p class="meta">Proposal {proposalLabel}</p>{/if}
-    <p class="help">Visible only to people with a role in {set.config.name}.</p>
-    {#if !form.suggestion}
-      <p class="help">{proposalLabel ? "Saving a suggestion does not change the proposal or file an amendment." : "Saving a suggestion does not file a proposal or amendment."}</p>
-    {/if}
+    <p class="help">Visible only to people with a role in {set.config.name}.{#if !form.suggestion} {proposalLabel ? "Saving a suggestion does not change the proposal or file an amendment." : "Saving a suggestion does not file a proposal or amendment."}{/if}</p>
     {#if form.suggestion}
       <h3>Original suggestion · revision {form.suggestion.sourceRev}</h3>
       {@render phraseDifference(form.suggestion.excerpt, form.suggestion.replacement)}

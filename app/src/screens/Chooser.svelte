@@ -3,7 +3,7 @@
   // a new section after it (SPEC §9 Start a proposal). Used on its own in a sheet and, inline, by the Editor's "Add another change".
   import { untrack } from "svelte";
   import { splitlines } from "../core/merge/merge";
-  import { afterLine, articleGroupsOf, bodyRange, placesOf } from "../core/edit/sections";
+  import { afterLine, articleGroupsOf, bodyRange, capitalize, placesOf, unitWords } from "../core/edit/sections";
   import type { Seed } from "../core/edit/selection";
   import type { SetSnapshot } from "../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
@@ -34,9 +34,11 @@
   let doc = $state(untrack(() => (set.documents.some((d) => d.id === docId) ? docId! : set.documents[0]!.id)));
   const lines = $derived(splitlines(textOf(doc)));
   const places = $derived(placesOf(lines));
+  // The document's own words for its heading levels, never a hardcoded one (#103): `top` is a `## ` heading, `sub` a `### ` one.
+  const words = $derived(unitWords(set.config.documents.find((d) => d.id === doc)?.structure));
   const groups = $derived([...articleGroupsOf(places)].map(([article, headings]) => ({
     key: article?.line ?? -1,
-    label: article?.text ?? "Before the first article",
+    label: article?.text ?? `Before the first ${words.top}`,
     options: headings.map((heading) => ({ value: heading.line, label: heading.text })),
   })));
   const edges = [
@@ -61,7 +63,7 @@
   const change = () => {
     if (body) onChoose({ docId: doc, start: body[0], end: body[1], ...(sha && { baseSha: sha }) });
   };
-  const addLabel = $derived(chosen ? "Add a new section after it" : "Add a new section here");
+  const addLabel = $derived(chosen ? `Add a new ${words.sub} after it` : `Add a new ${words.sub} here`);
   const canAddArticle = $derived(at === -2 || at === -1 || chosen?.level === 2);
   const addHeading = (article = false) => {
     if (at === null || (article && !canAddArticle)) return;
@@ -77,16 +79,16 @@
         options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))} nativeForShortList onChoose={chooseDocument} />
     {/if}
     {#key doc}
-      <ChoicePicker label="Section" searchLabel="Find a section" value={at} options={edges} {groups}
-        placeholder="Choose a section" onChoose={(line) => (at = line)} />
+      <ChoicePicker label={capitalize(words.sub)} searchLabel={`Find a ${words.sub}`} value={at} options={edges} {groups}
+        placeholder={`Choose a ${words.sub}`} onChoose={(line) => (at = line)} />
     {/key}
     <div class="editor-actions">
-      <button type="button" class="btn" disabled={!body} onclick={change}>Change this section</button>
+      <button type="button" class="btn" disabled={!body} onclick={change}>Change this {chosen?.level === 2 ? words.top : words.sub}</button>
       <button type="button" class="btn" disabled={at === null} onclick={() => addHeading()}>{addLabel}</button>
-      <button type="button" class="btn" disabled={!canAddArticle} onclick={() => addHeading(true)}>{chosen ? "Add a new article after it" : "Add a new article here"}</button>
+      <button type="button" class="btn" disabled={!canAddArticle} onclick={() => addHeading(true)}>{chosen ? `Add a new ${words.top} after it` : `Add a new ${words.top} here`}</button>
       {#if !sheet}<button type="button" class="btn is-plain" onclick={onCancel}>Cancel</button>{/if}
     </div>
-    {#if chosen && !body}<p class="help">This heading has no wording of its own. Choose one of its sections to change wording, or add a new {chosen.level === 2 ? "section or article" : "section"}.</p>{/if}
+    {#if chosen && !body}<p class="help">This heading has no wording of its own. Choose one of its {words.sub}s to change wording, or add a new {chosen.level === 2 ? `${words.sub} or ${words.top}` : words.sub}.</p>{/if}
   </div>
 {/snippet}
 

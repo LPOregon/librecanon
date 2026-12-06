@@ -44,7 +44,7 @@
   import Icon from "../Icon.svelte";
   import Chooser from "./Chooser.svelte";
   import { projectNumbering, proposalLocations, provisionAt } from "../core/structuralNumbering";
-  import { placesOf } from "../core/edit/sections";
+  import { capitalize, placesOf, setUnitWords, unitWords } from "../core/edit/sections";
   import CitationWarnings from "./CitationWarnings.svelte";
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
@@ -577,6 +577,8 @@
   const contexts = $derived(docs.map((d) => ({ id: d.id, list: ordered.filter((p) => p.seed.docId === d.id).map((p) => editorPreviewContext(d.base, [p.seed.start, p.seed.end])) })));
   const initialScope = (): PreviewScope => (contexts.every((c) => c.list.every((x) => x.initial === "section")) ? "section" : "document");
   let scope: PreviewScope = $state(untrack(initialScope));
+  // The words of the documents this motion touches (#103); documents that disagree read as article / section.
+  const previewWords = $derived(setUnitWords(docIds.map((id) => set.config.documents.find((d) => d.id === id) ?? {})));
   const scoped = $derived(contexts.some((c) => c.list.some((x) => x.initial === "section")));
   const widerArticle = $derived(contexts.some((c) => c.list.some((x) => JSON.stringify(x.article) !== JSON.stringify(x.document))));
   const rangesFor = (id: string): Array<[number, number]> => {
@@ -612,13 +614,15 @@
   onMount(() => watchPassage((alive) => readPassively(undefined, alive)));
 
   // Errors appear on Save, not on first open; required fields are only marked until then.
+  const wordsOf = (docId: string) => unitWords(set.config.documents.find((d) => d.id === docId)?.structure);
   let submitted = $state(false);
   type Problem = { id: string; text: string };
   const problems = $derived.by((): Problem[] => {
     if (!submitted) return [];
     const out: Problem[] = [];
     for (const p of ordered.filter((x) => x.kind === "section")) {
-      const noun = p.seed.section === "article" ? "article" : "section";
+      const w = wordsOf(p.seed.docId);
+      const noun = p.seed.section === "article" ? w.top : w.sub;
       if (!headingText(p.heading)) out.push({ id: `${uid}-p${p.key}-heading`, text: `The new ${noun} needs a heading.` });
       if (!(p.text ?? "").trim()) out.push({ id: `${uid}-p${p.key}-text`, text: `The new ${noun} needs wording.` });
     }
@@ -1070,7 +1074,7 @@
       {@const v = p.kind === "wording" ? views.get(p.key) : undefined}
       <div class="editor-passage" role="group" aria-label={many ? `Change ${n + 1}` : "Change"}>
         {#if v}
-          {#each locations(p, v) as loc (`${loc.id}:${loc.line}`)}
+          {#each locations(p, v).filter(loc => loc.adopted !== loc.projected) as loc (`${loc.id}:${loc.line}`)}
             <p class="meta"><a href={hashFor({ kind: "proposal", set: set.id, id: loc.id })}>Proposal {loc.id}</a> · <span>adopted {loc.adopted} → projected {loc.projected}</span></p>
           {/each}
           {#each combined.numbering[id]?.diagnostics ?? [] as issue, i (i)}
@@ -1117,7 +1121,8 @@
         {#if p.kind === "section"}
           {@const hp = problemFor(`${uid}-p${p.key}-heading`)}
           {@const tp = problemFor(`${uid}-p${p.key}-text`)}
-          {@const noun = p.seed.section === "article" ? "Article" : "Section"}
+          {@const w = wordsOf(p.seed.docId)}
+          {@const noun = capitalize(p.seed.section === "article" ? w.top : w.sub)}
           <label class="field" for={`${uid}-p${p.key}-heading`}>{noun} heading <span class="help" aria-hidden="true">required</span>
             <input id={`${uid}-p${p.key}-heading`} aria-required="true" value={p.heading} aria-invalid={hp ? true : undefined} aria-describedby={hp ? `${uid}-p${p.key}-heading-error` : undefined} oninput={(e) => change(p.key, { heading: e.currentTarget.value })} />
             {#if hp}<span class="help" id={`${uid}-p${p.key}-heading-error`}>{hp.text}</span>{/if}
@@ -1201,8 +1206,8 @@
   <div class="editor-preview">
     <span class="label">Preview of this motion</span>
     <div class="editor-scope">
-      {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>Show affected section</button>{/if}
-      {#if scoped && widerArticle}<button class="btn is-plain" type="button" aria-pressed={scope === "article"} onclick={() => changeScope("article")}>Show full article</button>{/if}
+      {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "section"} onclick={() => changeScope("section")}>Show affected {previewWords.sub}</button>{/if}
+      {#if scoped && widerArticle}<button class="btn is-plain" type="button" aria-pressed={scope === "article"} onclick={() => changeScope("article")}>Show full {previewWords.top}</button>{/if}
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "document"} onclick={() => changeScope("document")}>Show full document</button>{/if}
       {#if away}<button class="btn is-plain" type="button" onclick={backToChange}>Back to change</button>{/if}
     </div>

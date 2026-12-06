@@ -2,6 +2,14 @@
 
 This screen shows the text as adopted, with the contents list beside it.
 
+## Words used here
+
+- **Proposal:** wording filed to change this text, with its explanation, discussion and recorded decisions.
+- **Amendment:** a change to a proposal, filed on that proposal with its own wording and its own decision.
+- **Idea:** wording or a question saved but not yet filed; only people with a role in this document set see it.
+- **Redline:** the text with a proposal's additions and deletions marked.
+- **Combined:** the text read with the proposals you choose made together; your own what-if, which changes nothing for anyone else.
+
 ## What this text is
 
 The adopted text changes only when the organization adopts amendments and an admin imports the officially published text at the start of a new term.

@@ -1,6 +1,7 @@
 // The places a person can start a change from without selecting text: the headings of a document (SPEC §9 Start a proposal). Pure.
 import { HEADING } from "../outline";
 import { bodyStart } from "../redline";
+import type { DocDef } from "../snapshot";
 
 export type Place = { line: number; level: 2 | 3; text: string };
 
@@ -47,3 +48,21 @@ export function afterLine(lines: readonly string[], place: Place | null): number
   }
   return lines.length;
 }
+
+/**
+ * The document's own words for its two heading levels, lower case: `top` for a `## ` heading, `sub` for a `### ` one.
+ * From `structure.level1` / `level2` (Article / Section, Section / Plank, ...); documents without one read article / section (#103).
+ */
+export function unitWords(structure?: DocDef["structure"]): { top: string; sub: string } {
+  const st = typeof structure === "object" ? structure : undefined;
+  return { top: (st?.level1 ?? "article").toLowerCase(), sub: (st?.level2 ?? "section").toLowerCase() };
+}
+
+/** `unitWords` for the documents of a set taken together: a word they disagree on reads as the generic article / section. */
+export function setUnitWords(docs: readonly Pick<DocDef, "structure">[]): { top: string; sub: string } {
+  const all = docs.map((d) => unitWords(d.structure));
+  const pick = (k: "top" | "sub", generic: string) => (all.length > 0 && all.every((w) => w[k] === all[0]![k]) ? all[0]![k] : generic);
+  return { top: pick("top", "article"), sub: pick("sub", "section") };
+}
+
+export const capitalize = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);

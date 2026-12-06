@@ -17,6 +17,7 @@
   import { mayComment, mayPropose, session } from "../core/session";
   import { selectionActions } from "../popoverActions";
   import type { Seed } from "../core/edit/selection";
+  import { unitWords } from "../core/edit/sections";
   import type { IdeaSummary } from "../core/passageIdeas";
   import { loadPassages, savePassage } from "../core/passageClient";
   import { watchPassage } from "../core/passageUpdates";
@@ -78,8 +79,8 @@
   const MORE = 3;
   // The heading's own word for its level (Article, Rule, Plank, Section), never a hardcoded one (#103).
   const unitWord = (level: number) => {
-    const st = set.config.documents.find((d) => d.id === cur.id)?.structure;
-    return ((typeof st === "object" ? (level === 2 ? st.level1 : st.level2) : undefined) ?? "section").toLowerCase();
+    const w = unitWords(set.config.documents.find((d) => d.id === cur.id)?.structure);
+    return level === 2 ? w.top : w.sub;
   };
   let allCards = $state<Set<string>>(new Set()); // `${doc}:${line}`, so a document switch starts collapsed
   /** The cards of a heading: open proposals touching it, with their amendments named on them; an amendment whose proposal is not among them stands alone. */
@@ -404,6 +405,7 @@
         <p class="label">Adopted text</p>
         <h1>{titleOf(cur.id)}</h1>
         <p class="meta print-only">Edition {cur.base.sha.slice(0, 12)} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
+        <p class="meta no-print">This is the adopted text. Open proposals appear with the part of the text they change.</p>
         <p class="meta no-print">{statusLine}</p>
         {#if !edit}<div class="new-proposal no-print"><NewProposal {set} docId={cur.id} /></div>{/if}
         {#if ideas.some((idea) => idea.resolvedAt)}
