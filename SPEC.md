@@ -1357,7 +1357,8 @@ retries the read only. Each screen owns its draft, focus and feedback.
   into private staging tables in D1: `/api/admin/restore/start {requestId}`, `/chunk {session, seq, items}` (at most
   500 items), `/seal {session, nextSeq}`, `/validate {session}` until done, `/finish {session, confirmOpen?}`, and
   `/cancel {session}`. There is one upload at a time, belonging to the admin who started it; it expires after 30
-  minutes without a step. A new start replaces an unfinished upload from the same admin, or from someone who is no
+  minutes without a step; an expired upload's staged rows are dropped by the next export start or by the Worker's daily
+  scheduled sweep (`crons` in `wrangler.toml`), so an abandoned upload does not keep a copy of the record. A new start replaces an unfinished upload from the same admin, or from someone who is no
   longer an admin; otherwise it is `409 restore-busy`. Staging needs free database space for the incoming record
   while the live one is still there (`507 restore-storage-full`). Staged rows are emptied when an upload finishes
   or is cancelled; an expired one is removed by the next backup download or restore. Finish installs the validated
@@ -2086,7 +2087,8 @@ on every visibility, need only a verified Access token, and answer the caller al
 `Cache-Control: private, no-store` with no `ETag`. `/api/whoami` returns `{ email }` for any verified caller,
 listed or not. `/api/session` looks the caller up by fingerprint in `members` and `member_roles`, fresh on
 every request, and returns `{ name, admin, roles, activityOwner }`, with `founding` for a holder of a founding grant (below). The activity owner is the browser's
-existing SHA-256 key for the verified caller's lowercase email, used only to scope local activity and suggestion
+key for the verified caller: the SHA-256 of `activity:` and the member's keyed fingerprint, so an address cannot be tested against it
+by anyone who reads the browser's storage; it is used only to scope local activity and suggestion
 drafts. Keeping it in the session lets the browser clear the right account's data if Access refuses a passage
 read after that session expires. The route can also return `403 not-on-list`, `500 not-configured` (no fingerprint
 key), `500 bad-member-name` (a stored name that fails `isSafeName`) or `503 unavailable` (D1 failed, never with

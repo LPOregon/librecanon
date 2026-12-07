@@ -1082,7 +1082,7 @@
 
     <section>
       <h3 id="admin-backup" tabindex="-1">Backup</h3>
-      <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key. Machine-review suggestions are not included, and a restore clears them.</p>
+      <p class="help">The backup holds everything, including names and unpublished work, whatever the instance's visibility. It never holds an email address or a key. The file is not encrypted: store it where only admins can read it, as you would the record itself. Machine-review suggestions are not included, and a restore clears them.</p>
       <p class="help">A large record can take a few minutes. Keep this page open, and pick a quiet time: any change to the record meanwhile cancels the run.</p>
       <div class="actions"><button class="btn" disabled={busy} aria-busy={backupRunning === "export"} onclick={() => void exportBackup()}>Export backup (.json.gz)</button></div>
       <div class="fields">

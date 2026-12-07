@@ -251,7 +251,7 @@ describe("sign-in routes", () => {
     const token = await sign();
     expect((await worker.fetch(request("/api/whoami", token), env())).status).toBe(200);
     const session = await worker.fetch(request("/api/session", token), env());
-    expect(await session.json()).toEqual({ name: "Pat Member", admin: false, roles: {}, activityOwner: await sha256Hex("member@example.org") });
+    expect(await session.json()).toEqual({ name: "Pat Member", admin: false, roles: {}, activityOwner: await sha256Hex("activity:" + await fingerprint("member@example.org", key)) });
     const login = await worker.fetch(request("/api/login", token), env());
     expect(login.status).toBe(303);
     expect(login.headers.get("location")).toBe("/");

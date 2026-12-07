@@ -362,8 +362,8 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   if (!member) return refuse(403, "not-on-list");
   // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
   if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
-  // Match the existing browser storage key, scoped to this verified caller even if Access expires on the next read.
-  return ok({ name: member.name, admin: member.admin, roles: member.roles, ...(member.founding !== null && { founding: member.founding }), activityOwner: await sha256Hex(who.email.toLowerCase()) });
+  // A browser storage key scoped to this verified caller, derived from the keyed fingerprint: the address cannot be guessed from it (TP-05).
+  return ok({ name: member.name, admin: member.admin, roles: member.roles, ...(member.founding !== null && { founding: member.founding }), activityOwner: await sha256Hex("activity:" + print) });
 }
 
 /**
