@@ -35,9 +35,11 @@
   const onStorage = (event: StorageEvent) => {
     if (event.key === THEME_KEY || event.key === null) theme = readTheme(safeStorage());
     if (event.key === SIGNOUT_KEY && event.newValue) {
+      // A private record stays dropped ("Your access has ended"); only an open one is read again, anonymously (L1, #96).
+      const open = $snapshot?.visibility !== "private";
       clearBrowserSession(null);
       failed = false;
-      void refreshSnapshot().catch(() => {});
+      if (open) void refreshSnapshot().catch(() => {});
     }
   };
   let failed = $state(false);

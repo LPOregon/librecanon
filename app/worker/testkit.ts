@@ -1,4 +1,5 @@
 // Test-only: the request helpers and the race wrapper the write-endpoint tests share (see propose.test.ts for the original).
+import { openBackupDownload, restoreBackup } from "../src/core/backupTransfer";
 import { fingerprint } from "../src/core/members";
 import type { D1, D1Statement } from "./d1";
 import { handleWrite, type WriteDeps } from "./write";
@@ -38,7 +39,25 @@ export function writeKit(getDb: () => D1) {
     });
     return { prepare: (sql) => (matches(sql) ? wrap(db.prepare(sql)) : db.prepare(sql)), batch: (s) => db.batch(s) };
   };
-  return { deps, call, afterRead };
+  /** The paged backup the app uses, folded into one archive object (the legacy single-request export is gone). */
+  const archive = async (as = "pat@example.org", d: WriteDeps = deps()): Promise<Record<string, unknown>> => {
+    const download = await openBackupDownload(new AbortController().signal, (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d));
+    const out: Record<string, unknown> = {};
+    let table = "";
+    for await (const item of download.items) {
+      if (item.kind === "field") out[item.key] = item.value;
+      else if (item.kind === "start") out[(table = item.table)] = [];
+      else if (item.kind === "row") (out[table] as unknown[]).push(item.row);
+    }
+    await download.verify();
+    return out;
+  };
+  /** Restores `body` through the staged flow and answers like one request: 201 when it took, else the refusal's status with its `error` and `problems`. */
+  const restore = async (body: unknown, as = "pat@example.org", d: WriteDeps = deps(), confirmOpen = false): Promise<Response> => {
+    const outcome = await restoreBackup(new File([JSON.stringify(body)], "backup.json"), confirmOpen, new AbortController().signal, (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d), null);
+    return outcome.ok ? Response.json(outcome.data, { status: outcome.status }) : Response.json({ error: outcome.refusal.error, problems: outcome.refusal.problems }, { status: outcome.refusal.status });
+  };
+  return { deps, call, afterRead, archive, restore };
 }
 
 /** A D1 that runs `action` right after its `n`th batch: the 1st is handleWrite's sign-in lookup, the 2nd the handler's reads. Something lands between a check and its commit. */

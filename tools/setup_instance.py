@@ -179,6 +179,7 @@ def render_config(org: str, state: dict) -> str:
         f"compatibility_flags = {json.dumps(engine['compatibility_flags'])}", "preview_urls = false",
         # SPEC §15: Access must cover every hostname that reaches the Worker, so a custom domain turns workers.dev off.
         f"workers_dev = {'false' if host and not host.endswith('.workers.dev') else 'true'}", "",
+        "[triggers]", 'crons = ["17 3 * * *"]', "",   # daily sweep of expired restore uploads
         "[assets]", 'directory = "./dist"', 'binding = "ASSETS"', f"run_worker_first = {json.dumps(engine['run_worker_first'])}", "",
         "[[d1_databases]]", 'binding = "DB"', f'database_name = "librecanon-{org}"', "",
         # SPEC §20: about 20 writes a minute per person; the namespace id must be unique in the account.

@@ -7,6 +7,10 @@ compatibility_date = "2026-11-01"
 # No Version/Preview URLs: each would be another public hostname that Access must also cover (SPEC §15).
 preview_urls = false
 
+# Daily sweep of expired restore uploads (backupStage.reclaimStaging).
+[triggers]
+crons = ["17 3 * * *"]
+
 [assets]
 directory = "./dist"
 binding = "ASSETS"

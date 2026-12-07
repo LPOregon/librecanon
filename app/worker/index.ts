@@ -5,6 +5,7 @@ import type { D1 } from "./d1";
 import { handleRead, refuse, type EdgeCache, type ReadDeps } from "./read";
 import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
+import { reclaimStaging } from "./backupStage";
 import { endpoint } from "./reviewSettings";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../src/core/accessJwt";
 
@@ -100,6 +101,10 @@ export function createWorker(accessFetch?: typeof fetch) {
   return {
     async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
       return denyFraming(await route(request, env, ctx, accessFetch));
+    },
+    /** Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires (#96 P5-1). */
+    async scheduled(_event: unknown, env: Env): Promise<void> {
+      await reclaimStaging(env.DB, Date.now());
     },
   };
 }

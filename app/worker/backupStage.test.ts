@@ -7,6 +7,7 @@ import { fingerprint } from "../src/core/members";
 import { addMember, addProposal, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
+import { createWorker } from "./index";
 
 let t: TestDb;
 beforeAll(async () => { t = await openTestDb(); });
@@ -234,6 +235,18 @@ it("rebuilds staging tables left by an earlier shape, and drops expired private 
   await upload(before);
   await t.db.prepare("UPDATE backup_restore_stage SET expires = 0").run();
   expect((await call("/api/admin/export/start", {}, ROOT)).status).toBe(200);
+  expect(await tablesNamed("backup_stage_")).toEqual([]);
+  expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first<{ n: number }>()).toEqual({ n: 0 });
+});
+
+it("drops an abandoned expired upload on the daily schedule, with no further backup request (#96 P5-1)", async () => {
+  await upload(await json(await call("/api/admin/export", {}, ROOT)));
+  const worker = createWorker();
+  await t.db.prepare("UPDATE backup_restore_stage SET expires = ?").bind(Date.now() + 3_600_000).run(); // the test clock is fixed in the past
+  await worker.scheduled({}, { DB: t.db } as Parameters<ReturnType<typeof createWorker>["scheduled"]>[1]);
+  expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first<{ n: number }>()).toEqual({ n: 1 }); // still live: left alone
+  await t.db.prepare("UPDATE backup_restore_stage SET expires = 0").run();
+  await worker.scheduled({}, { DB: t.db } as Parameters<ReturnType<typeof createWorker>["scheduled"]>[1]);
   expect(await tablesNamed("backup_stage_")).toEqual([]);
   expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first<{ n: number }>()).toEqual({ n: 0 });
 });
