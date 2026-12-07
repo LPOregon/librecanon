@@ -168,7 +168,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   }
   // The browser names who it began the save as (#96 W1): Access may now name someone else (shared cookie), and the record must not be theirs.
   const began = request.headers.get("x-librecanon-owner");
-  if (began !== null && began !== (await sha256Hex(who.email.toLowerCase()))) return refuse(409, "identity-changed");
+  if (began !== null && began !== (await sha256Hex("activity:" + print))) return refuse(409, "identity-changed");
   let usedQueries = 0;
   const db = meteredDb(deps.db, (n) => { usedQueries += n; });
   let member: Member | undefined;

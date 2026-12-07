@@ -227,7 +227,7 @@ describe("POST /api/comment", () => {
 });
 
 describe("the browser's signed-in identity (#96 W1)", () => {
-  const owner = async (email: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.toLowerCase())))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const owner = async (email: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("activity:" + (await fingerprint(email, KEY)))))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const post = async (claimed: string | null, as = ME) => {
     await addMember(t.db, { fingerprint: await fingerprint(ME, KEY), name: "Me", roles: { mini: "member" } }).catch(() => undefined);
     return handleWrite(new Request(`${ORIGIN}/api/comment`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as, ...(claimed !== null && { "x-librecanon-owner": claimed }) }, body: JSON.stringify({}) }), deps()) as Promise<Response>;

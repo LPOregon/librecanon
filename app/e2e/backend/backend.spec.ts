@@ -126,12 +126,12 @@ test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ r
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
   expect(await session.json()).toEqual({
     name: "E2E Member", admin: false, roles: { "birthday-party": "member" },
-    activityOwner: createHash("sha256").update(MEMBER_EMAIL.toLowerCase()).digest("hex"),
+    activityOwner: createHash("sha256").update("activity:" + fingerprint(MEMBER_EMAIL)).digest("hex"),
   });
   const admin = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) } });
   expect(await admin.json()).toEqual({
     name: "E2E Admin", admin: true, roles: { "birthday-party": "chair" },
-    activityOwner: createHash("sha256").update(ADMIN_EMAIL.toLowerCase()).digest("hex"),
+    activityOwner: createHash("sha256").update("activity:" + fingerprint(ADMIN_EMAIL)).digest("hex"),
   });
 });
 
