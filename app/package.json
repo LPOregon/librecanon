@@ -13,6 +13,7 @@
     "release": "node scripts/release.mjs",
     "test": "npm run snapshot && vitest run",
     "site": "tsc --noEmit -p tsconfig.node.json && vite build -c vite.site.config.ts --configLoader runner",
+    "sample": "tsc --noEmit -p tsconfig.node.json && npm run snapshot && vite build -c vite.sample.config.ts --configLoader runner",
     "e2e:site": "playwright test -c playwright.site.config.ts",
     "preview": "vite preview",
     "e2e": "playwright test",

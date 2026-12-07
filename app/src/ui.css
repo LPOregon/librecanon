@@ -1280,6 +1280,11 @@ dialog.sheet > .body {
   color: var(--warn);
   font-size: var(--t-small);
 }
+.notice.is-info {
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+}
 
 /* ---- Comment ---- */
 
@@ -1746,6 +1751,10 @@ dialog.sheet > .body {
 .editor-in-place { margin-block: var(--s-5); padding: var(--s-4); display: grid; gap: var(--s-4); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-2); }
 .editor-in-place-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .editor-in-place-head > h3 { margin: 0; }
+/* On a phone Save stays in view above the bottom nav while the long in-place form scrolls (#114). */
+@media (width < 48rem) {
+  .editor-in-place > .editor-footer { position: sticky; bottom: var(--nav-h, 0px); z-index: 10; padding-block: var(--s-3); background: var(--surface); border-top: 1px solid var(--line); }
+}
 @media (width < 48rem) { dialog.sheet:has(.editor) { height: 100dvh; max-height: 100dvh; } }
 /* Anchored to the selection at every width (placed by EditPopover); unlike other popovers, phones do not use the bottom-centre position for it. */
 [popover].selection-menu { position: fixed; inset: var(--selection-y) auto auto var(--selection-x); translate: none; }

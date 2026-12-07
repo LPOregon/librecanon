@@ -76,3 +76,22 @@ test("selecting text by touch alone opens the popover, above the selection", asy
   const l = (await line.boundingBox())!;
   expect(m.y + m.height).toBeLessThanOrEqual(l.y + 1);
 });
+
+// #114: on a phone Save is in view without scrolling when Suggest wording opens.
+test("Save is in view when the Suggest wording editor opens", async ({ page }) => {
+  await signIn(page, { name: "Member", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/text");
+  const line = page.locator(".doc .line").filter({ hasText: "A quorum of the Executive Committee is one-fourth" });
+  await line.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await page.getByRole("button", { name: "Suggest wording" }).click();
+  const editor = page.getByRole("region", { name: "Suggest wording" });
+  await expect(editor.getByLabel("Your wording")).toBeVisible();
+  await expect(editor.getByRole("button", { name: "Save", exact: true })).toBeInViewport();
+});

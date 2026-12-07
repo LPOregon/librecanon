@@ -1,5 +1,6 @@
 // The snapshot shape (SPEC.md §7, "Snapshot"), the version guard (§15, Format versions) and the loader. Plain data, no Svelte.
 import type { Edit } from "./merge/difflib";
+import { SAMPLE } from "./sample";
 import { SnapshotRefused } from "./snapshotRefused";
 
 export type Visibility = "private" | "public" | "redacted";
@@ -277,6 +278,7 @@ export function checkVersion(deployed: VersionInfo): boolean {
  * non-JSON answer falls back to its `./data/snapshot.json`; a refusal or a failure of the Worker never does (that file is fixture data).
  */
 async function published(api: string, fixture: string, headers?: HeadersInit, credentials?: RequestCredentials): Promise<{ res: Response; apiTag?: string | null }> {
+  if (SAMPLE) return { res: await fetch(fixture, { cache: "no-store", signal: AbortSignal.timeout(20_000) }) }; // the sample never reads a same-origin /api
   // A read that never answers must not hold the whole app's writes off (SPEC §7 recovery): time out as a failed read.
   // The Worker never redirects these reads, so a redirect is Access sending an expired session to its login (#73). Followed, it would
   // fail CORS as a TypeError (a network blip); unfollowed it is an `opaqueredirect` (status 0) and never falls back to the fixture.

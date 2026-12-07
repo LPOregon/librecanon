@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { SAMPLE, sampleAsked } from "./core/sample";
   import Admin from "./screens/Admin.svelte";
   import Bylaws from "./screens/Bylaws.svelte";
   import Help, { type HelpPage } from "./Help.svelte";
@@ -266,6 +267,12 @@
         <span>Signed in, but that email address isn't on this committee's list. Ask the chair to add it, or sign out to try another address.</span>
         <button type="button" class="btn is-plain" onclick={leave}>Sign out</button>
       </div>
+    {/if}
+    {#if SAMPLE}
+      <p class="notice is-info" role="status" tabindex="-1" {@attach (el) => { if ($sampleAsked) el.focus(); }}>
+        <span>Sample, read-only: signing in, commenting and proposing work on a real instance, not here.</span>
+        <a href="https://github.com/LPOregon/librecanon/blob/main/SETUP.md">Set up your own</a>
+      </p>
     {/if}
     {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
     {#if failed && unlisted}

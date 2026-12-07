@@ -1,3 +1,4 @@
+import { SAMPLE, sampleAsked } from "./sample";
 import { forgetRecord, refreshSnapshot, resumeRecordAccess, setPrivateRecovery, writeRecovery } from "./state";
 import { atom } from "nanostores";
 import { ownedDraftPrefix, signoutClears } from "./edit/draft";
@@ -65,6 +66,7 @@ export async function isSomeoneElse(who: Session, fetchImpl: typeof fetch = fetc
 }
 
 async function lookUp(fetchImpl: typeof fetch): Promise<{ found: Session | null; unlisted?: boolean }> {
+  if (SAMPLE) return { found: null };
   let unlisted: boolean | undefined;
   const none = () => ({ found: null, ...(unlisted !== undefined && { unlisted }) });
   try {
@@ -150,6 +152,7 @@ export const mayPropose = (who: Session | null, set: string): boolean => who?.ro
 
 /** The Access caller's email, or null when not signed in. A login page is never an identity. */
 export async function whoami(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  if (SAMPLE) return null;
   try {
     const response = await fetchImpl("/api/whoami", { cache: "no-store", redirect: "manual", signal: AbortSignal.timeout(10000) });
     if (!response.ok) return null;
@@ -169,6 +172,10 @@ export async function whoami(fetchImpl: typeof fetch = fetch): Promise<string | 
  * restored by App.svelte, because the hash may not survive Access's trip through the team domain.
  */
 export async function ensureWorkerSession(fetchImpl: typeof fetch = fetch, go: (url: string) => void = (url) => window.location.assign(url), resume?: Resume): Promise<void> {
+  if (SAMPLE) {
+    sampleAsked.set(sampleAsked.get() + 1);
+    return;
+  }
   const onOrigin = () => !resume?.passage || resume.passage.hash === hashFor(parseHash(window.location.hash));
   if (session.get()?.name) {
     if (resume?.passage && onOrigin()) pendingResume.set(resume);

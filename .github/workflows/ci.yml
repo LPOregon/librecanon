@@ -44,6 +44,8 @@ jobs:
       # `build` runs typecheck.
       - run: npm --prefix app run build
       - run: npm --prefix app run site
+      # The sample runs `snapshot` itself and lands inside the page's output, so it follows `site` (SPEC §13, Hosted sample).
+      - run: npm --prefix app run sample
       # What an organization deploys (SPEC §15): the release archive builds and carries no committee data or operator ids.
       - run: npm --prefix app run release -- "$RUNNER_TEMP/release" librecanon-ci
       - run: uv run tools/check_release.py "$RUNNER_TEMP/release/librecanon-ci.tar.gz"
@@ -95,7 +97,7 @@ jobs:
       - run: npm --prefix app exec playwright install --with-deps chromium
       - run: npm --prefix app run e2e -- --shard=${{ matrix.shard }}/3
       - if: matrix.shard == 1
-        run: npm --prefix app run site && npm --prefix app run e2e:site
+        run: npm --prefix app run site && npm --prefix app run sample && npm --prefix app run e2e:site
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -17,7 +17,9 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   expect(resultsBox.y).toBeCloseTo(controlsBox.y, 0);
   await expect(visible.locator("ins").first()).toBeVisible();
   await expect(page.locator(".btn.is-primary")).toHaveCount(1);
-  await expect(page.locator("a.btn.is-primary")).toHaveAttribute("href", /SETUP\.md$/);
+  await expect(page.locator("a.btn.is-primary")).toHaveText("Try it with sample bylaws");
+  await expect(page.locator("a.btn.is-primary")).toHaveAttribute("href", /^\.\/demo\/#\/birthday-party\/combine/);
+  await expect(page.getByRole("link", { name: "Set it up" })).toHaveAttribute("href", /SETUP\.md$/);
   await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   await expect(page.locator(".comparison .row .status")).toHaveClass([/^status chip$/, /is-gold/, /is-decided/]);
@@ -70,4 +72,28 @@ test.describe("without JavaScript", () => {
     await expect(page.getByRole("group", { name: "Proposals to combine" })).toHaveCount(0);
     await expect(page.locator(".demo-hint:visible")).toHaveCount(0);
   });
+});
+
+// #122: the hosted sample runs the real app on the fixture, read-only, beside the page.
+test("the sample opens on Combined, says it is read-only, and a sign-in tap stays put", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("a.btn.is-primary").click();
+  await expect(page).toHaveURL(/\/librecanon\/demo\/#\/birthday-party\/combine\?sel=4\.2,4\.4/);
+  const banner = page.getByRole("status").filter({ hasText: "Sample, read-only" });
+  await expect(banner).toBeVisible();
+  await expect(page.locator(".doc ins").first()).toBeVisible();
+  const login: string[] = [];
+  page.on("request", (request) => { if (request.url().includes("/api/")) login.push(request.url()); });
+  await page.getByRole("button", { name: "Sign in" }).first().click();
+  await expect(banner).toBeFocused();
+  await expect(page).toHaveURL(/\/demo\/#/);
+  expect(login).toEqual([]);
+});
+
+test("the sample carries a recommended package that loads without conflicts", async ({ page }) => {
+  await page.goto("./demo/#/birthday-party/combine");
+  await page.getByRole("button", { name: "Load recommended package" }).click();
+  await expect(page).toHaveURL(/sel=2,4\.2,6|sel=2%2C4\.2%2C6/);
+  await expect(page.locator(".doc ins").first()).toBeVisible();
+  await expect(page.locator(".doc .conflict")).toHaveCount(0);
 });

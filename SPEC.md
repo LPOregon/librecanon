@@ -1827,6 +1827,8 @@ member to choose wording or reconcile in the wording field.
   - **More** holds **Amend #x** and, for a chair, the status and decision actions. The suggestion
     sheet still offers Amend after saving (#114). Where a chair's decision is the gold action
     (DESIGN §8), it stays outside More.
+    On a phone the in-place editor's Save row stays pinned above the bottom navigation while the form
+    scrolls (#114).
   Nothing is removed and no action depends on role to be reachable: role decides only what shows
   first. Status chips show to everyone. Procedure badges, package controls and blank choices show
   by default to chairs; members reach them in Combined.
@@ -2636,6 +2638,16 @@ reported by id and name only (#27); the not-on-list banner and sign-out clearing
 and return keys (#21); the committee settings endpoint's role gate, field allowlist, required
 `basis` and stale-read `409`, and config-only import keeping texts and report order (#24);
 Reports reachable with no edition, and Combined's Export without Notice (#26).
+
+### Hosted sample (#122)
+
+The marketing page (`app/site/`, `npm --prefix app run site`) links a read-only sample at `demo/` beside it: the real app, built by
+`npm --prefix app run sample` (`app/vite.sample.config.ts`, after `site`, which empties `dist-site`) against the static fixture with
+no Worker. It keeps only the Birthday Party set and marks proposals #2, #4.2 and #6 recommended and #4.3 not recommended (the seed
+records no decisions), so "Load recommended package" has a conflict-free package. `sample` runs `snapshot` first. The build never asks
+`/api/*` (the snapshot, `whoami` and the session lookup are skipped), so it reads the fixture wherever it is hosted. A banner says the
+sample is read-only; every Sign in control (`ensureWorkerSession`) only moves focus to it, so no tap goes to `/api/login`. Hosting is the operator's choice
+(the page ships with the 1.0 launch, #39); CI builds both and `e2e:site` covers them.
 
 ## 14. Not in v1
 

@@ -106,6 +106,7 @@ Use roles, never raw colours. All are defined for light and dark with `light-dar
 | `--ins-bg` `--ins-fg` | Inserted text. Blue family, always underlined. |
 | `--del-bg` `--del-fg` | Deleted text. Red family, always struck through. |
 | `--warn` `--warn-bg` | Behind/stale notices. |
+| `.notice.is-info` | A plain fact about the page, not a warning (the hosted sample's read-only line, #122): `--surface`, `--ink-2`, `--line` border. |
 | `--danger` `--danger-bg` | Destructive actions and errors. |
 
 Rules:

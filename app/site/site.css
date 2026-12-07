@@ -49,7 +49,7 @@
   font-size: var(--t-body);
 }
 .hero .adopted { border-bottom: var(--s-1) solid var(--gold); }
-.hero > .btn { margin-bottom: var(--s-5); }
+.hero-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-bottom: var(--s-5); }
 .demo-caption { margin: var(--s-2) 0 0; color: var(--ink-2); font-size: var(--t-small); }
 .demo-point { margin: var(--s-3) 0 0; }
 .demo-header {
