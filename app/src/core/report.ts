@@ -1,6 +1,6 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5, §6, §8, §18; #10 slice 3, #26). No Svelte, no app state.
 import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUnitOf } from "./compute";
-import { boundWording, placedInPackage, placementOf, standingDecision } from "./decision";
+import { boundWording, isDecided, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
 import { formalStatement, renumberingStatement } from "./notice";
@@ -262,6 +262,54 @@ export function illustratedReport(set: SetSnapshot, selection: Selection) {
         : merged.warnings.some(w => w.startsWith("Declared alternatives")) ? "Choose among the selected alternatives before printing a composite."
           : !ids.length ? "Choose proposals to illustrate in the composite." : "";
   return { ids, documents, problem, citations: merged.citations };
+}
+
+/**
+ * The proposals in each conflict a printable selection still holds, one group per conflict, split by whether the group is declared
+ * alternatives (choose one: SPEC §5) or an overlap nobody declared (needs a ruling). Declared alternatives selected together without
+ * overlapping text count too: they are a choice the illustration has to make.
+ */
+export function conflictGroups(set: SetSnapshot, report: Pick<ReturnType<typeof illustratedReport>, "ids" | "documents">) {
+  const byId = new Map(set.proposals.map(p => [p.id, p]));
+  const declared = (a: string, b: string) => !!(byId.get(a)?.alternatives.includes(b) || byId.get(b)?.alternatives.includes(a));
+  const seen = new Set<string>();
+  const overlaps: string[][] = [];
+  const alternatives: string[][] = [];
+  const add = (ids: string[]) => {
+    const key = [...ids].sort().join("|");
+    if (seen.has(key)) return;
+    seen.add(key);
+    (ids.every((a, i) => ids.every((b, j) => i === j || declared(a, b))) ? alternatives : overlaps).push(ids);
+  };
+  for (const d of report.documents) for (const seg of d.segments) if (seg.kind === "conflict") add([...new Set(seg.sides.map(x => x.id))]);
+  for (const [i, a] of report.ids.entries()) for (const b of report.ids.slice(i + 1)) if (declared(a, b) && !overlaps.some(g => g.includes(a) && g.includes(b))) add([a, b]);
+  return { overlaps, alternatives };
+}
+
+/**
+ * What the chair still has to settle before the delegate document (SPEC §18, #117), over the committee's package: the items that stop
+ * publication (wording that cannot be verified) and the ones that leave the delegate text open or doubtful. Blanks count as filled when
+ * `picks` names a candidate; declared alternatives count as chosen when `chosen` (an illustration's ids) no longer holds them together.
+ */
+export function publishChecklist(set: SetSnapshot, entries: PackageEntry[], packaged: ReturnType<typeof illustratedReport>, picks: Selection["blanks"], chosen?: string[]) {
+  const pkg = packageList(set);
+  const inPkg = new Set(pkg.map(p => p.id));
+  const byId = new Map(set.proposals.map(p => [p.id, p]));
+  const topOf = (p: SnapProposal) => { let q = p; while (q.parentId && byId.has(q.parentId)) q = byId.get(q.parentId)!; return q; };
+  const foldable = (p: SnapProposal) => { const def = set.config.statuses.find(x => x.id === p.status); return isDecided(set, p) && def?.enables_fold === true && def.applies_to.includes("amendment"); };
+  const groups = conflictGroups(set, packaged);
+  return {
+    wording: entries.flatMap(({ p, wordingProblem }) => wordingProblem ? [{ p, problem: wordingProblem }] : []),
+    overlaps: groups.overlaps,
+    alternatives: groups.alternatives.filter(g => !chosen || g.every(id => chosen.includes(id))),
+    unsettled: set.proposals.filter(p => p.parentId && p.state === "open" && inPkg.has(topOf(p).id) && (foldable(p) || !isDecided(set, p))).map(p => ({ p, parent: topOf(p).id, folds: foldable(p) })),
+    undecided: reportList(set).filter(p => !inPkg.has(p.id) && !standingDecision(set, p)),
+    blanks: pkg.flatMap(p => {
+      const names = Object.entries(p.blanks).filter(([name, b]) => b.candidates.length > 0 && !picks[p.id]?.[name]).map(([name, b]) => `${name} (${b.label})`);
+      return names.length ? [{ p, names }] : [];
+    }),
+    citations: packaged.citations,
+  };
 }
 
 const stableJson = (value: unknown) => JSON.stringify(value, (_key, item: unknown) =>

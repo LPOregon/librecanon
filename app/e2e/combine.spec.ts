@@ -381,8 +381,9 @@ test("Clean view and print identify the unresolved passage and the illustration 
   await page.emulateMedia({ media: "screen" });
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("link", { name: "Illustrated report" }).click();
-  await page.getByRole("group", { name: "Document" }).getByText("Composite", { exact: true }).click();
+  await page.getByRole("group", { name: "Document" }).getByText("Full text as amended (unofficial)", { exact: true }).click();
   await expect(page.getByText("Resolve the overlapping proposals before printing a composite.")).toBeVisible();
+  await expect(page.getByText(/#4\.2 and #4\.3 change the same words\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Print", exact: true })).toBeDisabled();
   await expect(page.locator("main .doc")).toHaveCount(0);
 });

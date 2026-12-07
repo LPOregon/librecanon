@@ -4,8 +4,8 @@ import { readStoredZip } from "../test/read-zip";
 import { patchStructuralFixture, birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // Proposal 2 recommended by a 9-3-1 count: the smallest package.
-const pack = (json: any) => {
-  const p = proposal(json, "2");
+const pack = (json: any, id = "2") => {
+  const p = proposal(json, id);
   Object.assign(p, {
     status: "recommended",
     locked: true,
@@ -125,6 +125,29 @@ test("a package proposal decided by consensus shows that manner in the Report, n
   await page.goto("/#/birthday-party/reports");
   await expect(page.locator("#report").getByText("by consensus").first()).toBeVisible();
   await expect(page.locator("#report").getByText("9–3–1")).toHaveCount(0);
+});
+
+test("Before you publish lists what is left and the full text opens on the package (#117, #123)", async ({ page }) => {
+  await patch(page, (json) => { pack(json); });
+  await page.goto("/#/birthday-party/reports");
+  const todo = page.getByRole("region", { name: "Before you publish" });
+  await expect(todo.getByRole("region", { name: "Proposals with no recorded decision" })).toBeVisible();
+  await expect(todo.getByRole("region", { name: "Overlapping changes" })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
+  await expect(page.getByRole("heading", { name: "Full text as amended (unofficial)", exact: true })).toBeVisible();
+  await expect(page.getByText(/Recommended package · #2$/)).toBeVisible();
+});
+
+test("overlapping package proposals are listed and withhold the full text, naming both and the ways out (#117, #123)", async ({ page }) => {
+  await patch(page, (json) => { pack(json, "4.2"); pack(json, "4.3"); });
+  await page.goto("/#/birthday-party/reports");
+  const overlaps = page.getByRole("region", { name: "Before you publish" }).getByRole("region", { name: "Overlapping changes" });
+  await expect(overlaps).toContainText("#4.2 and #4.3");
+  await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
+  await expect(page.getByText("Resolve the overlapping proposals before printing a composite.")).toBeVisible();
+  await expect(page.getByText(/#4\.2 and #4\.3 change the same words\./)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Full text as amended" }).getByRole("link", { name: "Combined", exact: true })).toHaveAttribute("href", /combine\?sel=4\.2,4\.3$/);
+  await expect(page.getByRole("button", { name: "Print", exact: true })).toBeDisabled();
 });
 
 test("a behind package member blocks both documents", async ({ page }) => {
@@ -286,9 +309,9 @@ test("structural numbering follows adopted section 4", async ({ page }) => {
   const b = report.getByRole("link", { name: "Proposal B", exact: true });
   await expect(b).toHaveAttribute("href", "#/birthday-party/p/B");
   await expect(report.getByText("adopted §4 → projected §5", { exact: true })).toBeVisible();
-  await page.getByRole("radio", { name: "Composite" }).check({ force: true });
+  await page.getByRole("radio", { name: "Full text as amended (unofficial)" }).check({ force: true });
   await page.emulateMedia({ media: "print" });
-  await expect(page.getByRole("heading", { name: "Unofficial composite — not adopted text", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Full text as amended (unofficial)", exact: true })).toBeVisible();
   expect(await page.locator("main").evaluate(el => getComputedStyle(el).page)).toBe("composite");
   await expect(page.getByRole("heading", { name: "Sec. 5. Eligibility", exact: true })).toBeVisible();
   await expect(page.getByText("All residents qualify.", { exact: true })).toBeVisible();
@@ -329,7 +352,7 @@ test("a chair confirms publication once and reaches its permanent link", async (
   await expect(page).toHaveURL(/reports\/draft-1$/);
   await expect(page.getByRole("heading", { name: "Town hall packet" })).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
-  await expect(page.getByRole("button", { name: "Composite", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toHaveCount(0);
   expect(writes.map(write => write.path)).toEqual(["/api/editions"]);
 });
 

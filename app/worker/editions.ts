@@ -42,7 +42,7 @@ const problemText = ({ code, id, headings }: PublicationProblem): string => {
   if (code === "behind") return `#${id}: update it to the current text before publishing.`;
   if (code === "unavailable-wording") return `${id ? `#${id}: ` : ""}Exact wording could not be verified.`;
   if (code === "empty-package") return "The committee package has no recommendations.";
-  return "Review the choices for the Composite.";
+  return "Review the choices for the full text as amended.";
 };
 
 export async function publishEdition({ db, member, body, now }: Ctx): Promise<Response> {

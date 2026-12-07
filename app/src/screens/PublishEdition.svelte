@@ -91,11 +91,11 @@
     <label>Date <input type="date" bind:value={date} required /></label>
     <label>Committee notes and feedback route <textarea bind:value={notes} maxlength="12000"></textarea></label>
     <p>Included outputs: Committee Report and Notice.</p>
-    <label><input type="checkbox" bind:checked={includeComposite} /> Include a Composite illustration</label>
+    <label><input type="checkbox" bind:checked={includeComposite} /> Include the full text as amended (unofficial)</label>
     {#if includeComposite && illustration}
       <label><input type="checkbox" bind:checked={useIllustration} /> Use the current illustrative selection</label>
     {:else if !includeComposite}
-      <label>Reason for omitting the Composite <input bind:value={reason} required maxlength="1000" /></label>
+      <label>Reason for omitting the full text as amended <input bind:value={reason} required maxlength="1000" /></label>
     {/if}
     {#if preview?.ok}
       {#if preview.payload.composite.included}
@@ -114,7 +114,7 @@
             {:else if problem.code === "behind"} Update it to the current text.
             {:else if problem.code === "unavailable-wording"} Exact wording could not be verified.
             {:else if problem.code === "empty-package"} The package has no recommendations.
-            {:else} Review the Composite choices.{/if}
+            {:else} Review the choices for the full text as amended.{/if}
           </li>
         {/each}
       </ul>

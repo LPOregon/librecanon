@@ -5,7 +5,7 @@ import { freezeEdition, type PublishEditionInput } from "./edition";
 import { editionOutput } from "./editionOutput";
 import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 import { splitlines } from "./merge/merge";
-import { diffEditions, behindInPackage, NEW_PART, packageParts, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportBody, reportList, publicationFieldProblems } from "./report";
+import { diffEditions, behindInPackage, illustratedReport, publishChecklist, NEW_PART, packageParts, conflictMap, conflictPairs, conflictsWith, moveId, packageEntries, packageList, reportBody, reportList, publicationFieldProblems } from "./report";
 
 const birthdayParty = (): SetSnapshot =>
   (JSON.parse(readFileSync(fileURLToPath(new URL("../../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
@@ -397,5 +397,55 @@ describe("published packets", () => {
     const notices = [first, second].map(x => editionOutput(published(x!), "notice", false));
     for (const [i, n] of ["first", "third"].entries()) expect(notices[i]).toContain(`striking out “may” and inserting “shall” in the ${n} sentence.`);
     expect(notices[0]).not.toContain("third sentence");
+  });
+});
+
+describe("publishChecklist (#117)", () => {
+  const s = birthdayParty();
+  const pkgStatus = s.config.statuses.find((x) => x.in_package)!.id;
+  const inPkg = (id: string, number: number, text = id.toUpperCase(), extra: Partial<SnapProposal> = {}) => mk(s, id, number, text, { status: pkgStatus, ...extra });
+  const run = (set: SetSnapshot, picks: Record<string, Record<string, string>> = {}, chosen?: string[]) =>
+    publishChecklist(set, packageEntries(set), illustratedReport(set, { ids: packageList(set).map((p) => p.id), blanks: {} }), picks, chosen);
+  const sorted = (groups: string[][]) => groups.map((g) => [...g].sort());
+
+  it("names package proposals that change the same words, and those whose wording cannot be verified", () => {
+    const list = run(withProposals(s, [inPkg("a", 1), inPkg("b", 2)]));
+    expect(sorted(list.overlaps)).toEqual([["a", "b"]]);
+    expect(list.alternatives).toEqual([]);
+    expect(list.wording.map((w) => [w.p.id, w.problem])).toEqual([["a", "No standing decision recorded"], ["b", "No standing decision recorded"]]);
+  });
+  it("treats declared alternatives as a choice, settled once the illustration holds only one", () => {
+    const set = withProposals(s, [inPkg("a", 1, "A", { alternatives: ["b"] }), inPkg("b", 2)]);
+    const list = run(set);
+    expect(list.overlaps).toEqual([]);
+    expect(sorted(list.alternatives)).toEqual([["a", "b"]]);
+    expect(run(set, {}, ["a"]).alternatives).toEqual([]);
+    expect(sorted(run(set, {}, ["a", "b"]).alternatives)).toEqual([["a", "b"]]);
+  });
+  it("counts declared alternatives that do not overlap in text", () => {
+    const apart = inPkg("b", 2, "B", { edits: { [doc(s)]: [[2, 3, ["B"]]] } as never });
+    expect(sorted(run(withProposals(s, [inPkg("a", 1, "A", { alternatives: ["b"] }), apart])).alternatives)).toEqual([["a", "b"]]);
+  });
+  it("lists a blank with candidates until a pick fills it", () => {
+    const set = withProposals(s, [inPkg("a", 1, "A", { blanks: { n: { label: "Amount", candidates: ["1", "2"] }, none: { label: "Free", candidates: [] } } })]);
+    expect(run(set).blanks.map((b) => [b.p.id, b.names])).toEqual([["a", ["n (Amount)"]]]);
+    expect(run(set, { a: { n: "1" } }).blanks).toEqual([]);
+  });
+  it("lists open amendments and top-level proposals the package leaves undecided, and no decided package item", () => {
+    const set = withProposals(s, [inPkg("a", 1), mk(s, "a1", 2, "A1", { parentId: "a" }), mk(s, "u", 3, "U"), inPkg("w", 4, "W", { state: "withdrawn" })]);
+    const list = run(set);
+    expect(list.unsettled.map((x) => [x.p.id, x.parent, x.folds])).toEqual([["a1", "a", false]]);
+    expect(list.undecided.map((p) => p.id)).toEqual(["u"]);
+  });
+  it("lists an adopted amendment still to fold into its package parent", () => {
+    const adopted = { locked: true, status: "adopted", statusHistory: [{ id: "x", status: "adopted", boundRev: 1 }] } as Partial<SnapProposal>;
+    const set = withProposals(s, [inPkg("a", 1), mk(s, "a1", 2, "A1", { parentId: "a", ...adopted })]);
+    expect(run(set).unsettled.map((x) => [x.p.id, x.parent, x.folds])).toEqual([["a1", "a", true]]);
+  });
+  it("keeps an overlap listed whatever the illustration holds, and files a declared pair inside a three-way overlap once", () => {
+    const set = withProposals(s, [inPkg("a", 1, "A", { alternatives: ["b"] }), inPkg("b", 2), inPkg("c", 3)]);
+    const list = run(set, {}, ["a"]);
+    expect(sorted(list.overlaps)).toEqual([["a", "b", "c"]]);
+    expect(list.alternatives).toEqual([]);
   });
 });

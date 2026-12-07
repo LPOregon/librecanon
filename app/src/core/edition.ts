@@ -119,7 +119,7 @@ export function freezeEdition(snapshot: Snapshot, request: PublishEditionInput):
     baseTexts[sha] = text;
   }
 
-  let composite: StoredEdition["composite"] = { included: false, reason: "Composite omitted." };
+  let composite: StoredEdition["composite"] = { included: false, reason: "Full text as amended omitted." };
   let compositeTexts: StoredEdition["compositeTexts"];
   const compositeBadges: NonNullable<StoredEdition["compositeBadges"]> = Object.create(null);
   const combinedCitations: string[] = [];

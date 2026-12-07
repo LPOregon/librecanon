@@ -10,7 +10,7 @@
   import { buildInterimRecord, buildInterimReport } from "../core/interim";
   import { hashFor } from "../core/route";
   import { mayComment, session } from "../core/session";
-  import { behindInPackage, docTitle as docTitleOf, packageEntries, packageParts, publicationFieldProblems, illustratedReport, type ReportPassage } from "../core/report";
+  import { behindInPackage, conflictGroups, docTitle as docTitleOf, packageEntries, packageList, packageParts, publicationFieldProblems, publishChecklist, illustratedReport, type ReportPassage } from "../core/report";
   import type { SetSnapshot, Snapshot } from "../core/snapshot";
   import { splitlines } from "../core/merge/merge";
   import { numberedSegments } from "../core/structuralNumbering";
@@ -31,16 +31,21 @@
 
   let printedAt = $state(new Date());
   let view = $state<"report" | "notice" | "composite">("report");
-  const illustrated = $derived(illustration ? illustratedReport(set, illustration) : undefined);
+  // The full text shows the whole package until someone chooses an illustration in Combined. Publish edition still gets only a chosen one.
+  const packageSel = $derived<Selection>({ ids: packageList(set).map((p) => p.id), blanks: {} });
+  const packaged = $derived(illustratedReport(set, packageSel));
+  const shownSel = $derived(illustration ?? packageSel);
+  const illustrated = $derived(illustration ? illustratedReport(set, illustration) : packaged);
+  const withheld = $derived(conflictGroups(set, illustrated));
+  const combineHref = $derived(hashFor({ kind: "combine", set: set.id, sel: shownSel }));
   const choices = $derived(Object.fromEntries(set.proposals.map(p => [p.id, p.blanks])));
   let downloading = $state(false);
   let downloadError = $state(false);
   const views = $derived([
     { value: "report" as const, label: "Report" },
     { value: "notice" as const, label: "Notice" },
-    ...(illustrated ? [{ value: "composite" as const, label: "Composite" }] : []),
+    { value: "composite" as const, label: "Full text as amended (unofficial)" },
   ]);
-  const shown = $derived(view === "composite" && !illustrated ? "report" : view);
 
   const entries = $derived(packageEntries(set));
   const noticedIds = $derived(entries.filter(({ wordingProblem }) => !wordingProblem).map(({ p }) => `#${p.id}`));
@@ -50,6 +55,10 @@
   const fixable = (headings: string[]) => mayComment($session, set.id)
     && headings.every((h) => set.config.template.some((t) => t.heading === h && t.role === "rationale"));
   const behind = $derived(behindInPackage(set));
+  const todo = $derived(publishChecklist(set, entries, packaged, illustration?.blanks ?? {}, illustration?.ids));
+  const blockers = $derived(behind.length + missingFields.length + todo.wording.length);
+  const todoCount = $derived(behind.length + missingFields.length + todo.wording.length + todo.overlaps.length + todo.alternatives.length
+    + todo.unsettled.length + todo.undecided.length + todo.blanks.length + todo.citations.length);
   const titles = $derived(Object.fromEntries(set.proposals.map((p) => [p.id, p.title])));
   const statusDef = $derived(new Map(set.config.statuses.map((s) => [s.id, s])));
   // Items to ratify come first under their own heading when the package also has new ones (SPEC §5, R12).
@@ -100,15 +109,115 @@
   {#each (x.proposed.length > 0 ? x.proposed : ["(deletion)"]) as l, k (k)}<p>{l}</p>{/each}
 {/snippet}
 
+{#snippet ids(group: string[])}{#each group as id, i (id)}{#if i > 0}{i === group.length - 1 ? " and " : ", "}{/if}<a href={hashFor({ kind: "proposal", set: set.id, id })}>#{id}</a>{/each}{/snippet}
+
 <svelte:window onbeforeprint={() => flushSync(() => { printedAt = new Date(); })} />
 
 {#if edition || compare}
   <PublishedEdition {set} {edition} {complete} {compare} visibility={snapshot.visibility} revision={snapshot.revision} />
 {:else}
-<main class:print-composite={shown === "composite" && !illustrated?.problem && behind.length === 0}>
+<main class:print-composite={view === "composite" && !illustrated.problem && behind.length === 0}>
   <h1 class="no-print">Reports</h1>
   <p class="meta">Live draft from the current record — not a published edition.</p>
   <p class="meta print-only">Record revision {snapshot.revision} · Printed {fmtLocalDate(printedAt.toISOString())}</p>
+  {#if entries.length > 0}
+    <section class="no-print" aria-label="Before you publish">
+      <h2>Before you publish</h2>
+      {#if todoCount === 0}<p>Nothing here stops publication or leaves the delegate text open.</p>{/if}
+      {#if blockers > 0}
+        <h3>Stops publication</h3>
+      {#if behind.length > 0}
+        <section aria-label="Behind the current text">
+          <h4>Behind the current text</h4>
+          <p>
+            {behind.length === 1 ? "1 package proposal is" : `${behind.length} package proposals are`} behind the current text. The Report and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
+          </p>
+          <ul>
+            {#each behind as p (p.id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      <UpdateAll {set} scope="package" />
+      {#if missingFields.length}
+        <section aria-label="Fields needed for publication">
+          <h4>Fields needed for publication</h4>
+          <ul>
+            {#each missingFields as { id, headings } (id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id, ...(fixable(headings) && { activity: "explanation" as const }) })}>#{id} {titles[id]}</a> · {headings.join(", ")}</li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if todo.wording.length}
+        <section aria-label="Decisions without verified wording">
+          <h4>Decisions without verified wording</h4>
+          <p>These appear in the Report without wording and fall outside the Notice’s scope.</p>
+          <ul>
+            {#each todo.wording as { p, problem } (p.id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {problem}</li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {/if}
+      {#if todoCount > blockers}
+        <h3>Leaves the full text open or doubtful</h3>
+      {#if todo.overlaps.length}
+        <section aria-label="Overlapping changes">
+          <h4>Overlapping changes</h4>
+          <p>{illustration ? "The recommended package’s full text is withheld while these change the same words; an illustration that leaves one out resolves it." : "The full text is withheld while these change the same words."} <a href={combineHref}>See them in Combined</a>.</p>
+          <ul>{#each todo.overlaps as group, i (i)}<li>{@render ids(group)}</li>{/each}</ul>
+        </section>
+      {/if}
+      {#if todo.alternatives.length}
+        <section aria-label="Alternatives selected together">
+          <h4>Alternatives selected together</h4>
+          <p>The Report and Notice keep both. The full text needs <a href={combineHref}>an illustration chosen in Combined</a>.</p>
+          <ul>{#each todo.alternatives as group, i (i)}<li>{@render ids(group)}</li>{/each}</ul>
+        </section>
+      {/if}
+      {#if todo.unsettled.length}
+        <section aria-label="Amendments still to settle">
+          <h4>Amendments still to settle</h4>
+          <p>The package wording can still change.</p>
+          <ul>
+            {#each todo.unsettled as { p, parent, folds } (p.id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {folds ? "adopted, not yet folded into" : "not yet decided, amends"} #{parent}</li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if todo.undecided.length}
+        <section aria-label="Proposals with no recorded decision">
+          <h4>Proposals with no recorded decision</h4>
+          <p>Open and outside the package. <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>See the awaiting-decision list</a>.</p>
+          <ul>
+            {#each todo.undecided as p (p.id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if todo.blanks.length}
+        <section aria-label="Blanks without a value">
+          <h4>Blanks without a value</h4>
+          <p>The full text prints these unfilled. <a href={combineHref}>Fill them in Combined</a>.</p>
+          <ul>
+            {#each todo.blanks as { p, names } (p.id)}
+              <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a> · {names.join(", ")}</li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if todo.citations.length}
+        <h4>Citations to review</h4>
+        <CitationWarnings {set} warnings={todo.citations} />
+      {/if}
+      {/if}
+    </section>
+  {/if}
   {#if canPublish}<div class="no-print"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
   {#if history.length}
     <section class="no-print" aria-label="Published editions">
@@ -146,24 +255,12 @@
     </button>
   </p>
   <p class="meta no-print">{entries.length ? "The DOCX includes the package wording and an index of proposals and amendments outside the package." : "The DOCX is an index of proposals and amendments; none is in the package yet."} See <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.</p>
-  {#if shown === "report"}<p class="meta no-print">Proposals outside the package are left out of the Report.</p>{/if}
+  {#if view === "report"}<p class="meta no-print">Proposals outside the package are left out of the Report.</p>{/if}
   {#if downloadError}
     <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
   {/if}
 
-  <UpdateAll {set} scope="package" />
-  {#if missingFields.length}
-    <section class="no-print" aria-label="Fields needed for publication">
-      <h2>Fields needed for publication</h2>
-      <ul>
-        {#each missingFields as { id, headings } (id)}
-          <li><a href={hashFor({ kind: "proposal", set: set.id, id, ...(fixable(headings) && { activity: "explanation" as const }) })}>#{id} {titles[id]}</a> · {headings.join(", ")}</li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  {#if entries.length === 0 && !illustrated}
+  {#if entries.length === 0 && !illustration}
     <div class="empty">
       <p class="lead">Nothing is in the committee’s package yet.</p>
       <p>
@@ -180,46 +277,42 @@
       <div class="toolbar no-print">
         <Seg label="Document" name="reports-view" options={views} bind:value={view} />
         <span class="spacer"></span>
-        <button type="button" class="btn is-plain" disabled={shown === "composite" && !!illustrated?.problem} onclick={() => window.print()}>Print</button>
+        <button type="button" class="btn is-plain" disabled={view === "composite" && !!illustrated.problem} onclick={() => window.print()}>Print</button>
       </div>
     {/if}
 
     {#if behind.length > 0}
-      <section>
-        <h2>Behind the current text</h2>
-        <p>
-          {behind.length === 1 ? "1 package proposal is" : `${behind.length} package proposals are`} behind the current text. The Report and Notice show only saved wording, so update {behind.length === 1 ? "it" : "them"} first:
-        </p>
-        <ul>
-          {#each behind as p (p.id)}
-            <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
-          {/each}
-        </ul>
-      </section>
-    {:else if shown === "composite" && illustrated && illustration}
-      <section aria-label="Unofficial composite">
-        <h2>Unofficial composite — not adopted text</h2>
-        <p>Illustrated selection · {illustrated.ids.map(id => "#" + id).join(", ")}</p>
+      <p class="no-print">The Report, Notice and full text show only saved wording, so they wait until the proposals above are updated.</p>
+    {:else if view === "composite"}
+      <section aria-label="Full text as amended">
+        <h2>Full text as amended (unofficial)</h2>
+        <p>{illustration ? "Each document in full, as it would read under the illustrated selection." : "Each document in full, as it would read if every recommended change is adopted."} For reading only: the Notice is what members vote on.</p>
+        <p class="meta">Unofficial composite — not adopted text · {illustration ? "Illustrated selection" : "Recommended package"} · {illustrated.ids.map(id => "#" + id).join(", ")}</p>
         {#if illustrated.problem}
           <p class="notice" role="status">{illustrated.problem}</p>
+          {#each withheld.overlaps as group, i (i)}<p>{@render ids(group)} change the same words.</p>{/each}
+          {#each withheld.alternatives as group, i (i)}<p>{@render ids(group)} are declared alternatives.</p>{/each}
+          {#if withheld.overlaps.length || withheld.alternatives.length}
+            <p>Choose an illustration in <a href={combineHref}>Combined</a>, or publish without a Composite: the Report and Notice still carry every recommendation.</p>
+          {/if}
           {#each illustrated.documents as d (d.id)}
             {#each d.diagnostics as issue, i (i)}<p class="notice">{issue.message}</p>{/each}
           {/each}
         {:else}
-          <CitationWarnings {set} warnings={illustrated.citations} />
+          {#if illustration}<CitationWarnings {set} warnings={illustrated.citations} />{/if}
           {#each illustrated.documents as d (d.id)}
             <section aria-label={docTitle(d.id)}>
               <h2>{docTitle(d.id)}</h2>
-              <Redline base={d.base} segments={d.segments} mode="clean" {titles} scopedBlanks={choices} scopedPicks={illustration.blanks} />
+              <Redline base={d.base} segments={d.segments} mode="clean" {titles} scopedBlanks={choices} scopedPicks={shownSel.blanks} />
             </section>
           {/each}
         {/if}
       </section>
-    {:else if shown === "report"}
+    {:else if view === "report"}
       <section id="report">
         <h2>Committee Report</h2>
         <p>Each proposal is shown against the current text alone; it does not account for other proposals.</p>
-        {#if illustrated}
+        {#if illustration}
           <section aria-label="Illustrated locations">
             <h3>Illustrated locations</h3>
             <p>Selection · {illustrated.ids.map(id => "#" + id).join(", ")}</p>

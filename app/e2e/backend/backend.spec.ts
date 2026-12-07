@@ -618,7 +618,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await capture.getByRole("button", { name: "Save comment" }).click();
     await expect(author.getByRole("heading", { name: "Notice timing" })).toBeVisible();
     const ideaUrl = author.url();
-    // #25: Propose a change on the same passage opens in place, hiding the paragraph and its question link with it.
+    // #25: Propose a change on the same passage opens in place over the paragraph; the question's margin card (#119) stays beside it.
     await author.goto("/#/lp-national/text/bylaws");
     await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
     const asked = files["bylaws-2024-excerpt.md"].split("\n")[6]!;
@@ -627,7 +627,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await fileNow(author);
     const inPlace = author.getByRole("region", { name: "Propose a change" });
     await expect(inPlace).toBeVisible();
-    await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(0);
+    await expect(author.getByRole("link", { name: "Notice timing" })).toHaveCount(1);
     await inPlace.getByRole("button", { name: "Cancel" }).click();
     await expect(author.getByRole("link", { name: "Notice timing" })).toBeVisible();
     await expect(author.locator("article.doc[data-doc-id] > p[data-para]").filter({ hasText: asked })).toBeFocused();
@@ -1034,14 +1034,14 @@ template:
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   };
   await publish("draft-1", "Town hall packet");
-  await expect(page.getByRole("button", { name: "Composite", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toBeVisible();
   await expect(page.locator(".published-edition")).toContainText("twenty days");
   await page.pdf({ path: testInfo.outputPath("draft.pdf"), displayHeaderFooter: false, preferCSSPageSize: true });
 
   const b = await recommend("Choose a different deadline", "thirty", "Alternative deadline rationale.");
   await publish("final", "Convention packet", "final");
-  await expect(page.getByRole("button", { name: "Composite", exact: true })).toHaveCount(0);
-  await expect(page.getByText(/Composite omitted.*incompatible changes/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Full text as amended", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Full text as amended omitted.*incompatible changes/)).toBeVisible();
   const c = await recommend("Offer a late substitute", "forty", "Late recommendation rationale.");
   await publish("supplement-1", "Late supplement");
   await expect(page.getByRole("link", { name: "Final edition" })).toHaveAttribute("href", new RegExp(`#/${set}/reports/final$`));

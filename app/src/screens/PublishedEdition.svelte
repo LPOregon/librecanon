@@ -255,12 +255,12 @@
       {#if supplement}<button type="button" class="btn" aria-pressed={view === "supplement"} onclick={() => { view = "supplement"; }}>Supplement</button>{/if}
       <button type="button" class="btn" aria-pressed={view === "report"} onclick={() => { view = "report"; }}>{supplement ? "Complete report" : "Report"}</button>
       <button type="button" class="btn" aria-pressed={view === "notice"} onclick={() => { view = "notice"; }}>Notice</button>
-      {#if canShowComposite}<button type="button" class="btn" aria-pressed={view === "composite"} onclick={() => { view = "composite"; }}>Composite</button>{/if}
+      {#if canShowComposite}<button type="button" class="btn" aria-pressed={view === "composite"} onclick={() => { view = "composite"; }}>Full text as amended</button>{/if}
       <button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>
       <button type="button" class="btn is-plain" onclick={() => download(true)}>Markdown</button>
       <button type="button" class="btn is-plain" onclick={() => download(false)}>Plain text</button>
     </div>
-    {#if !current.composite.included}<p class="meta">Composite omitted. {current.composite.reason}</p>{/if}
+    {#if !current.composite.included}<p class="meta">Full text as amended omitted. {current.composite.reason}</p>{/if}
     {#if comparison && older}
       <details class="no-print">
         <summary>Changes since {editionDesignation(older)}</summary>
