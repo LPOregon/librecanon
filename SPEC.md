@@ -2697,7 +2697,8 @@ writes chooses the engine version.
   `wrangler.toml` turns off). The Worker also checks the sign-in itself before serving the
   snapshot or any API response (§7, §10), so a hostname Access misses exposes the app's code but
   not the committee's records. An organization deploys a verified engine **release archive** (a tag
-  publishes `librecanon-<version>.tar.gz` and its checksum, built by `.github/workflows/release.yml`) with
+  publishes `librecanon-<version>.tar.gz` and its checksum, built by `.github/workflows/release.yml`,
+  with signed build provenance once the repository is public) with
   `tools/setup_instance.py` from its own terminal and its own Cloudflare account: no GitHub account,
   repository or secret of the engine's is involved, and nobody approves it (§20).
   In this repository a `push` to `main` can deploy the **dev instance** the same way after CI passes

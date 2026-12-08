@@ -2,7 +2,7 @@
 
 LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database and Cloudflare Access for sign-in. Nothing here needs GitHub. Cloudflare's free plan is enough for a committee.
 
-This guide is shipped inside the release archive you downloaded (`librecanon-<version>.tar.gz`, with its `SHA256SUMS`). Check the sum, unpack it, and run everything from the unpacked folder.
+This guide is shipped inside the release archive you downloaded (`librecanon-<version>.tar.gz`, with its `SHA256SUMS`). Check the sum (optionally also the build provenance a release carries, which needs the GitHub CLI signed in to any account: `gh attestation verify librecanon-<version>.tar.gz --repo <owner>/<repo>`, naming the repository you downloaded the release from), unpack it, and run everything from the unpacked folder.
 
 ## Before you start
 
