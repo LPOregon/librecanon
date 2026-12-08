@@ -29,7 +29,7 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: npm --prefix app ci
       # The Python reference merge and its parity with the shipped fixtures (tools carry PEP 723 metadata).
       - run: uv run tools/check_seed.py seed/birthday-party-2027.yml texts/birthday-party --fixtures fixtures/birthday-party-2027
@@ -68,7 +68,7 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1 # worker/admin.test.ts runs uv
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.1 # worker/admin.test.ts runs uv
       - run: npm --prefix app ci
       # `test` regenerates the static fixture first (the built app refuses writes against a stale one).
       - run: npm --prefix app test -- --shard=${{ matrix.shard }}/2
