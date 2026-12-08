@@ -11,6 +11,7 @@ import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
 import { combineSet } from "../../src/core/compute";
 import { combinedStatus, mergedLines, splitlines, type Segment, type SoftConflict } from "../../src/core/merge/merge";
 import type { SetSnapshot } from "../../src/core/snapshot";
+import { openBackupDownload, restoreBackup } from "../../src/core/backupTransfer";
 
 test.describe.configure({ mode: "serial" });
 
@@ -31,6 +32,24 @@ async function as(page: Page, email: string) {
 
 async function post(request: APIRequestContext, email: string, path: string, data: Record<string, unknown>) {
   return request.post(path, { data, headers: { "cf-access-jwt-assertion": await tokenFor(request, email), origin: "http://127.0.0.1:8788" } });
+}
+
+/** The app's own paged backup, run as `email` against the real Worker. */
+const asFetch = (request: APIRequestContext, email: string): typeof fetch => async (input, init) => {
+  const res = await post(request, email, String(input), JSON.parse(String(init?.body)));
+  return new Response(await res.body(), { status: res.status(), headers: res.headers() });
+};
+async function exportRecord(request: APIRequestContext, email: string): Promise<Record<string, any>> {
+  const download = await openBackupDownload(new AbortController().signal, asFetch(request, email));
+  const out: Record<string, any> = {};
+  let table = "";
+  for await (const item of download.items) {
+    if (item.kind === "field") out[item.key] = item.value;
+    else if (item.kind === "start") out[(table = item.table)] = [];
+    else if (item.kind === "row") out[table].push(item.row);
+  }
+  await download.verify();
+  return out;
 }
 
 test("no other site may frame the app: the static shell, its assets and the Worker's answers all say so", async ({ page, request }) => {
@@ -703,10 +722,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     expect(author.url()).toBe(ideaUrl);
     await expect(author.getByRole("link", { name: /Back to proposal/ })).toHaveAttribute("href", /\?activity=suggestions$/);
 
-    const exported = await post(request, ADMIN_EMAIL, "/api/admin/export", {});
-    expect(exported.status()).toBe(200);
-    const restored = await post(request, ADMIN_EMAIL, "/api/admin/restore", await exported.json());
-    expect(restored.status(), await restored.text()).toBe(201);
+    const restored = await restoreBackup(new File([JSON.stringify(await exportRecord(request, ADMIN_EMAIL))], "backup.json"), false, new AbortController().signal, asFetch(request, ADMIN_EMAIL), null);
+    expect(restored.ok, JSON.stringify(restored)).toBe(true);
     await peer.reload();
     await expect(peer.getByText("Peer reply stays internal.")).toBeVisible();
     await expect(peer.getByRole("link", { name: /Open proposal/ })).toBeVisible();
@@ -923,7 +940,7 @@ test("exact wording suggestion and proposal activity across two sessions", async
     await review.getByRole("checkbox", { name: /I reviewed this replacement/ }).check();
     await review.getByRole("button", { name: "Accept reviewed wording" }).click();
     await expect(author.getByText(/Accepted by Wording Author in revision 3/)).toBeVisible();
-    const record = await (await post(request, ADMIN_EMAIL, "/api/admin/export", {})).json();
+    const record = await exportRecord(request, ADMIN_EMAIL);
     const stored = record.proposalRevisions.find((entry: Record<string, unknown>) => entry["proposal_id"] === id && entry["set_id"] === set && entry["rev"] === 3);
     expect(JSON.parse(stored.changes_json)[0].text).toBe(revised.replace("or 30 days", "or 45 days"));
     const denied = await request.get(`/api/passage-ideas/activity?set=${set}&numbers=${number}`, { headers: { "cf-access-jwt-assertion": await tokenFor(request, "unlisted@e2e.example") } });
@@ -1527,5 +1544,5 @@ proposals:
   await expect(page.getByRole("heading", { name: "Seed proposals" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Import a set" })).toHaveCount(0);
   expect(await (await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, FOUNDER) } })).json()).toMatchObject({ admin: false, roles: { founded: "chair" }, founding: "founded" });
-  expect((await post(request, FOUNDER, "/api/admin/export", {})).status()).toBe(403);
+  expect((await post(request, FOUNDER, "/api/admin/export/start", {})).status()).toBe(403);
 });

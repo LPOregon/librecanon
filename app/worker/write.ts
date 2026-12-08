@@ -3,7 +3,6 @@
 // the caller's admin flag (an admin route only), body (streamed against a byte cap), the fields, the member's role for the set the request names, the proposal's own set.
 // The write itself is ONE db.batch: guards first, then the changes, then the data_version bump. A guard is a SELECT that
 // raises when its condition fails, which rolls the whole batch back (D1 aborts a batch only on an error, never on zero rows).
-import { BACKUP_FIELDS, BACKUP_TABLES } from "../src/core/backupFile";
 import { sha256Hex } from "../src/core/hash";
 import { isSafeName } from "../src/core/members";
 import { privately, refuse } from "./read";
@@ -12,7 +11,6 @@ import { commentPatch, commitStored } from "./stored";
 import { importDocument, importSet, seed, mayFoundImport, mayFoundSeed } from "./admin";
 import { stageStart, stageChunk, stageSeal, stageCancel, stageValidate, stageFinish, MAX_CHUNK_BYTES } from "./backupStage";
 import { exportStart, exportPage, exportEnd } from "./backupPages";
-import { exportArchive, MAX_BACKUP_BYTES, restore } from "./backup";
 import { committeeSettings } from "./committee";
 import { newTerm } from "./newTerm";
 import { members } from "./members";
@@ -129,7 +127,6 @@ const ROUTES: Route[] = [
   { label: "admin-review-test", path: /^\/api\/admin\/review-test$/, keys: ["model"], maxBytes: 2_000, admin: true, run: testReview },
   { label: "admin-review-settings", path: /^\/api\/admin\/review-settings$/, keys: ["enabled", "model", "instructions", "mode", "hourlyLimit", "personHourlyLimit", "confirmThirdParty", "confirmHost", "confirmVisibility"], maxBytes: 20_000, admin: true, run: saveReviewSettings },
   { label: "admin-settings", path: /^\/api\/admin\/settings$/, keys: ["visibility", "confirmOpen", "easterEggs", "organization", "branding", "minorityReport"], maxBytes: 10_000, admin: true, run: settings },
-  { label: "admin-export", path: /^\/api\/admin\/export$/, keys: [], maxBytes: 1024, admin: true, run: exportArchive },
   { label: "admin-export-start", path: /^\/api\/admin\/export\/start$/, keys: [], maxBytes: 1024, admin: true, run: exportStart },
   { label: "admin-export-page", path: /^\/api\/admin\/export\/page$/, keys: ["version", "table", "after"], maxBytes: 1024, admin: true, unmetered: true, run: exportPage },
   { label: "admin-export-end", path: /^\/api\/admin\/export\/end$/, keys: ["version"], maxBytes: 1024, admin: true, unmetered: true, run: exportEnd },
@@ -139,8 +136,6 @@ const ROUTES: Route[] = [
   { label: "admin-restore-cancel", path: /^\/api\/admin\/restore\/cancel$/, keys: ["session"], maxBytes: 1024, admin: true, run: stageCancel },
   { label: "admin-restore-validate", path: /^\/api\/admin\/restore\/validate$/, keys: ["session"], maxBytes: 1024, admin: true, unmetered: true, run: stageValidate },
   { label: "admin-restore-finish", path: /^\/api\/admin\/restore\/finish$/, keys: ["session", "confirmOpen"], maxBytes: 1024, admin: true, run: stageFinish },
-  // The archive is the body, so its keys are the archive's (SPEC §7). 10 MB: the body is held as chunks, bytes, text and a parsed tree at once, and the Worker has 128 MB.
-  { label: "admin-restore", path: /^\/api\/admin\/restore$/, keys: ["confirmOpen", ...BACKUP_FIELDS, ...BACKUP_TABLES], maxBytes: MAX_BACKUP_BYTES, admin: true, run: restore },
 ];
 
 /** The response for a write route, or null for any other path. */

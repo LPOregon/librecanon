@@ -8,6 +8,7 @@ import { addMember, addProposal, setDocument } from "./seedD1";
 import { KEY, json, writeKit } from "./testkit";
 import { openTestDb, type TestDb } from "./testdb";
 import { createWorker } from "./index";
+import { MAX_CHUNK_BYTES } from "./backupStage";
 
 let t: TestDb;
 beforeAll(async () => { t = await openTestDb(); });
@@ -22,12 +23,12 @@ beforeEach(async () => {
     await addMember(t.db, { fingerprint: await fingerprint(email, KEY), name: "Test Admin", admin: true });
   }
 });
-const { call, deps } = writeKit(() => t.db);
+const { call, deps, archive: exportArchive } = writeKit(() => t.db);
 const transfer = (step: string, data: Record<string, unknown>, as = ROOT) =>
   call("/api/admin/restore/" + step, data, as);
 
 it("acknowledges only identical retries and keeps unfinished staging private", async () => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   const started = await transfer("start", { requestId: ID });
   expect(started.status).toBe(200);
   expect(await json(started)).toMatchObject({ session: ID, nextSeq: 0 });
@@ -43,7 +44,7 @@ it("acknowledges only identical retries and keeps unfinished staging private", a
   expect((await transfer("chunk", req, ANOTHER)).status).toBe(409);
   expect((await transfer("chunk", { ...req, items: items.slice(0, 1) })).status).toBe(409);
   expect((await transfer("seal", { session: ID, nextSeq: 1 })).status).toBe(400);
-  expect(await json(await call("/api/admin/export", {}, ROOT))).toEqual(before);
+  expect(await exportArchive(ROOT)).toEqual(before);
   expect((await transfer("cancel", { session: ID })).status).toBe(200);
   expect((await transfer("start", { requestId: OTHER_ID }, ANOTHER)).status).toBe(200);
 });
@@ -69,19 +70,19 @@ async function validate() {
 }
 
 it("rejects missing archived authority before promotion", async () => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   await upload({ ...before, members: [] });
   expect(await json(await validate())).toMatchObject({ error: "no-admin-in-archive" });
-  expect(await json(await call("/api/admin/export", {}, ROOT))).toEqual(before);
+  expect(await exportArchive(ROOT)).toEqual(before);
 });
 
 it("leaves live rows intact on a late constraint failure and finishes a valid upload once", async () => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   const invalid = { ...before, instanceSettings: { ...(before.instanceSettings as object), visibility: "bogus" } };
   await upload(invalid);
   expect((await validate()).status).toBe(200);
   expect((await transfer("finish", { session: ID })).status).toBe(400);
-  expect(await json(await call("/api/admin/export", {}, ROOT))).toEqual(before);
+  expect(await exportArchive(ROOT)).toEqual(before);
   await transfer("cancel", { session: ID });
   const valid = { ...before, instanceSettings: { ...(before.instanceSettings as object), visibility: "public" } };
   await upload(valid);
@@ -142,23 +143,23 @@ it.each(["comments", "revisions"])("round-trips a gzip backup over 10 MB of %s",
 }, 120_000);
 
 it("preserves a competing live write and lets another admin reclaim expired staging", async () => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   await upload(before);
   expect((await validate()).status).toBe(200);
   await t.db.prepare("UPDATE instance_settings SET data_version = data_version + 1").run();
-  const after = await json(await call("/api/admin/export", {}, ROOT));
+  const after = await exportArchive(ROOT);
   expect((await transfer("finish", { session: ID })).status).toBe(409);
-  expect(await json(await call("/api/admin/export", {}, ROOT))).toEqual(after);
+  expect(await exportArchive(ROOT)).toEqual(after);
 
   await t.db.prepare("UPDATE backup_restore_stage SET expires = 0").run();
   expect(await json(await transfer("validate", { session: ID }))).toEqual({ error: "restore-expired" });
   expect((await transfer("start", { requestId: OTHER_ID }, ANOTHER)).status).toBe(200);
-  expect(await json(await call("/api/admin/export", {}, ROOT))).toEqual(after);
+  expect(await exportArchive(ROOT)).toEqual(after);
 });
 
 it.each(["D1_ERROR: database or disk is full: SQLITE_FULL", "D1_ERROR: Exceeded maximum DB size."])(
   "reports a full database (%s) without advancing the upload or changing live rows", async (message) => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   expect((await transfer("start", { requestId: ID })).status).toBe(200);
   let batches = 0;
   // The chunk's batches are the sign-in lookup, the stage read, then the write.
@@ -174,16 +175,10 @@ it.each(["D1_ERROR: database or disk is full: SQLITE_FULL", "D1_ERROR: Exceeded 
   const failed = await call("/api/admin/restore/chunk", req, ROOT, deps({ db: failingDb }));
   expect(failed.status).toBe(507);
   expect(await json(failed)).toEqual({ error: "restore-storage-full" });
-  expect(await json(await call("/api/admin/export", {}, ROOT))).toEqual(before);
+  expect(await exportArchive(ROOT)).toEqual(before);
   expect(await json(await transfer("chunk", req))).toEqual({ nextSeq: 1 });
 });
 
-/** A record that passes archive validation: one imported set with one open proposal. */
-async function validRecord() {
-  const config = readFileSync(new URL("../../texts/birthday-party/config.yml", import.meta.url), "utf8");
-  expect((await call("/api/admin/import-set", { config, files: { "bylaws.md": "One.\nTwo.\n" } }, ROOT)).status).toBe(201);
-  await addProposal(t.db, { id: "A", number: 1, status: "discussing", changes: { bylaws: "One.\nTwo.\nThree.\n" } });
-}
 const tablesNamed = async (prefix: string) => (await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?")
   .bind(prefix + "%").all<{ name: string }>()).results.map((row) => row.name);
 
@@ -197,7 +192,7 @@ it("lets a new restore replace the same admin's unfinished one, or one whose sta
 });
 
 it("acknowledges both of two overlapping copies of a step", async () => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   expect((await transfer("start", { requestId: ID })).status).toBe(200);
   const items: ArchiveItem[] = BACKUP_FIELDS.map((key) => ({ kind: "field", key, value: before[key] }));
   for (const table of BACKUP_TABLES) {
@@ -218,7 +213,7 @@ it("acknowledges both of two overlapping copies of a step", async () => {
 });
 
 it("names the table when staged rows break a database rule", async () => {
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   expect((await transfer("start", { requestId: ID })).status).toBe(200);
   const row = (before.members as Record<string, unknown>[])[0]!;
   const items = [{ kind: "start", table: "members" }, { kind: "row", table: "members", row }, { kind: "row", table: "members", row }];
@@ -231,7 +226,7 @@ it("names the table when staged rows break a database rule", async () => {
 
 it("rebuilds staging tables left by an earlier shape, and drops expired private rows at the next export", async () => {
   await t.db.prepare("CREATE TABLE backup_stage_members (stale TEXT)").run();
-  const before = await json(await call("/api/admin/export", {}, ROOT));
+  const before = await exportArchive(ROOT);
   await upload(before);
   await t.db.prepare("UPDATE backup_restore_stage SET expires = 0").run();
   expect((await call("/api/admin/export/start", {}, ROOT)).status).toBe(200);
@@ -240,7 +235,7 @@ it("rebuilds staging tables left by an earlier shape, and drops expired private 
 });
 
 it("drops an abandoned expired upload on the daily schedule, with no further backup request (#96 P5-1)", async () => {
-  await upload(await json(await call("/api/admin/export", {}, ROOT)));
+  await upload(await exportArchive(ROOT));
   const worker = createWorker();
   await t.db.prepare("UPDATE backup_restore_stage SET expires = ?").bind(Date.now() + 3_600_000).run(); // the test clock is fixed in the past
   await worker.scheduled({}, { DB: t.db } as Parameters<ReturnType<typeof createWorker>["scheduled"]>[1]);
@@ -265,37 +260,13 @@ it("counts only one-off transfer steps against an admin's write limit", async ()
     expect(await status(path, data), path).not.toBe(429);
     expect(await status(path, data, "pat@example.org"), path).toBe(429);
   }
-  for (const path of ["/api/admin/export/start", "/api/admin/export"]) expect(await status(path, {}), path).toBe(429);
+  expect(await status("/api/admin/export/start", {})).toBe(429);
   expect(await status("/api/admin/restore/start", { requestId: ID })).toBe(429);
   expect(await status("/api/admin/restore/finish", { session: ID })).toBe(429);
 });
 
-it("refuses an oversized legacy export before reading the record into memory", async () => {
-  await validRecord();
-  const add = (n: number) => t.db.prepare(
-    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) "
-    + "INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) SELECT 'birthday-party', 'A', 'Pat Member', ?, '2026-12-05' FROM n",
-  ).bind(n, '"\\\n\u0001é'.repeat(20_000)).run();
-  // Escaped text: the check must measure the file as it is written, not the bytes in the rows.
-  await add(30);
-  const small = await call("/api/admin/export", {}, ROOT);
-  expect(small.status).toBe(200);
-  const size = (await small.arrayBuffer()).byteLength;
-  const each = size / 30;
-  await add(Math.floor((10_000_000 - size) / each) - 1);
-  expect((await call("/api/admin/export", {}, ROOT)).status).toBe(200);
-  await add(3);
-  let largest = 0;
-  const watched = {
-    prepare: t.db.prepare.bind(t.db),
-    async batch(statements: Parameters<TestDb["db"]["batch"]>[0]) {
-      const results = await t.db.batch(statements);
-      largest = Math.max(largest, JSON.stringify(results).length);
-      return results;
-    },
-  };
-  const refused = await call("/api/admin/export", {}, ROOT, deps({ db: watched }));
-  expect(refused.status).toBe(409);
-  expect(String((await json(refused)).problems)).toContain("10 MB");
-  expect(largest).toBeLessThan(100_000);
+it("refuses a chunk past the request limit with 413 before reading it", async () => {
+  expect((await transfer("start", { requestId: ID })).status).toBe(200);
+  const response = await transfer("chunk", { session: ID, seq: 0, items: [{ kind: "row", pad: "x".repeat(MAX_CHUNK_BYTES) }] });
+  expect([response.status, await json(response)]).toEqual([413, { error: "too-large" }]);
 });

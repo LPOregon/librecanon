@@ -23,7 +23,7 @@ beforeAll(async () => {
   t = await openTestDb();
 });
 afterAll(() => t.dispose());
-const { call, deps, afterRead } = writeKit(() => t.db);
+const { call, deps, afterRead, archive: exportArchive, restore } = writeKit(() => t.db);
 let logged: string[] = [];
 beforeEach(async () => {
   await t.reset();
@@ -358,10 +358,10 @@ describe("every other write leaves the body behind, and the next read rebuilds i
   });
 
   it("a restore drops the body, its paths and edit lists, and the first read rebuilds from what was restored", async () => {
-    const archive = (await (await call("/api/admin/export", {}, ADMIN)).json()) as Record<string, unknown>;
+    const archive = await exportArchive(ADMIN);
     expect(Object.keys(archive).join()).not.toMatch(/snapshot/i);
     await ok(await comment(1));
-    const res = await call("/api/admin/restore", archive, ADMIN);
+    const res = await restore(archive, ADMIN);
     await ok(res);
     for (const table of ["snapshot_body", "snapshot_paths", "snapshot_edits"]) expect((await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n, table).toBe(0);
     expect((await read()).status).toBe(200);
@@ -470,7 +470,7 @@ describe("a write never depends on the stored body", () => {
 
   it.each([false, true])("a restore landing while a patch is being prepared is not patched over (a read stores the restored record first: %s)", async (readFirst) => {
     await addMember(t.db, { fingerprint: await fingerprint("two@example.org", KEY), name: "Second Admin", roles: {}, admin: true });
-    const archive = (await (await call("/api/admin/export", {}, ADMIN)).json()) as Record<string, unknown>;
+    const archive = await exportArchive(ADMIN);
     await ok(await comment(1));
     await expectCurrent();
     let armed = false;
@@ -479,7 +479,7 @@ describe("a write never depends on the stored body", () => {
       const out = await t.db.batch(s);
       if (armed && !fired) {
         fired = true;
-        await ok(await call("/api/admin/restore", archive, ADMIN));
+        await ok(await restore(archive, ADMIN));
         if (readFirst) await read();
       }
       return out;

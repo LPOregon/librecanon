@@ -21,7 +21,7 @@ afterAll(() => t.dispose());
 const ROOT = "root@example.org";
 const PAT = "pat@example.org";
 const CHAIR = "chair@example.org";
-const { call, deps } = writeKit(() => t.db);
+const { call, deps, archive: exportArchive, restore } = writeKit(() => t.db);
 
 const CONVENTION = { name: "Spring Convention", date: "2026-04-15" };
 const MINI = `v: 2
@@ -281,11 +281,9 @@ describe("new-term: what a close records", () => {
   it("an exported archive of the closed cycle restores whole", async () => {
     const rows = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
     expect((await close(await body({ rows }))).status).toBe(201);
-    const exported = await call("/api/admin/export", {}, ROOT);
-    expect(exported.status).toBe(200);
-    const archive = JSON.parse(await exported.text()) as Record<string, unknown>;
+    const archive = await exportArchive(ROOT);
     const before = { proposals: await all("SELECT * FROM proposals ORDER BY number"), revisions: await all("SELECT * FROM proposal_revisions ORDER BY proposal_id, rev"), events: await all("SELECT * FROM status_events ORDER BY id") };
-    const res = await call("/api/admin/restore", archive, ROOT);
+    const res = await restore(archive, ROOT);
     expect(res.status, await res.clone().text()).toBe(201);
     expect(await count("proposals WHERE state = 'cycle-closed'")).toBe(4);
     expect(await one("SELECT status_id, lock_state, passed_first FROM proposals WHERE id = 'D'")).toEqual({ status_id: "ratify", lock_state: "decided", passed_first: "2027" });
@@ -298,41 +296,43 @@ describe("new-term: what a close records", () => {
   it("restore refuses passed_first on an amendment or with a line break, naming the row", async () => {
     const rows = ROWS.map((r) => (r.number === 1 ? { number: 1, outcome: "carry", ratifyStatus: "ratify" } : r));
     expect((await close(await body({ rows }))).status).toBe(201);
-    const archive = JSON.parse(await (await call("/api/admin/export", {}, ROOT)).text()) as { proposals: Array<Record<string, unknown>> };
-    for (const [id, value] of [["A.a1", "2027"], ["D", "2027\n2029"]] as const) {
+    const archive = await exportArchive(ROOT) as { proposals: Array<Record<string, unknown>> };
+    // The amendment's own row is named; a line break in a carried row is found through the receipt's carried list.
+    for (const [id, value, problem] of [["A.a1", "2027", "proposals[4] has an invalid passed_first"], ["D", "2027\n2029", "sets[1] has an invalid carried proposal"]] as const) {
       const bad = structuredClone(archive);
       bad.proposals.find((p) => p["id"] === id)!["passed_first"] = value;
-      const res = await call("/api/admin/restore", bad as unknown as Record<string, unknown>, ROOT);
+      const res = await restore(bad, ROOT);
       expect(res.status, id).toBe(400);
-      expect(((await json(res))["problems"] as string[]).join("\n"), id).toMatch(new RegExp(`mini/${id.replace(".", "\\.")}.*passed_first`));
+      expect((await json(res))["problems"], id).toEqual([problem]);
     }
   });
 
   it("restore rejects invalid receipt references before changing the live record", async () => {
     expect((await close(await body())).status).toBe(201);
-    const backup = await json(await call("/api/admin/export", {}, ROOT)) as { sets: Array<{ new_term_json: string }> };
+    const backup = await exportArchive(ROOT) as { sets: Array<{ new_term_json: string }> };
     const row = backup.sets[0]!;
     const receipt = JSON.parse(row.new_term_json) as CycleArchive;
     const before = await state();
-    const damages: Array<(r: CycleArchive) => void> = [
-      (r) => { r.included.push(r.included[0]!); },
-      (r) => { r.included.push(50_000); },
-      (r) => { r.rows[0] = r.rows[1]!; },
-      (r) => { r.rows[0] = { ...r.rows[0]!, id: "D", number: 5 }; r.included.push(5); r.cutoff = 5; },
-      (r) => { r.carried.push(r.carried[0]!); },
-      (r) => { r.carried.pop(); },
-      (r) => { r.carried[0]!.number = 50_000; },
+    const duplicate = "sets[1] has duplicate proposal references in its new-term receipt";
+    const damages: Array<[(r: CycleArchive) => void, string[]]> = [
+      [(r) => { r.included.push(r.included[0]!); }, [duplicate]],
+      [(r) => { r.included.push(50_000); }, ["sets[1] has an invalid included proposal"]],
+      [(r) => { r.rows[0] = r.rows[1]!; }, [duplicate]],
+      [(r) => { r.rows[0] = { ...r.rows[0]!, id: "D", number: 5 }; r.included.push(5); r.cutoff = 5; }, ["sets[1] has an invalid closed proposal", "sets[1] has an invalid carried proposal"]],
+      [(r) => { r.carried.push(r.carried[0]!); }, [duplicate]],
+      [(r) => { r.carried.pop(); }, ["sets[1] has an invalid carried proposal"]],
+      [(r) => { r.carried[0]!.number = 50_000; }, ["sets[1] has an invalid carried proposal"]],
     ];
-    for (const damage of damages) {
+    for (const [damage, problems] of damages) {
       const changed = structuredClone(receipt);
       damage(changed);
       row.new_term_json = JSON.stringify(changed);
-      const response = await call("/api/admin/restore", backup, ROOT);
+      const response = await restore(backup, ROOT);
       expect(response.status).toBe(400);
-      expect(await json(response)).toMatchObject({ problems: expect.arrayContaining([expect.stringContaining("new-term receipt")]) });
+      expect(await json(response)).toMatchObject({ error: "invalid-archive", problems });
       expect(await state()).toEqual(before);
     }
-  });
+  }, 60_000); // seven staged restores; over 5 s when the whole suite runs in parallel
 
   it("preserves the live cycle when its own report would exceed a D1 row", async () => {
     await t.db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 110)
@@ -401,7 +401,7 @@ describe("new-term: what a close records", () => {
     await t.db.prepare("INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Pat Member', ?, ?)")
       .bind('"\\'.repeat(600_000), NOW).run();
     expect((await close(await body())).status).toBe(201);
-    expect((await call("/api/admin/export", {}, ROOT)).status).toBe(200);
+    expect(await exportArchive(ROOT)).toHaveProperty("proposals");
   });
 
   it("carrying a passed-first item again keeps the cycle and record of its first passage", async () => {

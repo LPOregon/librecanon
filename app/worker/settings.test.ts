@@ -221,7 +221,7 @@ describe("what it refuses (400), changing nothing", () => {
     ["a logo that climbs out", { branding: { logo: "/../secret.svg" } }],
     ["a logo that is a script", { branding: { logo: "javascript:alert(1)" } }],
     ["a logo that is a data URI", { branding: { logo: "data:image/svg+xml,<svg/>" } }],
-    ["a logo on the API (a page would call it on every load)", { branding: { logo: "/api/admin/export" } }],
+    ["a logo on the API (a page would call it on every load)", { branding: { logo: "/api/admin/export/start" } }],
     ["an empty accent", { branding: { accent: "" } }],
     ["an organization name with a bidi override", { organization: { name: "\u202eevil" } }],
     ["a branding title with a zero-width space", { branding: { title: "a\u200bb" } }],

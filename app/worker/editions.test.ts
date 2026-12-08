@@ -12,7 +12,7 @@ import { afterBatch, json, KEY, NOW, ORIGIN, writeKit } from "./testkit";
 let t: TestDb;
 beforeAll(async () => { t = await openTestDb(); });
 afterAll(() => t?.dispose());
-const { call, deps } = writeKit(() => t.db);
+const { call, deps, archive: exportArchive, restore } = writeKit(() => t.db);
 const chair = "pat@example.org";
 const actor = async (email: string, roles: Record<string, string>, admin = false) => addMember(t.db, { fingerprint: await fingerprint(email, KEY), roles, admin });
 const draft = { set: "birthday-party", expectedRevision: 1, slug: "draft-1", title: "Town hall draft", date: "2026-11-14", designation: "draft", composite: { included: true } };
@@ -77,9 +77,7 @@ it("reads, supplements and exports a published edition with passed-first wording
     proposals: [{ id: "2", passedFirst: "2026" }],
     supplement: { final: "final", previous: "final", changed: [] },
   });
-  const exported = await call("/api/admin/export", {}, chair);
-  expect(exported.status).toBe(200);
-  const archive = await exported.json() as { editions: { slug: string; snapshot_json: string }[] };
+  const archive = await exportArchive(chair) as { editions: { slug: string; snapshot_json: string }[] };
   expect(archive.editions.map(({ slug, snapshot_json }) => ({ slug, proposals: JSON.parse(snapshot_json).proposals }))).toMatchObject([
     { slug: "final", proposals: [{ id: "2", passedFirst: "2026" }] },
     { slug: "supplement-1", proposals: [{ id: "2", passedFirst: "2026" }] },
@@ -142,7 +140,7 @@ it("rejects invalid dates, stale previews and out-of-sequence designations", asy
   expect(await version()).toBe(3);
 });
 
-it("archives the exact historical bases and refuses a corrupt base without replacing the destination", async () => {
+it("archives the exact historical bases and refuses a corrupt base without replacing the destination", { timeout: 60_000 }, async () => {
   await t.db.prepare("UPDATE members SET admin = 1").run();
   const oldSha = await setDocument(t.db, "birthday-party", "bylaws", "Earlier adopted text.\n");
   await t.db.prepare("UPDATE proposal_revisions SET changes_json = ?").bind(JSON.stringify([{ docId: "bylaws", baseSha: oldSha, text: "Earlier recommendation.\n" }])).run();
@@ -156,13 +154,13 @@ it("archives the exact historical bases and refuses a corrupt base without repla
   const original = await load();
   expect(original.baseTexts[oldSha]).toBe("Earlier adopted text.\n");
   expect(editionOutput(original, "report", true)).toContain("Earlier recommendation.");
-  const archive = await (await call("/api/admin/export", {}, chair)).json() as Record<string, unknown>;
+  const archive = await exportArchive(chair);
   const destination = await openTestDb();
   try {
     await destination.reset();
     await addMember(destination.db, { fingerprint: await fingerprint(chair, KEY), admin: true });
     const other = deps({ db: destination.db });
-    const restored = await call("/api/admin/restore", archive, chair, other);
+    const restored = await restore(archive, chair, other);
     expect(restored.status, await restored.clone().text()).toBe(201);
     const copy = await load(other);
     expect(copy).toEqual(original);
@@ -173,14 +171,14 @@ it("archives the exact historical bases and refuses a corrupt base without repla
     const payload = JSON.parse(row.snapshot_json);
     payload.baseTexts[oldSha] = "Different historical text.\n";
     row.snapshot_json = JSON.stringify(payload);
-    const corrupt = await call("/api/admin/restore", archive, chair, other);
+    const corrupt = await restore(archive, chair, other);
     expect(corrupt.status).toBe(400);
     expect(await load(other)).toEqual(original);
 
     payload.baseTexts[oldSha] = "Earlier adopted text.\n";
     delete payload.compositeTexts;
     row.snapshot_json = JSON.stringify(payload);
-    const incomplete = await call("/api/admin/restore", archive, chair, other);
+    const incomplete = await restore(archive, chair, other);
     expect(incomplete.status).toBe(400);
     expect(await load(other)).toEqual(original);
 
@@ -209,12 +207,12 @@ it("archives the exact historical bases and refuses a corrupt base without repla
       [entry({}, { amendments: [{ id: "8", title: "T" }] }), entry({ decision: "6" }, { id: "8", decision: { id: "6", status: "recommended" } })]]) {
       payload.cut = cut;
       row.snapshot_json = JSON.stringify(payload);
-      expect((await call("/api/admin/restore", archive, chair, other)).status).toBe(400);
+      expect((await restore(archive, chair, other)).status).toBe(400);
       expect(await load(other)).toEqual(original);
     }
     payload.cut = appendix({}, { amendments: [{ id: "9.1", title: "Shorten it" }] });
     row.snapshot_json = JSON.stringify(payload);
-    expect((await call("/api/admin/restore", archive, chair, other)).status).toBe(201);
+    expect((await restore(archive, chair, other)).status).toBe(201);
     expect(editionOutput(await load(other), "report", true)).toMatch(/### #9 — T\n\nStanding decision · Recommended[^\n]*\n\nPlacement vote in effect · Remove #9\? · removed from the report · carried\n\nWith its amendments #9\.1 Shorten it/);
   } finally {
     await destination.dispose();

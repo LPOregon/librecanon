@@ -18,7 +18,7 @@ const ROOT = "root@example.org";
 const NEW = "founder@example.org";
 const PAT = "pat@example.org";
 const fp = (email: string) => fingerprint(email, KEY);
-const { call, deps } = writeKit(() => t.db);
+const { call, deps, archive: exportArchive, restore } = writeKit(() => t.db);
 
 let emails: string[];
 const access: AccessClient = { read: async () => [...emails], write: async (next) => void (emails = [...next]) };
@@ -202,7 +202,7 @@ describe("what the grant opens", () => {
 
   it("opens no other admin route", async () => {
     await importSet("mini");
-    for (const path of ["settings", "export", "restore", "new-term", "import-document", "committee-settings", "review-settings", "review-test"]) {
+    for (const path of ["settings", "export/start", "restore/start", "new-term", "import-document", "committee-settings", "review-settings", "review-test"]) {
       expect([path, (await call(`/api/admin/${path}`, {}, NEW)).status]).toEqual([path, 403]);
     }
   });
@@ -367,14 +367,14 @@ describe("a pending grant keeps its holder on the list", () => {
 describe("the archive", () => {
   it("keeps the grant through export and restore, and refuses one that is not a grant", async () => {
     await invite();
-    const archive = await json(await call("/api/admin/export", {}, ROOT));
+    const archive = await exportArchive(ROOT);
     expect((archive["members"] as Array<Record<string, unknown>>).map((m) => m["founding"])).toEqual([null, ""]);
     await t.db.prepare("UPDATE members SET founding = NULL").run();
-    expect((await call("/api/admin/restore", archive, ROOT)).status).toBe(201);
+    expect((await restore(archive, ROOT)).status).toBe(201);
     expect(await row(NEW)).toMatchObject({ founding: "" });
     for (const bad of ["Not A Set", "-", "-x"]) {
       (archive["members"] as Array<Record<string, unknown>>)[1]!["founding"] = bad;
-      const refused = await call("/api/admin/restore", archive, ROOT);
+      const refused = await restore(archive, ROOT);
       expect([bad, refused.status]).toEqual([bad, 400]);
       expect(await refused.text()).toContain("founding");
       await expect(t.db.prepare("UPDATE members SET founding = ?").bind(bad).run()).rejects.toThrow();

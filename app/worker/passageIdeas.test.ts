@@ -3,7 +3,6 @@ import { sha256Hex as setSha } from "../src/core/hash";
 import { buildInterimRecord } from "../src/core/interim";
 import type { Snapshot } from "../src/core/snapshot";
 import { readStoredZip } from "../test/read-zip";
-import { BACKUP_FIELDS, BACKUP_TABLES, type ArchiveItem } from "../src/core/backupFile";
 import { fingerprint } from "../src/core/members";
 import { handleRead, type EdgeCache } from "./read";
 import { addEdition, addMember, addProposal, addSet, setDocument } from "./seedD1";
@@ -13,7 +12,7 @@ import { KEY, ORIGIN, writeKit, json } from "./testkit";
 
 let t: TestDb;
 let sha: string;
-const { call, deps, afterRead } = writeKit(() => t.db);
+const { call, deps, afterRead, archive: exportArchive, restore } = writeKit(() => t.db);
 const BASE = "# Bylaws\n\nAllow 30 days.\nAllow 30 days.\n";
 const IDEA = "82468298-f890-4fd7-9b51-52c97dab8aba";
 const REPLY = "82468298-f890-4fd7-9b51-52c97dab8abb";
@@ -206,16 +205,15 @@ it("round-trips a private idea and rejects a malformed anchor", async () => {
   expect((await edit(1, replacement)).status).toBe(201);
   expect((await call(`${route}/${IDEA}/reply`, { set: "birthday-party", replyId: REPLY, body: "Internal reply." }, alex)).status).toBe(201);
   const before = await detail();
-  const exported = await call("/api/admin/export", {}, pat);
-  const archive = await json(exported);
+  const archive = await exportArchive(pat);
   expect(archive["passageIdeas"]).toMatchObject([{ idea_id: IDEA }]);
-  const restored = await call("/api/admin/restore", archive);
+  const restored = await restore(archive);
   expect(restored.status, await restored.clone().text()).toBe(201);
   expect(await detail()).toEqual({ ...before, dataVersion: Number(before["dataVersion"]) + 1 });
 
   const invalid = structuredClone(archive);
   (invalid["passageIdeas"] as Record<string, unknown>[])[0]!["end_line"] = 999;
-  expect(await json(await call("/api/admin/restore", invalid))).toMatchObject({ error: "invalid-archive" });
+  expect(await json(await restore(invalid))).toMatchObject({ error: "invalid-archive" });
   expect((await detail())["dataVersion"]).toBe(Number(before["dataVersion"]) + 1);
 });
 
@@ -487,8 +485,7 @@ it("does not disclose the idea after the member loses the set role", async () =>
 
 it("refuses archived editions containing private fields copied into a frozen proposal", async () => {
   await addEdition(t.db, {});
-  const exported = await call("/api/admin/export", {}, pat);
-  const archive = await json(exported);
+  const archive = await exportArchive(pat);
   const editions = archive["editions"] as Record<string, unknown>[];
   const frozen = JSON.parse(String(editions[0]!["snapshot_json"]));
   frozen.proposals = [{
@@ -497,7 +494,7 @@ it("refuses archived editions containing private fields copied into a frozen pro
     question: "Private thread text.",
   }];
   editions[0]!["snapshot_json"] = JSON.stringify(frozen);
-  expect(await json(await call("/api/admin/restore", archive))).toMatchObject({ error: "invalid-archive" });
+  expect(await json(await restore(archive))).toMatchObject({ error: "invalid-archive" });
 });
 
 it("guards the reviewed base even when accepting removes the draft's only change", async () => {
@@ -565,21 +562,9 @@ it("lets the set's chair, and no one else, review suggestions on a proposal with
     { suggestionId: FIRST, disposition: "accepted", reviewedBy: "Chris Chair", appliedRev: 2 },
     { suggestionId: SECOND, disposition: "dismissed", reviewedBy: "Chris Chair" },
   ] });
-  // The backup holds a chair-accepted revision on an authorless proposal, and both restore paths take it.
-  const archive = await json(await call("/api/admin/export", {}, pat));
-  const restored = await call("/api/admin/restore", archive);
+  // The backup holds a chair-accepted revision on an authorless proposal, and the staged restore takes it.
+  const restored = await restore(await exportArchive(pat));
   expect(restored.status, await restored.clone().text()).toBe(201);
-  const staged = (step: string, data: Record<string, unknown>) => call(`/api/admin/restore/${step}`, data, pat);
-  const items: ArchiveItem[] = [
-    ...BACKUP_FIELDS.map((key) => ({ kind: "field" as const, key, value: archive[key] })),
-    ...BACKUP_TABLES.flatMap((table): ArchiveItem[] => [{ kind: "start", table }, ...(archive[table] as Record<string, unknown>[]).map((row) => ({ kind: "row" as const, table, row })), { kind: "end", table }]),
-  ];
-  expect((await staged("start", { requestId: IDEA })).status).toBe(200);
-  expect((await staged("chunk", { session: IDEA, seq: 0, items })).status).toBe(200);
-  expect((await staged("seal", { session: IDEA, nextSeq: 1 })).status).toBe(200);
-  let validated: Record<string, unknown> = {};
-  for (let i = 0; i < 500 && validated["done"] !== true && validated["error"] === undefined; i++) validated = await json(await staged("validate", { session: IDEA }));
-  expect(validated).toMatchObject({ done: true });
 });
 
 it("leaves an authored proposal's suggestions to its author, not the chair (#112)", async () => {

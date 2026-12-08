@@ -39,7 +39,7 @@ export function writeKit(getDb: () => D1) {
     });
     return { prepare: (sql) => (matches(sql) ? wrap(db.prepare(sql)) : db.prepare(sql)), batch: (s) => db.batch(s) };
   };
-  /** The paged backup the app uses, folded into one archive object (the legacy single-request export is gone). */
+  /** The paged backup the app uses, folded into one archive object. */
   const archive = async (as = "pat@example.org", d: WriteDeps = deps()): Promise<Record<string, unknown>> => {
     const download = await openBackupDownload(new AbortController().signal, (input, init) => call(String(input), JSON.parse(String(init?.body)), as, d));
     const out: Record<string, unknown> = {};

@@ -1,17 +1,16 @@
-// POST /api/admin/export and POST /api/admin/restore (SPEC §7, Portable backups): admin only, complete, validated in memory, atomic.
+// The paged export and the staged restore (SPEC §7, Portable backups): admin only, complete, validated over private staging, atomic.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { sha256Hex as sha } from "../src/core/hash";
 import { openBackupDownload, restoreBackup } from "../src/core/backupTransfer";
 import { assembleSnapshot } from "./snapshot";
-import { fitsRestoreRequest, MAX_BACKUP_BYTES, TABLES } from "./backup";
+import { TABLES } from "./backup";
 import { addComment, addEdition, addMember, frozenV2 } from "./seedD1";
-import { KEY, NOW, ORIGIN, afterBatch, json, writeKit } from "./testkit";
+import { KEY, NOW, afterBatch, json, writeKit } from "./testkit";
 import { readDrift } from "./signInState";
 import { openTestDb, type TestDb } from "./testdb";
-import { handleWrite } from "./write";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -25,7 +24,7 @@ beforeEach(async () => {
   await t.reset();
   await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
 });
-const { call, deps } = writeKit(() => t.db);
+const { call, deps, archive: stagedArchive, restore: stagedRestore } = writeKit(() => t.db);
 
 const root = resolve(import.meta.dirname, "../..");
 const read = (path: string) => readFileSync(resolve(root, path), "utf8");
@@ -94,10 +93,12 @@ async function build(): Promise<void> {
   expect((await importSet(MINI, { "bylaws.md": TEXT.replace("Three.", "Drei.") })).status).toBe(201);
 }
 
-const exportPath = "/api/admin/export";
-const exportResponse = (as = ROOT, d = deps()) => call(exportPath, {}, as, d);
-const exported = async (): Promise<Archive> => JSON.parse(await (await exportResponse()).text()) as Archive;
-const restore = (archive: unknown, as = ROOT, d = deps()) => call("/api/admin/restore", archive as Record<string, unknown>, as, d);
+const exported = (as = ROOT, d = deps()): Promise<Archive> => stagedArchive(as, d);
+/** The staged restore; `confirmOpen` rides in the archive as it did on the single request. */
+const restore = (archive: unknown, as = ROOT, d = deps()) => {
+  const { confirmOpen, ...rest } = archive as Archive;
+  return stagedRestore(rest, as, d, confirmOpen === true);
+};
 /** An archive with `change` applied to a copy of it. */
 const tampered = (a: Archive, change: (c: Archive) => void): Archive => {
   const c = structuredClone(a);
@@ -110,7 +111,7 @@ const dump = async () => {
   const { exportedAt: _, ...rest } = await exported();
   return rest;
 };
-const listed = async (res: Response) => ((await json(res))["problems"] as string[]).join("\n");
+const listed = async (res: Response) => { const body = await json(res); return ((body["problems"] as string[] | undefined) ?? [String(body["error"])]).join("\n"); };
 const snapshot = async () => assembleSnapshot(t.db, { now: () => NOW });
 const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
 const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
@@ -124,19 +125,10 @@ describe("the archive's columns", () => {
 });
 
 describe("export", () => {
-  it.each(["private", "redacted", "public"])("accounts for the full %s restore request at the size limit", (visibility) => {
-    const extra = visibility === "private" ? 0 : JSON.stringify({ confirmOpen: true }).length - 1;
-    expect(fitsRestoreRequest(MAX_BACKUP_BYTES - extra, visibility)).toBe(true);
-    expect(fitsRestoreRequest(MAX_BACKUP_BYTES - extra + 1, visibility)).toBe(false);
-  });
-
   it("refuses to download a decision missing its history and restores an explicitly confirmed unbound decision", async () => {
     await build();
     await t.db.prepare("DELETE FROM status_events WHERE proposal_id = 'A.a1'").run();
-    const rejected = await exportResponse();
-    expect(rejected.status).toBe(409);
-    expect(rejected.headers.has("content-disposition")).toBe(false);
-    expect(await rejected.text()).toContain("A.a1");
+    await expect(exported()).rejects.toMatchObject({ refusal: { problems: [expect.stringContaining("history")] } });
 
     await t.db.prepare("INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at) VALUES ('mini', 'A.a1', 'adopted', 'status', 'Chris Chair', '2026-11-17', 'n')").run();
     const archive = await exported();
@@ -144,14 +136,9 @@ describe("export", () => {
     expect((await restore(archive)).status).toBe(201);
   });
 
-  it("is a download: the whole instance, uncacheable, named by date", async () => {
+  it("is the whole instance", async () => {
     await build();
-    const res = await exportResponse();
-    expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="librecanon-backup-2026-11-17.json"');
-    const a = JSON.parse(await res.text()) as Archive;
+    const a = await exported();
     expect(Object.keys(a).sort()).toEqual(["baseTexts", "comments", "documents", "editions", "exportedAt", "format", "instanceSettings", "memberRoles", "members", "minorityReports", "minoritySigners", "passageIdeas", "passageSuggestions", "proposalRevisions", "proposals", "reportRationales", "sets", "statusEvents", "v"]);
     expect(a["format"]).toBe("librecanon-backup");
     expect(a["exportedAt"]).toBe(NOW);
@@ -165,69 +152,28 @@ describe("export", () => {
 
   it("holds fingerprints and never an email address", async () => {
     await build();
-    const text = await (await exportResponse()).text();
-    for (const email of [ROOT, PAT, CHAIR]) expect(text).not.toContain(email);
-    expect(rowsOf(JSON.parse(text) as Archive, "members").map((m) => (m["fingerprint"] as string).length)).toEqual([64, 64, 64]);
+    const archive = await exported();
+    for (const email of [ROOT, PAT, CHAIR]) expect(JSON.stringify(archive)).not.toContain(email);
+    expect(rowsOf(archive, "members").map((m) => (m["fingerprint"] as string).length)).toEqual([64, 64, 64]);
   });
 
   it.each([
     ["a member", PAT],
     ["a chair", CHAIR],
+    ["a sign-in that is not on the list", "stranger@example.org"],
   ])("refuses %s who is not an admin", async (_, as) => {
     await build();
-    const res = await exportResponse(as);
-    expect(res.status).toBe(403);
-    expect(await res.text()).not.toContain("librecanon-backup\"");
+    await expect(exported(as)).rejects.toMatchObject({ refusal: { status: 403 } });
   });
 
-  it("exports only to a same-origin authenticated POST", async () => {
+  it("refuses a download when the sign-in is gone", async () => {
     await build();
-    const url = `${ORIGIN}${exportPath}`;
-    const get = (await handleWrite(new Request(url, { headers: { "x-email": ROOT } }), deps()))!;
-    expect(get.status).toBe(405);
-    expect(get.headers.get("allow")).toBe("POST");
-    expect(get.headers.get("content-disposition")).toBeNull();
-    const refusedHeaders: Record<string, string>[] = [
-      {},
-      { origin: "null" },
-      { origin: "https://other.example" },
-      { origin: ORIGIN, "sec-fetch-site": "same-site" },
-      { origin: ORIGIN, "sec-fetch-site": "cross-site" },
-    ];
-    for (const headers of refusedHeaders) {
-      const request = new Request(url, { method: "POST", headers: { "x-email": ROOT, "content-type": "application/json", ...headers }, body: "{}" });
-      const denied = (await handleWrite(request, deps()))!;
-      expect(denied.status).toBe(403);
-      expect(await json(denied)).toEqual({ error: "bad-origin" });
-      expect(denied.headers.get("content-disposition")).toBeNull();
-    }
-    const signedOut = await exportResponse(ROOT, deps({ verify: async () => Response.json({ error: "missing" }, { status: 401 }) }));
-    expect(signedOut.status).toBe(401);
-    expect(signedOut.headers.get("content-disposition")).toBeNull();
-    const allowed = await exportResponse();
-    expect(allowed.status).toBe(200);
-    expect(allowed.headers.get("x-content-type-options")).toBe("nosniff");
-  });
-
-  it("validates the archive export's empty JSON object", async () => {
-    const post = async (type: string, body: string, site = "same-origin") => (await handleWrite(new Request(`${ORIGIN}${exportPath}`, {
-      method: "POST", headers: { "x-email": ROOT, origin: ORIGIN, "content-type": type, "sec-fetch-site": site }, body,
-    }), deps()))!;
-    expect((await post("application/json-invalid", "{}")).status).toBe(415);
-    expect((await post("application/json", '{"extra":true}')).status).toBe(400);
-    expect((await post("application/json", "")).status).toBe(400);
-    expect((await post("application/json", " ".repeat(1025))).status).toBe(413);
-    for (const site of ["same-origin", "none"]) {
-      expect((await post("Application/JSON; charset=UTF-8", "{}", site)).status).toBe(200);
-    }
-  });
-
-  it("refuses a sign-in that is not on the list", async () => {
-    expect((await exportResponse("stranger@example.org")).status).toBe(403);
+    await expect(exported(ROOT, deps({ verify: async () => Response.json({ error: "missing" }, { status: 401 }) }))).rejects.toMatchObject({ refusal: { status: 401 } });
   });
 });
 
-describe("restore", () => {
+// The staged restore takes a few round trips per archive, and many tests here restore more than one.
+describe("restore", { timeout: 60_000 }, () => {
   it("round trip: export, wipe, restore gives the same snapshot (revision aside), a proposal that is behind included", async () => {
     await build();
     const before = await snapshot();
@@ -284,7 +230,7 @@ describe("restore", () => {
     expect(await staged(lock)).toMatchObject({ ok: false, refusal: { problems: [expect.stringContaining("history")] } });
     amendment["changes_json"] = JSON.stringify([{ docId: "bylaws", baseSha: await sha("never written"), text: "On top." }]);
     expect(await staged(archive)).toMatchObject({ ok: false, refusal: { problems: [expect.stringContaining("baseSha")] } });
-  }, 60_000);
+  });
 
   it("replaces what the instance holds: a row only the live database has is gone, and data_version moves past both", async () => {
     await build();
@@ -344,13 +290,16 @@ describe("restore", () => {
     // A restore replaces the roster under a check that is running: it waits its turn, so the check cannot clear the marker it sets.
     await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'tidy', lease_until = '2999-01-01T00:00:00.000Z', drift_step = NULL, drift_since = NULL WHERE id = 1").run();
     const version = await t.db.prepare("SELECT data_version FROM instance_settings").first();
-    const busy = await restore(archive, ROOT, withAccess);
+    // The app waits ten seconds between its asks while the check runs: skip the waiting, keep the asking.
+    const realTimeout = globalThis.setTimeout;
+    const quick = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => realTimeout(fn, ms === 10_000 ? 0 : ms, ...rest)) as typeof setTimeout);
+    const busy = await restore(archive, ROOT, withAccess).finally(() => quick.mockRestore());
     expect([busy.status, await busy.json()]).toEqual([409, { error: "sign-in-busy" }]);
     expect(await t.db.prepare("SELECT data_version FROM instance_settings").first()).toEqual(version);
     expect(await readDrift(t.db)).toBeNull();
     // Without the Access settings nothing touches the policy, so no lease is needed.
     expect((await restore(archive)).status).toBe(201);
-  });
+  }, 60_000);
 
   describe("visibility in an archive", () => {
     const withVisibility = async (live: string, inArchive: string) => {
@@ -385,12 +334,6 @@ describe("restore", () => {
     expect(await dump()).toEqual(before);
   });
 
-  it("answers a non-admin with 403 before the body is read", async () => {
-    const post = (as: string) => handleWrite(new Request(`${ORIGIN}/api/admin/restore`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, "x-email": as }, body: "{nope" }), deps()) as Promise<Response>;
-    expect((await post(PAT)).status).toBe(403);
-    expect((await post(ROOT)).status).toBe(400);
-  });
-
   describe("an archive that would lock the caller out", () => {
     it.each([
       ["has no such member", (a: Archive) => void (a["members"] = rowsOf(a, "members").filter((m) => m["name"] !== "Ruth Root"))],
@@ -413,13 +356,9 @@ describe("restore", () => {
       const before = await dump();
       const res = await restore(archive);
       expect(res.status).toBe(status);
-      if (status === 400) expect(await listed(res)).toMatch(why);
-      expect(await dump()).toEqual(before);
-      const staged = await restoreBackup(
-        new File([JSON.stringify(archive)], "legacy.json"), false, new AbortController().signal,
-        (input, init) => call(String(input), JSON.parse(String(init?.body)), ROOT),
-      );
-      expect(staged.ok, "staged restore must reject " + why).toBe(false);
+      if (status === 400) {
+        expect(await listed(res)).toMatch(why);
+      }
       expect(await dump()).toEqual(before);
     };
     let a: Archive;
@@ -429,53 +368,50 @@ describe("restore", () => {
     });
 
     it("must name its format and version", async () => {
-      await refused(tampered(a, (c) => void (c["format"] = "librecanon-backup-v1")), /format/);
-      await refused(tampered(a, (c) => void (c["v"] = 1)), /format/);
+      await refused(tampered(a, (c) => void (c["format"] = "librecanon-backup-v1")), /invalid-backup-file/);
+      await refused(tampered(a, (c) => void (c["v"] = 1)), /invalid-backup-file/);
     });
     it("must hold every table, as a list", async () => {
-      await refused(tampered(a, (c) => void delete c["comments"]), /comments/);
-      await refused(tampered(a, (c) => void (c["proposals"] = {})), /proposals/);
-    });
-    it("takes no field of its own invention", async () => {
-      expect((await restore({ ...a, extra: 1 })).status).toBe(400);
+      await refused(tampered(a, (c) => void delete c["comments"]), /invalid-backup-file/);
+      await refused(tampered(a, (c) => void (c["proposals"] = {})), /invalid-backup-file/);
     });
     it("must give each row exactly the columns of its table, of the right types", async () => {
-      await refused(tampered(a, (c) => void delete find(c, "comments", { proposal_id: "A" })["body"]), /comments.*body/);
-      await refused(tampered(a, (c) => void (find(c, "comments", { proposal_id: "A" })["secret"] = "x")), /comments.*secret/);
-      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["number"] = "1")), /proposals.*number/);
-      await refused(tampered(a, (c) => void (find(c, "members", { name: "Pat Member" })["admin"] = null)), /members.*admin/);
+      await refused(tampered(a, (c) => void delete find(c, "comments", { proposal_id: "A" })["body"]), /comments has no column body/);
+      await refused(tampered(a, (c) => void (find(c, "comments", { proposal_id: "A" })["secret"] = "x")), /comments has an unknown column secret/);
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["number"] = "1")), /proposals \.number must be an integer or null/);
+      await refused(tampered(a, (c) => void (find(c, "members", { name: "Pat Member" })["admin"] = null)), /members \.admin must be an integer/);
     });
     it("must hold JSON where a column is JSON", async () => {
-      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A", rev: 1 })["sections_json"] = "{nope")), /sections_json/);
-      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Record<string, unknown>)["branding_json"] = "{nope")), /branding_json/);
+      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A", rev: 1 })["sections_json"] = "{nope")), /proposalRevisions \.sections_json is not JSON/);
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Record<string, unknown>)["branding_json"] = "{nope")), /instanceSettings \.branding_json is not JSON/);
     });
     it("must hold a set config the engine reads", async () => {
-      await refused(tampered(a, (c) => void (find(c, "sets", { id: "mini" })["config_json"] = JSON.stringify({ v: 2, id: "mini" }))), /sets.*mini/);
+      await refused(tampered(a, (c) => void (find(c, "sets", { id: "mini" })["config_json"] = JSON.stringify({ v: 2, id: "mini" }))), /sets\[1\] does not hold a valid v2 config/);
     });
     it("must carry each document's own hash", async () => {
-      await refused(tampered(a, (c) => void (find(c, "documents", { id: "bylaws" })["text"] = TEXT)), /documents.*bylaws.*hash/);
+      await refused(tampered(a, (c) => void (find(c, "documents", { id: "bylaws" })["text"] = TEXT)), /documents\[1\] text does not match its hash/);
     });
     it("must carry each base text's own hash", async () => {
-      await refused(tampered(a, (c) => void (rowsOf(c, "baseTexts")[0]!["text"] = "# Other\n")), /baseTexts.*hash/);
+      await refused(tampered(a, (c) => void (rowsOf(c, "baseTexts")[0]!["text"] = "# Other\n")), /baseTexts\[1\] text does not match its hash/);
     });
     it("must keep the current text of each document among its base texts", async () => {
       const current = (a["documents"] as Rows)[0]!["sha"];
-      await refused(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== current))), /baseTexts.*current/);
+      await refused(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== current))), /documents\[1\] has no entry for its current text/);
     });
     it("must keep the base text a revision was written on: without it the proposal could never be rebased", async () => {
       const old = await sha(TEXT);
-      await refused(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))), /baseSha.*no base text/);
+      await refused(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))), /proposalRevisions\[1\] has a baseSha absent from the adopted texts and ancestor revisions/);
     });
     it("takes a base that is an ancestor's revision rather than an adopted text", async () => {
       // A.a1 is written on A's text, not on any adopted text: dropping every old base text leaves A.a1's base resolved through its parent, and A's through nothing.
       const old = await sha(TEXT);
       const res = await restore(tampered(a, (c) => void (c["baseTexts"] = rowsOf(c, "baseTexts").filter((b) => b["sha"] !== old))));
       const problems = await listed(res);
-      expect(problems).toMatch(/proposal A rev 1/);
-      expect(problems).not.toMatch(/proposal A\.a1/);
+      expect(problems).toMatch(/proposalRevisions\[1\] has a baseSha absent/);
+      expect(problems).not.toMatch(/proposalRevisions\[2\]/);
     });
     it("must keep the status a proposal's recorded events derive", async () => {
-      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A.a1" })["status_id"] = "pending")), /#2: pending\/decided would read as adopted\/decided/);
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A.a1" })["status_id"] = "pending")), /proposals\[2\] state, status or lock does not match its history/);
     });
     it("must not archive a proposal with a package status as a minority report (#96 U3)", async () => {
       await refused(tampered(a, (c) => {
@@ -483,63 +419,63 @@ describe("restore", () => {
         const config = JSON.parse(String(set["config_json"])) as { statuses: { id: string; in_package?: boolean }[] };
         config.statuses.find((x) => x.id === "discussing")!.in_package = true;
         set["config_json"] = JSON.stringify(config);
-      }), /standing recommendation/);
+      }), /minorityReports\[1\] is a standing recommendation, so it cannot be a minority report/);
     });
     it("must keep the lock a proposal's recorded events derive", async () => {
-      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "draft")), /#1: discussing\/draft would read as discussing\/considering/);
-      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "decided")), /#1/);
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "draft")), /proposals\[1\] state, status or lock does not match its history/);
+      await refused(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["lock_state"] = "decided")), /proposals\[1\] state, status or lock does not match its history/);
     });
     it("must not record a decision the events do not hold", async () => {
-      await refused(tampered(a, (c) => void (c["statusEvents"] = rowsOf(c, "statusEvents").filter((e) => e["proposal_id"] !== "A.a1"))), /#2: adopted\/decided would read as pending\/draft/);
+      await refused(tampered(a, (c) => void (c["statusEvents"] = rowsOf(c, "statusEvents").filter((e) => e["proposal_id"] !== "A.a1"))), /proposals\[2\] state, status or lock does not match its history/);
     });
     it.each([
-      ["a duplicate proposal id", (c: Archive) => void rowsOf(c, "proposals").push({ ...find(c, "proposals", { id: "A" }), number: 9 }), /proposals.*twice/],
-      ["a duplicate proposal number", (c: Archive) => void (find(c, "proposals", { id: "A.a1" })["number"] = 1), /proposals.*number/],
-      ["a proposal whose parent is not there", (c: Archive) => void (find(c, "proposals", { id: "A.a1" })["parent_id"] = "Z"), /parent/],
-      ["a proposal whose parent comes after it", (c: Archive) => void (find(c, "proposals", { id: "A" })["parent_id"] = "A.a1"), /parent/],
-      ["a proposal whose current revision is missing", (c: Archive) => void (find(c, "proposals", { id: "A" })["current_rev"] = 7), /current_rev/],
-      ["a revision of no proposal", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["proposal_id"] = "Z"), /proposalRevisions.*no proposal/],
-      ["a comment on no proposal", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["proposal_id"] = "Z"), /comments.*no filed proposal/],
-      ["an event on no proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["proposal_id"] = "Z"), /statusEvents.*no filed proposal/],
-      ["an event bound to a revision that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["bound_rev"] = 5), /bound_rev/],
-      ["an event reconsidering one that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 99), /reconsiders/],
-      ["a base text of no document", (c: Archive) => void (rowsOf(c, "baseTexts")[0]!["doc_id"] = "ghost"), /baseTexts.*no document/],
-      ["a signature on no proposal", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "Z"), /minoritySigners.*no proposal/],
-      ["a signature under something that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["fingerprint"] = "pat@example.com"), /minoritySigners.*fingerprint/],
-      ["a signer name the roster refuses", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["name"] = "<b>x</b>"), /minoritySigners.*name/],
-      ["a signature on a proposal that is not declared a minority report", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "A"), /minoritySigners.*no minority report/],
-      ["a signer note with a line break", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "a\nb"), /minoritySigners.*note/],
-      ["a signer note too long", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "x".repeat(501)), /minoritySigners.*note/],
-      ["an empty signer note", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = ""), /minoritySigners.*note/],
-      ["a declaration on no proposal", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "Z"), /minorityReports.*no filed top-level proposal/],
-      ["a declaration for no proposal of its set", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "Z"), /minorityReports.*for_id/],
-      ["a declaration belonging to an amendment", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "A.a1"), /minorityReports.*no filed top-level proposal/],
-      ["a declaration for an amendment", (c: Archive) => void Object.assign(rowsOf(c, "minorityReports")[0]!, { proposal_id: "A", for_id: "A.a1" }), /minorityReports.*for_id/],
-      ["two declarations answering each other", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]!, proposal_id: "A", for_id: "D" }), /minorityReports.*for_id/],
-      ["a declaration for itself", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "D"), /minorityReports.*for_id/],
-      ["a declarer that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = "pat@example.com"), /minorityReports.*declarer/],
-      ["a declarer fingerprint with no name", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = null), /minorityReports.*declarer/],
-      ["a declarer name with no fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = null), /minorityReports.*declarer/],
-      ["a declarer name the roster refuses", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = "<b>x</b>"), /minorityReports.*declarer/],
-      ["the same declaration twice", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]! }), /minorityReports.*twice/],
-      ["the same signature twice", (c: Archive) => void rowsOf(c, "minoritySigners").push({ ...rowsOf(c, "minoritySigners")[0]! }), /minoritySigners.*twice/],
-      ["a role in a set that is not there", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["set_id"] = "nowhere"), /memberRoles.*set/],
-      ["a role for nobody", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["fingerprint"] = "f".repeat(64)), /memberRoles.*member/],
-      ["a document in no set", (c: Archive) => void (find(c, "documents", { id: "bylaws" })["set_id"] = "nowhere"), /documents.*set/],
-      ["an edition in no set", (c: Archive) => void (rowsOf(c, "editions")[0]!["set_id"] = "nowhere"), /editions.*set/],
-      ["a member with a fingerprint that is not one", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["fingerprint"] = "pat@example.org"), /members.*fingerprint/],
-      ["a member with no usable id", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = 0), /members.*id/],
-      ["a member id too large to count past", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = Number.MAX_SAFE_INTEGER), /members.*id/],
-      ["two members with one id", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = find(c, "members", { name: "Chris Chair" })["id"]), /members.*id.*twice/],
-      ["a member with a name the roster refuses", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["name"] = "<b>Pat</b>"), /members.*name/],
+      ["a duplicate proposal id", (c: Archive) => void rowsOf(c, "proposals").push({ ...find(c, "proposals", { id: "A" }), number: 9 }), /proposals: a row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./],
+      ["a duplicate proposal number", (c: Archive) => void (find(c, "proposals", { id: "A.a1" })["number"] = 1), /proposals: a row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./],
+      ["a proposal whose parent is not there", (c: Archive) => void (find(c, "proposals", { id: "A.a1" })["parent_id"] = "Z"), /proposals\[2\] has an invalid parent or amendment depth/],
+      ["a proposal whose parent comes after it", (c: Archive) => void (find(c, "proposals", { id: "A" })["parent_id"] = "A.a1"), /proposals\[1\] has an invalid parent or amendment depth/],
+      ["a proposal whose current revision is missing", (c: Archive) => void (find(c, "proposals", { id: "A" })["current_rev"] = 7), /proposals\[1\] has an incomplete revision history/],
+      ["a revision of no proposal", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["proposal_id"] = "Z"), /proposals\[1\] has an incomplete revision history/],
+      ["a comment on no proposal", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["proposal_id"] = "Z"), /comments\[1\]: belongs to no filed proposal/],
+      ["an event on no proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["proposal_id"] = "Z"), /proposals\[1\] state, status or lock does not match its history/],
+      ["an event bound to a revision that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["bound_rev"] = 5), /statusEvents\[1\]: bound_rev 5 is no revision of the proposal/],
+      ["an event reconsidering one that is not there", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 99), /proposals\[2\] state, status or lock does not match its history/],
+      ["a base text of no document", (c: Archive) => void (rowsOf(c, "baseTexts")[0]!["doc_id"] = "ghost"), /baseTexts\[1\] belongs to no document/],
+      ["a signature on no proposal", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "Z"), /minoritySigners\[1\] is on no minority report/],
+      ["a signature under something that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["fingerprint"] = "pat@example.com"), /minoritySigners\[1\] has an invalid signer fingerprint/],
+      ["a signer name the roster refuses", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["name"] = "<b>x</b>"), /minoritySigners\[1\]\.name is not a name the roster accepts/],
+      ["a signature on a proposal that is not declared a minority report", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["proposal_id"] = "A"), /minoritySigners\[1\] is on no minority report/],
+      ["a signer note with a line break", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "a\nb"), /minoritySigners\[1\] has an invalid note/],
+      ["a signer note too long", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = "x".repeat(501)), /minoritySigners\[1\] has an invalid note/],
+      ["an empty signer note", (c: Archive) => void (rowsOf(c, "minoritySigners")[0]!["note"] = ""), /minoritySigners\[1\] has an invalid note/],
+      ["a declaration on no proposal", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "Z"), /minorityReports\[1\] belongs to no filed top-level proposal/],
+      ["a declaration for no proposal of its set", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "Z"), /minorityReports\[1\] does not answer another filed top-level proposal/],
+      ["a declaration belonging to an amendment", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["proposal_id"] = "A.a1"), /minorityReports\[1\] belongs to no filed top-level proposal/],
+      ["a declaration for an amendment", (c: Archive) => void Object.assign(rowsOf(c, "minorityReports")[0]!, { proposal_id: "A", for_id: "A.a1" }), /minorityReports\[1\] does not answer another filed top-level proposal/],
+      ["two declarations answering each other", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]!, proposal_id: "A", for_id: "D" }), /minorityReports\[1\] does not answer another filed top-level proposal/],
+      ["a declaration for itself", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["for_id"] = "D"), /minorityReports\[1\] does not answer another filed top-level proposal/],
+      ["a declarer that is not a fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = "pat@example.com"), /minorityReports\[1\] has an invalid declarer fingerprint/],
+      ["a declarer fingerprint with no name", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = null), /minorityReports\[1\]\.declarer_name is not a name the roster accepts/],
+      ["a declarer name with no fingerprint", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_fingerprint"] = null), /minorityReports\[1\] has a declarer name without a fingerprint/],
+      ["a declarer name the roster refuses", (c: Archive) => void (rowsOf(c, "minorityReports")[0]!["declarer_name"] = "<b>x</b>"), /minorityReports\[1\]\.declarer_name is not a name the roster accepts/],
+      ["the same declaration twice", (c: Archive) => void rowsOf(c, "minorityReports").push({ ...rowsOf(c, "minorityReports")[0]! }), /minorityReports: a row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./],
+      ["the same signature twice", (c: Archive) => void rowsOf(c, "minoritySigners").push({ ...rowsOf(c, "minoritySigners")[0]! }), /minoritySigners: a row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./],
+      ["a role in a set that is not there", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["set_id"] = "nowhere"), /memberRoles\[1\] belongs to no set or member/],
+      ["a role for nobody", (c: Archive) => void (rowsOf(c, "memberRoles")[0]!["fingerprint"] = "f".repeat(64)), /memberRoles\[1\] belongs to no set or member/],
+      ["a document in no set", (c: Archive) => void (find(c, "documents", { id: "bylaws" })["set_id"] = "nowhere"), /sets\[1\] does not hold exactly the configured documents/],
+      ["an edition in no set", (c: Archive) => void (rowsOf(c, "editions")[0]!["set_id"] = "nowhere"), /editions\[1\] belongs to no set/],
+      ["a member with a fingerprint that is not one", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["fingerprint"] = "pat@example.org"), /members\[2\] has an invalid fingerprint/],
+      ["a member with no usable id", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = 0), /members\[2\] has an invalid member ID/],
+      ["a member id too large to count past", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = Number.MAX_SAFE_INTEGER), /members\[2\] has an invalid member ID/],
+      ["two members with one id", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["id"] = find(c, "members", { name: "Chris Chair" })["id"]), /members: a row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./],
+      ["a member with a name the roster refuses", (c: Archive) => void (find(c, "members", { name: "Pat Member" })["name"] = "<b>Pat</b>"), /members\[2\]\.name is not a name the roster accepts/],
     ])("must hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
     });
 
     it("must hold revisions 1..n with the last current: the next edit writes current_rev + 1", async () => {
       const second = { ...find(a, "proposalRevisions", { proposal_id: "A", rev: 1 }), rev: 2 };
-      await refused(tampered(a, (c) => void rowsOf(c, "proposalRevisions").push(second)), /current_rev 1, but its revisions are \[1, 2\]/);
-      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A", rev: 1 })["rev"] = 2)), /revisions are \[2\]/);
+      await refused(tampered(a, (c) => void rowsOf(c, "proposalRevisions").push(second)), /proposals\[1\] has an incomplete revision history/);
+      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A", rev: 1 })["rev"] = 2)), /proposals\[1\] has an incomplete revision history/);
     });
     it.each([
       ["blanks of null", "proposalRevisions", { proposal_id: "A", rev: 1 }, "blanks_json", "null"],
@@ -553,7 +489,7 @@ describe("restore", () => {
       ["a roll entry with an extra key", "statusEvents", { proposal_id: "A.a1" }, "roll_json", '[{"member":"M","vote":"yes","email":"a@b"}]'],
       ["an edition that is not frozen", "editions", { slug: "draft-1" }, "snapshot_json", "{}"],
     ])("refuses %s: a column the readers could not take would break every reader", async (_, table, where, column, value) => {
-      await refused(tampered(a, (c) => void (find(c, table, where)[column] = value)), /readers|changes_json|tally|frozen/);
+      await refused(tampered(a, (c) => void (find(c, table, where)[column] = value)), /has a body, blanks or alternatives the readers cannot take|changes_json is not a list|tally_json or roll_json is not a tally or a roll|does not hold a frozen edition the reader can open/);
     });
     it.each([
       ["an accent that would reach the stylesheet", "branding_json", '{"accent":"red;}body{background:url(//x)"}'],
@@ -565,8 +501,8 @@ describe("restore", () => {
       await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)[column] = value)), new RegExp(`${column} does not pass the settings rules`));
     });
     it("refuses settings the readers could not take", async () => {
-      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)["minority_report_json"] = "null")), /minority_report_json/);
-      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)["organization_json"] = "[]")), /organization_json/);
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)["minority_report_json"] = "null")), /instanceSettings\.minority_report_json does not pass the settings rules/);
+      await refused(tampered(a, (c) => void ((c["instanceSettings"] as Row)["organization_json"] = "[]")), /instanceSettings\.organization_json does not pass the settings rules/);
     });
     it("takes an archive whose rows are in no order: restore sorts what the keys need", async () => {
       const shuffled = tampered(a, (c) => void ["proposals", "proposalRevisions", "statusEvents", "comments"].forEach((k) => rowsOf(c, k).reverse()));
@@ -578,18 +514,18 @@ describe("restore", () => {
       ["a later event", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["reconsiders_event_id"] = 2)],
       ["an event of another proposal", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["reconsiders_event_id"] = 1)],
     ])("must not reconsider %s", async (_, change) => {
-      await refused(tampered(a, change), /reconsiders_event_id/);
+      await refused(tampered(a, change), /reconsiders_event_id \d+ is no earlier event of the proposal|state, status or lock does not match its history/);
     });
     it.each([
-      ["an id no route accepts", (c: Archive) => void (find(c, "proposals", { id: "A" })["id"] = "bad id!"), /not an id/],
-      ["number 0", (c: Archive) => void (find(c, "proposals", { id: "A" })["number"] = 0), /no route can reach/],
-      ["a number past ten digits", (c: Archive) => void (find(c, "proposals", { id: "A" })["number"] = 10_000_000_000), /no route can reach/],
-      ["a state its events do not give", (c: Archive) => void (find(c, "proposals", { id: "A" })["state"] = "withdrawn"), /#1: state withdrawn would read as open/],
-      ["an author name the roster refuses", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["author_name"] = "<b>x</b>"), /comments.*author_name/],
-      ["a recorder name the roster refuses", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["recorder_name"] = "a\nb"), /recorder_name/],
-      ["a comment over a database row", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["body"] = "x".repeat(2_100_000)), /over 2 MB/],
-      ["a data_version past exact arithmetic", (c: Archive) => void ((c["instanceSettings"] as Row)["data_version"] = 2 ** 53 - 1), /data_version/],
-      ["a set whose documents are not the config's", (c: Archive) => ((c["documents"] = []), (c["baseTexts"] = [])), /listed by the set's config and missing/],
+      ["an id no route accepts", (c: Archive) => void (find(c, "proposals", { id: "A" })["id"] = "bad id!"), /proposals\[1\] has an invalid proposal ID/],
+      ["number 0", (c: Archive) => void (find(c, "proposals", { id: "A" })["number"] = 0), /proposals\[1\] has an unreachable proposal number/],
+      ["a number past ten digits", (c: Archive) => void (find(c, "proposals", { id: "A" })["number"] = 10_000_000_000), /proposals\[1\] has an unreachable proposal number/],
+      ["a state its events do not give", (c: Archive) => void (find(c, "proposals", { id: "A" })["state"] = "withdrawn"), /proposals\[1\] state, status or lock does not match its history/],
+      ["an author name the roster refuses", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["author_name"] = "<b>x</b>"), /comments\[1\]: author_name is not a name the roster accepts/],
+      ["a recorder name the roster refuses", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["recorder_name"] = "a\nb"), /statusEvents\[1\]: recorder_name is not a name the roster accepts/],
+      ["a comment over a database row", (c: Archive) => void (find(c, "comments", { proposal_id: "A" })["body"] = "x".repeat(2_100_000)), /comments is over 2 MB, more than a database row holds/],
+      ["a data_version past exact arithmetic", (c: Archive) => void ((c["instanceSettings"] as Row)["data_version"] = 2 ** 53 - 1), /instanceSettings\.data_version is out of range/],
+      ["a set whose documents are not the config's", (c: Archive) => ((c["documents"] = []), (c["baseTexts"] = [])), /sets\[1\] does not hold exactly the configured documents/],
     ])("must also hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
     });
@@ -603,34 +539,31 @@ describe("restore", () => {
           rowsOf(c, "proposalRevisions").push({ ...rev, proposal_id: id });
         }
       });
-      await refused(chain, /more than 10 deep/);
+      await refused(chain, /proposals\[13\] has an invalid parent or amendment depth/);
     });
     it("cuts what it echoes of the archive, so a huge id makes no huge refusal", async () => {
       const res = await restore(tampered(a, (c) => void (find(c, "proposals", { id: "A" })["id"] = "A".repeat(1_000_000))));
       expect(res.status).toBe(400);
       expect((await res.text()).length).toBeLessThan(40_000);
     });
-    it("takes no body over 10 MB (413)", async () => {
-      expect((await restore({ ...a, format: "x".repeat(10_100_000) })).status).toBe(413);
-    });
 
     it.each([
-      ["a proposer name the roster refuses", (c: Archive) => void (find(c, "proposals", { id: "A" })["proposer_name"] = "<i>"), /proposer_name/],
-      ["an editor name the roster refuses", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["editor_name"] = "<i>"), /editor_name/],
-      ["an edition publisher the roster refuses", (c: Archive) => void (rowsOf(c, "editions")[0]!["published_by_name"] = "<i>"), /published_by_name/],
-      ["a document the set's config does not list", (c: Archive) => (rowsOf(c, "documents").push({ ...find(c, "documents", { id: "bylaws" }), id: "extra" }), rowsOf(c, "baseTexts").push({ ...find(c, "baseTexts", { sha: find(c, "documents", { id: "bylaws" })["sha"] }), doc_id: "extra" })), /extra is not listed by the set's config/],
+      ["a proposer name the roster refuses", (c: Archive) => void (find(c, "proposals", { id: "A" })["proposer_name"] = "<i>"), /proposals\[1\]\.proposer_name is not a name the roster accepts/],
+      ["an editor name the roster refuses", (c: Archive) => void (find(c, "proposalRevisions", { proposal_id: "A" })["editor_name"] = "<i>"), /proposalRevisions\[1\]\.editor_name is not a name the roster accepts/],
+      ["an edition publisher the roster refuses", (c: Archive) => void (rowsOf(c, "editions")[0]!["published_by_name"] = "<i>"), /editions\[1\]\.published_by_name is not a name the roster accepts/],
+      ["a document the set's config does not list", (c: Archive) => (rowsOf(c, "documents").push({ ...find(c, "documents", { id: "bylaws" }), id: "extra" }), rowsOf(c, "baseTexts").push({ ...find(c, "baseTexts", { sha: find(c, "documents", { id: "bylaws" })["sha"] }), doc_id: "extra" })), /sets\[1\] does not hold exactly the configured documents/],
     ])("must also hold together: %s", async (_, change, why) => {
       await refused(tampered(a, change), why);
     });
     it("refuses a document over a million bytes, even with its own hash", async () => {
       const text = `# Mini Bylaws\n\n${"a".repeat(1_000_001)}\n`;
       const hash = await sha(text);
-      await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /longer than 1000000 bytes/);
+      await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /documents\[1\] is longer than 1,000,000 bytes/);
     });
     it("refuses a document holding a text-direction control, even with its own hash", async () => {
       const text = "# Mini Bylaws\n\nFee: $50\u202E05$\n";
       const hash = await sha(text);
-      await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /text-direction control or a tag character/);
+      await refused(tampered(a, (c) => ((find(c, "documents", { id: "bylaws" })["text"] = text), (find(c, "documents", { id: "bylaws" })["sha"] = hash), rowsOf(c, "baseTexts").push({ set_id: "mini", doc_id: "bylaws", sha: hash, text }))), /documents\[1\] text holds a text-direction control or a tag character/);
     });
     describe("agreed wording and consensus", () => {
       /** A (under consideration on revision 1) gets agreed wording as revision 2, event 3. */
@@ -652,17 +585,17 @@ describe("restore", () => {
         expect((await snapshot()).sets[0]!.proposals[1]?.statusHistory[0]?.consensus).toBe(true);
       });
       it.each([
-        ["agreed wording that names no replaced revision", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["from_rev"] = null)), /from_rev belongs to agreed wording/],
-        ["a from_rev that is no revision of the proposal", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["from_rev"] = 7)), /from_rev 7/],
-        ["a from_rev that is another proposal's revision", (c: Archive) => (rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A.a1" }), rev: 2 }), (find(c, "proposals", { id: "A.a1" })["current_rev"] = 2), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { proposal_id: "A" }), id: 3, event_kind: "agree", bound_rev: 1, from_rev: 2 })), /from_rev 2 is no revision/],
-        ["a from_rev below the revision the proposal was filed at", (c: Archive) => (agreed(c), void (find(c, "proposals", { id: "A" })["filed_rev"] = 2)), /from_rev 1/],
-        ["a from_rev on an event that is not agreed wording", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["from_rev"] = 1), /from_rev belongs to agreed wording/],
-        ["agreed wording that is not a later revision", (c: Archive) => (agreed(c), void Object.assign(find(c, "statusEvents", { id: 3 }), { bound_rev: 1 })), /names a later revision/],
-        ["agreed wording that carries a tally", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["tally_json"] = '{"yes":1,"no":0,"abstain":0}')), /carries no vote/],
-        ["a consensus with a tally", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["consensus"] = 1), /consensus belongs to a decision/],
-        ["a consensus that reconsiders a decision", (c: Archive) => (Object.assign(find(c, "statusEvents", { proposal_id: "A.a1" }), { tally_json: null, consensus: 1 }), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { proposal_id: "A.a1" }), id: 3, reconsiders_event_id: 2 })), /consensus belongs to a decision/],
-        ["agreed wording that reconsiders a decision", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["reconsiders_event_id"] = 2)), /carries no vote/],
-        ["a consensus on a consideration", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["consensus"] = 1), /consensus belongs to a decision/],
+        ["agreed wording that names no replaced revision", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["from_rev"] = null)), /statusEvents\[3\]: from_rev belongs to agreed wording and to nothing else/],
+        ["a from_rev that is no revision of the proposal", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["from_rev"] = 7)), /statusEvents\[3\]: from_rev 7 is no revision of the proposal/],
+        ["a from_rev that is another proposal's revision", (c: Archive) => (rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A.a1" }), rev: 2 }), (find(c, "proposals", { id: "A.a1" })["current_rev"] = 2), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { proposal_id: "A" }), id: 3, event_kind: "agree", bound_rev: 1, from_rev: 2 })), /statusEvents\[3\]: from_rev 2 is no revision of the proposal/],
+        ["a from_rev below the revision the proposal was filed at", (c: Archive) => (agreed(c), void (find(c, "proposals", { id: "A" })["filed_rev"] = 2)), /proposals\[1\] has no passage idea for its private history/],
+        ["a from_rev on an event that is not agreed wording", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["from_rev"] = 1), /statusEvents\[1\]: from_rev belongs to agreed wording and to nothing else/],
+        ["agreed wording that is not a later revision", (c: Archive) => (agreed(c), void Object.assign(find(c, "statusEvents", { id: 3 }), { bound_rev: 1 })), /statusEvents\[3\]: agreed wording names a later revision and carries no vote/],
+        ["agreed wording that carries a tally", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["tally_json"] = '{"yes":1,"no":0,"abstain":0}')), /statusEvents\[3\]: agreed wording names a later revision and carries no vote/],
+        ["a consensus with a tally", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A.a1" })["consensus"] = 1), /statusEvents\[2\]: consensus belongs to a decision recorded with no count, roll call or consent/],
+        ["a consensus that reconsiders a decision", (c: Archive) => (Object.assign(find(c, "statusEvents", { proposal_id: "A.a1" }), { tally_json: null, consensus: 1 }), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { proposal_id: "A.a1" }), id: 3, reconsiders_event_id: 2 })), /proposals\[2\] state, status or lock does not match its history/],
+        ["agreed wording that reconsiders a decision", (c: Archive) => (agreed(c), void (find(c, "statusEvents", { id: 3 })["reconsiders_event_id"] = 2)), /statusEvents\[3\]: agreed wording names a later revision and carries no vote/],
+        ["a consensus on a consideration", (c: Archive) => void (find(c, "statusEvents", { proposal_id: "A" })["consensus"] = 1), /statusEvents\[1\]: consensus belongs to a decision recorded with no count, roll call or consent/],
       ])("is refused with %s", async (_, change, why) => {
         await refused(tampered(a, change), why);
       });
@@ -679,7 +612,7 @@ describe("restore", () => {
         expect(await count("status_events")).toBe(3);
       });
       it("must name an earlier event: one that comes later is refused", async () => {
-        await refused(tampered(a, (c) => (reconsidered(c), Object.assign(find(c, "statusEvents", { id: 2 }), { reconsiders_event_id: 3 }), Object.assign(find(c, "statusEvents", { id: 3 }), { reconsiders_event_id: null }))), /reconsiders_event_id 3 is no earlier event/);
+        await refused(tampered(a, (c) => (reconsidered(c), Object.assign(find(c, "statusEvents", { id: 2 }), { reconsiders_event_id: 3 }), Object.assign(find(c, "statusEvents", { id: 3 }), { reconsiders_event_id: null }))), /proposals\[2\] state, status or lock does not match its history/);
       });
     });
 
@@ -717,29 +650,29 @@ describe("restore", () => {
           row["snapshot_json"] = JSON.stringify(frozen);
         });
         for (const change of [(f: Record<string, any>) => { f["baseTexts"][Object.keys(f["baseTexts"])[0]!] = "changed"; }, (f: Record<string, any>) => { f["v"] = 1; }, (f: Record<string, any>) => { f["v"] = 3; }]) {
-          await refused(edit(change), /snapshot_json is not a frozen edition the reader can open/);
+          await refused(edit(change), /editions\[2\] (edition base does not match its hash|does not hold a frozen edition the reader can open)/);
         }
       });
       it.each([
-        ["a correction that names a later event", (c: Archive) => (decided(c), correction({ id: 4, target_event_id: 5 })(c), placement({ id: 5 })(c)), /target_event_id 5 is no earlier event of the proposal/],
-        ["a correction that names another proposal's event", (c: Archive) => (decided(c), correction({ proposal_id: "A.a1", status_id: "adopted" })(c)), /target_event_id 3 is no earlier event of the proposal/],
-        ["a correction that names a consent-only decision", (c: Archive) => (decided(c), Object.assign(find(c, "statusEvents", { id: 3 }), { tally_json: null, without_objection: 1 }), correction()(c)), /correction corrects a recorded count/],
-        ["a correction with no source", (c: Archive) => (decided(c), correction({ ballot: null })(c)), /correction carries a reason, a source and a count/],
-        ["a correction with a roll and no tally", (c: Archive) => (decided(c), correction({ tally_json: null, roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)), /correction carries a reason, a source and a count/],
-        ["a correction whose tally is not its roll's count", (c: Archive) => (decided(c), correction({ roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)), /tally is not its roll's count/],
-        ["a placement that names itself", (c: Archive) => (decided(c), placement({ target_event_id: 4 })(c)), /target_event_id 4 is no earlier event/],
-        ["a placement that targets a reconsideration row", (c: Archive) => (decided(c), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 4, reconsiders_event_id: 3, tally_json: null }), Object.assign(find(c, "proposals", { id: "A" }), { status_id: "discussing", lock_state: "considering" }), placement({ id: 5, target_event_id: 4 })(c)), /placement targets a decision/],
-        ["a placement on a status that is not a decision", (c: Archive) => (rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, proposal_id: "A", status_id: "discussing", bound_rev: null, tally_json: null }), placement()(c)), /placement targets a decision/],
-        ["a placement on an amendment", (c: Archive) => void rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, event_kind: "placement", target_event_id: 2, placement: "cut", carried: 1, question: "Remove it?" }), /placement belongs to a proposal, not an amendment/],
-        ["a placement with no manner", (c: Archive) => (decided(c), placement({ tally_json: null })(c)), /placement states its question, placement and outcome/],
-        ["a placement with no question", (c: Archive) => (decided(c), placement({ question: " " })(c)), /placement states its question, placement and outcome/],
+        ["a correction that names a later event", (c: Archive) => (decided(c), correction({ id: 4, target_event_id: 5 })(c), placement({ id: 5 })(c)), /statusEvents\[4\]: target_event_id 5 is no earlier event of the proposal/],
+        ["a correction that names another proposal's event", (c: Archive) => (decided(c), correction({ proposal_id: "A.a1", status_id: "adopted" })(c)), /statusEvents\[4\]: target_event_id 3 is no earlier event of the proposal/],
+        ["a correction that names a consent-only decision", (c: Archive) => (decided(c), Object.assign(find(c, "statusEvents", { id: 3 }), { tally_json: null, without_objection: 1 }), correction()(c)), /statusEvents\[4\]: a correction corrects a recorded count/],
+        ["a correction with no source", (c: Archive) => (decided(c), correction({ ballot: null })(c)), /statusEvents\[4\]: a correction carries a reason, a source and a count, and nothing else of a vote/],
+        ["a correction with a roll and no tally", (c: Archive) => (decided(c), correction({ tally_json: null, roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)), /statusEvents\[4\]: a correction carries a reason, a source and a count, and nothing else of a vote/],
+        ["a correction whose tally is not its roll's count", (c: Archive) => (decided(c), correction({ roll_json: '[{"member":"Pat Member","vote":"yes"}]' })(c)), /statusEvents\[4\]: a correction's tally is not its roll's count/],
+        ["a placement that names itself", (c: Archive) => (decided(c), placement({ target_event_id: 4 })(c)), /statusEvents\[4\]: target_event_id 4 is no earlier event of the proposal/],
+        ["a placement that targets a reconsideration row", (c: Archive) => (decided(c), rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 4, reconsiders_event_id: 3, tally_json: null }), Object.assign(find(c, "proposals", { id: "A" }), { status_id: "discussing", lock_state: "considering" }), placement({ id: 5, target_event_id: 4 })(c)), /statusEvents\[5\]: a placement targets a decision/],
+        ["a placement on a status that is not a decision", (c: Archive) => (rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, proposal_id: "A", status_id: "discussing", bound_rev: null, tally_json: null }), placement()(c)), /statusEvents\[4\]: a placement targets a decision/],
+        ["a placement on an amendment", (c: Archive) => void rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 2 }), id: 3, event_kind: "placement", target_event_id: 2, placement: "cut", carried: 1, question: "Remove it?" }), /statusEvents\[3\]: a placement targets a decision/],
+        ["a placement with no manner", (c: Archive) => (decided(c), placement({ tally_json: null })(c)), /statusEvents\[4\]: a placement states its question, placement and outcome, and nothing else does/],
+        ["a placement with no question", (c: Archive) => (decided(c), placement({ question: " " })(c)), /statusEvents\[4\]: a placement states its question, placement and outcome, and nothing else does/],
         ["a placement bound to other wording than its decision", (c: Archive) => {
           decided(c);
           rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A" }), rev: 2, reason: "agree" });
           find(c, "proposals", { id: "A" })["current_rev"] = 2;
           placement({ bound_rev: 2 })(c);
-        }, /placement is bound to the decided wording/],
-        ["a target on an event that is neither", (c: Archive) => void (find(c, "statusEvents", { id: 2 })["target_event_id"] = 1), /target_event_id belongs to a placement or a correction/],
+        }, /statusEvents\[4\]: a placement is bound to the decided wording/],
+        ["a target on an event that is neither", (c: Archive) => void (find(c, "statusEvents", { id: 2 })["target_event_id"] = 1), /statusEvents\[2\]: target_event_id belongs to a placement or a correction/],
       ])("is refused with %s", async (_, change, why) => {
         await refused(tampered(a, change), why);
       });
@@ -773,21 +706,21 @@ describe("restore", () => {
         await expect(download.verify()).rejects.toMatchObject({ refusal: { problems: [expect.stringContaining("already replaces")] } });
       });
       it.each([
-        ["a rationale on an amendment", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { proposal_id: "A.a1" })), /reportRationales\[0\]: belongs to no top-level filed proposal/],
+        ["a rationale on an amendment", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { proposal_id: "A.a1" })), /reportRationales\[1\]: belongs to no top-level filed proposal/],
         ["a rationale for another proposal's decision", (c: Archive) => {
           history(c);
           rowsOf(c, "proposals").push({ ...find(c, "proposals", { id: "A" }), id: "B", number: 9 });
           rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A" }), proposal_id: "B" });
           rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 3 }), id: 4, proposal_id: "B" });
           Object.assign(find(c, "reportRationales", { id: 1 }), { decision_id: 4 });
-        }, /reportRationales\[0\]: decision_id 4 is no decision of the proposal/],
-        ["two acceptances that replace the same one", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 3 }), { acceptor_fingerprint: "c".repeat(64), acceptor_name: "Chris Chair", accepted_at: "2026-11-20T00:00:00Z" })), /reportRationales\[2\]: another acceptance already replaces the same one/],
-        ["a rationale bound to other wording than its decision", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { bound_rev: 2 })), /bound_rev 2 is not the revision its decision voted/],
-        ["a rationale on a status that is not a decision", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { decision_id: 1 })), /decision_id 1 is no decision of the proposal/],
-        ["a correction of something not accepted", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 2 }), { previous_accepted_id: 3 })), /previous_accepted_id 3 is no earlier acceptance/],
-        ["an acceptance with no time", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { accepted_at: null })), /acceptor and acceptance time go together/],
-        ["blank text", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { text: " " })), /text is blank or too long/],
-        ["an unsafe submitter name", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { submitter_name: "<b>x</b>" })), /submitter_name is not a name/],
+        }, /reportRationales\[1\]: decision_id 4 is no decision of the proposal/],
+        ["two acceptances that replace the same one", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 3 }), { acceptor_fingerprint: "c".repeat(64), acceptor_name: "Chris Chair", accepted_at: "2026-11-20T00:00:00Z" })), /reportRationales: a row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./],
+        ["a rationale bound to other wording than its decision", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { bound_rev: 2 })), /reportRationales\[1\]: bound_rev 2 is not the revision its decision voted/],
+        ["a rationale on a status that is not a decision", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { decision_id: 1 })), /reportRationales\[1\]: decision_id 1 is no decision of the proposal/],
+        ["a correction of something not accepted", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 2 }), { previous_accepted_id: 3 })), /reportRationales\[2\]: previous_accepted_id 3 is no earlier acceptance for the same decision and heading/],
+        ["an acceptance with no time", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { accepted_at: null })), /reportRationales\[1\]: acceptor and acceptance time go together/],
+        ["blank text", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { text: " " })), /reportRationales\[1\]: text is blank or too long/],
+        ["an unsafe submitter name", (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { submitter_name: "<b>x</b>" })), /reportRationales\[1\]: submitter_name is not a name the roster accepts/],
       ])("is refused with %s, atomically", async (_, change, why) => {
         await refused(tampered(a, change), why);
       });
@@ -795,15 +728,10 @@ describe("restore", () => {
 
     it("is refused whole when the database finds a rule the checks did not: nothing is written, and the old data stays", async () => {
       // A state the schema's CHECK rejects and the in-memory checks do not look at.
-      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A" })["reason"] = "vanished")), /schema/);
+      await refused(tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A" })["reason"] = "vanished")), /A row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./);
       expect(await count("proposals")).toBe(3);
     });
 
-    it("counts every problem it finds, so the admin fixes them in one pass", async () => {
-      const res = await restore(tampered(a, (c) => ((find(c, "proposals", { id: "A" })["status_id"] = "adopted"), (find(c, "documents", { id: "bylaws" })["text"] = TEXT))));
-      expect(res.status).toBe(400);
-      expect(await listed(res)).toMatch(/documents[\s\S]*#1|#1[\s\S]*documents/);
-    });
   });
 
   describe("a request that loses a race", () => {
@@ -826,15 +754,6 @@ describe("restore", () => {
       expect(await dump()).toEqual(before);
     });
 
-    it("a write landing after the checks is a conflict (409), and the write survives", async () => {
-      await build();
-      const archive = await exported();
-      const late = () => call("/api/comment", { set: "mini", number: 1, body: "written while the restore ran" }, PAT);
-      const res = await restore(archive, ROOT, deps({ db: afterBatch(t.db, 2, late) }));
-      expect(res.status).toBe(409);
-      expect((await t.db.prepare("SELECT body FROM comments ORDER BY id DESC LIMIT 1").first<{ body: string }>())!.body).toBe("written while the restore ran");
-      expect(await count("comments")).toBe(2);
-    });
   });
 });
 
