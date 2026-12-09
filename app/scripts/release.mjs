@@ -2,7 +2,7 @@
 // Run from app/: node scripts/release.mjs <outdir> [name]. Writes <outdir>/<name>.tar.gz and SHA256SUMS. It builds the site itself, as the
 // same version as the Worker; type-checking first is the caller's job.
 // The folder holds the built site (without the demo fixture in dist/data), the prebuilt Worker with its engine version defined, the schema,
-// the bundled add-member script, the setup tool and SETUP.md; no texts, seeds or fixtures.
+// the bundled add-member script, the setup tool, SETUP.md and LICENSE; no texts, seeds or fixtures.
 import { execFileSync } from "node:child_process";
 import { cpSync, createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -38,6 +38,7 @@ cpSync(join(app, "dist-scripts/member/add-member.js"), join(dir, "add-member.js"
 cpSync(join(app, "worker/schema.sql"), join(dir, "schema.sql"));
 cpSync(join(repo, "tools/setup_instance.py"), join(dir, "setup_instance.py"));
 cpSync(join(repo, "SETUP.md"), join(dir, "SETUP.md"));
+cpSync(join(repo, "LICENSE"), join(dir, "LICENSE"));
 // The exact wrangler this release was built and tested with (setup_instance.py runs `npx wrangler@<this>`), and what the engine's own
 // wrangler.toml fixes, so the instance's generated config never falls behind it.
 const wranglerVersion = JSON.parse(readFileSync(join(app, "node_modules/wrangler/package.json"), "utf8")).version;
