@@ -346,7 +346,7 @@
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const freeLunch = () => toaster?.show("There ain't no such thing as a free lunch. (This software is, though: public domain.)");
+  const freeLunch = () => toaster?.show("There ain't no such thing as a free lunch. (This software is, though: effectively public domain.)");
 
   // TANSTAAFL easter egg: disabled in Present and when the instance turns eggs off.
   $effect(() => {

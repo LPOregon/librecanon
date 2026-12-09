@@ -1,6 +1,6 @@
 # LibreCanon — spec v1
 
-License: **The Unlicense** (engine code only; texts and seed data belong to their organizations).
+License: **0BSD** (engine code only; texts and seed data belong to their organizations).
 Repository: `LPOregon/librecanon` (open-source engine and public test fixtures).
 
 A small web app for platform and bylaws committees to draft, compare and combine proposed amendments,
@@ -1633,7 +1633,7 @@ an instance can disable them with `easter_eggs: 0` in `instance_settings` (Admin
   text, the same porcupine appears beside the word-count change on a thinner stack with a lunch receipt.
 - **TANSTAAFL.** Activating the lunch receipt or typing `tanstaafl` (case-insensitive) in
   Combined view outside an editable field shows a toast for 6 s. “There ain't no such thing
-  as a free lunch. (This software is, though: public domain.)” The toast uses a polite live region.
+  as a free lunch. (This software is, though: effectively public domain.)” The toast uses a polite live region.
 - **Off the chart.** The not-found page reads "You're off the chart." over a small original drawing of
   the Nolan Chart with a point outside it, credited "after David Nolan (1943–2010), who founded the
   Libertarian Party in 1971" (decided 2026-11-12; replaces the photograph). With `easter_eggs: false` it
@@ -3054,7 +3054,7 @@ and skips deployment if `main` has moved. The instance's ids (no secrets) are th
 
 ### Licensing
 
-The Unlicense covers the engine code only — never the texts or seed
+The 0BSD license covers the engine code only — never the texts or seed
 data, which remain under the control of their respective organizations. Each instance's data
 and exports belong to that organization.
 
@@ -3473,7 +3473,7 @@ Non-technical readers track **named, dated editions**, never version numbers or 
   committee's list, instance setup (§15) and starting a new term. Each screen's "?" opens its page; the editor
   has its own. The pages also state what the record keeps and who reads it (TP-01 to TP-03): names that outlast
   a roster removal, that a posted comment stays and removing a person recalls no copy already made, that the next committee
-  reads this one's working record and whole-site backups hold it, and that on `redacted` a name typed into prose
+  reads this one's working record and whole-site backups hold it, that a roll call names each voter and the recorder, not the voter, enters it (a committee that does not publish named votes records a count), and that on `redacted` a name typed into prose
   stays visible (the editor and comment form say this last point too). The pages lead
   with what the interface cannot show and carry interface how-to only where observation shows it
   is needed (below).

@@ -6,6 +6,9 @@ This page holds one proposal: its wording, its explanation, its discussion, its 
 
 Debate, motions, votes and rulings happen in the committee's meetings or by its authorized procedures.
 The chair, or a member where the committee's settings allow, records here what was decided, with the date and how it was decided: by consensus, by a count, by a roll call or without objection.
+A roll call records each named member's vote.
+The chair or recorder enters it, not the members themselves, and the names stay in the record and in any report that prints this decision, which the people who read the report can see.
+If your committee does not publish how each member voted, record a count instead.
 Recording a count does not show who attended, who was eligible to vote or that a quorum was present; those remain the committee's own determinations.
 
 The app records exactly the wording that was decided.
