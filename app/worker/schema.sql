@@ -1,6 +1,7 @@
 -- LibreCanon D1 schema (SPEC.md §7, "D1 schema"). One database per instance, bound as `env.DB`.
 -- Every table is STRICT. D1 enforces foreign keys always, so no PRAGMA is needed here.
--- Pre-release: this file is edited in place and the database recreated. Add migrations only once an instance holds real data.
+-- Until the first public release this file is edited in place and the database recreated. From then on a change ships as a step file in
+-- steps/ (SPEC.md §15, steps/README.md): additive only, and steps/base.sql, frozen at that release, plus the steps must equal this file.
 -- Tables are created parents first (proposals and proposal_revisions point at each other, deferred):
 -- the test reset drops them newest first.
 
@@ -395,3 +396,18 @@ CREATE TABLE snapshot_edits (
   PRIMARY KEY (set_id, proposal_id, rev, doc_id),
   FOREIGN KEY (set_id, proposal_id, rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
+
+-- The update machinery's own state (SPEC.md §7 tables 24 and 25, §15). Neither is in a backup and a restore leaves both alone.
+-- schema_steps: `base-<id>` and one row per applied step (`NNNN-<name>`), written by setup and the updater, read by GET /api/health.
+CREATE TABLE schema_steps (
+  id TEXT PRIMARY KEY,
+  applied_at TEXT NOT NULL
+) STRICT;
+
+-- update_status: the updater's last verdict, shown to chairs and admins only. No row until the updater first writes one.
+CREATE TABLE update_status (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  notice TEXT CHECK (notice IN ('reinstall', 'rolled back', 'failing')),
+  version TEXT,
+  at TEXT NOT NULL
+) STRICT;

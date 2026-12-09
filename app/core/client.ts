@@ -89,9 +89,13 @@ export async function send(
 export type Person = { id: number; name: string; admin: boolean; role: string | null; founding?: boolean };
 /** The sign-in list may be out of step with the committee list since `since`, after `step` (SPEC §10). */
 export type SignInDrift = { since: string; step: string };
+/** What the updater last reported, for chairs and admins (SPEC §7 table 25, §15): the notice, the release it is about and when. */
+export type UpdateNotice = { notice: "reinstall" | "rolled back" | "failing"; version: string | null; at: string };
 export type Roster =
-  { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose } | { ok: false; refusal: Refusal | null };
+  | { ok: true; people: Person[]; drift: SignInDrift | null; newTerm?: CycleClose; update?: UpdateNotice }
+  | { ok: false; refusal: Refusal | null };
 const DRIFT_STEPS: readonly unknown[] = ["remove", "tidy", "held", "missing", "restore"];
+const UPDATE_NOTICES: readonly unknown[] = ["reinstall", "rolled back", "failing"];
 
 /**
  * GET /api/members?set=<id> (SPEC §10): the set's people, for its chair or an admin; with no set, everyone on the instance, for an admin. A read, so a failure is shown and the screen stays as it
@@ -132,7 +136,16 @@ export async function loadRoster(set: string, fetchImpl: typeof fetch = fetch): 
       ? { since: d["since"], step: d["step"] as string }
       : null;
   const newTerm = cycleCloseOf(data["newTerm"]);
-  return { ok: true, people, drift, ...(newTerm && { newTerm }) };
+  const u = data["update"];
+  const update =
+    isObj(u) &&
+    UPDATE_NOTICES.includes(u["notice"]) &&
+    typeof u["at"] === "string" &&
+    !Number.isNaN(Date.parse(u["at"])) &&
+    (u["version"] === null || typeof u["version"] === "string")
+      ? { notice: u["notice"] as UpdateNotice["notice"], version: u["version"], at: u["at"] }
+      : null;
+  return { ok: true, people, drift, ...(newTerm && { newTerm }), ...(update && { update }) };
 }
 
 /**

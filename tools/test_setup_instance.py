@@ -8,8 +8,10 @@ import gzip
 import io
 import json
 import os
+import re
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -19,7 +21,12 @@ KEY_SENTINEL = "ADMIN@EXAMPLE.ORG"
 
 
 class FakeCloud:
-    def __init__(self, secrets=(), dbs=(), schema=False, policies=(), apps=(), members=(), idps=()):
+    def __init__(self, secrets=(), dbs=(), schema=False, policies=(), apps=(), members=(), idps=(), rows=None, kv=(), last=None):
+        # rows: the ids in schema_steps; None means a site made by the release folder this test unpacks (taken from its package.json when first read)
+        self.rows = list(rows) if rows is not None else None
+        self.executed: list[str] = []  # every SQL --command that changed schema_steps or the schema, in order
+        self.kv_error = None
+        self.kv, self.last = [{"id": f"kv-{t}", "title": t} for t in kv], last
         self.calls: list[tuple[list[str], str | None, dict]] = []
         self.secrets, self.dbs, self.schema = set(secrets), set(dbs), schema
         self.policies, self.apps, self.members, self.idps = list(policies), list(apps), set(members), list(idps)
@@ -44,6 +51,17 @@ class FakeCloud:
                     return json.dumps([{"results": [{"name": "instance_settings"}] if self.schema else []}])
                 if "SELECT fingerprint" in cmd:
                     return json.dumps([{"results": [{"fingerprint": f} for f in self.members]}])
+                if "schema_steps" in cmd:
+                    rows = self.current()
+                    if cmd.startswith("SELECT id FROM schema_steps"):
+                        return json.dumps([{"results": [{"id": i} for i in rows]}])
+                    self.executed.append(cmd)
+                    if "DELETE FROM schema_steps" in cmd:
+                        rows[:] = [i for i in rows if not i.startswith("base-")]
+                    rows += [i for i in re.findall(r"\('([^']+)', '[^']+'\)", cmd) if i not in rows]
+                    return json.dumps([{"results": []}])
+                if cmd.startswith(("CREATE", "ALTER", "INSERT")):
+                    self.executed.append(cmd)
                 return json.dumps([{"results": [{"n": 1}]}])
             if a[a.index("--file") + 1].endswith("schema.sql"):
                 self.schema = True
@@ -53,7 +71,24 @@ class FakeCloud:
         if a[:2] == ["secret", "put"]:
             self.secrets.add(a[2])
             return ""
+        if a[:3] == ["kv", "namespace", "list"]:
+            return json.dumps(self.kv)
+        if a[:3] == ["kv", "namespace", "create"]:
+            self.kv.append({"id": f"kv-{a[3]}", "title": a[3]})
+            return "Created\n"
+        if a[:3] == ["kv", "key", "get"]:
+            if self.kv_error:
+                raise s.SetupError(self.kv_error)
+            if self.last is None:
+                raise s.SetupError("command failed: wrangler kv key: Value not found")
+            return self.last if isinstance(self.last, str) else json.dumps(self.last)
         return ""
+
+    def current(self):
+        if self.rows is None:
+            e = s.release_engine()
+            self.rows = [e["base"], *e["steps"]]
+        return self.rows
 
     def api(self, method, path, body=None):
         self.api_calls.append((method, path, body))
@@ -96,14 +131,23 @@ class FakeCloud:
         return next((a for a in self.apps if a["name"] == name), None)
 
 
-def release_dir() -> Path:
+STEPS = [{"id": "0001-first", "sql": ["CREATE TABLE a (x TEXT)", "ALTER TABLE a ADD COLUMN y TEXT"]}, {"id": "0002-second", "sql": ["CREATE TABLE b (x TEXT)"]}]
+BASE = "base-0123456789abcdef"
+RELEASES = "https://example.org/releases/latest/download/"
+
+
+def release_dir(version="v1.2.3") -> Path:
     d = Path(tempfile.mkdtemp())
     (d / "dist").mkdir()
     (d / "worker").mkdir()
+    (d / "updater").mkdir()
     (d / "worker/index.js").write_text("")
+    (d / "updater/index.js").write_text("")
     for f in ("schema.sql", "add-member.js"):
         (d / f).write_text("")
-    engine = {"compatibility_date": "2030-01-02", "compatibility_flags": [], "run_worker_first": ["/api/*"]}
+    (d / "steps.json").write_text(json.dumps(STEPS))
+    engine = {"compatibility_date": "2030-01-02", "compatibility_flags": [], "run_worker_first": ["/api/*"], "version": version,
+              "releases": RELEASES, "base": BASE, "steps": [x["id"] for x in STEPS]}
     (d / "package.json").write_text(json.dumps({"devDependencies": {"wrangler": "9.9.9"}, "engine": engine}))
     s.HERE = d
     return d
@@ -127,9 +171,10 @@ def refused(action, words: str) -> str:
 
 def test_database_idempotent():
     d = release_dir()
-    cloud = FakeCloud()
+    cloud = FakeCloud(rows=[])
     s.cmd_database("acme", cloud.run)
     assert "librecanon-acme" in cloud.dbs and cloud.schema
+    assert cloud.rows == [BASE, "0001-first", "0002-second"], "a new site starts with its release's base and every step applied"
     cfg = (d / "wrangler.acme.toml").read_text()
     assert "WRITE_LIMIT" in cfg and "librecanon.cloudflareaccess.com" not in cfg
     n = len(cloud.calls)
@@ -274,8 +319,90 @@ def test_deploy_only_deploys():
     d = release_dir()
     cloud = FakeCloud()
     s.cmd_deploy("acme", cloud.run)
-    assert [c[0] for c in cloud.calls] == [["npx", "--yes", "wrangler@9.9.9", "deploy", "--no-bundle", "--config", str(d / "wrangler.acme.toml")]]
-    assert not cloud.api_calls
+    assert [c[0][3:5] for c in cloud.calls] == [["d1", "execute"], ["deploy", "--no-bundle"]], "one read of schema_steps, then the deploy"
+    assert cloud.calls[-1][0] == ["npx", "--yes", "wrangler@9.9.9", "deploy", "--no-bundle", "--config", str(d / "wrangler.acme.toml"), "--tag", "v1.2.3"]
+    assert not cloud.api_calls and not cloud.executed
+
+
+def test_deploy_tags_the_version():
+    release_dir("v4.5.6")
+    cloud = FakeCloud()
+    s.cmd_deploy("acme", cloud.run)
+    assert cloud.calls[-1][0][-2:] == ["--tag", "v4.5.6"]
+
+
+def test_deploy_applies_missing_steps():
+    release_dir()
+    cloud = FakeCloud(rows=[BASE, "0001-first"])
+    s.cmd_deploy("acme", cloud.run)
+    assert cloud.rows == [BASE, "0001-first", "0002-second"]
+    assert len(cloud.executed) == 1 and cloud.executed[0].startswith("CREATE TABLE b (x TEXT); INSERT INTO schema_steps (id, applied_at) VALUES ('0002-second', '")
+    steps_at = [i for i, c in enumerate(cloud.calls) if "--command" in c[0] and "CREATE" in c[0][-1]]
+    assert steps_at and steps_at[0] < len(cloud.calls) - 1 and cloud.calls[-1][0][3] == "deploy", "the steps come before the deploy"
+    n = len(cloud.executed)
+    s.cmd_deploy("acme", cloud.run)
+    assert len(cloud.executed) == n, "a second deploy applies nothing"
+    gone = FakeCloud(rows=[BASE, "0001-first"])
+    (s.HERE / "steps.json").write_text("{")
+    refused(lambda: s.cmd_deploy("acme", gone.run), "steps.json")
+    assert not any(c[0][3] == "deploy" for c in gone.calls), "nothing is deployed when a step cannot be read"
+
+
+def test_deploy_refuses_a_step_that_does_more_than_add():
+    release_dir()
+    for bad in ("DROP TABLE a", "CREATE TABLE b (x TEXT); DELETE FROM a", "DELETE FROM a", "UPDATE a SET x = 1 /* hide */", "INSERT OR REPLACE INTO a VALUES (1)", "ALTER TABLE a RENAME TO b"):
+        (s.HERE / "steps.json").write_text(json.dumps([{"id": "0001-first", "sql": ["CREATE TABLE a (x TEXT)"]}, {"id": "0002-second", "sql": [bad]}]))
+        cloud = FakeCloud(rows=[BASE])
+        refused(lambda: s.cmd_deploy("acme", cloud.run), "does more than add")
+        assert cloud.rows == [BASE] and not cloud.executed, f"{bad}: no step is applied, not even the one before it"
+        assert not any(c[0][3] == "deploy" for c in cloud.calls)
+
+
+def test_deploy_refuses_a_different_base():
+    release_dir()
+    for rows in ([], ["base-ffffffffffffffff", "0001-first"], [BASE, "base-ffffffffffffffff"]):
+        cloud = FakeCloud(rows=rows)
+        refused(lambda: s.cmd_deploy("acme", cloud.run), "set the site up again")
+        assert not cloud.executed and not any(c[0][3] == "deploy" for c in cloud.calls), "nothing is applied or deployed"
+
+
+def test_commit_build_resets_the_base():
+    release_dir("3f2a9c1d0e8b7a6f5e4d3c2b1a09f8e7d6c5b4a3")
+    cloud = FakeCloud(rows=["base-ffffffffffffffff", "0001-first"])
+    s.cmd_deploy("acme", cloud.run)
+    assert cloud.rows == ["0001-first", BASE], "the old base goes, this build's base comes, no step is applied"
+    assert len(cloud.executed) == 1 and cloud.executed[0].startswith("DELETE FROM schema_steps WHERE id LIKE 'base-%'; INSERT INTO schema_steps")
+    assert cloud.calls[-1][0][-2:] == ["--tag", "3f2a9c1d0e8b"], "a commit id is cut to 12 characters for the tag"
+
+
+def test_other_versions_are_refused_not_reset():
+    for version in ("v1.2.3-rc1", "v2", "main", "3F2A9C1D0E8B7A6F5E4D3C2B1A09F8E7D6C5B4A3", "3f2a9c1d"):
+        release_dir(version)
+        cloud = FakeCloud(rows=["base-ffffffffffffffff", "0001-first"])
+        refused(lambda: s.cmd_deploy("acme", cloud.run), "engine version")
+        assert cloud.rows == ["base-ffffffffffffffff", "0001-first"] and not cloud.executed, "the base row is untouched"
+        assert not any(c[0][3] == "deploy" for c in cloud.calls), version
+
+
+def test_a_database_without_schema_steps_is_explained():
+    release_dir()
+
+    class Old(FakeCloud):
+        def run(self, argv, stdin=None, env=None):
+            if "--command" in argv and "schema_steps" in argv[-1]:
+                raise s.SetupError("command failed: wrangler d1 execute: no such table: schema_steps")
+            return super().run(argv, stdin, env)
+
+    cloud = Old()
+    said = refused(lambda: s.cmd_deploy("acme", cloud.run), "CREATE TABLE schema_steps (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT")
+    assert "before" in said and "Traceback" not in said and not any(c[0][3] == "deploy" for c in cloud.calls)
+
+
+def test_database_rerun_marks_nothing():
+    release_dir()
+    cloud = FakeCloud(dbs={"librecanon-acme"}, schema=True, rows=[BASE])
+    s.cmd_database("acme", cloud.run)
+    assert cloud.rows == [BASE] and not cloud.executed, "an existing site is never marked as having steps it did not run"
 
 
 def test_locked_install_comes_first():
@@ -283,10 +410,11 @@ def test_locked_install_comes_first():
     (d / "package-lock.json").write_text("{}")
     cloud = FakeCloud()
     s.cmd_deploy("acme", cloud.run)
-    assert [c[0][:2] for c in cloud.calls] == [["npm", "ci"], ["npx", "--yes"]]
-    (d / "node_modules").mkdir()
+    assert cloud.calls[0][0][:2] == ["npm", "ci"], "the locked install comes before any wrangler call"
+    (d / "node_modules").mkdir()  # what npm ci leaves behind
+    n = len(cloud.calls)
     s.cmd_deploy("acme", cloud.run)
-    assert len(cloud.calls) == 3, "installed once"
+    assert not any(c[0][0] == "npm" for c in cloud.calls[n:]), "installed once"
 
 
 def test_probe_names_itself():
@@ -411,6 +539,107 @@ def test_check_reports_every_item():
         raise s.SetupError("command failed")
 
     assert s.cmd_check("acme", cloud.api, broken, signed_out) == 1, "a probe that cannot run is MISSING, not a crash"
+
+
+def access_done(cloud=None):
+    cloud = cloud or FakeCloud(dbs={"librecanon-acme"}, schema=True, secrets={"FINGERPRINT_KEY", "CF_ACCESS_TOKEN"})
+    s.cmd_access("acme", None, None, cloud.api, cloud.run, email=KEY_SENTINEL)
+    return cloud
+
+
+def test_updater_step_is_repeatable():
+    d = release_dir()
+    cloud = access_done()
+    token = "tok-SECRET-0123456789"
+    env = {"CF_DEPLOY_TOKEN": token}
+    s.cmd_updater("acme", cloud.run, env)
+    s.cmd_updater("acme", cloud.run, env, RELEASES)
+    assert len(cloud.kv) == 1 and cloud.kv[0]["title"] == "librecanon-acme-updater", "a second run reuses the namespace"
+    state = json.loads((d / "instance.acme.json").read_text())
+    assert state["kv_id"] == "kv-librecanon-acme-updater" and token not in json.dumps(state)
+    puts = [c for c in cloud.calls if c[0][3:6] == ["secret", "put", "CF_DEPLOY_TOKEN"]]
+    assert len(puts) == 2 and all(c[1] == token for c in puts), "the token goes on standard input"
+    for argv, _, _ in cloud.calls:
+        assert token not in " ".join(argv), "the token reached a command line"
+    deploys = [c[0] for c in cloud.calls if c[0][3] == "deploy" and "wrangler.updater.acme.toml" in c[0][-1]]
+    assert len(deploys) == 2 and deploys[0][-3:] == ["--no-bundle", "--config", str(d / "wrangler.updater.acme.toml")]
+    cfg = (d / "wrangler.updater.acme.toml").read_text()
+    h = __import__("zlib").crc32(b"acme")
+    for line in ('name = "librecanon-acme-updater"', 'main = "updater/index.js"', 'compatibility_date = "2030-01-02"', "workers_dev = false", "preview_urls = false",
+                 f'crons = ["{h % 60} {h // 60 % 24} * * *"]', "[observability]", 'binding = "STATE"', 'id = "kv-librecanon-acme-updater"', 'binding = "APP"',
+                 'service = "librecanon-acme"', "[[d1_databases]]", 'database_name = "librecanon-acme"', 'CF_ACCOUNT_ID = "acct"',
+                 'APP_SCRIPT = "librecanon-acme"', 'UPDATER_SCRIPT = "librecanon-acme-updater"', f'RELEASE_URL = "{RELEASES}"'):
+        assert line in cfg, line
+    assert token not in cfg
+    for bad in ("http://example.org/", "https://example.org/no-slash", "https://example.org/a b/", "https://example.org/?x=1#/"):
+        refused(lambda: s.cmd_updater("acme", cloud.run, env, bad), "--release-url")
+
+
+def test_updater_needs_access_first():
+    release_dir()
+    cloud = FakeCloud(dbs={"librecanon-acme"}, schema=True)
+    env = {"CF_DEPLOY_TOKEN": "tok-SECRET-0123456789"}
+    refused(lambda: s.cmd_updater("acme", cloud.run, env), "access step first")
+    assert not cloud.calls, "nothing is created before the account is known"
+    access_done(cloud)
+    n = len(cloud.calls)
+    refused(lambda: s.cmd_updater("acme", cloud.run, {}), "CF_DEPLOY_TOKEN")
+    pkg = json.loads((s.HERE / "package.json").read_text())
+    pkg["engine"]["releases"] = ""
+    (s.HERE / "package.json").write_text(json.dumps(pkg))
+    refused(lambda: s.cmd_updater("acme", cloud.run, env), "--release-url")
+    assert len(cloud.calls) == n and not cloud.kv, "a refusal leaves no namespace and no secret"
+    never_leaks(cloud, env["CF_DEPLOY_TOKEN"])
+
+
+def test_check_reports_the_updater():
+    d = release_dir()
+    cloud = access_done()
+
+    def check(**state):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = s.cmd_check("acme", cloud.api, cloud.run, signed_out)
+        return code, out.getvalue()
+
+    code, out = check()
+    assert code == 0 and "WARN    updates are manual (the updater step was not run)" in out
+    s.cmd_updater("acme", cloud.run, {"CF_DEPLOY_TOKEN": "tok-SECRET-0123456789"})
+    ago = lambda **kw: (datetime.now(timezone.utc) - timedelta(**kw)).isoformat().replace("+00:00", "Z")
+    good = {"at": ago(hours=3), "outcome": "none", "failures": 0, "healthy": True, "version": "v1.2.3", "reason": "up to date"}
+    for last, status, words in (
+        (None, "WARN", "has not recorded a run yet"),
+        ("not json", "MISSING", "unreadable"),
+        ({**good, "at": "2026-12-09T10:00:00"}, "MISSING", "unreadable"),
+        ({**good, "at": "2026-12-09"}, "MISSING", "unreadable"),
+        (good, "ok", "went well"),
+        ({**good, "at": ago(days=3)}, "WARN", "the updater has stopped running: run the updater step again"),
+        ({**good, "outcome": "error", "failures": 1, "reason": "release.json answered 404"}, "MISSING", "error (release.json answered 404)"),
+        ({**good, "outcome": "rolled back"}, "MISSING", "rolled back"),
+        ({**good, "outcome": "reinstall"}, "MISSING", "reinstall"),
+        ({**good, "healthy": False}, "MISSING", "the site did not answer"),
+    ):
+        cloud.last = last
+        code, out = check()
+        line = next(x for x in out.splitlines() if "updater's last run" in x or "updater has" in x)
+        assert line.startswith(f"{status:7} ") and words in line, (last, line)
+        assert code == (1 if status == "MISSING" else 0), (last, code)
+        assert "the updater holds its token" in out and "updates are manual" not in out
+    for failure, status, words in (("key not found: last (code 10009)", "WARN", "has not recorded a run yet"), ("command failed: wrangler kv key: Authentication error",
+                                   "MISSING", "Authentication error")):
+        cloud.last = None
+        cloud.kv_error = failure
+        code, out = check()
+        line = next(x for x in out.splitlines() if "updater" in x and "token" not in x and "last run" in x or "recorded a run" in x)
+        assert line.startswith(f"{status:7} ") and words in line, (failure, line)
+        assert code == (1 if status == "MISSING" else 0)
+    cloud.kv_error = None
+    token_line = next(x for x in out.splitlines() if "holds its token" in x)
+    assert token_line.startswith("ok"), "the updater step put its secret"
+    cloud.secrets.discard("CF_DEPLOY_TOKEN")
+    cloud.last = good
+    code, out = check()
+    assert code == 1 and any(x.startswith("MISSING") and "holds its token" in x for x in out.splitlines())
 
 
 if __name__ == "__main__":

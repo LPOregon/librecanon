@@ -1,0 +1,7 @@
+# Only builds the updater Worker (SPEC §15, "Engine updates"): app/scripts/release.mjs bundles it with `wrangler deploy --dry-run`.
+# It deploys nothing; an instance's updater is deployed by tools/setup_instance.py with that instance's own config.
+name = "librecanon-updater"
+main = "updater/index.ts"
+compatibility_date = "2026-11-01"   # keep equal to wrangler.toml: release.mjs refuses a difference
+workers_dev = false
+preview_urls = false

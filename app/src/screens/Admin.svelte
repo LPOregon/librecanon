@@ -12,6 +12,7 @@
     type WriteRequest,
     type Person,
     type SignInDrift,
+    type UpdateNotice,
   } from "../../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../../core/review";
   import { ROLE_WORDS, ROLES, roleWords } from "../../core/members";
@@ -246,6 +247,8 @@
   let rosterFailure = $state<"signed-out" | "read" | null>(null);
   /** The sign-in list may be out of step with the committee list (SPEC §10): the Worker keeps saying so until a clean check. */
   let drift = $state<SignInDrift | null>(null);
+  /** What the updater last reported (SPEC §7 table 25): the Worker sends it to chairs and admins only, with the roster. */
+  let update = $state<UpdateNotice | null>(null);
   let rosterRead = 0;
   let rosterSet = $state("");
   let termReceipt = $state<CycleClose>();
@@ -260,16 +263,19 @@
       termReceipt = out.newTerm;
       roster = out.people;
       drift = out.drift;
+      update = out.update ?? null;
       rosterFailure = null;
     } else if (out.refusal?.error === "signed-out") {
       roster = null;
       drift = null;
+      update = null;
       rosterFailure = "signed-out";
       session.set(null);
     } else {
       if (out.refusal?.status === 403) {
         roster = null;
         drift = null;
+        update = null;
       }
       rosterFailure = "read";
     }
@@ -282,6 +288,7 @@
       rosterRead++;
       roster = null;
       drift = null;
+      update = null;
       return;
     }
     void untrack(loadPeople);
@@ -894,6 +901,20 @@
   {#if !$session}
     {#if rosterFailure === "signed-out"}<p role="alert">You are signed out. Sign in again to see the people.</p>{/if}
     <p><button type="button" class="btn" onclick={() => void ensureWorkerSession()}>Sign in</button></p>
+  {/if}
+  {#if update}
+    {@const what = update.version ? `Version ${update.version}` : "The new version"}
+    <p class="notice">
+      {#if update.notice === "rolled back"}
+        {what} was installed and removed again because the site did not answer. The site is running the earlier version; nothing was lost.
+      {:else if update.notice === "failing"}
+        This site has not been able to update itself for three days. The site may need its operator;
+        <code>{"uv run setup_instance.py check --org <your organization>"}</code> shows why.
+      {:else}
+        {what} cannot be installed over this site's database. Download a backup, set the site up again from the new version, then restore the
+        backup. SETUP.md has the steps.
+      {/if}
+    </p>
   {/if}
 
   <div class:workspace={nav.length > 0}>

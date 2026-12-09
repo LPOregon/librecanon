@@ -276,6 +276,26 @@ describe("restore", { timeout: 60_000 }, () => {
     });
   });
 
+  it("leaves the update machinery's tables out of the archive, and a restore leaves both untouched", async () => {
+    await build();
+    await t.db.batch([
+      t.db.prepare("INSERT INTO schema_steps (id, applied_at) VALUES ('base-0123456789abcdef', ?), ('0001-add-column', ?)").bind(NOW, NOW),
+      t.db.prepare("INSERT INTO update_status (id, notice, version, at) VALUES (1, 'failing', 'v1.2.0', ?)").bind(NOW),
+    ]);
+    const archive = await exported();
+    expect(Object.keys(archive).filter((k) => /step|update/i.test(k))).toEqual([]);
+    const before = {
+      steps: (await t.db.prepare("SELECT * FROM schema_steps ORDER BY id").all()).results,
+      status: await t.db.prepare("SELECT * FROM update_status").first(),
+    };
+    expect((await restore(archive)).status).toBe(201);
+    expect({
+      steps: (await t.db.prepare("SELECT * FROM schema_steps ORDER BY id").all()).results,
+      status: await t.db.prepare("SELECT * FROM update_status").first(),
+    }).toEqual(before);
+    expect(before.steps).toHaveLength(2);
+  });
+
   it("leaves the sign-in list's state out of the archive, and a restore marks the list as possibly out of step", async () => {
     await build();
     await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'x', lease_until = '2000-01-01T00:00:00.000Z' WHERE id = 1").run();

@@ -2,6 +2,7 @@
 // Cloudflare (D1, Access keys, secrets).
 import { fingerprint } from "../core/members";
 import type { D1 } from "./d1";
+import { BUILT_SCHEMA_IDS, handleHealth } from "./health";
 import { handleRead, refuse, type EdgeCache, type ReadDeps } from "./read";
 import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
@@ -97,10 +98,11 @@ function denyFraming(res: Response): Response {
   return out;
 }
 
-export function createWorker(accessFetch?: typeof fetch) {
+/** `schemaIds` is for tests; a deployed Worker checks the ids its release carries. */
+export function createWorker(accessFetch?: typeof fetch, schemaIds: string[] = BUILT_SCHEMA_IDS) {
   return {
     async fetch(request: Request, env: Env, ctx?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
-      return denyFraming(await route(request, env, ctx, accessFetch));
+      return denyFraming(await route(request, env, ctx, accessFetch, schemaIds));
     },
     /** Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires. */
     async scheduled(_event: unknown, env: Env): Promise<void> {
@@ -114,8 +116,9 @@ export default createWorker();
 async function route(
   request: Request,
   env: Env,
-  ctx?: { waitUntil(work: Promise<unknown>): void },
-  accessFetch?: typeof fetch,
+  ctx: { waitUntil(work: Promise<unknown>): void } | undefined,
+  accessFetch: typeof fetch | undefined,
+  schemaIds: string[],
 ): Promise<Response> {
   const path = new URL(request.url).pathname;
   const reads: ReadDeps = {
@@ -129,6 +132,7 @@ async function route(
   // The demo and test fixture (`npm run snapshot`) is never part of a site: a stray copy in dist/ must not be served to anyone.
   if (path.startsWith("/data/")) return refuse(404, "not-found");
   if (!path.startsWith("/api/")) return env.ASSETS.fetch(request);
+  if (path === "/api/health") return handleHealth(request, { db: env.DB, assets: env.ASSETS, schemaIds });
   const limiter = env.WRITE_LIMIT;
   const { CF_ACCESS_TOKEN: token, CF_ACCOUNT_ID: account, CF_ACCESS_POLICY_ID: policy } = env;
   return (

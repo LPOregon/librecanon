@@ -1104,6 +1104,30 @@ test("a sign-in list out of step with the committee list stays flagged until a c
   await expect(banner).toHaveCount(0);
 });
 
+test("shows a chair and an admin what the updater reported, in words that say what to do", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  let update: Record<string, unknown> | null = { notice: "rolled back", version: "v1.2.0", at: "2026-12-08T04:00:00.000Z" };
+  await page.route(/\/api\/members\?/, (route) =>
+    route.request().method() === "GET" ? route.fulfill({ json: { people: [], drift: null, update } }) : route.fallback(),
+  );
+  await page.goto("/#/birthday-party/admin");
+  await expect(page.getByText("Version v1.2.0 was installed and removed again because the site did not answer.")).toContainText(
+    "The site is running the earlier version; nothing was lost.",
+  );
+  update = { notice: "failing", version: null, at: "2026-12-08T04:00:00.000Z" };
+  await page.reload();
+  await expect(page.getByText("This site has not been able to update itself for three days.")).toContainText(
+    "uv run setup_instance.py check",
+  );
+  update = { notice: "reinstall", version: "v2.0.0", at: "2026-12-08T04:00:00.000Z" };
+  await page.reload();
+  await expect(page.getByText("Version v2.0.0 cannot be installed over this site's database.")).toContainText("SETUP.md has the steps.");
+  update = null;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
+  await expect(page.getByText("cannot be installed over")).toHaveCount(0);
+});
+
 test("a held check tells a chair that an admin must confirm it", async ({ page }) => {
   await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
   await page.route(/\/api\/members\?/, (route) =>

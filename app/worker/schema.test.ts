@@ -74,14 +74,30 @@ describe("schema.sql", () => {
       "review_settings",
       "review_usage",
       "reviews",
+      "schema_steps",
       "sets",
       "sign_in_state",
       "snapshot_body",
       "snapshot_edits",
       "snapshot_paths",
       "status_events",
+      "update_status",
     ]);
     expect(mine.filter((r) => !r.strict)).toEqual([]);
+  });
+
+  describe("schema_steps and update_status", () => {
+    it("holds each step once", async () => {
+      await run("INSERT INTO schema_steps (id, applied_at) VALUES ('0001-a', ?)", now);
+      await rejects(run("INSERT INTO schema_steps (id, applied_at) VALUES ('0001-a', ?)", now));
+    });
+    it("holds one update_status row with one of the three notices, or none", async () => {
+      await rejects(run("INSERT INTO update_status (id, notice, at) VALUES (2, 'failing', ?)", now));
+      await rejects(run("INSERT INTO update_status (id, notice, at) VALUES (1, 'broken', ?)", now));
+      await run("INSERT INTO update_status (id, notice, at) VALUES (1, NULL, ?)", now);
+      await run("UPDATE update_status SET notice = 'reinstall', version = 'v1.0.0'");
+      await rejects(run("UPDATE update_status SET at = NULL"));
+    });
   });
 
   describe("instance_settings", () => {

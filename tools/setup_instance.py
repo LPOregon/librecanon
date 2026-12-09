@@ -12,14 +12,16 @@ Run it from an unpacked release folder (never from the engine source), one step 
   setup_instance.py access   --org <slug> [--visibility private|public|redacted] [--hostname HOST]
                                                               Access application(s) + sign-in policy, then redeploy
                                                               (without --visibility it keeps the recorded one, else private)
-  setup_instance.py deploy   --org <slug>                    just (re)deploy the release in this folder
+  setup_instance.py deploy   --org <slug>                    just (re)deploy the release in this folder (first applying the database steps it carries)
+  setup_instance.py updater  --org <slug> [--release-url URL] optional: a second Worker that takes new releases by itself (needs CF_DEPLOY_TOKEN)
   setup_instance.py check    --org <slug>                    verify the finished instance
 
 Needs Node (it runs wrangler through npx) and network access.
 Environment: CLOUDFLARE_API_TOKEN (wrangler and the Access API; an account API token with the Workers product's Admin role, D1 Edit,
 Access: Apps and Policies Edit, Access: Organizations, Identity Providers, and Groups Edit), CLOUDFLARE_ACCOUNT_ID (optional if the token
 sees one account), CF_ACCESS_TOKEN (a second token with only Access: Policies Edit, which the Worker keeps the sign-in list with),
-MEMBER_EMAIL (else asked), FINGERPRINT_KEY (only when the Worker already has one, or with --restore-key).
+MEMBER_EMAIL (else asked), FINGERPRINT_KEY (only when the Worker already has one, or with --restore-key), CF_DEPLOY_TOKEN (only for the updater
+step: an account token with just the Workers product's Admin role and no expiry; it goes to Cloudflare on standard input and nowhere else).
 Nothing here prints, logs or passes on a command line: a key, a token or an address. Instance ids (no secrets) live in instance.json.
 """
 from __future__ import annotations
@@ -37,12 +39,21 @@ import tempfile
 import urllib.error
 import urllib.request
 import zlib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Mapping
 
 HERE = Path(__file__).resolve().parent
 OPEN_READS = ["/api/snapshot", "/api/version", "/api/editions/*", "/api/proposal-wording"]  # SPEC §15 Visibility
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
+RELEASE_TAG = re.compile(r"v\d+\.\d+\.\d+")
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}")  # a build from a commit (the sandbox); any other engine version is refused
+SCHEMA_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")  # a schema_steps id; checked before it is written into SQL
+RELEASE_URL = re.compile(r"https://[^\s?#\"]+/")  # the folder holding release.json: the updater appends the file name (a stricter form of what app/scripts/release.mjs checks)
+# The same guard as additive() in app/updater/policy.ts: a step only adds. It guards against mistakes, not against a hostile publisher.
+STEP_FORMS = re.compile(r"(CREATE\s+(UNIQUE\s+)?INDEX|CREATE\s+TABLE|ALTER\s+TABLE\s+\S+\s+ADD\s+COLUMN|INSERT\s+INTO|UPDATE)\s", re.I)
+STEP_FORBIDDEN = re.compile(r";|/\*|\bOR\s+REPLACE\b|\bDROP\b|\bRENAME\b|\bDELETE\s+FROM\b", re.I)
+STALE = timedelta(days=2)  # SPEC §15: the updater runs daily, so a record older than this means it has stopped
 KEY = re.compile(r"\S{16,}")  # a stored key may be hand-made; the roster check is what proves it right
 LISTS = ("accounts", "apps", "policies", "identity_providers")
 PER_PAGE = 50
@@ -51,7 +62,7 @@ APP_KEPT = ("session_duration", "same_site_cookie_attribute", "http_only_cookie_
             "cors_headers", "options_preflight_bypass", "custom_deny_message", "custom_deny_url", "custom_non_identity_deny_url", "custom_pages",
             "service_auth_401_redirect", "skip_interstitial", "app_launcher_visible", "logo_url", "tags",
             "allow_authenticate_via_warp", "allow_iframe", "read_service_tokens_from_header", "mfa_config")
-NEEDS = "the Workers Admin role, D1 Edit, Access: Apps and Policies Edit and Access: Organizations, Identity Providers, and Groups Edit"
+NEEDS = "the Workers Admin role, D1 Edit, Workers KV Storage Edit (the updater step), Access: Apps and Policies Edit and Access: Organizations, Identity Providers, and Groups Edit"
 
 Runner = Callable[[list[str], "str | None", "Mapping[str, str] | None"], str]
 Api = Callable[[str, str, "dict | None"], object]
@@ -161,13 +172,28 @@ def save_state(org: str, state: dict) -> None:
     state_path(org).write_text(json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
-def engine_settings() -> dict:
-    """What the engine's own wrangler.toml fixes, carried in the release's package.json (app/scripts/release.mjs) so it is never copied here."""
+def release_engine() -> dict:
+    """The `engine` object of the release's package.json (app/scripts/release.mjs): the engine's settings, version, database base and steps."""
     try:
         e = json.loads((HERE / "package.json").read_text())["engine"]
-        return {k: e[k] for k in ("compatibility_date", "compatibility_flags", "run_worker_first")}
     except (OSError, KeyError, TypeError, ValueError):
+        e = None
+    if not isinstance(e, dict):
+        raise SetupError("package.json is missing the engine settings: run this from an unpacked release folder")
+    return e
+
+
+def engine_settings() -> dict:
+    """What the engine's own wrangler.toml fixes, carried in the release's package.json so it is never copied here."""
+    e = release_engine()
+    try:
+        return {k: e[k] for k in ("compatibility_date", "compatibility_flags", "run_worker_first")}
+    except KeyError:
         raise SetupError("package.json is missing the engine settings: run this from an unpacked release folder") from None
+
+
+def d1_block(org: str) -> list[str]:
+    return ["[[d1_databases]]", 'binding = "DB"', f'database_name = "librecanon-{org}"', ""]
 
 
 def render_config(org: str, state: dict) -> str:
@@ -181,7 +207,7 @@ def render_config(org: str, state: dict) -> str:
         f"workers_dev = {'false' if host and not host.endswith('.workers.dev') else 'true'}", "",
         "[triggers]", 'crons = ["17 3 * * *"]', "",   # daily sweep of expired restore uploads
         "[assets]", 'directory = "./dist"', 'binding = "ASSETS"', f"run_worker_first = {json.dumps(engine['run_worker_first'])}", "",
-        "[[d1_databases]]", 'binding = "DB"', f'database_name = "librecanon-{org}"', "",
+        *d1_block(org),
         # SPEC §20: about 20 writes a minute per person; the namespace id must be unique in the account.
         "[[ratelimits]]", 'name = "WRITE_LIMIT"', f'namespace_id = "{1000 + zlib.crc32(org.encode()) % 900_000}"', "[ratelimits.simple]", "limit = 20", "period = 60", "",
         "[vars]",
@@ -216,13 +242,125 @@ def cmd_database(org: str, run: Runner) -> Path:
         wrangler(run, "d1", "create", name, "--config", str(config))
     if not query(run, org, config, "SELECT name FROM sqlite_master WHERE name = 'instance_settings'"):
         wrangler(run, "d1", "execute", name, "--remote", "--config", str(config), "--file", str(HERE / "schema.sql"))
+        # A new site starts with its release's base and every step applied; an existing one is never marked here (only deploy applies what it lacks).
+        engine = release_engine()
+        ids = [engine.get("base"), *(engine.get("steps") or [])]
+        if not all(isinstance(i, str) and SCHEMA_ID.fullmatch(i) for i in ids):
+            raise SetupError("package.json names no database base: run this from an unpacked release folder")
+        query(run, org, config, "INSERT OR IGNORE INTO schema_steps (id, applied_at) VALUES " + ", ".join(f"('{i}', '{now_iso()}')" for i in ids))
     return config
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")  # the form the updater writes (toISOString)
+
+
+def sync_schema(org: str, config: Path, run: Runner, engine: dict) -> None:
+    """Brings the instance's database level with this release before it is deployed (SPEC.md §15 Engine updates). A release applies the
+    steps the instance lacks, one request each with its schema_steps row; a build from a commit applies none and takes this build's base."""
+    base = engine.get("base")
+    if not isinstance(base, str) or not SCHEMA_ID.fullmatch(base):
+        raise SetupError("package.json names no database base: run this from an unpacked release folder")
+    version = str(engine.get("version"))
+    if COMMIT_SHA.fullmatch(version):
+        # Pre-release the operator edits schema.sql in the sandbox by hand, and every such edit changes the base.
+        query(run, org, config, f"DELETE FROM schema_steps WHERE id LIKE 'base-%'; INSERT INTO schema_steps (id, applied_at) VALUES ('{base}', '{now_iso()}')")
+        return
+    if not RELEASE_TAG.fullmatch(version):
+        raise SetupError("package.json names an engine version that is neither a release (vN.N.N) nor a commit: run this from an unpacked release folder")
+    try:
+        have = {r["id"] for r in query(run, org, config, "SELECT id FROM schema_steps")}
+    except SetupError as e:
+        if "no such table" in str(e):
+            raise SetupError("this site's database was made before the schema_steps table existed. If it matches this release's schema.sql, run "
+                             "`CREATE TABLE schema_steps (id TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT` and "
+                             f"`INSERT INTO schema_steps VALUES ('{base}', '{now_iso()}')` on it by hand (wrangler d1 execute), then deploy again; "
+                             "if not, set the site up again from a backup (see SETUP.md, Updating)") from None
+        raise
+    if {i for i in have if i.startswith("base-")} != {base}:
+        raise SetupError("this site's database was not made by this release's base, so it cannot be updated in place: download a backup (Admin › Backup), "
+                         "delete its database, set the site up again from this release and restore the backup (SETUP.md, "
+                         "\"If the site says it must be set up again\")")
+    try:
+        steps = json.loads((HERE / "steps.json").read_text())
+        todo = [(x["id"], list(x["sql"])) for x in steps if x["id"] not in have]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SetupError("steps.json is missing or unreadable: run this from an unpacked release folder") from None
+    for id_, sql in todo:  # every step is checked before the first is applied
+        if not SCHEMA_ID.fullmatch(id_) or not all(isinstance(x, str) for x in sql):
+            raise SetupError("steps.json is unreadable: run this from an unpacked release folder")
+        if not all(STEP_FORMS.match(x.strip()) and not STEP_FORBIDDEN.search(x) for x in sql):
+            raise SetupError(f"step {id_} does more than add (SPEC.md §15 Engine updates), so it is not applied: run this from an unpacked release folder")
+    for id_, sql in todo:
+        query(run, org, config, "; ".join([*sql, f"INSERT INTO schema_steps (id, applied_at) VALUES ('{id_}', '{now_iso()}')"]))
 
 
 def cmd_deploy(org: str, run: Runner) -> None:
     need_release()
     config = write_config(org, load_state(org))
-    wrangler(run, "deploy", "--no-bundle", "--config", str(config))
+    engine = release_engine()
+    tag = engine.get("version")
+    if not isinstance(tag, str) or not tag:
+        raise SetupError("package.json names no engine version: run this from an unpacked release folder")
+    sync_schema(org, config, run, engine)
+    # The tag only labels this version in the dashboard's history; nothing reads it back. A commit id is cut to 12 characters (the API's limit is unknown).
+    wrangler(run, "deploy", "--no-bundle", "--config", str(config), "--tag", tag[:12] if COMMIT_SHA.fullmatch(tag) else tag)
+
+
+def updater_names(org: str) -> tuple[str, Path]:
+    return f"librecanon-{org}-updater", HERE / f"wrangler.updater.{org}.toml"
+
+
+def render_updater_config(org: str, state: dict, release_url: str) -> str:
+    """The updater Worker's wrangler config (SPEC.md §15 Engine updates): no public address, one daily run at a minute and hour taken from the
+    organization's name (so two instances do not start together), a KV namespace for its records, the site's database and a binding to the site."""
+    app, (name, _) = f"librecanon-{org}", updater_names(org)
+    h = zlib.crc32(org.encode())
+    lines = [
+        f'name = "{name}"', 'main = "updater/index.js"', f"compatibility_date = {json.dumps(engine_settings()['compatibility_date'])}",
+        "workers_dev = false", "preview_urls = false", "",
+        "[triggers]", f'crons = ["{h % 60} {h // 60 % 24} * * *"]', "",
+        "[observability]", "enabled = true", "",
+        "[[kv_namespaces]]", 'binding = "STATE"', f"id = {json.dumps(state['kv_id'])}", "",
+        "[[services]]", 'binding = "APP"', f'service = "{app}"', "",
+        *d1_block(org),
+        "[vars]", f"CF_ACCOUNT_ID = {json.dumps(state['account_id'])}", f'APP_SCRIPT = "{app}"', f'UPDATER_SCRIPT = "{name}"',
+        f"RELEASE_URL = {json.dumps(release_url)}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_updater(org: str, run: Runner, env: Mapping[str, str], release_url: str | None = None) -> None:
+    """The optional second Worker that takes new releases by itself. Safe to repeat: it reuses its KV namespace and replaces its secret."""
+    need_release()
+    if not (HERE / "updater/index.js").exists():
+        raise SetupError("updater/index.js is missing: run this from an unpacked release folder")
+    state = load_state(org)
+    if not state.get("account_id"):
+        raise SetupError("run the access step first: the updater needs the account it recorded")
+    release_url = release_url or release_engine().get("releases")
+    if not release_url:
+        raise SetupError("this release names no place to read releases from: give --release-url, the address of the folder holding release.json, ending in /")
+    if not RELEASE_URL.fullmatch(release_url):
+        raise SetupError("--release-url must be an https address ending in /")
+    token = env.get("CF_DEPLOY_TOKEN")
+    if not token:
+        raise SetupError("set CF_DEPLOY_TOKEN (an account token with just the Workers product's Admin role and no expiry; SETUP.md, Before you start)")
+    name, path = updater_names(org)
+    app_config = write_config(org, state)  # the site's own config is what keeps wrangler from picking up another one
+    def namespaces() -> list:
+        return wrangler_json(run, "kv", "namespace", "list", "--config", str(app_config))
+    if not any(n.get("title") == name for n in namespaces()):
+        wrangler(run, "kv", "namespace", "create", name, "--config", str(app_config))
+    found = [n.get("id") for n in namespaces() if n.get("title") == name]
+    if len(found) != 1 or not isinstance(found[0], str):
+        raise SetupError(f"expected exactly one Workers KV namespace named {name}: check the dashboard")
+    state["kv_id"] = found[0]
+    save_state(org, state)
+    path.write_text(render_updater_config(org, state, release_url))
+    # The secret can only be put on a Worker that exists. A run of the updater between these two calls records an error in `last` and the next day's run is clean.
+    wrangler(run, "deploy", "--no-bundle", "--config", str(path))
+    wrangler(run, "secret", "put", "CF_DEPLOY_TOKEN", "--config", str(path), stdin=token)
 
 
 def add_member(run: Runner, key: str, email: str, *args: str) -> str:
@@ -376,6 +514,27 @@ def cmd_access(org: str, visibility: str | None, hostname: str | None, api: Api,
     cmd_deploy(org, run)
 
 
+def updater_last(run: Runner, config: Path, kv_id: str) -> tuple[str, str]:
+    """(status, line) for the updater's last record (KV key `last`, app/updater/run.ts): a failed or unhealthy run is MISSING, one that is old or absent a WARN."""
+    try:
+        last = json.loads(wrangler(run, "kv", "key", "get", "last", "--namespace-id", kv_id, "--remote", "--text", "--config", str(config)))
+        when = datetime.fromisoformat(str(last["at"]).replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            raise ValueError("no time zone")
+        outcome, reason, healthy = str(last["outcome"]), str(last.get("reason", ""))[:200], last["healthy"] is True
+    except SetupError as e:
+        if re.search(r"not found|10009", str(e), re.I):  # wrangler's answer for a key that was never written
+            return "WARN", "the updater has not recorded a run yet (it runs once a day)"
+        return "MISSING", f"the updater's last run could not be read ({e})"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return "MISSING", "the updater's last run: its record is unreadable (run the updater step again)"
+    if datetime.now(timezone.utc) - when > STALE:
+        return "WARN", "the updater has stopped running: run the updater step again"
+    if outcome in ("error", "rolled back", "reinstall") or not healthy:
+        return "MISSING", f"the updater's last run: {outcome}{'' if healthy else ', and the site did not answer'} ({reason})"  # its own sentence: no secret in it
+    return "ok", "the updater's last run went well and the site answered"
+
+
 def cmd_check(org: str, api: Api, run: Runner, get: Callable[[str], tuple[int, str]]) -> int:
     state = load_state(org)
     config = HERE / f"wrangler.{org}.toml"
@@ -437,6 +596,12 @@ def cmd_check(org: str, api: Api, run: Runner, get: Callable[[str], tuple[int, s
             return code == 200 and "0.0.0-local" not in body
 
         item("the release version is reported (on a private instance, check it while signed in)", version)
+    _, updater_config = updater_names(org)
+    if state.get("kv_id"):
+        item("the updater holds its token (CF_DEPLOY_TOKEN)", lambda: "CF_DEPLOY_TOKEN" in secret_names(run, updater_config))
+        results.append(updater_last(run, updater_config, state["kv_id"]))
+    else:
+        results.append(("WARN", "updates are manual (the updater step was not run)"))
     for status, text in results:
         print(f"{status:7} {text}")
     if host:
@@ -462,13 +627,14 @@ def http_get(url: str) -> tuple[int, str]:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["database", "secrets", "access", "deploy", "check"])
+    ap.add_argument("step", choices=["database", "secrets", "access", "updater", "deploy", "check"])
     ap.add_argument("--org", required=True, help="a short lowercase name for this instance, e.g. mycommittee")
     ap.add_argument("--admin-name")
     ap.add_argument("--visibility", help="access only; default: the recorded one, else private")
     ap.add_argument("--hostname")
     ap.add_argument("--new-admin", action="store_true", help="secrets only: add an admin who is not yet on an existing instance's roster")
     ap.add_argument("--restore-key", metavar="BACKUP", help="secrets only: install the stored FINGERPRINT_KEY that this backup was made with, so it restores")
+    ap.add_argument("--release-url", metavar="URL", help="updater only: the https folder holding release.json, ending in /; default: the one this release names")
     a = ap.parse_args(argv)
     if not SLUG.match(a.org):
         print("--org must be 2-31 characters: lowercase letters, digits and hyphens", file=sys.stderr)
@@ -487,6 +653,9 @@ def main(argv: list[str]) -> int:
                 print("Start private — you can open up later. The reverse is not true: once proposals are public, mirrors and search caches keep them public.")
             cmd_access(a.org, a.visibility, a.hostname, api_real, run_real)
             print("Access ready and deployed. Next: check")
+        elif a.step == "updater":
+            cmd_updater(a.org, run_real, os.environ, a.release_url)
+            print("Updater ready: it runs once a day. Next: check")
         elif a.step == "deploy":
             cmd_deploy(a.org, run_real)
         else:

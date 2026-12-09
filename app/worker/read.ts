@@ -656,7 +656,8 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
  * GET /api/members?set=<id> (SPEC §10, Roster by member id; §20): who is in a set, for the set's chair or an admin and no one else, whatever the
  * visibility. A person is `{ id, name, admin, role }`: the id is the only handle the browser gets (never a fingerprint or an address), and an
  * admin also sees the people with no role in the set (`role: null`) and, as `founding: true`, who holds an unused founding grant. With no
- * `set` an admin gets everyone on the instance, every role null. Always private and uncached, and not part of the snapshot.
+ * `set` an admin gets everyone on the instance, every role null. It also carries `drift` (the sign-in list's marker) and `update` (the
+ * updater's notice, or null). Always private and uncached, and not part of the snapshot.
  */
 async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   const who = await deps.verify(request);
@@ -675,7 +676,7 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
   const id = set ?? "";
   try {
     // The caller's authority is read again in the same batch as the list: a demotion after the check above must not still return it.
-    const [row, people, marker, still] = (await deps.db.batch([
+    const [row, people, marker, still, updater] = (await deps.db.batch([
       deps.db
         .prepare(
           "SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) THEN json_remove(new_term_json, '$.report', '$.rows', '$.included', '$.statuses', '$.cutoff', '$.name') END AS receipt FROM sets WHERE id = ?",
@@ -692,6 +693,7 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
           "SELECT m.admin AS admin, (SELECT role FROM member_roles WHERE fingerprint = m.fingerprint AND set_id = ?) AS role FROM members m WHERE m.fingerprint = ?",
         )
         .bind(id, member.fingerprint),
+      deps.db.prepare("SELECT notice, version, at FROM update_status WHERE id = 1 AND notice IS NOT NULL"),
     ])) as Array<{ results: Array<Record<string, unknown>> }>;
     const now = still?.results[0];
     const admin = now?.["admin"] === 1;
@@ -709,7 +711,9 @@ async function roster(request: Request, deps: ReadDeps): Promise<Response> {
         ...(admin && p["admin"] !== 1 && p["founding"] === "" && { founding: true }),
       }));
     // Whether the sign-in list may be out of step with the tables: instance-wide, a time and a step, never who.
-    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), ...(newTerm && { newTerm }) }), {
+    // And the updater's notice (SPEC §7 table 25, §15): a notice, a version and a time, for the chairs and admins this list is for.
+    const update = updater?.results[0] ?? null;
+    return new Response(JSON.stringify({ people: list, drift: driftOf(marker?.results[0]), update, ...(newTerm && { newTerm }) }), {
       headers: PRIVATE,
     });
   } catch {

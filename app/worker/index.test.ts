@@ -3,7 +3,8 @@ import { sha256Hex } from "../core/hash";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../core/members";
 import { addMember, addProposal, addSet, setDocument } from "./seedD1";
-import worker from "./index";
+import worker, { createWorker } from "./index";
+import { ENGINE_VERSION } from "../core/snapshot";
 import { openTestDb, type TestDb } from "./testdb";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -377,6 +378,76 @@ describe("unknown api paths", () => {
     const res = await worker.fetch(request("/api/proposal/1", await sign()), env());
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not-found" });
+  });
+});
+
+describe("GET /api/health (the updater's check, SPEC §15 Engine updates)", () => {
+  const ids = ["base-test", "0001-first"];
+  const checked = createWorker(undefined, ids);
+  const stepsDone = (...done: string[]) =>
+    t.db.batch(done.map((id) => t.db.prepare("INSERT INTO schema_steps (id, applied_at) VALUES (?, ?)").bind(id, now)));
+  const unhealthy = (failed: string) => ({ error: "unhealthy", failed, engine: ENGINE_VERSION });
+
+  it("answers a private instance without a sign-in, with the engine and nothing else", async () => {
+    await setVisibility("private");
+    await stepsDone(...ids);
+    const res = await checked.fetch(request("/api/health"), env());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+    expect(await res.json()).toEqual({ engine: ENGINE_VERSION });
+    expect(certs).not.toHaveBeenCalled();
+    expect((await checked.fetch(request("/api/health", undefined, { method: "HEAD" }), env())).status).toBe(200);
+  });
+
+  it("stays healthy when the database holds a step this build does not know (the updater is rolling back to this build)", async () => {
+    await stepsDone(...ids, "0002-later");
+    const res = await checked.fetch(request("/api/health"), env());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ engine: ENGINE_VERSION });
+  });
+
+  it("is healthy for a build that carries no step list", async () => {
+    const res = await worker.fetch(request("/api/health"), env());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ engine: ENGINE_VERSION });
+  });
+
+  it("names the failing part, never a record: a missing step, a database that throws, a site that does not answer", async () => {
+    await stepsDone("base-test");
+    const missing = await checked.fetch(request("/api/health"), env());
+    expect(missing.status).toBe(503);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+    expect(await missing.json()).toEqual(unhealthy("steps"));
+
+    await stepsDone("0001-first");
+    const broken = {
+      prepare: () => {
+        throw new Error("secret-detail 0001-first");
+      },
+      batch: async () => [],
+    };
+    const down = await checked.fetch(request("/api/health"), env({ DB: broken }));
+    expect(down.status).toBe(503);
+    expect(await down.json()).toEqual(unhealthy("database"));
+
+    assets.mockImplementation(async () => new Response("gone", { status: 404 }));
+    const noSite = await checked.fetch(request("/api/health"), env());
+    expect(noSite.status).toBe(503);
+    expect(await noSite.json()).toEqual(unhealthy("site"));
+    assets.mockImplementation(async () => {
+      throw new Error("secret-detail");
+    });
+    const thrown = await checked.fetch(request("/api/health"), env());
+    expect(await thrown.text()).toBe(JSON.stringify(unhealthy("site")));
+  });
+
+  it("answers GET and HEAD only", async () => {
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const res = await checked.fetch(request("/api/health", undefined, { method, body: "{}" }), env());
+      expect(res.status).toBe(405);
+      expect(res.headers.get("allow")).toBe("GET, HEAD");
+    }
   });
 });
 

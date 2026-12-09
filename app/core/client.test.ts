@@ -144,6 +144,39 @@ describe("loadRoster", () => {
     ])
       expect(await loadRoster("s", answer(200, { people: [pat], drift }))).toEqual({ ok: true, people: [pat], drift: null });
   });
+  it("passes on the updater's notice, and drops one it cannot read while keeping the people", async () => {
+    const pat = { id: 3, name: "Pat", admin: false, role: "member" };
+    const update = { notice: "rolled back", version: "v1.2.0", at: "2026-12-08T04:00:00.000Z" };
+    expect(await loadRoster("s", answer(200, { people: [pat], drift: null, update }))).toEqual({
+      ok: true,
+      people: [pat],
+      drift: null,
+      update,
+    });
+    const noVersion = { ...update, notice: "failing", version: null };
+    expect(await loadRoster("s", answer(200, { people: [pat], update: noVersion }))).toEqual({
+      ok: true,
+      people: [pat],
+      drift: null,
+      update: noVersion,
+    });
+    for (const bad of [
+      null,
+      "junk",
+      { ...update, notice: "other" },
+      { ...update, at: 3 },
+      { ...update, at: "yesterday" },
+      { ...update, version: 3 },
+    ])
+      expect(await loadRoster("s", answer(200, { people: [pat], update: bad }))).toEqual({ ok: true, people: [pat], drift: null });
+    // only the three fields come through: a key the Worker does not send is never kept
+    expect(await loadRoster("s", answer(200, { people: [pat], update: { ...update, extra: "<b>x</b>" } }))).toEqual({
+      ok: true,
+      people: [pat],
+      drift: null,
+      update,
+    });
+  });
   it("reports a refusal with its code, a login redirect as signed out, and anything it cannot read as no answer", async () => {
     expect(await loadRoster("s", answer(403, { error: "forbidden" }))).toEqual({ ok: false, refusal: { status: 403, error: "forbidden" } });
     expect(await loadRoster("s", answer(403, "<html>Denied</html>", { type: "text/html" }))).toEqual({

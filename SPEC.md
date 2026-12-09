@@ -137,7 +137,7 @@ that takes proposals in from the committee's document (#119).
 
 | Decision | Choice |
 |---|---|
-| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance: twenty-three `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts, plus the derived stored snapshot (§7, §10, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
+| Storage | Cloudflare D1 (SQLite on Workers Free) is the sole runtime datastore for an instance (the optional updater Worker keeps its own records in one Workers KV namespace, §15): twenty-five `STRICT` tables holding settings, sets, adopted documents and their earlier base texts, member fingerprints and roles, the sign-in list's lease and out-of-step marker, proposals, immutable numbered revisions, comments, private passage ideas and suggestions, minority-report declarations and signatures, status/decision events, report rationales supplied after the vote, published editions, and the optional machine review's settings, latest results and hourly counts, plus the derived stored snapshot and the updater's two operational tables (§7, §10, §15, §20). A single Cloudflare Worker (`app/worker`) serves static assets and `/api/*`. |
 | Distribution | One open-source engine repo (`LPOregon/librecanon`) publishes versioned releases; each organization runs its own Cloudflare Worker + D1 database + Cloudflare Access policy (§15). Nothing is LPO-specific in the engine. |
 | Proposal = | One `proposals` row + append-only immutable `proposal_revisions` rows (`rev = 1, 2, …`), each storing `changes_json` across one or more documents (§5). |
 | Amendment to a proposal | Proposal whose `parent_id` is the parent proposal's id (first level), then amendments to it (second level). The app supports two levels; the Worker refuses a third (§5). |
@@ -182,7 +182,10 @@ app/                            the Vite + Svelte 5 app; `core/` is framework-fr
 app/scripts/add-member.ts       prints member/admin D1 SQL from FINGERPRINT_KEY in env (initial setup)
 app/e2e/                        Playwright end-to-end tests (e2e/backend/: the real Worker + D1 behind a stub Access)
 app/worker/                     the Cloudflare Worker serving static assets and `/api/*` against D1 (§10)
-app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty-three STRICT tables, §7, §10)
+app/worker/schema.sql           the Cloudflare D1 SQLite schema (twenty-five STRICT tables, §7, §10)
+app/worker/steps/               additive database steps an update applies itself (`NNNN-<name>.sql`; from the first public release also
+                                the frozen `base.sql`; §15 Engine updates)
+app/updater/                    the updater Worker an instance may run beside its site (§15 Engine updates): policy, run, Cloudflare API calls
 .github/workflows/deploy.yml    build (with typecheck) + sandbox deploy after CI (§15)
 ```
 
@@ -1175,7 +1178,7 @@ type ConsiderationEntry = {
 
 ### D1 schema (`app/worker/schema.sql`)
 
-One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty-three `STRICT` tables with
+One D1 SQLite database (`env.DB`) per deployed LibreCanon instance holds twenty-five `STRICT` tables with
 `FOREIGN KEY` enforcement enabled. Every `*_json` column carries `CHECK (json_valid(...))` (a nullable one allows NULL), so a
 writer or restore cannot store text no reader can parse; `snapshot_body.body` (not named `*_json`) carries the same check.
 
@@ -1291,6 +1294,12 @@ writer or restore cannot store text no reader can parse; `snapshot_body.body` (n
     base text and `eol` (its text ends in a newline). Cascades with its revision.
 
     Tables 21–23 are derived: any may be emptied at any time, none is in the archive, and a restore clears them.
+24. **`schema_steps`** (§15 Engine updates, #140): `id TEXT PRIMARY KEY`, `applied_at`. One row `base-<id>` (what the database steps
+    start from) and one row per step applied (`NNNN-<name>`). Written by setup and by the updater, read by `GET /api/health`.
+    Operational state: not in the archive, and a restore leaves it alone.
+25. **`update_status`** (singleton row `id = 1`, §15 Engine updates): `notice` (`'reinstall' | 'rolled back' | 'failing'`, or null), `version`,
+    `at`. Written by the updater after each run; Admin shows the notice to chairs and admins only. No address, no fingerprint.
+    Operational state: not in the archive, and a restore leaves it alone.
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
@@ -1346,7 +1355,7 @@ retries the read only. Each screen owns its draft, focus and feedback.
   The derived snapshot tables (#97) are not in the archive, and a restore empties them. The three machine-review tables (#70) are not in the archive: a restore deletes every `reviews` and `review_usage` row and
   leaves `review_settings` as it is (unless the archive closes an open instance to `private`, which turns machine review off and clears
   `confirmed_host` until an admin confirms the private-instance warning). Nor is `sign_in_state` (#77): a restore keeps its lease and,
-  when the Access settings are there, sets its out-of-step marker (`restore`) in the same batch.
+  when the Access settings are there, sets its out-of-step marker (`restore`) in the same batch. Nor are `schema_steps` and `update_status` (#140): they record what the engine's updater did to this database, so a restore leaves both as they are.
 - **Restore in steps.** Admin accepts gzip and plain JSON files, reads them incrementally and uploads the rows
   into private staging tables in D1: `/api/admin/restore/start {requestId}`, `/chunk {session, seq, items}` (at most
   500 items), `/seal {session, nextSeq}`, `/validate {session}` until done, `/finish {session, confirmOpen?}`, and
@@ -2030,7 +2039,11 @@ There is no second mode and no member path around the Worker.
   current D1 membership lookup, with `Cache-Control: private, no-store`. On `public` and
   `redacted` instances the four open read routes (`GET /api/snapshot`, `GET /api/version`, `GET /api/editions/*`,
   `GET /api/proposal-wording`) are open (not gated by Cloudflare Access, §15) and snapshot/edition reads are edge-cached (§7), since there
-  is nothing to protect. Static `data/snapshot.json` and `data/version.json` files exist only for
+  is nothing to protect. **`GET /api/health`** (§15 Engine updates) is not one of the four and is not in the Bypass application: the
+  Worker answers it without a sign-in check because it returns no record, only `{ "engine" }` or `{ "error": "unhealthy", "failed",
+  "engine" }`, `Cache-Control: no-store`, GET and HEAD only. On a `private` instance, and on any instance for a caller outside the
+  Bypass routes, Access still stands in front of it; the updater reaches it through a service binding. It costs one D1 read and one
+  asset fetch. Static `data/snapshot.json` and `data/version.json` files exist only for
   offline, demo and test builds (`npm run snapshot` writes them through the real Worker) and are never part of a deployed
   site: the deploy workflow does not run that step, and the Worker answers `404` to anything under `/data/*` (it is in `run_worker_first`), so a copy left in `dist/` by a local build is never served. A static file is never redacted,
   so it must never hold live private data.
@@ -2040,7 +2053,7 @@ There is no second mode and no member path around the Worker.
   tag, the issuer, the expiry, and a non-empty email) and takes the verified email as the
   member's identity (`app/core/accessJwt.ts`). It never trusts the header unvalidated, and
   every failure, including missing configuration, is a refusal.
-- **Storage.** D1 is the only storage: twenty-three tables (`STRICT`, foreign keys enforced; schema in
+- **Storage.** D1 is the only storage of the site Worker (the optional updater Worker keeps its own records in one KV namespace, §15): twenty-five tables (`STRICT`, foreign keys enforced; schema in
   `app/worker/schema.sql`). No member's browser holds any credential beyond its Access session.
 - **Not a proxy.** The Worker exposes the app's own operations (propose a single- or
   multi-document proposal or amendment, edit, rebase, fold, withdraw, comment, set a status,
@@ -2257,8 +2270,8 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   column (§7); the fingerprint stays unique
   and stays the key `member_roles` joins on. The id is the only handle the browser gets:
   fingerprints and emails still never leave the Worker. **`GET /api/members?set=<id>`** (the chair
-  of that set, or an admin) returns `{ people: [{ id, name, admin, role, founding? }], drift: null | { since, step } }` for the set's people (`drift` is
-  the sign-in list's out-of-step marker, above) (an admin may also list people with
+  of that set, or an admin) returns `{ people: [{ id, name, admin, role, founding? }], drift: null | { since, step }, update: null | { notice, version, at } }` for the set's people (`drift` is
+  the sign-in list's out-of-step marker, above; `update` is the updater's one `update_status` row, §15 Engine updates: `notice` is `reinstall`, `rolled back` or `failing`, and Admin words it for a chair or an admin, who are the only readers) (an admin may also list people with
   no role in the set, `role: null`; without `set` an admin gets everyone on the instance, all with `role: null`, and anyone else is refused; `400` for a malformed `set`, `404` for an admin naming a set that is not there), served as a read like the sign-in routes, `private,
   no-store`, never edge-cached and never in the snapshot, refused for everyone else whatever the
   visibility (§20). `set-role`, `set-admin` and `remove` accept `id` in place of `email`, and a
@@ -2677,8 +2690,8 @@ itself; narrated (voice-over) videos — clips are captioned only.
 | | Engine repo (one) | Instance (one per organization) |
 |---|---|---|
 | Owner | `LPOregon/librecanon` (decided 2026-11-12) | The organization (its Cloudflare account) |
-| Holds | App source, Worker script, D1 schema (`app/worker/schema.sql`), tools, docs, test fixtures | One Worker + one D1 database + one Access application and policy (plus an application with a Bypass policy for the open read routes on a `public` or `redacted` instance); every adopted text, configuration value, member, proposal, comment, decision and edition lives in D1 |
-| Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + Worker script) and its SHA-256 | The organization's site, on Cloudflare behind Cloudflare Access |
+| Holds | App source, Worker script, D1 schema (`app/worker/schema.sql`), tools, docs, test fixtures | One Worker + one D1 database + one Access application and policy (plus an application with a Bypass policy for the open read routes on a `public` or `redacted` instance), and optionally the updater Worker with its KV namespace; every adopted text, configuration value, member, proposal, comment, decision and edition lives in D1 |
+| Publishes | GitHub Release per version: `librecanon-<ver>.tar.gz` (built static app + Worker script), its SHA-256 and the files of `feed/` as release assets (what an instance's updater reads) | The organization's site, on Cloudflare behind Cloudflare Access |
 | Proposals | none | rows in D1, as §5 |
 
 GitHub hosts only the open-source engine. Committee members, chairs and admins sign in with
@@ -2687,19 +2700,89 @@ repo, grouped by milestone; there is no planning backlog file.
 
 An instance runs a released engine build: the operator verifies the release SHA-256 before
 deploying it, and `wrangler deploy` of the release's Worker plus static assets is the last setup
-step. An instance runs only the release it deployed.
+step. An instance runs only a release: the one it deployed, or one its own updater took after the waiting period.
 
 **Engine updates** (decided 2026-11-14): administration stays within reach of a non-technical admin, and nothing any member
 writes chooses the engine version.
-- The operator redeploys from a newer engine release when one is announced. The deploy does not touch the D1 schema; a
-  release that changes `app/worker/schema.sql` says so, and before 1.0 the operator recreates the database from it (§20, Pre-release status).
+- An instance that did not opt out takes releases by itself (Unattended updates, below). One that did, or that has no updater yet,
+  is redeployed by its operator from a newer engine release when one is announced; `tools/setup_instance.py deploy` then applies
+  the database steps the instance lacks before it deploys, and stops with the set-up-again message when the database does not
+  start from what the steps assume. Before 1.0 `app/worker/schema.sql` is still edited in place, which sends an existing
+  instance down that last resort (§20, Pre-release status).
 - **Waiting period:** take a release 7 days after it was published; one that carries a
   data-format step (Format versions, below), 14 days; one the engine marks as a security fix,
-  at once. The wait is the control that matters: it is the time in which a bad release can be
-  withdrawn, and a withdrawn release is never taken.
+  48 hours (decided 2026-12-08; it was "at once": whoever publishes a release sets that mark, so someone who took over
+  publishing would set it too, and no wait would leave no control). The wait is the control that matters: it is the time in
+  which a bad release can be withdrawn, and a withdrawn release is never taken.
+- **Unattended updates** (decided 2026-12-08, built in #140): an instance takes releases by itself, without waiting for its
+  operator. Setup offers it as the optional `updater` step; leaving it out is the opt-out (`check` then says "updates are manual").
+  - **The updater** is a second Worker in the organization's own account, `librecanon-<org>-updater`: no public address (no
+    `workers.dev` route, no preview URLs), one daily Cron Trigger, a KV namespace for its few records, its own D1 binding and a
+    service binding to the site Worker. It alone holds the deploy credential (`CF_DEPLOY_TOKEN`, an account token with the one
+    permission *Workers Admin*, no expiry, made by hand); the site Worker never does. The credential can change any Worker in the
+    account, which is why §15 asks for an account used for nothing else. Each instance uses two Cron Triggers (the site's sweep and
+    the updater) of the account's allowance (Workers Free: 5 per account).
+  - **The feed.** A release publishes `feed/` beside the archive: `release.json` (version, `security`, `reinstall`, the database
+    base and steps, the site's files with their hashes, the Worker script and the updater script, each with its SHA-256) and the
+    files it names. The updater reads GitHub's release downloads (`…/releases/latest/download/<file>`: no API, no rate-limited
+    endpoint), refuses any file whose SHA-256 differs from the list, and never needs a repository, a token or a local folder of
+    the engine's. The host is set at setup (`RELEASE_URL`, from the release's `package.json` or `--release-url`), may redirect a
+    download at most twice (GitHub's downloads do exactly that; each hop is a subrequest and a run has 50; the updater does not count hops, so a third one is not refused but can leave a run without the calls it needs, and the next run finishes it), and a release with
+    more than 18 upload jobs of up to 10 site files each is refused before anything is written. These downloads need a public repository. **Withdrawing a release means deleting it there** (or marking it a
+    pre-release): "latest" then names the previous one, which the updater never goes back to; there is no separate list of
+    withdrawn releases.
+  - **The wait is counted from when this updater first saw that exact `release.json`**, never from a date inside it: whoever
+    publishes could write any date, and a changed list is a new digest that starts the wait again. Releases published less
+    than a wait apart therefore keep restarting every instance's wait; a run of quick fixes is held and published as one release
+    (a security fix waits 48 hours from its own publication). `security` is set by `release.yml` when the annotated tag's subject
+    starts with `security:`. A release list republished unchanged after a withdrawal has the same digest and its wait already
+    served: it is the same release.
+  - **Forward only.** The updater acts only when the running engine (the `engine` in the site's `GET /api/health` answer, healthy
+    or not) and the release are both `vN.N.N` and the release is higher. An instance deployed from a commit (the sandbox) is never
+    touched, and a site whose health check names no engine is an error every day, never a deploy.
+  - **Database changes** (decided 2026-12-08: a non-technical admin would be stranded otherwise). A change ships as a file
+    `app/worker/steps/NNNN-<name>.sql`, and `release.json` lists every step since the base. The updater applies the ones the
+    instance lacks, each as one all-or-nothing batch that also records its id in `schema_steps`, before it deploys anything; a
+    step that fails changes nothing, deploys nothing, and is tried again the next day. It reaches the database through its own
+    binding; the credential itself holds no D1 permission, though a token that can deploy any code with any binding reaches every database in the account through a Worker (§20). Steps only add: `CREATE TABLE`, `CREATE INDEX`,
+    `ALTER TABLE … ADD COLUMN`, `INSERT`, `UPDATE`, one statement each, nothing that drops, renames, replaces or deletes rows; a
+    test, the updater and `setup_instance.py deploy` all refuse anything else. So the previous version still runs on the changed database and going back is
+    safe; a rename or removal takes two releases. (This guards against mistakes, not against a hostile publisher, who could ship
+    any Worker code after the wait.) A release with a step the instance lacks waits 14 days, a security one 48 hours.
+  - **Base.** `schema_steps` also holds one row `base-<id>`: what the steps start from. Until the first public release there is no
+    frozen base (the id is the first 16 hex characters of SHA-256 of `schema.sql`, and `schema.sql` is still edited in place, which
+    gives every existing instance the last resort below). At the first public release `app/worker/steps/base.sql` is frozen as a
+    copy of `schema.sql`, and from then on a test requires base plus steps to produce exactly `schema.sql`.
+  - **Last resort: set up again.** When the instance's base differs from the release's, or the release says `reinstall` (a change no
+    additive step can make), the updater deploys nothing. Once the release has waited as one with a step would (14 days, 48 hours
+    if security), chairs and admins see a notice in Admin: download a backup, set the site up again from the new release, restore
+    the backup. From the first public release a backup made by one release must restore into the next, or this path loses data
+    (Format versions, below).
+  - **Health check and going back.** `GET /api/health` is open without sign-in to the Worker (Access may still stand in front of it, §10) and names no record: `200 {"engine"}` when the
+    database answers, `schema_steps` holds the base and every step this build was made with, and the site's page is served; else
+    `503 {"error": "unhealthy", "failed": "database" | "steps" | "site", "engine"}`. The updater asks it on every run, before a
+    deploy and after it (healthy after means the release's version, within 6 tries 5 s apart). Unhealthy after a deploy always goes
+    back to the previous version. The release is given up (never taken again) when the site was healthy before it, or on its third
+    rollback; an outage that was already there is not blamed on the release. A run that dies after the deployment is finished by
+    the next one (the record `pending`), so a site is never left on an unverified release.
+  - **Updating itself.** The updater updates last, from the same release, and only after the site is healthy. Nothing checks the
+    new updater's health, so an updater release that cannot run leaves the instance at that release until the operator runs the
+    `updater` step again; `check` warns when it has not run for two days.
+  - **Known limits.** A release cannot add a binding or a variable to either Worker (bindings are inherited from the deployed
+    version); such a release is marked `reinstall` or ships with a note to run the setup step again. D1 Time Travel (always on) stays
+    an operator's tool: a restore discards every write made since.
+    After a rollback `wrangler secret put` on the site's Worker is refused until a deploy makes the newest uploaded version the live one
+    (`setup_instance.py deploy`; `secrets` deploys first and is not affected).
+  - **The notice.** The updater records its last run in KV and one row in `update_status` (neither is part of a backup nor changed
+    by a restore). Chairs and admins (never the snapshot) see in Admin when a release was installed and removed again, when the
+    updater has failed three days running, or when the site must be set up again; this replaces #16's planned "engine is behind"
+    notice for an instance that runs the updater.
+  Setup becomes one command with no archive to download or folder to keep (slice 2 of #140, not built).
+  Signing releases with a key held off GitHub is deferred (#141).
 - No person approves an update inside the app, and there is no "upgrade" button: an admin has
   nothing to judge it by. New term's engine step shows the running engine version. A notice when the
-  deployed engine is behind the latest release is planned (#16).
+  deployed engine is behind the latest release is planned (#16); an instance that updates itself shows
+  chairs and admins the updater's own notice instead (an update taken back, updates failing, set up again).
 - What this rests on: trust in whoever can publish a release in the engine repository. The hash
   shows only that the download was not altered on the way; it is published with the release, so
   it is no defence against a release that is itself bad. That is the waiting period's job.
@@ -2717,7 +2800,9 @@ writes chooses the engine version.
   publishes `librecanon-<version>.tar.gz` and its checksum, built by `.github/workflows/release.yml`,
   with signed build provenance once the repository is public) with
   `tools/setup_instance.py` from its own terminal and its own Cloudflare account: no GitHub account,
-  repository or secret of the engine's is involved, and nobody approves it (§20).
+  repository or secret of the engine's is involved, and nobody approves it (§20). An instance that runs the updater (Engine updates,
+  above) has a second Worker, `librecanon-<org>-updater`, in the same account; it takes later releases from the release's `feed/`
+  and the operator's terminal is no longer needed for them.
   In this repository a `push` to `main` can deploy the **dev instance** the same way after CI passes
   (Dev/test instance below); there is no production deployment of the engine itself.
 - Reads are live D1 queries with edge-cached public snapshots (§7), publishing renders
@@ -2732,7 +2817,9 @@ site Worker's secrets (§10: `FINGERPRINT_KEY`, Access JWT settings); one Cloudf
 application and committee policy per instance, which the Worker keeps in step with the D1 members
 tables (the Worker rewrites the whole email list of its policy, so a policy belongs to exactly one
 instance that has the Access settings: two instances syncing one policy overwrite each other's
-lists); and the organization's own deploy credential (`CLOUDFLARE_API_TOKEN`, held by whoever runs `tools/setup_instance.py`).
+lists); the organization's own deploy credential (`CLOUDFLARE_API_TOKEN`, held by whoever runs `tools/setup_instance.py`); and, for an
+instance that updates itself, the updater Worker, its KV namespace and its own account token (`CF_DEPLOY_TOKEN`, permission *Workers
+Admin* only, held as a secret of the updater Worker alone; Engine updates, above).
 There is no template repository: `SETUP.md` plus a release build give an organization everything
 (Instance setup, below).
 
@@ -2953,6 +3040,11 @@ backup archive format, and the edition records (§18). The app reports the engin
   shows the reload banner and blocks saving until the user reloads. Every write also carries its
   `expectedRev`, so a tab that missed a newer revision gets a `409` that preserves its draft (§7,
   §9).
+- **A backup restores into the next release** (from the first public release; until then formats are edited in place). The set-up-again
+  path of Engine updates is the last resort for a change no additive database step can make, and it works by downloading a backup,
+  setting the site up from the new release and restoring: a backup made by one release must therefore restore into the next, or that
+  path loses data. A change that would break it is a breaking change of the backup format (`v` bump, above) and ships with a reader for the
+  old one.
 - **Revisions are append-only.** A writer never rewrites a past revision; a new revision or event
   row supersedes, never edits. A stale `expectedRev` refuses with `409` ("Reload to edit this proposal"),
   never by silently dropping the other tab's fields.
@@ -2996,13 +3088,16 @@ An instance never needs engine source: it deploys a release build (Split, above)
 
 ### Instance setup (`SETUP.md`, written for a non-developer admin)
 
-The aim is a short setup: three scripted steps, then everything else happens in the Admin web
+The aim is a short setup: three scripted steps (a fourth to update itself), then everything else happens in the Admin web
 UI — importing texts, seeding, member management, new terms, and 1-click backup and restore.
 
 The steps are the subcommands of `tools/setup_instance.py`, run from an unpacked release archive (no engine
-source, no GitHub): `database`, `secrets`, `access`, then `check` (verifies the secrets, the `WRITE_LIMIT` binding, that the
+source, no GitHub): `database`, `secrets`, `access`, optionally `updater` (Engine updates, above: a second Worker, its KV namespace and `CF_DEPLOY_TOKEN`; the
+token is read from the environment and goes to Cloudflare on stdin, never onto a command line), then `check` (verifies the secrets, the `WRITE_LIMIT` binding, that the
 sign-in policy belongs to this instance's application only, that emailed codes are enabled, that the Bypass application matches the
-visibility, and that an anonymous request is turned away). Each is safe to repeat. None prints a token or address; `FINGERPRINT_KEY`
+visibility, and that an anonymous request is turned away). Each is safe to repeat. `check` also reports whether the updater holds its token, when it last ran and whether the site answered, or that
+updates are manual. `deploy` stamps the engine version on the deployed Worker version and applies the database steps the instance lacks.
+`database` marks every step of its own release as applied on a new database. None prints a token or address; `FINGERPRINT_KEY`
 is generated once, shown once as soon as it is set, and never replaced by the script, and a stored copy supplied later must match
 a member on the roster. A new instance takes a stored key only with `secrets --restore-key BACKUP`, so that the backup restores there (§7): the key and the
 address must match an admin in that backup before anything is installed, and on a new instance a `FINGERPRINT_KEY` set without the flag is refused. The archive locks the wrangler it deploys with, and reports the release tag as its engine version; its page and Worker are
@@ -3123,7 +3218,8 @@ on #39 before inviting volunteers.
 
 Protect #25, #45, #47–#49 and #50’s same-sentence merge. Schedule batch filing (#46), optional passkeys (#30), roster re-addressing (#31), remaining #29
 follow-ups, and general cleanup (#28) after first use. #40 remains post-1.0. #16 retains public
-release preparation, self-service installation and videos. Structural numbering and citation review (#54, #51) have landed.
+release preparation, self-service installation and videos; unattended updates and one-command setup are #140, required before the
+repository is public. Structural numbering and citation review (#54, #51) have landed.
 The committee-flexibility assessment’s remaining proposals have these dispositions for first use:
 
 - A passage question and its replies serve both as a margin thread and a placeholder (#48).
@@ -3580,7 +3676,7 @@ the detailed behavior; GitHub Issues track implementation progress.
 The dated files under `threat-model/` are historical, local-only analysis, not the current
 contract or a release approval. The last report from before the D1 pivot (the GitHub broker) is
 `threat-model/2026-11-11-deep-web-2/report.md`; it is partial, and its selected STRIDE per element and LINDDUN PRO
-methods did not run. The latest dated run is `threat-model/2026-11-29-quick-web/`.
+methods did not run. The latest dated run is `threat-model/2026-11-29-quick-web/`. The planned assistant connection was analyzed from its design, before any code, in `threat-model/2026-12-09-quick-agentic-ai/` (MAESTRO and PHANTOM-B; partial, nothing rated or tested).
 This source review covers the checked-in controls. Live Access coverage, account ownership,
 credential scopes and expiry, MFA, deployed bindings, and independently retained backups
 require operator verification.
@@ -3630,6 +3726,19 @@ from the current `schema.sql`.
   (Tampering). An app admin only turns review on or off, after confirming the host by name. A stolen admin mailbox can still export the
   archive once (§7), but it cannot redirect future reviews. What is new is an automatic, continuing flow of committee text to a third
   party, which outlives the people who set it up until someone turns it off.
+- **Assistant connection (planned, not built; decisions of 2026-12-09).** A member may connect the AI client they already use to the
+  instance. It is offered only when setup answered yes (the default is no); there is no in-app switch. It adds three things to this model:
+  - *Assets:* the OAuth grant the member's AI client holds, and wording held for a member (`prepared_drafts`).
+  - *Actors:* the **member's AI client** and the model behind it. The member chooses it; neither the operator nor the engine does. It receives
+    everything the member can read, may keep it under its own terms, and returns untrusted text. Its cost, retention, memory and other
+    connectors are the member's affair and outside this contract.
+  - *Flow:* AI client → Access (Managed OAuth, the usual emailed code) → Worker (`POST /mcp`) → the caller's redacted snapshot → AI client;
+    and AI client → Worker → D1 `prepared_drafts` → member's browser (`GET /api/prepared`) → editor → the existing write route.
+
+  The assistant reads and prepares; it never posts. Text returned to it (proposals, rationales, comments, imported documents) was written by
+  other people and can carry instructions aimed at the model. No code can stop a model following them, so the contract bounds the effect
+  instead: nothing the assistant produces reaches the record until the member loads it and sends it as their own. What is new is that
+  member-readable text, including a private instance's unpublished work, flows to a third party each member picks for themselves.
 
 ### Trust boundaries and invariants
 
@@ -3647,6 +3756,8 @@ from the current `schema.sql`.
 | Operator/admin → configuration/import/restore | Administrative authority is distinct from committee rights. The one exception is the founding grant (§10): it imports one set that does not exist, then replaces or seeds that set only while its holder chairs it, it has no filed proposal and no admin has changed it (an admin's change, or losing the chair, ends the grant for good), re-asserted inside each batch, and must never reach another set or any instance-wide setting. Configuration can change identity trust and readers; imports and restores replace adopted text and history. Treat all three as privileged changes, not harmless styling. Opening the instance's visibility needs an explicit confirmation (`confirmOpen`), whether by the settings endpoint or by a restore; a free-text setting reaches the page only as a validated field (an accent as `#rrggbb`, a logo as a path on this origin) by every route into D1 (settings, restore, and the snapshot's own check); and the snapshot serves `organization` and `branding` only when they pass that validator. Committee settings (admin only; #24) change only the cycle, convention and `committee_rules` fields of a set's config, through the shared validator with a stale-read `409`; a config-only import keeps the stored document texts and the chair's report order. A New term document import (`import-document`, admin only, #15) replaces one adopted text only when the stored one is still the text the admin saw (`expectedSha`, re-checked inside the transaction). Closing the cycle (`new-term`, admin only) is one transaction bound to the `data_version` its list was read at: it closes every open filed proposal, creates the carried ones and changes the cycle, and writes nothing if anything changed since; it never changes an adopted text or a recorded decision. |
 | Clipboard → rule-text field | Pasted rule text is read as `text/plain` only; pasted HTML is never read, and invisible format and text-direction characters are removed before it reaches the wording (§9 Paste). The fields are plain textareas, and `Markdown.svelte` stays the only renderer (zero `{@html}`). The Worker also refuses text-direction overrides, isolates and tag characters in wording and documents on every write route (proposals, comments, rationale, seed, import, restore), so a client that skips the paste step cannot store them. |
 | Worker → review endpoint configured in Cloudflare (#70) | Off by default. An admin turns it on only after confirming the endpoint's host by name; a `private` instance also warns that its unpublished work leaves Cloudflare. The confirmed host is stored, and if `REVIEW_BASE_URL` later names another host, every review is refused until an admin confirms again. The call is made from the Worker (`connect-src 'self'` is unchanged). The address is an `https:` base with no userinfo, query or fragment, and the Worker posts to `<base>/chat/completions` with Bearer auth, `redirect: "manual"` (a redirect is an error, so the key never follows it), a timeout, unread stream cancellation on non-2xx responses, and a 1 MB streamed reply byte cap on 2xx. The prompt holds proposal ids, titles, structural relationships (parent id, declared alternatives, adoption condition), sections, blanks, changes and base/adopted text, and never the record's identity fields (proposer, editor, commenter or recorder names, fingerprints), comments, passage ideas, wording suggestions or status-event notes. A name someone typed into the proposal's own text or sections is part of that text and is sent with it. The key is a Worker secret: no `/api/*` read, archive, log line or error returns it (reads say only whether review is configured, and the host). The reply is stored as text, rendered only by `Markdown.svelte`, and never parsed into an action, a tool call or a status. Errors shown to people come from a fixed list (with the HTTP status on the admin connection test at most). A review never writes proposal data, never bumps `data_version`, never locks `writeRecovery` in the browser and never blocks a save. |
+| Member's AI client → Access → Worker (`POST /mcp`; planned) | Under the instance's Access application on every visibility, never an open path. Setup registers a fixed list of AI-client redirect addresses, never a wildcard: a verified Access token for a person on the members list, looked up on every request, even where the site is `public`. A browser request from another origin is refused before the token is read. Tools are a fixed list written in the engine; none posts, changes a status, or does chair or admin work. Read tools answer only from the snapshot the caller's own `GET /api/snapshot` would return, never from tables. Read tools count against a per-person limit. Prepare tools accept listed keys and strings within the existing size limits, refuse a base or revision that is no longer current, count against the per-person write limit, and store one row per member per target in `prepared_drafts`, keyed by fingerprint: only its owner's browser lists, loads or discards it; it is in no snapshot, archive or log; a restore empties it; unclaimed rows are swept. Loading asks before replacing unsent local wording, fills the member's local draft, shows the wording as a redline against the current text before the send action can be reached, and sends nothing; the send is the ordinary write with every existing check (role, base, lock, `expectedRev`). Model output is data: it is stored as text and never parsed into an operation. The Worker calls nothing on the assistant's behalf, and no secret or other member's fingerprint appears in a tool result or error (errors come from a fixed list). |
+| Updater → release host, Cloudflare API, site (#140) | Reads only `release.json` and the files it lists from the engine's release downloads, over HTTPS, and acts only on a release that parses, is higher than the running engine, has waited (counted from the updater's own first sight of that exact list), and whose every file matches its SHA-256. Applies only additive database steps, each in one transaction with its `schema_steps` row. Deploys through the Cloudflare API with `CF_DEPLOY_TOKEN`, asks `GET /api/health` before and after, and goes back to the previous version when the new one does not answer. Records its state in KV and one `update_status` row; it never writes a member, proposal or secret, and never logs or stores a credential. Its credential never reaches the site Worker, the browser, an archive or a log. |
 | Cloudflare → archive/recovery | D1, backups and published files remain mutable by privileged operators. Retain independent archives and required decision inputs; document secret custody, expiry, revocation and handover (§11). |
 
 The Worker is a shared-credential boundary: it can do more than any one member may.
@@ -3680,6 +3791,9 @@ structured-identity stripping, including roll calls and any newly added identity
 links and contextual clues can still identify people. Audit every output's projection rather than
 assuming a private instance makes a public export safe. Removal stops future authorized access within
 the documented bounds; it cannot retract downloaded records or previously public data.
+
+With the assistant connection (planned), a member's AI vendor receives what that member can read, names included, under terms the
+organization did not choose. Held wording is stored against the member's fingerprint only and is deleted when loaded, discarded or swept.
 
 ### Development and future audit use
 
@@ -3731,6 +3845,19 @@ the documented bounds; it cannot retract downloaded records or previously public
   GitHub write access restricted to the operators (or place `CLOUDFLARE_API_TOKEN` in a `main`-only
   GitHub Deployment Environment on a public repo); committee people never get it. The admin's
   configuration change cannot alter secrets, and no API operation selects executable code.
+- **The updater and its credential (#140; §15 Engine updates).** An instance that updates itself holds a second credential,
+  `CF_DEPLOY_TOKEN` (an account token with the one permission *Workers Admin*, no expiry), as a secret of the updater Worker alone;
+  the site Worker never holds it. It can change any Worker in the account, so it is as strong as `CLOUDFLARE_API_TOKEN` above and the
+  account is used for nothing else; it holds no D1 permission of its own (the updater has its own D1 binding for database steps), but because it can deploy any code with any binding it reaches every database in the account through a Worker. The updater has no
+  public address, no `workers.dev` route and no preview URL: it runs on a daily schedule and calls its own entrypoint, which answers only Workers of the same account that bind it, and whoever can do that already holds deploy rights. Whoever can publish a release in the engine repository can ship any Worker code to every instance that updates itself;
+  the waiting period is the only control (7 days, 14 with a database step, 48 hours for a release marked as a security fix), so
+  publishing authority is as sensitive as the credential it reaches. During the wait the publisher can withdraw the release (delete it
+  or mark it a pre-release); after it, a bad release is caught only by the health check and the rollback, which see a Worker that fails
+  to answer, not one that answers wrongly. The updater never trusts a date in a release; it counts the wait from its own first sight.
+  A file whose SHA-256 differs from the list is refused; the hash proves only that the download was not altered on the way. Database
+  steps are additive only and refused otherwise by the updater itself, a guard against mistakes. An update never reads or writes a
+  secret value: bindings, secrets included, are inherited by the new version, and nothing the updater logs or records holds a token,
+  an upload session or an address.
 - A chair can add or remove members of their own set and record decisions; status history records decisions. The membership tables describe current authority. The schema has no membership-change history.
 - Editions freeze their inputs at publish time (§18); normal app operations never rewrite one.
   This is not immutability against privileged operators. Independently retained copies provide
@@ -3877,6 +4004,11 @@ the documented bounds; it cannot retract downloaded records or previously public
   affiliates that ask, is a possible later "easy mode" and is not designed.
 - **No reconciliation, no certification** (§19). One person, not two, changes the adopted text in
   the instance, and floor changes are not traced in the tool.
+- **A member's AI client is outside the boundary** (decided 2026-12-09; planned feature). What a connected assistant does with what the
+  member can read, at its vendor or through its other connectors, is not controlled here, any more than a member pasting text into
+  one. Instructions hidden in member-written text cannot be filtered out; they are contained by the rule that the assistant never posts.
+  Sent wording carries no mark saying an assistant drafted it: the member who sends it is its author and answers for it, and a mark
+  could not be made honest while a member can paste.
 - **The next committee reads the last one's working record** (decided 2026-11-30, TP-02). After a new term, anyone with a
   current role in the set reads the earlier cycle's unfiled ideas, pre-filing revisions, committee-only replies, wording
   suggestions and pending or superseded report rationales, exactly as a role holder did before: these reads follow the

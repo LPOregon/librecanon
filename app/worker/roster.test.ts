@@ -115,6 +115,31 @@ describe("GET /api/members", () => {
     expect(body).not.toMatch(/[0-9a-f]{64}/);
   });
 
+  it("carries the updater's notice to a chair and an admin, as a notice, a version and a time and nothing else, and to no one else", async () => {
+    for (const as of [CHAIR, ROOT]) expect((await json(await read("/api/members?set=mini", as)))["update"]).toBeNull();
+    await t.db
+      .prepare("INSERT INTO update_status (id, notice, version, at) VALUES (1, 'rolled back', 'v1.2.0', '2026-12-08T04:00:00.000Z')")
+      .run();
+    const seen = { notice: "rolled back", version: "v1.2.0", at: "2026-12-08T04:00:00.000Z" };
+    for (const as of [CHAIR, ROOT]) expect((await json(await read("/api/members?set=mini", as)))["update"]).toEqual(seen);
+    expect((await json(await read("/api/members", ROOT)))["update"]).toEqual(seen);
+    // A row the updater cleared (no notice) is no notice.
+    await t.db.prepare("UPDATE update_status SET notice = NULL WHERE id = 1").run();
+    expect((await json(await read("/api/members", ROOT)))["update"]).toBeNull();
+    await t.db.prepare("UPDATE update_status SET notice = 'failing' WHERE id = 1").run();
+    // Not a member's, an alternate's, another set's chair's or a stranger's read, and never the public snapshot.
+    for (const as of [PAT, ALT, OTHER_CHAIR, "stranger@example.org"]) {
+      const res = await read("/api/members?set=mini", as);
+      expect(res.status).toBe(403);
+      expect(await res.text()).not.toContain("update");
+    }
+    const res = await read("/api/snapshot", ROOT);
+    expect(res.status).toBe(200);
+    const snapshot = await res.text();
+    expect(snapshot).not.toContain("update_status");
+    expect(snapshot).not.toContain("failing");
+  });
+
   it("lists the set's people for its chair as id, name, admin and role, and nothing else", async () => {
     const res = await read("/api/members?set=mini", CHAIR);
     expect(res.status).toBe(200);
