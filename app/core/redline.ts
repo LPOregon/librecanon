@@ -196,6 +196,62 @@ export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart
   });
 }
 
+/**
+ * Display only: where most of a sentence changed, the word diff reads as confetti, so that sentence is drawn as the old one struck
+ * and the new one added whole. A sentence that changed by a word or two keeps its word-level marks. Notices and exports keep `diffWithBlanks`.
+ */
+export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[] {
+  type Atom = { change: DiffPart["change"]; token: BlankPart; ends: boolean };
+  const atoms: Atom[] = [];
+  for (const part of diffWithBlanks(oldLines, newLines)) {
+    for (const token of part.tokens) {
+      if ("blank" in token) atoms.push({ change: part.change, token, ends: false });
+      else
+        // A sentence ends at its terminator plus whitespace, or at a line break.
+        for (const piece of token.text.match(/[^]*?(?:[.?!]["”’)]*\s+|\n)|[^]+/g) ?? [])
+          atoms.push({ change: part.change, token: { text: piece }, ends: /(?:[.?!]["”’)]*\s+|\n)$/.test(piece) });
+    }
+  }
+  const size = (a: Atom) => ("text" in a.token ? a.token.text.length : 1);
+  const out: DiffPart[] = [];
+  const push = (change: DiffPart["change"], token: BlankPart) => {
+    const last = out[out.length - 1];
+    if (last?.change === change) last.tokens.push(token);
+    else out.push({ change, tokens: [token] });
+  };
+  let group: Atom[] = [];
+  const flush = () => {
+    const changed = group.filter((a) => a.change !== "same").reduce((n, a) => n + size(a), 0);
+    const total = group.reduce((n, a) => n + size(a) * (a.change === "same" ? 2 : 1), 0);
+    const mixed = group.some((a) => a.change === "del") && group.some((a) => a.change === "ins");
+    if (mixed && changed * 2 > total) {
+      // Old sentence struck, then new sentence added; unchanged words inside it stay in both.
+      for (const a of group) if (a.change !== "ins") push("del", a.token);
+      for (const a of group) if (a.change !== "del") push("ins", a.token);
+    } else for (const a of group) push(a.change, a.token);
+    group = [];
+  };
+  // A changed sentence whose own last word or mark changed has no terminator-plus-space inside one part; it ends where each changed side
+  // ends in a terminator and unchanged text then starts with a space.
+  const stops = (side: Atom | undefined) => !side || ("text" in side.token && /[.?!]["”’)]*$/.test(side.token.text));
+  const lastOf = (change: "del" | "ins") => group.findLast((a) => a.change === change);
+  for (const a of atoms) {
+    if (
+      a.change === "same" &&
+      "text" in a.token &&
+      /^\s/.test(a.token.text) &&
+      group.some((g) => g.change !== "same") &&
+      stops(lastOf("del")) &&
+      stops(lastOf("ins"))
+    )
+      flush();
+    group.push(a);
+    if (a.ends) flush();
+  }
+  flush();
+  return out;
+}
+
 export type PassageBlock = { level: 0 | 2 | 3; parts: DiffPart[] };
 
 const HEADING = /^(#{2,3}) /;
@@ -216,7 +272,7 @@ export function passageBlocks(oldLines: string[], newLines: string[]): PassageBl
   if (![...o, ...n].some((l) => levelOf(l) > 0)) return null;
   const strip = (l: string) => l.replace(HEADING, "");
   if (o.length === n.length) {
-    return n.map((l, i) => ({ level: levelOf(l), parts: diffWithBlanks([strip(o[i]!)], [strip(l)]) }));
+    return n.map((l, i) => ({ level: levelOf(l), parts: sentenceDiff([strip(o[i]!)], [strip(l)]) }));
   }
   const whole = (l: string, change: "del" | "ins"): PassageBlock => ({
     level: levelOf(l),
@@ -227,7 +283,7 @@ export function passageBlocks(oldLines: string[], newLines: string[]): PassageBl
 
 /** Keep marker ownership on the new text of a redline, even when one name occurs multiple times. */
 export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>): PassageBlock[] {
-  const blocks = passageBlocks(old, edit.lines) ?? [{ level: 0, parts: diffWithBlanks(old, edit.lines) }];
+  const blocks = passageBlocks(old, edit.lines) ?? [{ level: 0, parts: sentenceDiff(old, edit.lines) }];
   if (!edit.blankOwners) return blocks;
   const owners = edit.blankOwners.flat();
   let occurrence = 0;

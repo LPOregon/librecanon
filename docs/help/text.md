@@ -10,6 +10,12 @@ This screen shows the text as adopted, with the contents list beside it.
 - **Redline:** the text with a proposal's additions and deletions marked.
 - **Combined:** the text read with the proposals you choose made together; your own what-if, which changes nothing for anyone else.
 
+## How do I
+
+- **Comment on a passage:** select the words, then choose **Comment**.
+- **Suggest replacement wording:** select the words, then choose **Suggest wording**; the idea stays private to people with a role in this document set until it is filed.
+- **See what a proposal changes:** choose **Show change** on its card; **Open in Combined** reads several together.
+
 ## What this text is
 
 The adopted text changes only when the organization adopts amendments and an admin imports the officially published text at the start of a new term.
@@ -24,7 +30,8 @@ Adoption happens only as the organization's rules provide, usually by a vote of 
 
 Each section lists the open proposals that touch it; **Show change** redlines one in place, and **Open in Combined** carries what is shown to the combined view.
 Select words in the text and choose **Comment** to say you support or are concerned about a passage. A comment is not a proposal and can't be voted on.
-Choose **Suggest wording** to save replacement wording as an idea. Only people with a current role in this document set can see it, and nothing is filed until you choose **File as a proposal now**, or the idea's author or the chair files it later.
+Choose **Suggest wording** to save replacement wording as a suggestion. Only people with a current role in this document set can see it, and nothing is filed until you choose **File as a proposal now**, or the idea's author or the chair files it later.
+People who read and comment (alternates and non-voting members) can use **Comment** and **Suggest wording** too; filing a proposal is for members and the chair, and the chair can file an idea for them.
 **More** holds the other actions for the selection, such as **Amend** and **Comment on** a proposal that touches it.
 A question, like any idea not yet filed, is visible only to people with a current role in this document set, including the members of later committees.
 

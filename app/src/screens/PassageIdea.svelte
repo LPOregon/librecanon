@@ -35,7 +35,7 @@
   const owed = $derived(missingRequiredHeadings(set.config.template, fileSections));
   const startFiling = (found: IdeaDetail) => {
     filing = { idea: found, visibility };
-    fileTitle = found.draft.title;
+    fileTitle = ""; // the idea is titled from its heading; a proposal is named by the person filing it
     const saved = found.draft.sections;
     fileSections = [
       ...set.config.template
@@ -277,12 +277,12 @@
     </section>
     <section>
       <h2>Wording</h2>
-      {#if idea.draft.changes.length === 0}<p class="meta">Needs wording.</p>{:else}{@render draftText(idea.draft)}{/if}
+      {#if idea.draft.changes.length > 0}{@render draftText(idea.draft)}{/if}
       {#if idea.filed}
         <a class="btn" href={hashFor({ kind: "proposal", set: set.id, id: idea.filed.id })}>Open proposal #{idea.filed.id}</a>
       {:else}
         {#if record.canEdit}<button type="button" class="btn" disabled={!!$writeRecovery} onclick={startWriting}>
-            {currentAnchor && !outdatedDraft ? "Develop wording" : "Select a current passage"}
+            {currentAnchor && !outdatedDraft ? "Write the wording" : "Select a current passage"}
           </button>{/if}
         {#if record.canFile && idea.draft.changes.length && !outdatedDraft}
           <button type="button" class="btn is-primary" disabled={!!$writeRecovery} onclick={() => startFiling(idea!)}>File proposal</button>
@@ -330,10 +330,15 @@
           stay within {set.config.name}.
         </p>
         <p class="meta">Revision {filing.idea.revision}</p>
-        <label class="field">Title<input bind:value={fileTitle} maxlength={120} /></label>
+        <label class="field">Title<input bind:value={fileTitle} maxlength={120} required /></label>
         {@render draftText(filing.idea.draft)}
         {#each fileSections as part, i (i)}
-          <label class="field">{part.heading}<textarea rows="3" bind:value={fileSections[i]!.text}></textarea></label>
+          <label class="field">
+            {part.heading}<textarea
+              rows="3"
+              required={set.config.template.some((t) => t.required && t.heading === part.heading)}
+              bind:value={fileSections[i]!.text}></textarea>
+          </label>
         {/each}
         {#if set.config.template.some((t) => t.required)}<ReasonChips
             pick={(reason) => {
@@ -341,7 +346,7 @@
               if (i >= 0) fileSections[i]!.text = withReason(fileSections[i]!.text, reason);
             }}
           />{/if}
-        {#if owed.length}<p class="help">Add {owed.join(", ")}.</p>{/if}
+        {#if owed.length || !fileTitle.trim()}<p class="help">Add {[...(fileTitle.trim() ? [] : ["a title"]), ...owed].join(", ")}.</p>{/if}
         {#if filing.idea.draft.condition}<p class="meta">Condition · {filing.idea.draft.condition}</p>{/if}
         {#if filing.idea.draft.alternatives.length}<p class="meta">
             Alternatives · {filing.idea.draft.alternatives.map((id) => `#${id}`).join(", ")}

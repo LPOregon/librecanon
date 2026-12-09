@@ -193,13 +193,32 @@ for (const article of ["Article 15 · Alternative Voting Procedures", "Rule 8 ·
     await page.getByRole("button", { name: /^Filter by article/ }).click();
     await page
       .getByRole("dialog", { name: "Filter by article" })
-      .getByRole("button", { name: new RegExp(`${article}$`) })
+      .getByRole("button", { name: new RegExp(`${article}\\s*\\d+ proposals?$`) })
       .click();
     for (const id of ["4", "8"]) await expect(rowOf(page, id)).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 2 })).toContainText(article);
   });
 }
+
+test("the article filter lists every article in document order with counts, and says so when nothing is proposed", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: /^Filter by article/ }).click();
+  const picker = page.getByRole("dialog", { name: "Filter by article" });
+  await expect(picker.getByRole("button", { name: /^Article I · Name\s*0 proposals$/ })).toBeVisible();
+  await expect(picker.getByRole("button", { name: /^Article VII · Executive Committee\s*5 proposals$/ })).toBeVisible();
+  const order = await picker.getByRole("button").allInnerTexts();
+  const at = (head: string) => order.findIndex((n) => n.startsWith(head));
+  expect(at("Article I ·")).toBeLessThan(at("Article II ·"));
+  expect(at("Article VII ·")).toBeLessThan(at("Article X ·"));
+  expect(at("Article X ·")).toBeLessThan(at("Article XI ·"));
+  await picker.getByRole("button", { name: /^Article I · Name/ }).click();
+  await expect(page.getByText("Nothing is proposed for Article I.")).toBeVisible();
+  // The header follows the article choice.
+  await page.getByRole("button", { name: /^Filter by article/ }).click();
+  await picker.getByRole("button", { name: /^Article XII · Elections/ }).click();
+  await expect(page.locator(".head .meta")).toHaveText(/^2 proposals\b/);
+});
 
 // The header counts what is listed, and an undecided amendment has a chip of its own.
 test("the header count follows the active filter, amendments included", async ({ page }) => {
@@ -541,4 +560,16 @@ test("an admin who is not the chair sees the procedure badge and Select package"
   await page.goto("/#/birthday-party");
   await expect(rowOf(page, "8").locator(".chip.is-warn", { hasText: "Exceptional procedure" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Select package/ })).toBeVisible();
+});
+
+test("Print puts the filtered list on paper with each author and redline", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  await page.getByRole("button", { name: "Print" }).waitFor();
+  await page.emulateMedia({ media: "print" });
+  const paper = page.locator("section.print-only").first();
+  await expect(paper.locator("article").first().locator("h3")).toBeVisible();
+  await expect(paper.locator("article").first().locator("ins, del").first()).toBeVisible();
+  await expect(page.locator("section.no-print").first()).toBeHidden();
+  await page.emulateMedia({ media: "screen" });
+  await expect(paper).toBeHidden();
 });

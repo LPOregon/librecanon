@@ -53,7 +53,7 @@
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayComment, mayPropose, session, sessionEpoch } from "../../core/session";
-  import { fmtDate, fmtDateTime, fmtRelative } from "../../core/format";
+  import { fmtDate, fmtDateTime, fmtLocalDate, fmtRelative } from "../../core/format";
   import { mergeEdits, splitlines } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import { textBlocks } from "../../core/outline";
@@ -180,6 +180,14 @@
   const standing = $derived(p ? standingDecision(set, p) : null);
   const withdrawn = $derived(p ? isWithdrawn(p) : false);
   const chip = $derived(p ? statusChipOf(set, p) : null);
+  // What happens next for an open top-level proposal the committee has not decided; absent when the committee set no convention date,
+  // or the date has passed (SPEC §8).
+  const nextStep = $derived.by(() => {
+    const conv = set.config["convention"] as { name?: string; date?: string } | undefined;
+    if (!p || p.state !== "open" || p.parentId || withdrawn || !conv?.name || !conv.date || isDecided(set, p)) return "";
+    if (conv.date < new Date().toISOString().slice(0, 10)) return "";
+    return `Next: the committee decides, then it can go to ${conv.name} on ${fmtDate(conv.date)}.`;
+  });
   // What this person may do here comes from the Worker's `/api/session`; the Worker refuses the rest regardless (SPEC §10).
   const inCommittee = $derived(role !== undefined);
   const isChair = $derived(role === "chair");
@@ -757,7 +765,7 @@
         {#if proc.label}<span class="pair">
             ·&nbsp;<ProcBadge label={proc.label} detail={proc.detail} warn={proc.exceptional ?? false} />
           </span>{/if}
-        {#if proposal.revisedAt}<span>·&nbsp;Revised {fmtDate(proposal.revisedAt)}</span>{/if}
+        {#if proposal.revisedAt}<span>·&nbsp;Revised {fmtLocalDate(proposal.revisedAt)}</span>{/if}
         {#if proposal.parentId}
           <span>·&nbsp;amends <a href={hashFor({ kind: "proposal", set: set.id, id: proposal.parentId })}>#{proposal.parentId}</a></span>
         {/if}
@@ -787,6 +795,7 @@
           Passed first in {proposal.passedFirst}: up for ratification as it stands, so its wording cannot change.
         </p>{/if}
       {#if proposal.condition}<p class="meta">condition: {proposal.condition}</p>{/if}
+      {#if nextStep}<p class="meta">{nextStep}</p>{/if}
       {#if answeredBy.length > 0}
         <p class="meta">
           {answeredBy.length === 1
@@ -1146,7 +1155,9 @@
                   {v.question}
                 </strong>{` · ${PLACEMENT_PHRASE[v.placement]} · ${v.carried ? "carried" : "did not carry"}`}{#if asRecorded}{` · ${asRecorded}`}{/if}<br
                 />
-                <span class="meta">{[v.by, v.date && fmtDate(v.date), v.ballot && `ballot ${v.ballot}`].filter(Boolean).join(" · ")}</span>
+                <span class="meta">
+                  {[v.by, v.date && fmtDate(v.date), v.ballot && `ballot ${v.ballot}`].filter(Boolean).join(" · ")}
+                </span>
                 {#if v.note}<br /><span class="meta">{v.note}</span>{/if}
                 {#if v.roll}
                   <details>

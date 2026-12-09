@@ -8,6 +8,7 @@ import type { Snapshot } from "../core/snapshot";
 const snapshot = JSON.parse(readFileSync(fileURLToPath(new URL("../public/data/snapshot.json", import.meta.url)), "utf-8")) as Snapshot;
 const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
 const member: Session = { name: "Member", admin: false, roles: { [set.id]: "member" } };
+const nonvoting: Session = { name: "Reader", admin: false, roles: { [set.id]: "nonvoting" } };
 const noop = () => undefined;
 // Unchanged text on a line no proposal touches, so only the lead actions appear.
 const pick = { quote: "x", paras: [[0, 1]] as Array<[number, number]>, hunks: [] };
@@ -19,6 +20,11 @@ describe("selection menu order", () => {
       .filter((a) => !("more" in a))
       .map((a) => a.label);
     expect(labels).toEqual(["Comment", "Suggest wording"]);
+  });
+  it("gives a person who only reads and comments Comment and Suggest wording on text no proposal touches, and no proposing", () => {
+    const labels = (o: object) => selectionActions({ ...base, who: nonvoting, ...o }).map((a) => a.label);
+    expect(labels({})).toEqual(["Comment", "Suggest wording"]);
+    expect(labels({ idea: undefined })).toEqual(["Comment"]);
   });
   it("puts Comment on #x under More, never among the lead actions", () => {
     const actions = selectionActions({ ...base, who: member, pick: { ...pick, paras: [[0, 400]] } });

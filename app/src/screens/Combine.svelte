@@ -786,7 +786,9 @@
         >
           <Icon name="up" />
         </button>
-        <span>{current < 0 ? "–" : current + 1} / {changeIds.length}</span>
+        <span>
+          {current < 0 ? `${changeIds.length} ${changeIds.length === 1 ? "change" : "changes"}` : `${current + 1} / ${changeIds.length}`}
+        </span>
         <button type="button" class="btn is-plain is-icon" aria-label="Next change" title="Next change (n)" onclick={() => jump(1)}>
           <Icon name="down" />
         </button>

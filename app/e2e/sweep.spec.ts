@@ -255,7 +255,7 @@ test.describe("covered controls", () => {
       test.setTimeout(90_000);
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+      await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });
       for (const url of SCREENS) {
         await settle(page, url);
         expect(await covered(page), url).toEqual([]);
@@ -265,7 +265,7 @@ test.describe("covered controls", () => {
     test(`controls in an open sheet, menu or selection popover are uncovered at ${viewport.width}px`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+      await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });
 
       await settle(page, "/#/birthday-party");
       await page.locator(".avatar").click();

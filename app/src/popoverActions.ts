@@ -20,6 +20,8 @@ export type PopoverAction = { label: string } & (
   | {
       run: () => void;
       propose?: true;
+      /** One line saying what the action does, shown under its label. */
+      hint?: string;
       /** Shown under More: the two lead actions are Comment and the wording action. */ more?: true;
     }
 );
@@ -84,6 +86,7 @@ export function selectionActions(o: {
         const seeds = changedSeeds(set, p, doc, (e) => pick.hunks.some((h) => h.owners.includes(p.id) && touchesHunk(e, h)), edits);
         out.push({
           label: `Amend #${p.id}`,
+          hint: "Change this proposal with your own wording.",
           run: () => amend(p, (seeds.length > 0 ? seeds : changedSeeds(set, p, doc)).map(withHighlight)),
           more: true,
         });
@@ -104,20 +107,29 @@ export function selectionActions(o: {
     const out: PopoverAction[] = [];
     if (mayComment(who, set.id)) out.push({ label: "Comment", run: () => commentOn(set, parent, pick.quote) });
     if (parent.state === "open" && parent.passedFirst === undefined && o.amend && mayPropose(who, set.id))
-      out.push({ label: `Amend #${parent.id}`, run: () => o.amend!(parent, [seed]), more: true });
+      out.push({
+        label: `Amend #${parent.id}`,
+        hint: "Change this proposal with your own wording.",
+        run: () => o.amend!(parent, [seed]),
+        more: true,
+      });
     return out;
   }
   const seed: Seed = { docId: doc, start: range[0], end: range[1], ...(sha && { baseSha: sha }) };
   if (!who) return [{ label: o.idea ? "Sign in to suggest wording" : "Sign in to propose", signIn: "propose" }];
   const out: PopoverAction[] = [];
-  if (mayPropose(who, set.id)) {
+  // Comment and Suggest wording on adopted text only save a private idea, so everyone who may comment gets them; a proposal needs a proposer.
+  if (mayComment(who, set.id)) {
     if (o.ask) out.push({ label: "Comment", run: () => o.ask?.(seed) });
-    out.push(
-      o.idea
-        ? { label: "Suggest wording", propose: true, run: () => o.idea?.(withHighlight(seed)) }
-        : { label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) },
-    );
+    if (o.idea)
+      out.push({
+        label: "Suggest wording",
+        propose: true,
+        hint: "Save replacement wording privately; nothing is filed.",
+        run: () => o.idea?.(withHighlight(seed)),
+      });
   }
+  if (!o.idea && mayPropose(who, set.id)) out.push({ label: "Propose a change", propose: true, run: () => o.propose(withHighlight(seed)) });
   if (mayComment(who, set.id))
     for (const p of proposalsTouching(set, doc, range[0], range[1]))
       out.push({ label: `Comment on #${p.id}`, run: () => commentOn(set, p, pick.quote), more: true });

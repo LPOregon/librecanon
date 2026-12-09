@@ -14,6 +14,7 @@
     behindInPackage,
     conflictGroups,
     docTitle as docTitleOf,
+    notRecommended,
     packageEntries,
     packageList,
     packageParts,
@@ -72,6 +73,7 @@
   ]);
 
   const entries = $derived(packageEntries(set));
+  const declined = $derived(notRecommended(set));
   const noticedIds = $derived(entries.filter(({ wordingProblem }) => !wordingProblem).map(({ p }) => `#${p.id}`));
   const missingFields = $derived(publicationFieldProblems(set));
   // The proposal page's Report explanation offers only rationale headings, and only to a reader with a role: link there when it can fix
@@ -137,6 +139,21 @@
     }
   }
 </script>
+
+{#snippet closingList()}
+  {#if declined.length > 0}
+    <section aria-labelledby="not-recommended">
+      <h2 id="not-recommended">Not recommended</h2>
+      <ul>
+        {#each declined as { p, label, date } (p.id)}<li>
+            <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} — {p.title}</a>
+            {#if label !== "Not recommended" || date}
+              · {[label !== "Not recommended" && label, date && reportDate(date)].filter(Boolean).join(" · ")}{/if}
+          </li>{/each}
+      </ul>
+    </section>
+  {/if}
+{/snippet}
 
 {#snippet wording(x: ReportPassage)}
   {#if x.insertionContext}
@@ -342,7 +359,9 @@
         : "The DOCX is an index of proposals and amendments; none is in the package yet."} See
       <a href={hashFor({ kind: "set", set: set.id, filter: "pending" })}>pending proposals</a> for their wording.
     </p>
-    {#if view === "report"}<p class="meta no-print">Proposals outside the package are left out of the Report.</p>{/if}
+    {#if view === "report"}<p class="meta no-print">
+        Proposals outside the package are left out of the Report, except for a closing list of those not recommended.
+      </p>{/if}
     {#if downloadError}
       <p class="notice no-print" role="alert">Couldn’t prepare the interim record. Try downloading it again.</p>
     {/if}
@@ -359,6 +378,7 @@
         </p>
         <a class="btn" href={`#/${set.id}`}>Go to proposals</a>
       </div>
+      {#if view === "report"}{@render closingList()}{/if}
     {:else}
       {#if behind.length === 0}
         <div class="toolbar no-print">
@@ -466,6 +486,7 @@
               {/each}
             </article>
           {/each}
+          {@render closingList()}
         </section>
       {:else}
         <section id="notice">

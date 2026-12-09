@@ -1,6 +1,6 @@
 <script lang="ts">
   import {
-    diffWithBlanks,
+    sentenceDiff,
     editBlocks,
     mapEditBlanks,
     bodyStart,
@@ -368,7 +368,7 @@
             {:else if b.level === 3}<h3>{@render diffParts(b.parts, [side.id])}</h3>
             {:else}<p class="text">{@render diffParts(b.parts, [side.id])}</p>{/if}
           {/each}
-        {:else}<p class="text">{@render diffParts(diffWithBlanks(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
+        {:else}<p class="text">{@render diffParts(sentenceDiff(base.slice(...s.base), side.lines), [side.id])}</p>{/if}
         {#if onDrop && named?.[side.id] === undefined}<button
             type="button"
             class="btn no-print"

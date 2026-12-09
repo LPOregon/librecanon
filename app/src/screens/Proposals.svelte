@@ -37,6 +37,7 @@
   import { isWorkerSnapshot, type SnapProposal, type SetSnapshot } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
   import ChoicePicker, { SEARCHABLE_LIST_SIZE } from "../ChoicePicker.svelte";
+  import Redline from "../Redline.svelte";
   import Icon from "../Icon.svelte";
   import IdChip from "../IdChip.svelte";
   import ProcBadge from "../ProcBadge.svelte";
@@ -123,29 +124,59 @@
     const keys = (docsById.get(p.id) ?? []).flatMap((d) => d.touched.filter((t) => t.article).map((t) => `${d.docId}|${t.article}`));
     return keys.length > 0 ? [...new Set(keys)] : ["—"];
   };
-  const sectionLabel = (key: string): string => {
-    if (key === "—") return "No text changes";
+  const headOf = (key: string): string => {
     const [docId, token] = key.split("|") as [string, string];
-    const head =
+    return (
       (linesByDoc.get(docId) ?? [])
         .find((l) => l.startsWith("## ") && articleToken(l) === token)
         ?.slice(3)
-        .replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token;
-    const title = set.config.documents.find((d) => d.id === docId)?.title;
-    return set.config.documents.length > 1 && title ? `${title} · ${head}` : head;
+        .replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token
+    );
   };
-  const sections = $derived([...new Set(inView.flatMap(keysOf))]);
+  const sectionLabel = (key: string): string => {
+    if (key === "—") return "No text changes";
+    const title = set.config.documents.find((d) => d.id === key.split("|")[0])?.title;
+    return set.config.documents.length > 1 && title ? `${title} · ${headOf(key)}` : headOf(key);
+  };
+  // Every article of every document, in document order, whether or not anything is proposed for it.
+  const sections = $derived.by(() => {
+    const keys = set.documents.flatMap((doc) =>
+      (linesByDoc.get(doc.id) ?? []).filter((l) => l.startsWith("## ")).map((l) => `${doc.id}|${articleToken(l)}`),
+    );
+    return [...new Set([...keys, ...inView.flatMap(keysOf)])]; // a key outside the headings (no text changes) closes the list
+  });
 
   // Once per snapshot: filters and search never recompute the pairwise merges.
   const conflicts = $derived(conflictMap(set));
   const pairs = $derived(conflictPairs(conflicts));
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
-  const filtered = (f: string) =>
-    f === AWAITING_DECISION ? inView.filter((p) => p.state === "open" && !isDecided(set, p)) : visibleProposals(inView, f);
+  const needle = $derived(view.query.trim().replace(/^#/, "").toLowerCase());
+  const matches = (p: SnapProposal): boolean =>
+    needle === "" ||
+    p.id.toLowerCase().includes(needle) ||
+    p.title.toLowerCase().includes(needle) ||
+    p.author.toLowerCase().includes(needle);
+  // The search and the article choice narrow the header and every status count, so they always agree with the list.
+  const searched = $derived(inView.filter(matches));
+  const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
+  const filtered = (f: string, from = scoped) =>
+    f === AWAITING_DECISION ? from.filter((p) => p.state === "open" && !isDecided(set, p)) : visibleProposals(from, f);
   // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   const countOf = (f: string): number => filtered(f).length;
+  // Proposals per article under the current status and search, counted once rather than per option.
+  const perSection = $derived.by(() => {
+    const counts = new Map<string, number>();
+    for (const p of filtered(filter, searched)) for (const key of keysOf(p)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    return counts;
+  });
+  // The article's own name with its document when there are several, without the heading's title: "Bylaws · Article IV".
+  const sectionShort = (key: string): string =>
+    sectionLabel(key)
+      .split(" · ")
+      .slice(0, set.config.documents.length > 1 ? 2 : 1)
+      .join(" · ");
   const summary = $derived.by(() => {
     const top = shown.filter((p) => !p.parentId).length;
     const parts = [plural(top, "proposal")]; // what is listed, so it agrees with the active filter
@@ -155,19 +186,13 @@
       const n = countOf(s.id);
       if (n > 0) parts.push(`${n} ${s.label.toLowerCase()}`);
     }
-    const removed = inView.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
+    const removed = scoped.filter((p) => p.state === "open" && !isWithdrawn(p) && placementOf(set, p)?.placement === "cut").length;
     if (removed > 0) parts.push(`${removed} removed from report`);
     if (pairs > 0) parts.push(plural(pairs, "conflict"));
     return parts.join(" · ");
   });
 
-  const needle = $derived(view.query.trim().replace(/^#/, "").toLowerCase());
-  const matches = (p: SnapProposal): boolean =>
-    needle === "" ||
-    p.id.toLowerCase().includes(needle) ||
-    p.title.toLowerCase().includes(needle) ||
-    p.author.toLowerCase().includes(needle);
-  const shown = $derived(filtered(filter).filter((p) => matches(p) && (section === "" || keysOf(p).includes(section))));
+  const shown = $derived(filtered(filter));
   const shownIds = $derived(new Set(shown.map((p) => p.id)));
 
   // An amendment nests under its parent only when the parent is shown; otherwise it is a top-level row.
@@ -181,7 +206,7 @@
     }
     return m;
   });
-  // Group top-level rows by the chosen article, else the first one touched, in first-appearance order.
+  // Group top-level rows by the chosen article, else the first one touched, in document order.
   const groups = $derived.by(() => {
     const order: string[] = [];
     const members = new Map<string, RowItem[]>();
@@ -198,7 +223,8 @@
       }
       walk(p, false, members.get(key)!);
     }
-    return order.map((key) => ({ key, rows: members.get(key)! }));
+    const at = (key: string) => sections.indexOf(key);
+    return order.sort((a, b) => at(a) - at(b)).map((key) => ({ key, rows: members.get(key)! }));
   });
 
   let owner = $state<string>();
@@ -380,7 +406,7 @@
     <p class="meta">{summary}</p>
   </div>
 
-  <div class="toolbar">
+  <div class="toolbar no-print">
     {#if cycles.length > 1}
       <ChoicePicker
         label="Cycle"
@@ -443,7 +469,11 @@
         onChoose={(key) => show({ section: key })}
         options={[
           { value: "", label: `All ${words.top}s`, pinned: true },
-          ...sections.map((key) => ({ value: key, label: sectionLabel(key) })),
+          ...sections.map((key) => ({
+            value: key,
+            label: sectionLabel(key),
+            detail: plural(perSection.get(key) ?? 0, "proposal"),
+          })),
         ]}
       />
     </div>
@@ -459,12 +489,16 @@
     <UpdateAll {set} scope="all" />
     <ReportOrder {set} />
     <NewProposal {set} />
+    {#if shown.length > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>Print</button>{/if}
   </div>
 
   {#if shown.length === 0}
     <div class="empty">
       {#if inView.length === 0}
         <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>
+      {:else if section !== "" && !inView.some((p) => keysOf(p).includes(section))}
+        <p class="lead">Nothing is proposed for {sectionShort(section)}.</p>
+        <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
       {:else}
         <p class="lead">No proposals match these filters.</p>
         <p>Try another status, {words.top} or search.</p>
@@ -485,7 +519,7 @@
       </button>
     </p>{/if}
   {#each groups as g (g.key)}
-    <section>
+    <section class="no-print">
       <h2 class="group-head"><span class="label">{sectionLabel(g.key)}</span><span class="label">{g.rows.length}</span></h2>
       <ul class="rows">
         {#each g.rows as r (r.p.id)}
@@ -495,8 +529,38 @@
     </section>
   {/each}
 
+  <!-- What Print puts on paper: the listed proposals as filtered, each with its author and its redline. shortcut: always rendered (hidden on screen), so a Ctrl+P prints it too; render on beforeprint if a very long list gets slow. -->
+  {#each groups as g (g.key)}
+    <section class="print-only">
+      <h2>{sectionLabel(g.key)}</h2>
+      {#each g.rows as { p } (p.id)}
+        <article>
+          <h3>#{p.id} — {p.title}</h3>
+          <p>
+            {p.author} · {set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status}{p.parentId
+              ? ` · amends #${p.parentId}`
+              : ""}
+          </p>
+          {#each Object.entries(p.edits).filter(([, edits]) => edits.length > 0) as [docId, edits] (docId)}
+            {#if set.config.documents.length > 1}<h4>{set.config.documents.find((d) => d.id === docId)?.title ?? docId}</h4>{/if}
+            <Redline
+              base={linesByDoc.get(docId) ?? []}
+              segments={edits.map(([start, end, lines]) => ({ kind: "edit", base: [start, end], lines, from: [] }))}
+              mode="changes-only"
+              blanks={{}}
+              titles={{}}
+              literalBlanks
+            />
+          {:else}
+            <p>No wording is shown for this proposal.</p>
+          {/each}
+        </article>
+      {/each}
+    </section>
+  {/each}
+
   {#if ids.length > 0}
-    <div class="tray" role="region" aria-label="Selection">
+    <div class="tray no-print" role="region" aria-label="Selection">
       <span class="summary"><strong>{ids.length} selected</strong> · {ids.map((id) => `#${id}`).join(" ")}</span>
       <button type="button" class="btn is-plain" onclick={clearSelection}>Clear</button>
       <a class="btn is-primary" href={combineHref}>{ids.length === 1 ? "Read in context" : `Combine ${ids.length} proposals`}</a>
@@ -505,6 +569,11 @@
 </main>
 
 <style>
+  @media screen {
+    .print-only {
+      display: none;
+    }
+  }
   .head {
     margin-bottom: var(--s-6);
   }

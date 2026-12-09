@@ -798,8 +798,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await author.getByRole("button", { name: "Show resolved" }).click();
     await author.getByRole("link", { name: "Notice timing" }).click();
     await expect(author.getByText(/Resolved by Idea Author/)).toBeVisible();
-    await author.getByRole("button", { name: "Develop wording" }).click();
-    const editor = author.getByRole("dialog", { name: "Develop wording" });
+    await author.getByRole("button", { name: "Write the wording" }).click();
+    const editor = author.getByRole("dialog", { name: "Write the wording" });
     await expect(editor.getByRole("group", { name: "Proposed changes to this passage" })).not.toContainText(ideaUrl.split("/").at(-1)!);
     await editor
       .getByLabel(/^Your wording/)
@@ -815,7 +815,7 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     await editor.getByRole("button", { name: "Check the record" }).click();
     await expect(editor).toBeHidden();
     await author.unroute(editPath);
-    await author.getByRole("button", { name: "Develop wording" }).click();
+    await author.getByRole("button", { name: "Write the wording" }).click();
     await expect(editor.getByRole("group", { name: "Proposed changes to this passage" })).not.toContainText(ideaUrl.split("/").at(-1)!);
     await editor.getByRole("button", { name: "Close" }).click();
     await peer.reload();

@@ -409,6 +409,7 @@ that one is about room in a list row, not the phone layout, and is deliberately 
 
 **Toast `.toast`**: bottom centre (above the phone nav), `--ink` ground, `--paper` text,
 `--r-2`, one line, 6 s, `role="status"`. Copy confirmations say what was copied (“Link copied”).
+Inside a sheet or the editor it takes `.is-top` (top centre), because the bottom edge there is the footer: “Filed as #4”, “Saved”.
 
 **Empty `.empty`**: a serif sentence in `--t-title` `--ink-2`, one sans line, optionally one
 button. Left-aligned at the top of the content area, not centred on the screen, no illustration.

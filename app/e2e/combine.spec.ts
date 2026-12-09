@@ -443,7 +443,7 @@ test("multiple conflicts name the first document when it has no heading", async 
 test("the jumper and the n and p keys walk the changes", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2,4.1");
   const jumper = page.getByRole("group", { name: "Changes", exact: true });
-  await expect(jumper).toContainText("– / 2");
+  await expect(jumper).toContainText("2 changes");
   await page.getByRole("button", { name: "Next change" }).click();
   await expect(jumper).toContainText("1 / 2");
   await expect(page.locator("#hunk-bylaws-0")).toBeInViewport();

@@ -64,7 +64,10 @@
     visibleIdeas.filter((i) => drawable(i) && i.anchor.sha === currentSha && headingOf(i.anchor.start) !== undefined),
   );
   const titles = $derived(
-    new Map([...set.proposals.map((p) => [p.id, p.title] as const), ...ideaCards.map((i) => [i.ideaId, `Idea: ${i.title}`] as const)]),
+    new Map([
+      ...set.proposals.map((p) => [p.id, p.title] as const),
+      ...ideaCards.map((i) => [i.ideaId, `${i.changes?.length ? "Suggestion" : "Comment"}: ${i.title}`] as const),
+    ]),
   );
   // Changes shown in place: the selection's open changes to this document, drawn as a redline where they sit.
   const shownIds = $derived(sel.ids.filter((id) => openIds.has(id)));
@@ -128,14 +131,16 @@
   };
   const statusLine = $derived.by(() => {
     const n = openEdits.length;
-    // A quiet reminder for proposers that selecting text is how a comment or a change starts. Commenters get none: Comment is offered only on text an open proposal touches.
+    // A quiet reminder that selecting text is how a comment or a wording suggestion starts, for everyone who may comment.
     const cards = edit
       ? ""
       : " Show change on a card redlines that proposal here; Open in Combined reads it together with any others shown.";
-    const hint = mayPropose($session, set.id) ? " Select text to comment or suggest wording." : "";
-    if (n === 0) return `No open proposals change this document.${hint}`;
+    const hint = mayComment($session, set.id)
+      ? `${mayPropose($session, set.id) ? "" : " You can read and comment."} Select text to comment or suggest wording.`
+      : "";
+    if (n === 0) return `No proposals awaiting decision change this document.${hint}`;
     const status = statusOf(mergeEdits(base, openEdits));
-    const lead = n === 1 ? "1 open proposal changes this document." : `${n} open proposals change this document.`;
+    const lead = n === 1 ? "1 proposal awaiting decision changes this document." : `${n} proposals awaiting decision change this document.`;
     if (n === 1) return `${lead}${cards}${hint}`;
     if (status === "conflict") return `${lead} Some of them change the same text.${cards}${hint}`;
     if (status === "clean-ordered") return `${lead} They combine in automatic order.${cards}${hint}`;
@@ -234,7 +239,7 @@
         title,
         saved: () => {
           refetch++;
-          toaster?.show(`Saved as an idea. Only people with a role in ${set.config.name} can see it.`);
+          toaster?.show(`Saved. Only people with a role in ${set.config.name} can see it.`);
         },
       },
     };
@@ -288,7 +293,7 @@
   $effect(() => {
     const who = $session,
       docId = cur.id;
-    if (!mayPropose(who, set.id) || (ask && ask.docId !== docId)) clearCapture();
+    if (!mayComment(who, set.id) || (ask && ask.docId !== docId)) clearCapture();
   });
   const atPassage = (start: number, end: number) =>
     visibleIdeas.filter(
@@ -410,7 +415,7 @@
 {/snippet}
 
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
-  {#if mayPropose($session, set.id)}
+  {#if mayComment($session, set.id)}
     <button
       type="button"
       class="btn is-plain no-print"
@@ -456,7 +461,7 @@
             )}
             {#if other.length > 0}<p class="meta">
                 Changes the same text as {[...new Set(other)]
-                  .map((id) => (titles.get(id)?.startsWith("Idea: ") ? "an idea" : `#${id}`))
+                  .map((id) => (/^(Suggestion|Comment): /.test(titles.get(id) ?? "") ? "a suggestion" : `#${id}`))
                   .join(", ")}.
               </p>{/if}
           {/if}
@@ -465,7 +470,7 @@
       {#each sketches as idea (idea.ideaId)}
         <MarginCard
           id={idea.ideaId}
-          label="Idea"
+          label={idea.changes?.length ? "Suggestion" : "Comment"}
           href={hashFor({ kind: "idea", set: set.id, ideaId: idea.ideaId })}
           title={idea.title}
           shown={!!idea.changes?.length && shownIdeas.includes(idea.ideaId)}

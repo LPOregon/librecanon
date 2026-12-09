@@ -20,7 +20,7 @@ test("the nav lists the document first and Proposals stays at #/<set>", async ({
 
 for (const [who, shown] of [
   ["member", true],
-  ["alternate", false],
+  ["alternate", true],
 ] as const) {
   test(`the text hint is ${shown ? "shown to" : "left out for"} ${who}`, async ({ page }) => {
     await signIn(page, { roles: { "birthday-party": who } });
@@ -204,7 +204,7 @@ test("the orientation line names Show change and Open in Combined, signed out, a
     for (const p of json.sets.find((s: { id: string }) => s.id === "birthday-party").proposals) p.state = "withdrawn";
   });
   await page.reload();
-  await expect(page.getByText("No open proposals change this document.")).toBeVisible();
+  await expect(page.getByText("No proposals awaiting decision change this document.")).toBeVisible();
   await expect(page.getByText("Show change on a card")).toHaveCount(0);
 });
 

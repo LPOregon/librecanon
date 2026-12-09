@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   bodyStart,
   diffWithBlanks,
+  sentenceDiff,
   fillMergedBlanks,
   groupHunks,
   headingContext,
@@ -249,4 +250,48 @@ it("fills each composed blank from its own source", () => {
   expect(fillMergedBlanks([], shared, { A: { X: "email" }, B: { X: "30" } }, blanks)).toEqual([
     "Send [[X]] to all members within 30 days.",
   ]);
+});
+
+describe("sentenceDiff", () => {
+  const text = (parts: ReturnType<typeof sentenceDiff>, change: string) =>
+    parts
+      .filter((p) => p.change === change)
+      .flatMap((p) => p.tokens)
+      .map((t) => ("text" in t ? t.text : `[[${t.blank}]]`))
+      .join("");
+  it("keeps word marks when a sentence changes by a word or two", () => {
+    const parts = sentenceDiff(["A quorum is one-fourth of its members."], ["A quorum is one-third of its members."]);
+    expect(text(parts, "del")).toBe("fourth");
+    expect(text(parts, "ins")).toBe("third");
+  });
+  it("draws a mostly rewritten sentence whole, struck then added, and leaves its neighbours alone", () => {
+    const parts = sentenceDiff(
+      ["The chair presides. Dues are due in March each year."],
+      ["The chair presides. Members pay annual fees every spring."],
+    );
+    expect(text(parts, "same")).toBe("The chair presides. ");
+    expect(text(parts, "del")).toBe("Dues are due in March each year.");
+    expect(text(parts, "ins")).toBe("Members pay annual fees every spring.");
+  });
+  it("treats a line break as the end of a sentence, so an unchanged next line is left alone", () => {
+    const parts = sentenceDiff(["(a) sustaining members;", "(b) dues payers"], ["(a) people who registered last year;", "(b) dues payers"]);
+    expect(text(parts, "del").trim()).toBe("(a) sustaining members;");
+    expect(text(parts, "ins").trim()).toBe("(a) people who registered last year;");
+    expect(text(parts, "same").trim()).toBe("(b) dues payers");
+  });
+  it("finds the end of a rewritten sentence whose last word and mark changed", () => {
+    const one = sentenceDiff(["Dues are due in March. Ok."], ["Members pay fees each spring! Ok."]);
+    expect(text(one, "same")).toBe(" Ok.");
+    expect(text(one, "ins")).toBe("Members pay fees each spring!");
+    const two = sentenceDiff(
+      ["Dues are due in March. The chair presides here."],
+      ["Members pay fees each spring! The chair presides here."],
+    );
+    expect(text(two, "same")).toBe(" The chair presides here.");
+    expect(text(two, "del")).toBe("Dues are due in March.");
+  });
+  it("keeps a blank marker whole", () => {
+    const parts = sentenceDiff(["Dues are [[AMOUNT]] yearly."], ["Each member shall remit [[AMOUNT]] before spring."]);
+    expect(parts.flatMap((p) => p.tokens).filter((t) => "blank" in t)).toHaveLength(2);
+  });
 });

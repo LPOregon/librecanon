@@ -21,7 +21,7 @@ const SIZES = [
 for (const viewport of SIZES) {
   test(`the Editor dialog has no sideways scroll at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await signIn(page, { name: "Seed import", roles: { "birthday-party": "chair" } });
+    await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "chair" } });
     await page.goto("/#/birthday-party/p/4.2");
     await page
       .getByRole("button", { name: /^(Amend|More actions)$/ })
