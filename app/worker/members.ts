@@ -1,12 +1,15 @@
 // POST /api/members {action, ...} (SPEC.md §10, Members and roles; §20): the roster and the Access sign-in list that follows it.
 // Who may do what: an admin anything; a chair, for their own set, add / remove / re-role / rename people as alternate, non-voting or member
 // (never the chair role, the admin flag, another set, or another chair). A new person is named by email, which is fingerprinted and
-// then dropped: no address is stored, logged or returned; a person already on the roster is named by that email or by the roster's `id`
-// (GET /api/members, read.ts), the only handle the browser holds. The write is one db.batch, guards first (the caller's authority and what was
+// then dropped: no address is stored or logged, and none is returned except by `reveal` (below); a person already on the roster is named by that
+// email or by the roster's `id` (GET /api/members, read.ts), the only handle the browser holds. The write is one db.batch, guards first (the caller's authority and what was
 // read are re-asserted inside it). The Access policy is changed in the order that can only leave an address too many:
 //   add    → policy first, then the tables;   remove → tables first, then the policy;   both then tidy the list (bounded, below).
 // An admin may also invite a founding chair (`add` with `founding`, no set): a grant to import one new set (admin.ts). A pending grant keeps
 // a person with no role and no admin flag on the list.
+// `re-address` gives a person already on the roster a new address (the row, its id, roles and history stay): the new address goes onto the policy,
+// one batch moves the tables, then the old address comes off. `reveal` returns the address on the policy that is that person's, to whoever may
+// re-address them, read from the policy for that one request and never from D1 (SPEC §10, §20).
 import { isCycleTermId } from "../src/core/newTerm";
 import { ROLES, isSafeName } from "../src/core/members";
 import { adminGuard } from "./admin";
@@ -21,7 +24,12 @@ const EMAIL = /^[^\s@<>"',;:\\()[\]\p{C}]+@[^\s@<>"',;:\\()[\]\p{C}]+\.[^\s@<>"'
 /** The founding right on a set ends when its holder stops chairing it (SPEC §10): it does not come back if they are made chair again. */
 const endUnchaired = (db: D1, set: string) => db.prepare("UPDATE members SET founding = NULL WHERE founding = ?1 AND fingerprint NOT IN (SELECT fingerprint FROM member_roles WHERE set_id = ?1 AND role = 'chair')").bind(set);
 
-const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin", "founding"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], tidy: ["confirm"], "clear-set": ["set", "expectedDataVersion", "transition"], unmatched: ["set"] };
+const FIELDS: Record<string, readonly string[]> = { add: ["email", "name", "set", "role", "admin", "founding"], remove: ["email", "id", "set"], "set-role": ["email", "id", "set", "role"], "set-admin": ["email", "id", "admin"], rename: ["id", "name"], "re-address": ["id", "email"], reveal: ["id"], tidy: ["confirm"], "clear-set": ["set", "expectedDataVersion", "transition"], unmatched: ["set"] };
+
+/** Every column that holds a person's fingerprint outside `members` and `member_roles` (schema.sql); a re-address moves them all or none, since a restore checks them against each other. */
+export const REWRITTEN = ["proposals.proposer_fingerprint", "proposal_revisions.editor_fingerprint", "comments.author_fingerprint", "passage_suggestions.author_fingerprint", "status_events.recorder_fingerprint", "report_rationales.submitter_fingerprint", "report_rationales.acceptor_fingerprint", "minority_reports.declarer_fingerprint", "minority_signers.fingerprint", "review_usage.fingerprint"] as const;
+/** The two tables with the fingerprint in their key: a person already counted or signed under the new address keeps one row (SPEC §10). */
+const KEYED = new Set(["minority_signers.fingerprint", "review_usage.fingerprint"]);
 
 type Req = { action: string; email?: string; id?: number; name?: string; set?: string; role?: string; admin?: boolean; founding?: true; confirm?: boolean };
 type SignIn = { added: boolean; removed: boolean; tidied: number; held: number; missing: number; failed?: "remove" | "tidy"; skipped?: true };
@@ -34,7 +42,7 @@ function parse(b: Record<string, unknown>): Req | undefined {
   if (b["email"] !== undefined && (email === undefined || email.length > 254 || !EMAIL.test(email))) return undefined;
   if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1)) return undefined;
   // A new person is named by email; one on the roster by exactly one of email and id; a rename by id.
-  if (action === "add" ? email === undefined : action === "rename" ? id === undefined : action !== "tidy" && action !== "unmatched" && action !== "clear-set" && (email === undefined) === (id === undefined)) return undefined;
+  if (action === "add" ? email === undefined : action === "re-address" ? id === undefined || email === undefined : action === "rename" || action === "reveal" ? id === undefined : action !== "tidy" && action !== "unmatched" && action !== "clear-set" && (email === undefined) === (id === undefined)) return undefined;
   const set = b["set"];
   if (action === "clear-set" && set === undefined) return undefined;
   const role = b["role"];
@@ -143,7 +151,7 @@ export async function members(ctx: Ctx): Promise<Response> {
   // in one set, so an action with no set (set-admin, a removal from the whole instance) is the admin's by `chairOf(undefined)`.
   if (action === "tidy") {
     if (!member.admin && (!anyChair || req.confirm === true)) return forbidden();
-  } else if (action === "rename") {
+  } else if (action === "rename" || action === "re-address" || action === "reveal") {
     if (!member.admin && !anyChair) return forbidden(); // which person is decided after the read
   } else if (!member.admin && (action === "clear-set" || !chairOf(set) || req.admin === true || req.role === "chair")) return forbidden();
 
@@ -258,18 +266,92 @@ export async function members(ctx: Ctx): Promise<Response> {
   // The id that was read still names the person the fingerprint was found for: an address removed and added back meanwhile has a new id.
   const sameId = (): D1Statement[] => (byId ? [guard(db, "EXISTS (SELECT 1 FROM members WHERE id = ? AND fingerprint = ?)", req.id, print)] : []);
   if (set !== undefined && !setRow?.results.length) return refuse(404, "not-found");
-  if (action === "rename") {
+  if (action === "rename" || action === "re-address" || action === "reveal") {
     if (!target) return refuse(404, "not-found");
-    // A name is instance-wide, so a chair renames only a non-admin whose every role is a non-chair role in a set they chair.
-    const scope = `EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR (EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 0) AND EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?) AND NOT EXISTS (SELECT 1 FROM member_roles r WHERE r.fingerprint = ? AND (r.role = 'chair' OR NOT EXISTS (SELECT 1 FROM member_roles c WHERE c.fingerprint = ? AND c.set_id = r.set_id AND c.role = 'chair'))))`;
+    // A name, an address and a revealed address are instance-wide, so a chair acts only on a non-admin whose every role is a non-chair role in a set they chair.
+    // An address is never moved or shown for a founding grant by a chair: only an admin hands that right on.
+    const grant = action === "rename" ? "" : " AND founding IS NULL";
+    const scope = `EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1) OR (EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 0${grant}) AND EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?) AND NOT EXISTS (SELECT 1 FROM member_roles r WHERE r.fingerprint = ? AND (r.role = 'chair' OR NOT EXISTS (SELECT 1 FROM member_roles c WHERE c.fingerprint = ? AND c.set_id = r.set_id AND c.role = 'chair'))))`;
     const scoped = [member.fingerprint, print, print, print, member.fingerprint];
-    if (!member.admin && !(target["admin"] === 0 && Object.keys(roles).length > 0 && Object.entries(roles).every(([s, r]) => r !== "chair" && chairOf(s)))) return forbidden();
-    if (target["name"] === req.name) return done(null); // already so: nothing to write
-    const result = await commit(db, [guard(db, scope, ...scoped), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), ...sameId(), db.prepare("UPDATE members SET name = ? WHERE fingerprint = ?").bind(req.name, print), bump(db, now), readVersion(db)]);
-    if (!result.conflict) return done(null, result.results);
+    if (!member.admin && !(target["admin"] === 0 && (action === "rename" || target["founding"] === null) && Object.keys(roles).length > 0 && Object.entries(roles).every(([s, r]) => r !== "chair" && chairOf(s)))) return forbidden();
     // A person who is gone is a conflict (Reload), not a lost authority; the reach is judged only while they are there.
-    const still = await db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ?) THEN CASE WHEN ${scope} THEN 1 ELSE 0 END ELSE 1 END AS ok`).bind(print, ...scoped).first<{ ok: number }>();
-    return still?.ok === 1 ? refuse(409, "conflict") : forbidden();
+    const refused = async () => {
+      const still = await db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 FROM members WHERE fingerprint = ?) THEN CASE WHEN ${scope} THEN 1 ELSE 0 END ELSE 1 END AS ok`).bind(print, ...scoped).first<{ ok: number }>();
+      return still?.ok === 1 ? refuse(409, "conflict") : forbidden();
+    };
+    if (action === "rename") {
+      if (target["name"] === req.name) return done(null); // already so: nothing to write
+      const result = await commit(db, [guard(db, scope, ...scoped), guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print), ...sameId(), db.prepare("UPDATE members SET name = ? WHERE fingerprint = ?").bind(req.name, print), bump(db, now), readVersion(db)]);
+      return result.conflict ? refused() : done(null, result.results);
+    }
+    const access = signedIn();
+    if (!access) return refuse(503, "access-not-configured");
+    if (action === "reveal") {
+      // The one place a person's address is returned: read from the policy for this request, matched by fingerprint, never stored, logged or cached.
+      try {
+        const emails = await access.read();
+        let address: string | null = null;
+        for (const e of emails) if ((await deps.fingerprint(e)) === print) { address = e.trim(); break; }
+        // The right is asked again after the policy read, so a demotion mid-request does not still return an address (#96 O4).
+        if (!(await holds(db, [`EXISTS (SELECT 1 FROM members WHERE fingerprint = ?) AND (${scope})`, [print, ...scoped]]))) return forbidden();
+        return created({ address, dataVersion: null });
+      } catch (e) {
+        if (!(e instanceof AccessError)) throw e;
+        return refuse(502, "sign-in-list-failed");
+      }
+    }
+    if (print === member.fingerprint) return refuse(409, "self"); // the caller's session would end mid-request: another admin does it
+    const next = await deps.fingerprint(email!);
+    const taken = async () => next !== print && (await db.prepare("SELECT 1 FROM members WHERE fingerprint = ?").bind(next).first()) !== null;
+    if (await taken()) return refuse(409, "address-in-use");
+    // Held from the policy's first read to the tidy after the commit, so an overlapping change cannot overwrite this address.
+    return leased(ctx, async () => {
+      let wrote = false;
+      try {
+        wrote = await addAddress(access, email!); // the policy first: a failure here writes nothing to the tables
+      } catch (e) {
+        if (!(e instanceof AccessError)) throw e;
+        return refuse(502, "sign-in-list-failed");
+      }
+      // Once the new address is on the policy, tables that refuse it (or fail) leave it one too many until a tidy, which Admin says meanwhile.
+      const tooMany = async () => {
+        if (wrote) await note(ctx, "tidy");
+      };
+      let results: Array<{ results?: Array<Record<string, unknown>> }> | undefined;
+      if (next !== print) {
+        const held = Object.entries(roles);
+        // member_roles has no ON UPDATE CASCADE: the roles are deleted and put back under the new fingerprint, the guards proving they are still exactly these.
+        const result = await commit(db, [
+          guard(db, scope, ...scoped),
+          ...sameId(),
+          guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = ? AND founding IS ?) AND (SELECT COUNT(*) FROM member_roles WHERE fingerprint = ?) = ? AND NOT EXISTS (SELECT 1 FROM members WHERE fingerprint = ?)", print, target["admin"], target["founding"], print, held.length, next),
+          ...held.map(([s, r]) => guard(db, "EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ? AND set_id = ? AND role = ?)", print, s, r)),
+          db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(print),
+          db.prepare("UPDATE members SET fingerprint = ? WHERE fingerprint = ?").bind(next, print),
+          ...held.map(([s, r]) => db.prepare("INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, ?, ?)").bind(next, s, r)),
+          ...REWRITTEN.flatMap((c) => {
+            const [table, column] = c.split(".") as [string, string];
+            return KEYED.has(c)
+              ? [...(table === "review_usage" ? [db.prepare("UPDATE review_usage SET count = count + (SELECT o.count FROM review_usage o WHERE o.fingerprint = ?2 AND o.window_start = review_usage.window_start) WHERE fingerprint = ?1 AND EXISTS (SELECT 1 FROM review_usage o WHERE o.fingerprint = ?2 AND o.window_start = review_usage.window_start)").bind(next, print)] : []),
+                db.prepare(`UPDATE OR IGNORE ${table} SET ${column} = ?1 WHERE ${column} = ?2`).bind(next, print), db.prepare(`DELETE FROM ${table} WHERE ${column} = ?`).bind(print)]
+              : [db.prepare(`UPDATE ${table} SET ${column} = ?1 WHERE ${column} = ?2`).bind(next, print)];
+          }),
+          bump(db, now),
+          readVersion(db),
+        ]).catch(async (e: unknown) => {
+          await tooMany();
+          throw e;
+        });
+        if (result.conflict) {
+          await tooMany();
+          const refusal = await refused();
+          return refusal.status === 409 && (await taken()) ? refuse(409, "address-in-use") : refusal;
+        }
+        results = result.results;
+      }
+      // The old address comes off (it never counts toward the hold); with the same address there is nothing to take off, only the new one to keep.
+      return done(await sign(() => tidy(ctx, access, next !== print ? print : null, false, email!), "tidy", { added: wrote }), results);
+    });
   }
   // A chair may not touch a chair: only an admin changes or removes the one who holds the chair.
   if (!member.admin && held === "chair" && action !== "add") return forbidden();

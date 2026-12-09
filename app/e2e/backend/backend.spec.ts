@@ -397,6 +397,36 @@ test("a chair renames and re-roles a person from the roster without typing an em
   await expect(row("Ravi Renamed")).toBeVisible();
 });
 
+test("an admin finds and fixes a mistyped address: reveal shows it, re-address moves the person, the old address stops working (#31)", async ({ request }) => {
+  const TYPO = "wren.typo@e2e.example";
+  const FIXED = "wren@e2e.example";
+  const policyUrl = "http://127.0.0.1:8791/policy";
+  const { result: { include } } = await (await request.get(policyUrl)).json();
+  await request.put(policyUrl, { data: { include: [...include, { email: { email: TYPO } }] } });
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(TYPO)}', 'Wren Typo', 0, '2026-11-19T00:00:00Z');
+    INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(TYPO)}', 'birthday-party', 'member')`);
+  const headers = async (email: string) => ({ "cf-access-jwt-assertion": await tokenFor(request, email), "x-e2e-policy": "on", origin: "http://127.0.0.1:8788" });
+  const roster = (await (await request.get("/api/members?set=birthday-party", { headers: await headers(ADMIN_EMAIL) })).json()).people as Array<{ id: number; name: string }>;
+  const id = roster.find((p) => p.name === "Wren Typo")!.id;
+
+  const shown = await request.post("/api/members", { data: { action: "reveal", id }, headers: await headers(ADMIN_EMAIL) });
+  expect([shown.status(), await shown.json()]).toEqual([201, { ok: true, address: TYPO, dataVersion: null }]);
+  const moved = await request.post("/api/members", { data: { action: "re-address", id, email: FIXED }, headers: await headers(ADMIN_EMAIL) });
+  expect(moved.status(), await moved.text()).toBe(201);
+  expect(await moved.text()).not.toContain("e2e.example");
+
+  expect((await request.get("/api/session", { headers: await headers(FIXED) })).status()).toBe(200);
+  expect((await request.get("/api/session", { headers: await headers(TYPO) })).status()).toBe(403);
+  const policy = (await (await request.get(policyUrl)).json()).result.include;
+  expect(policy).toContainEqual({ email: { email: FIXED } });
+  expect(policy).not.toContainEqual({ email: { email: TYPO } });
+  const again = await request.get("/api/members?set=birthday-party", { headers: await headers(ADMIN_EMAIL) });
+  expect(((await again.json()).people as Array<{ id: number; name: string }>).filter((p) => p.name === "Wren Typo")).toEqual([expect.objectContaining({ id })]);
+  // Put the shared stub back as it was: a leftover address would make a later test's tidy look like a large removal.
+  sql(`DELETE FROM member_roles WHERE fingerprint = '${fingerprint(FIXED)}'; DELETE FROM members WHERE fingerprint = '${fingerprint(FIXED)}'`);
+  await request.put(policyUrl, { data: { include } });
+});
+
 // ---- live passage comparison between two members (#49) ----
 /** Select the rendered sentences from `first` to `last` (inclusive), as a reader dragging across them would, and let the selection menu see it. */
 async function selectRun(page: Page, first: string, last: string) {

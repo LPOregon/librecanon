@@ -29,6 +29,15 @@ They get no site settings, backups or restore.
 An **instance admin** can do everything.
 Roles in a set that already exists are given on that set's Admin page.
 
+If someone's address was mistyped, has changed, or the sign-in code never reaches them, choose **Change address** beside their name.
+It shows the address they sign in with now, and you type the new one.
+Their roles and everything they wrote move to the new address, so they are still the author of their proposals.
+Ask them to save any open draft first, because a draft is not carried over and the old address stops working at once.
+A chair can do this for a member of their own committee; an admin for anyone but themselves.
+Only the chair or admin sees the address, one person at a time, and the committee's record still keeps only a fingerprint.
+If you restore an older backup, a change of address made after it is undone, and the person is marked **Cannot sign in** until you change it again.
+Removing a person and adding them again gives a new person with no history, so use Change address instead.
+
 Removing a person ends their role in this document set at once.
 If the sign-in list falls out of step with the committee's list, Admin says so until **Check sign-in list** finds that they match.
 

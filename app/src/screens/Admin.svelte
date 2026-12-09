@@ -272,25 +272,55 @@
       makeAdmin = false;
       grantKind = "founding"; // full admin is chosen each time, never carried over
       // The old row's address is not known: the same address puts that row back, a different one makes a second row beside it.
-      if (repairing) notice += ` If this address differs from the one ${repairing} had before, remove the old entry for ${repairing}: it still cannot sign in.`;
+      if (repairing) notice += ` If this address differs from the one ${repairing} had before, use Change address on the old entry for ${repairing}, not Remove, so their history moves: it still cannot sign in.`;
       repairing = null;
     }
     void loadPeople(); // a repeated add changes no record but its tidy can clear the sign-in marker, and a refused one can set it (#77)
   };
 
   // One row is edited at a time: its role, or its name.
-  let editing = $state<{ id: number; kind: "role" | "name" } | null>(null);
+  let editing = $state<{ id: number; kind: "role" | "name" | "address" } | null>(null);
   let draft = $state("");
-  const edit = (p: Person, kind: "role" | "name") => {
+  /** The address now on the sign-in list for the row being re-addressed: asked of the Worker for that one row, held only while the editor is open (SPEC §10). */
+  let current = $state<string | null | false | undefined>(undefined); // undefined: asking; null: none on the list; false: could not be read
+  const edit = (p: Person, kind: "role" | "name" | "address") => {
     editing = { id: p.id, kind };
-    draft = kind === "name" ? p.name : (p.role ?? "member");
+    draft = kind === "name" ? p.name : kind === "address" ? "" : (p.role ?? "member");
+    current = undefined;
+  };
+  // A read that changes nothing, like findUnmatched: a refusal says why and leaves the editor open to type the new address anyway.
+  const reveal = async (p: Person) => {
+    edit(p, "address");
+    error = notice = null;
+    busy = true;
+    try {
+      const out = await send("/api/members", { action: "reveal", id: p.id });
+      if (!out.ok) {
+        error = refusedWords(out.refusal);
+        current = false;
+        if (out.refusal.error === "signed-out") session.set(null);
+        return;
+      }
+      const address = out.data["address"];
+      if (address !== null && typeof address !== "string") throw new Error();
+      current = address;
+    } catch {
+      error = "The sign-in list could not be read. Try again.";
+      current = false;
+    } finally {
+      busy = false;
+    }
   };
   const saveEdit = async (p: Person) => {
     const kind = editing?.kind;
-    const data = kind === "role" ? await people("set-role", { id: p.id, set: setId, role: draft }, p.role === null ? "Role given." : "Role changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
-    if (data) editing = null;
+    const data = kind === "role" ? await people("set-role", { id: p.id, set: setId, role: draft }, p.role === null ? "Role given." : "Role changed.") : kind === "address" ? await people("re-address", { id: p.id, email: draft.trim() }, "Address changed.") : await people("rename", { id: p.id, name: draft.trim() }, "Renamed.");
+    if (data && kind === "address") notice = `${p.name} now signs in with the new address.${signInNote(data)}`;
+    if (data) {
+      editing = null;
+      current = undefined;
+    }
     // A name is instance-wide: the Worker refuses a chair who renames someone who also sits in another committee, which the roster cannot show.
-    else if (kind === "name" && error === refusalText({ status: 403, error: "forbidden" })) error = "Only an admin can rename someone who also sits on another committee.";
+    else if ((kind === "name" || kind === "address") && error === refusalText({ status: 403, error: "forbidden" })) error = `Only an admin can ${kind === "name" ? "rename" : "change the address of"} someone who also sits on another committee.`;
   };
   const setAdmin = async (p: Person, admin: boolean) => {
     const data = await people("set-admin", { id: p.id, admin }, admin ? "Made an admin." : "No longer an admin.");
@@ -798,7 +828,7 @@
 {#snippet peopleSection()}
     <section>
       <h3 id="admin-people" tabindex="-1">People</h3>
-      <p class="help">{set ? `The people of ${set.config.name}, and what each may do.` : "Everyone on this instance's list. A role in an existing set is given on that set's Admin page."} Adding or removing someone here also updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records.</p>
+      <p class="help">{set ? `The people of ${set.config.name}, and what each may do.` : "Everyone on this instance's list. A role in an existing set is given on that set's Admin page."} Adding or removing someone here also updates the sign-in list. Earlier records keep the name they were written with, so renaming someone changes only later records. Change address gives someone a new sign-in address and keeps their roles and what they wrote.</p>
       {#if rosterFailure === "read"}<p role="alert">The list of people could not be loaded. Reload to try again.</p>{/if}
       {#if roster === null && rosterFailure !== "read"}<p class="help">Loading the people…</p>{/if}
       {#if drift}<p class="notice">The sign-in list may have been out of step with {set ? "the committee's" : "this instance's"} list since {fmtDate(drift.since)}. {drift.step === "held" ? "An admin must choose Check sign-in list and confirm the large removal." : isAdmin ? "Choose Check sign-in list." : "Ask an admin to choose Check sign-in list."}</p>{/if}
@@ -812,6 +842,11 @@
                   {#if editing?.id === p.id && editing.kind === "name"}
                     <label class="field">New name <input class="input" value={draft} oninput={(e) => (draft = e.currentTarget.value)} /></label>
                     <span class="help">Earlier records keep the name they were written with.</span>
+                  {:else if editing?.id === p.id && editing.kind === "address"}
+                    {p.name}
+                    <span class="help">{current === undefined ? "Reading the sign-in list…" : current === false ? "Their current address could not be shown; you can still type the new one." : current === null ? "No address on the sign-in list is theirs." : `Signs in now as ${current}.`}</span>
+                    <label class="field">New address <input class="input" type="email" autocomplete="off" value={draft} oninput={(e) => (draft = e.currentTarget.value)} /></label>
+                    <span class="help">Their roles and everything they wrote move to the new address. Ask them to save any open draft first; the old address stops working.</span>
                   {:else}
                     {p.name}{#if p.admin}<span class="chip">Instance admin</span>{/if}{#if p.founding}<span class="chip">Founding chair, invited</span>{/if}
                     {#if !set}{@render cannotSignIn(p)}{/if}
@@ -836,13 +871,14 @@
                 {/if}
                 <td data-label="Actions" class="actions">
                   {#if editing?.id === p.id}
-                    <button class="btn" disabled={busy || blocked || (editing.kind === "name" && !draft.trim())} onclick={() => void saveEdit(p)}>Save</button>
-                    <button class="btn is-plain" disabled={busy} onclick={() => (editing = null)}>Cancel</button>
+                    <button class="btn" disabled={busy || blocked || ((editing.kind === "name" || editing.kind === "address") && !draft.trim())} onclick={() => void saveEdit(p)}>Save</button>
+                    <button class="btn is-plain" disabled={busy} onclick={() => { editing = null; current = undefined; }}>Cancel</button>
                   {:else if mayAct(p)}
                     {#if set}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.role === null ? "Give a role to" : "Change role of"} ${p.name}`} onclick={() => edit(p, "role")}>{p.role === null ? "Give a role" : "Change role"}</button>{/if}
                     <!-- Adding an address again re-grants what the row has: a role here, or without a set the admin flag or the founding grant. -->
                     {#if unmatched?.has(p.id) && (set ? p.role !== null : p.admin || p.founding)}<button class="btn is-plain" disabled={busy || blocked} aria-label={`Add the address of ${p.name} again`} onclick={() => addAgain(p)}>Add address again</button>{/if}
                     <button class="btn is-plain" disabled={busy || blocked} aria-label={`Rename ${p.name}`} onclick={() => edit(p, "name")}>Rename</button>
+                    <button class="btn is-plain" disabled={busy || blocked} aria-label={`Change the address of ${p.name}`} onclick={() => void reveal(p)}>Change address</button>
                     {#if isAdmin}<button class="btn is-plain" disabled={busy || blocked} aria-label={`${p.admin ? "Remove admin from" : "Make admin"} ${p.name}`} onclick={() => void setAdmin(p, !p.admin)}>{p.admin ? "Remove admin" : "Make admin"}</button>{/if}
                     <button class="btn is-plain is-danger" disabled={busy || blocked} aria-label={`Remove ${p.name}`} onclick={() => askRemove(p)}>Remove…</button>
                   {/if}

@@ -2104,7 +2104,7 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   with its key (`FINGERPRINT_KEY`: HMAC-SHA-256 of the lower-cased email) and looks the entry up;
   without the key nobody can test a guessed address against the tables. Losing the key costs
   re-entering the members' emails, nothing else. Fingerprints never leave the Worker: the
-  snapshot and exports carry names, never fingerprints.
+  snapshot and exports carry names, never fingerprints. The one place a roster address is returned to someone else is `reveal` (below), read from Access for one row.
 - **Names are assigned, not typed.** The name on a member's records is the `name` the chair or
   admin entered for them, looked up from their verified sign-in. A name is 1 to 100 characters
   with no leading or trailing space, no `<` or `>`, no control character (`\p{C}`), no line or
@@ -2171,7 +2171,23 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
     "Cannot sign in"; the row's **Add address again** fills Add person with the row's name and role and moves to the Email field, since the address
     cannot be recovered. The marks are cleared whenever the set or the record changes (a person added, say), so none outlives the answer it came from.
     The old row's address is not known: the same address puts that row back, a different one makes a second row beside it, so the notice after
-    the repair tells the chair to remove the old entry (a Worker-side "re-address by id" is tracked separately).
+    the repair tells the chair to use **Change address** on the old entry, since removing it would lose that person's history. **Change address** (below) is the fix when the address was mistyped or has changed.
+  - **Re-address** (#31). `POST /api/members {action: "re-address", id, email}` gives a person already on the roster a new address and keeps
+    the row: the same `id`, name, roles, admin flag and founding grant, and everything they wrote (authorship follows the person: every
+    `*_fingerprint` column is rewritten in the same batch, §20). The authority is `rename`'s: an admin on anyone but themselves (`409 self`: their
+    session would end mid-request); a chair only on a non-admin whose every role is a non-chair role in a set they chair. Under the sign-in
+    lease the new address goes onto the policy first, one guarded batch then moves the tables (roles deleted and re-inserted, fingerprint and
+    history rewritten, `data_version` bumped once), and a tidy takes the old address off. An address that already belongs to another row is
+    `409 address-in-use`; the same address is a repair of the policy only. A person already counted or signed under the new address keeps one row
+    (`review_usage` counts of the same hour add; `minority_signers` keeps the new address's row), and when the new address belonged to a removed former
+    member, that member's remaining records become this person's. The old address is refused at once, and the person's activity owner (the draft
+    key, above) changes with it: open drafts are not carried over, and the help tells people to save first. An admin's restore upload in progress
+    is not carried over either: they start it again. A chair cannot re-address or reveal a person holding a founding grant (an admin hands that right
+    on); a restore of an older backup undoes a re-address, and the row then shows Cannot sign in until it is re-addressed again.
+    `POST /api/members {action: "reveal", id}` returns `{address}` for the same callers: the address on the policy whose fingerprint is that row's,
+    or `null`. It is the only place a roster address is returned to another person. It is read from the policy for that one request and never from D1, `private, no-store`,
+    re-asserts the caller's right after the read, writes and logs nothing, and returns only the one row's address, never the list. This is a
+    convention-level guard, not a defence against the chair, who typed the address and can already read it in Cloudflare.
   - Everyone who signs in must be in the tables, admins included: tidying removes any other address
     (the first admin is written to both at setup, §15 Instance setup).
   - **Tidying never runs on doubtful tables.** It runs only when the membership reads and validates
@@ -2212,9 +2228,8 @@ an optional instance-wide `admin` flag and an optional `founding` grant; `member
   one of the plan's seats even when refused.
 
   - **`POST /api/members {action, ...}`** is the one endpoint (chair or admin; what the request alone decides is refused before anything is
-    written, and an add that loses a race after its policy step leaves an address too many). A new person is named by `email`, which is lower-cased, fingerprinted and dropped: no address is stored, logged or
-    returned, and fingerprints never leave the Worker. A person already on the roster is named by that `email` or by their roster `id` (exactly one of the two; the roster is below). Actions: `add {email, name, set?, role?, admin?, founding?}`, `remove {email|id, set?}`,
-    `set-role {email|id, set, role}`, `set-admin {email|id, admin}`, `rename {id, name}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
+    written, and an add that loses a race after its policy step leaves an address too many). A new person is named by `email`, which is lower-cased, fingerprinted and dropped: no address is stored or logged, none is returned except by `reveal`, and fingerprints never leave the Worker. A person already on the roster is named by that `email` or by their roster `id` (exactly one of the two; the roster is below). Actions: `add {email, name, set?, role?, admin?, founding?}`, `remove {email|id, set?}`,
+    `set-role {email|id, set, role}`, `set-admin {email|id, admin}`, `rename {id, name}`, `re-address {id, email}`, `reveal {id}`, `tidy {confirm?}`. A **chair** acts in their own set only, on
     `alternate`, `nonvoting` and `member`; the chair role, the admin flag, a removal from the whole instance, another set and
     another chair are the **admin's**. `add` always makes sure the address is on the policy, so repeating an add is how an address
     is put back; a person already on the list gains a role in another set (their name is kept, whatever name is sent), the same
@@ -2317,8 +2332,13 @@ sign-in and assigned roster name. There is no markup to forge and no edit window
   author's or the chair's (§5), so the Worker must know who the author is. A display name cannot
   say: the chair may rename a member, and names are not unique. Each proposal stores its author's
   fingerprint (server-side, never rendered), and the Worker treats as the author only a caller whose
-  fingerprint equals it. A member whose email changes gets a new fingerprint and loses authorship;
-  the chair may withdraw and restore any proposal of their set on the author's behalf.
+  fingerprint equals it. A member whose email changes is **re-addressed** by a chair or admin (§10, #31, decided 2026-12-08): every
+  fingerprint column (`proposals.proposer_fingerprint`, `proposal_revisions.editor_fingerprint`, comment, suggestion, status-event, rationale,
+  minority-report and review-usage keys) moves to the new fingerprint in the same batch, so authorship and the former-member flag follow the person.
+  A person removed and added again is still a new person with no history; the chair may withdraw and restore any proposal of their set on the author's behalf.
+  A re-address is itself a transfer: a chair who re-addresses a member of their set to an address they control holds that member's authorship
+  (edit, withdraw, minority-report signature) until it is moved back, and no record names the re-address. The chair already holds the roster, the
+  sign-in list and every proposal's withdraw and restore, so this is the same trust, written down, not a new power.
 
 ### General
 
@@ -3162,8 +3182,8 @@ The milestones of the broader rollout; only M5 remains.
 6. **M5, 1.0.** `SETUP.md` with the scripted setup, docs and
    videos (acceptance 17), and seeding LPO's private Cloudflare D1 instance (+ exported `.json`
    backup); public fixtures replaced the LPO paths (`texts/birthday-party`, 2026-12-02);
-   **purge LPO's unpublished committee data and rewrite the engine repo's Git history**,
-   and only then make `LPOregon/librecanon` public. Before inviting a second
+   then make `LPOregon/librecanon` public. The operator decided on 2026-12-08 not to rewrite
+   Git history: LPO's earlier committee working text stays in it and is published with the repository. Before inviting a second
    organization: cut release 1.0.0 and check the setup steps by creating a second test instance.
 
 
@@ -3619,7 +3639,7 @@ from the current `schema.sql`.
 
 | Crossing | Required invariant |
 |---|---|
-| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the verified email. Login redirects to the fixed site root (§10). |
+| Browser → Access → Worker → D1 | Validate the token independently of edge routing, then D1 membership and operation-specific authority; a valid sign-in alone grants no write. Missing configuration or failed validation refuses access. The only routes that need a verified sign-in but not membership are `GET /api/whoami` and `GET /api/login` (they tell a signed-in nonmember who Access thinks they are, and send the browser through the Access login); both answer `private, no-store`. Only whoami returns the caller's own verified email, and `reveal` (§10) returns one roster row's address to the chair or admin who may re-address it. Login redirects to the fixed site root (§10). |
 | Caller → API operation → D1 transaction | Bind the request to the configured instance, set, proposal number, allowed documents, actual base SHAs and current lock state. Never accept arbitrary operations. Browser controls are not authorization. D1 changes for a write commit atomically. Access-policy updates are separate external operations (§10); a stale `expectedRev` aborts with `409` and keeps the member's draft. |
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy, explicit partial failures, the lease that serializes policy edits and the out-of-step marker (no address or fingerprint in it; #77); private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
@@ -3652,7 +3672,7 @@ overwriting.
 
 ### Personal data and lifecycle
 
-Roster email addresses pass through the email provider, Access and Worker memory (for the request only, in a tidy and in the `unmatched` check, §10). Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. Cloudflare operational logs, backups and retention are
+Roster email addresses pass through the email provider, Access and Worker memory (for the request only, in a tidy, in the `unmatched` check and in `reveal`, which returns one row's address to the chair or admin allowed to re-address it, §10). Store only keyed fingerprints for roster identity in D1 and archives, and keep roster emails out of application logs. Free prose and imported documents can themselves contain an email address. Cloudflare operational logs, backups and retention are
 separate provider/operator surfaces to inspect.
 The roster's keyed fingerprints are stable **pseudonyms, not anonymization**: they link records
 even without the key; key compromise enables testing guessed emails. Names, membership, named
@@ -3739,10 +3759,11 @@ the documented bounds; it cannot retract downloaded records or previously public
   formal revisions. The suggestion activity read additionally requires a current role in the set
   and answers `private, no-store`. Static assets must contain no committee records.
   The Worker refuses `/data/*` fixture requests. Review every serving hostname (§15).
-- Unpublished committee fixtures also live in the private development repository. Worker
-  access checks cannot protect Git history, build artifacts or copies already downloaded.
-  Before public release, replace the fixtures, remove their history and verify the release
-  artifacts as required by §15. Only a tested `main` push can deploy the sandbox; no workflow deploys anything
+- Earlier committee working text remains in the repository's Git history, which the operator
+  accepted on 2026-12-08 as not sensitive (§15). Worker access checks cannot protect Git history,
+  build artifacts or copies already downloaded. Before public release, verify the release
+  artifacts as required by §15; credentials, tokens, the fingerprint key and raw member
+  addresses must never appear in history. Only a tested `main` push can deploy the sandbox; no workflow deploys anything
   else, and an organization's instance is deployed from its own account, never by the engine repository.
 - Public and redacted visibility open the snapshot, version and edition read routes.
   Session, writes, roster administration and full export retain their own gates. Redaction

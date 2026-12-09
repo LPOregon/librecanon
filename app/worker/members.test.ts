@@ -3,7 +3,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../src/core/members";
 import { AccessError, cloudflareAccess, type AccessClient } from "./access";
-import { addMember } from "./seedD1";
+import { REWRITTEN } from "./members";
+import { addComment, addMember, addProposal, addRationale, addStatusEvent } from "./seedD1";
 import { KEY, afterBatch, json, writeKit } from "./testkit";
 import { readDrift } from "./signInState";
 import { openTestDb, type TestDb } from "./testdb";
@@ -1082,5 +1083,275 @@ describe("clear-set", () => {
     expect(await json(await act(clear))).toMatchObject({ signIn: { failed: "tidy" } });
     expect(await count("member_roles")).toBe(1);
     expect(await readDrift(t.db)).toMatchObject({ step: "tidy" });
+  });
+});
+
+describe("re-address and reveal: one person, a new address (#31)", () => {
+  const NEWER = "pat.new@example.org";
+  const SECOND = "second@example.org";
+  const idOf = async (email: string) => (await t.db.prepare("SELECT id FROM members WHERE fingerprint = ?").bind(await fp(email)).first<{ id: number }>())!.id;
+  const readd = async (who: string, to: string, as = ROOT, d = withAccess()) => act({ action: "re-address", id: await idOf(who), email: to }, as, d);
+  const reveal = async (who: string, as = ROOT, d = withAccess()) => act({ action: "reveal", id: await idOf(who) }, as, d);
+  const KEYED_ONE = new Set(["minority_signers.fingerprint", "review_usage.fingerprint"]);
+  const counts = async (email: string) => ({ roles: await rolesOf(email), member: await memberOf(email) });
+
+  describe("who may", () => {
+    beforeEach(async () => {
+      await addMember(t.db, { fingerprint: await fp("both@example.org"), name: "Bo Both", roles: { mini: "member", other: "member" } });
+      await addMember(t.db, { fingerprint: await fp("grant@example.org"), name: "Gale Grant", founding: "", roles: { mini: "member" } });
+      await addMember(t.db, { fingerprint: await fp("twin@example.org"), name: "Tess Twin", roles: { mini: "chair", other: "chair" } });
+      access.emails = [...access.emails, "both@example.org", "grant@example.org", "twin@example.org"];
+    });
+    // Both actions use the rename rule: an admin on anyone; a chair only on a non-admin whose every role is a non-chair role in a set they chair.
+    it.each([
+      ["an admin, on a member", ROOT, PAT, 201],
+      ["an admin, on a chair", ROOT, OTHER_CHAIR, 201],
+      ["a chair, on a member of their set", CHAIR, PAT, 201],
+      ["a chair, on a person who also sits in another set", CHAIR, "both@example.org", 403],
+      ["a chair, on a chair", CHAIR, OTHER_CHAIR, 403],
+      ["a chair, on an admin", CHAIR, ROOT, 403],
+      ["a chair, on a person holding a founding grant", CHAIR, "grant@example.org", 403],
+      ["an admin, on a person holding a founding grant", ROOT, "grant@example.org", 201],
+      ["a chair of two sets, on a person who sits in both", "twin@example.org", "both@example.org", 201],
+      ["a chair, on themselves", CHAIR, CHAIR, 403],
+      ["a member, on anyone", PAT, "both@example.org", 403],
+    ])("%s", async (_, as, who, status) => {
+      expect((await reveal(who, as)).status).toBe(status);
+      expect((await readd(who, `x-${who}`, as)).status).toBe(status);
+    });
+
+    it("answers 404 for an id that is on no one, to an admin and to a chair", async () => {
+      for (const as of [ROOT, CHAIR]) for (const action of ["re-address", "reveal"]) expect((await act({ action, id: 9999, ...(action === "re-address" && { email: NEWER }) }, as)).status).toBe(404);
+    });
+
+    it("refuses an admin re-addressing themselves (409), who may still reveal their own", async () => {
+      expect((await readd(ROOT, NEWER)).status).toBe(409);
+      expect((await reveal(ROOT)).status).toBe(201);
+    });
+
+    it("checks before the policy: a refused caller touches nothing", async () => {
+      const before = await dump();
+      access.log = [];
+      expect((await readd("both@example.org", NEWER, CHAIR)).status).toBe(403);
+      expect(await dump()).toEqual(before);
+      expect(access.log).toEqual([]);
+    });
+  });
+
+  describe("bodies", () => {
+    it("takes exactly an id and an address (re-address) or an id (reveal)", async () => {
+      const id = await idOf(PAT);
+      for (const body of [{ action: "re-address", id }, { action: "re-address", email: NEWER }, { action: "re-address", id, email: NEWER, name: "x" }, { action: "re-address", id, email: "not an address" }, { action: "reveal" }, { action: "reveal", id, email: NEWER }, { action: "reveal", id: "1" }])
+        expect((await act(body)).status).toBe(400);
+    });
+  });
+
+  describe("re-address", () => {
+    it("puts the new address on the policy first, then moves the row, then takes the old address off", async () => {
+      const id = await idOf(PAT);
+      const res = await readd(PAT, NEWER);
+      expect(res.status).toBe(201);
+      expect(access.atWrite[0]).toEqual({ members: 4 }); // the first write (the new address) found the tables as they were
+      expect(access.emails.sort()).toEqual([ROOT, CHAIR, OTHER_CHAIR, NEWER].sort());
+      expect(await json(res)).toMatchObject({ ok: true, signIn: { added: true, removed: true } });
+      expect(await idOf(NEWER)).toBe(id); // the same row, so open roster pages keep acting on it
+      expect(await memberOf(PAT)).toBeNull();
+      expect(await counts(NEWER)).toEqual({ roles: { mini: "member" }, member: { name: "Pat Member", admin: 0 } });
+      expect(await rolesOf(PAT)).toEqual({});
+    });
+
+    it("keeps every role, the admin flag and a founding grant, and bumps data_version once", async () => {
+      await addMember(t.db, { fingerprint: await fp(SECOND), name: "Sam Second", admin: true, founding: "", roles: { mini: "alternate", other: "member" } });
+      const version = (await dump()).version as number;
+      expect((await readd(SECOND, NEWER)).status).toBe(201);
+      expect(await t.db.prepare("SELECT name, admin, founding FROM members WHERE fingerprint = ?").bind(await fp(NEWER)).first()).toEqual({ name: "Sam Second", admin: 1, founding: "" });
+      expect(await rolesOf(NEWER)).toEqual({ mini: "alternate", other: "member" });
+      expect((await dump()).version).toBe(version + 1);
+    });
+
+    it("refuses an address that already belongs to someone (409), writing nothing", async () => {
+      const before = await dump();
+      access.log = [];
+      expect((await readd(PAT, CHAIR)).status).toBe(409);
+      expect(await json(await readd(PAT, CHAIR))).toMatchObject({ error: "address-in-use" });
+      expect(await dump()).toEqual(before);
+      expect(access.log).toEqual([]);
+    });
+
+    it("the same address is a repair: the policy is made right, the tables are not written", async () => {
+      access.emails = [ROOT, CHAIR, OTHER_CHAIR];
+      const before = await dump();
+      const res = await readd(PAT, PAT);
+      expect(res.status).toBe(201);
+      expect(access.emails).toContain(PAT);
+      expect(await dump()).toEqual(before);
+    });
+
+    it("moves the person's whole history with them, and merges it with a former member's under the new address", async () => {
+      const old = await fp(PAT);
+      const next = await fp(NEWER);
+      await addProposal(t.db, { id: "p1", number: 1, set: "mini", changes: { bylaws: "# Bylaws\n\nUno.\n" } });
+      await addProposal(t.db, { id: "m1", number: 2, set: "mini", changes: { bylaws: "# Bylaws\n\nUno.\n" }, minorityReport: { for: "p1", declaredBy: "Pat Member", signers: [{ name: "Pat Member" }, { name: "Former Member", note: "kept" }] } });
+      await addComment(t.db, { set: "mini", proposal: "p1", body: "Hello" });
+      await addStatusEvent(t.db, { set: "mini", proposal: "p1", status: "proposed" });
+      const event = (await t.db.prepare("SELECT id FROM status_events").first<{ id: number }>())!.id;
+      await addRationale(t.db, { set: "mini", proposal: "p1", decision: event, heading: "Why", text: "Because", acceptedBy: "Chair Person" });
+      await t.db.prepare("INSERT INTO passage_suggestions (suggestion_id, set_id, proposal_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_fingerprint, author_name, created_at) VALUES ('s1', 'mini', 'p1', 1, 'bylaws', 'x', 0, 1, 'a', 'b', ?, 'Pat Member', '2026-11-16')").bind(old).run();
+      // Every column but the two keyed ones is set to the old fingerprint; the keyed ones carry a former member's rows under the new one.
+      for (const c of REWRITTEN) {
+        const [table, column] = c.split(".") as [string, string];
+        if (c !== "minority_signers.fingerprint" && c !== "review_usage.fingerprint") await t.db.prepare(`UPDATE ${table} SET ${column} = ?`).bind(old).run();
+      }
+      await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Pat Member'").bind(old).run();
+      await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Former Member'").bind(next).run();
+      await t.db.prepare("INSERT INTO review_usage (fingerprint, window_start, count) VALUES (?, '2026-12-08T09', 2), (?, '2026-12-08T09', 3)").bind(old, next).run();
+      const n = async (c: string, print: string) => {
+        const [table, column] = c.split(".") as [string, string];
+        return (await t.db.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${column} = ?`).bind(print).first<{ n: number }>())!.n;
+      };
+      const before = Object.fromEntries(await Promise.all(REWRITTEN.map(async (c) => [c, await n(c, old)])));
+      expect((Object.values(before) as number[]).every((x) => x >= 1)).toBe(true); // every column was seeded: none is covered by luck
+      expect((await readd(PAT, NEWER)).status).toBe(201);
+      for (const c of REWRITTEN) {
+        expect([c, await n(c, old)]).toEqual([c, 0]);
+        // The two keyed tables hold one row per person, so the new address's own row stands in for the old one's.
+        expect([c, await n(c, next)]).toEqual([c, KEYED_ONE.has(c) ? 1 : before[c]]);
+      }
+      expect((await t.db.prepare("SELECT count FROM review_usage WHERE fingerprint = ? AND window_start = '2026-12-08T09'").bind(next).first<{ count: number }>())!.count).toBe(5); // one person, one counter for the hour
+      expect((await t.db.prepare("SELECT note FROM minority_signers WHERE fingerprint = ? AND name = 'Former Member'").bind(next).first<{ note: string }>())!.note).toBe("kept");
+    });
+
+    it("rewrites every column that holds a fingerprint (a new one cannot be missed)", async () => {
+      const found: string[] = [];
+      for (const { name } of (await t.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all<{ name: string }>()).results)
+        for (const c of (await t.db.prepare(`SELECT name FROM pragma_table_info('${name}') WHERE name = 'fingerprint' OR name LIKE '%\\_fingerprint' ESCAPE '\\'`).all<{ name: string }>()).results) found.push(`${name}.${c.name}`);
+      expect(found.filter((f) => !f.startsWith("members.") && !f.startsWith("member_roles.")).sort()).toEqual([...REWRITTEN].sort());
+    });
+
+    it("is refused (502) when the policy cannot be changed, and writes nothing to the tables", async () => {
+      access.fail = "write";
+      const before = await dump();
+      expect((await readd(PAT, NEWER)).status).toBe(502);
+      expect(await dump()).toEqual(before);
+    });
+
+    it("is refused (503) without Access settings", async () => {
+      expect((await readd(PAT, NEWER, ROOT, deps())).status).toBe(503);
+      expect(await memberOf(PAT)).not.toBeNull();
+    });
+
+    it("reports a policy step that fails after the tables moved as a failed tidy, not a failed request", async () => {
+      access.failOn = { op: "read", nth: 2 };
+      const res = await readd(PAT, NEWER);
+      expect(res.status).toBe(201);
+      expect(await json(res)).toMatchObject({ signIn: { added: true, failed: "tidy" } });
+      expect((await readDrift(t.db))?.step).toBe("tidy");
+      expect(await memberOf(NEWER)).not.toBeNull();
+    });
+
+    it("returns neither address nor fingerprint, and logs neither", async () => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      access.failOn = { op: "read", nth: 2 };
+      const text = await (await readd(PAT, NEWER)).text();
+      for (const leak of ["example.org", await fp(PAT), await fp(NEWER)]) {
+        expect(text).not.toContain(leak);
+        expect(JSON.stringify(spy.mock.calls)).not.toContain(leak);
+      }
+      spy.mockRestore();
+    });
+
+    it("the old address is refused at once, and the new address acts as the same person with the same rights", async () => {
+      expect((await act({ action: "unmatched", set: "other" }, OTHER_CHAIR)).status).toBe(201);
+      expect((await readd(OTHER_CHAIR, NEWER)).status).toBe(201);
+      expect((await act({ action: "unmatched", set: "other" }, OTHER_CHAIR)).status).toBe(403);
+      expect((await act({ action: "unmatched", set: "other" }, NEWER)).status).toBe(201);
+    });
+
+    describe("a change between the checks and the write", () => {
+      it("the new address given to someone else after the read is refused (409 address-in-use): the row is as it was, the policy marker says tidy", async () => {
+        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await addMember(t.db, { fingerprint: await fp(NEWER), name: "Newt", roles: { mini: "member" } }); }) });
+        const res = await readd(PAT, NEWER, ROOT, raced);
+        expect(res.status).toBe(409);
+        expect(await json(res)).toMatchObject({ error: "address-in-use" });
+        expect(await memberOf(PAT)).not.toBeNull();
+        expect((await readDrift(t.db))?.step).toBe("tidy");
+      });
+
+      it("the row removed and added again after the read is a conflict (409): nothing moves", async () => {
+        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare("DELETE FROM members WHERE fingerprint = ?").bind(await fp(PAT)).run(); await addMember(t.db, { fingerprint: await fp(PAT), name: "Pat Again", roles: { mini: "member" } }); }) });
+        expect((await readd(PAT, NEWER, ROOT, raced)).status).toBe(409);
+        expect(await memberOf(NEWER)).toBeNull();
+        expect((await memberOf(PAT))?.name).toBe("Pat Again");
+      });
+
+      it.each([
+        ["a role added", "INSERT INTO member_roles (fingerprint, set_id, role) VALUES (?, 'other', 'member')"],
+        ["a role changed", "UPDATE member_roles SET role = 'alternate' WHERE fingerprint = ?"],
+        ["the admin flag set", "UPDATE members SET admin = 1 WHERE fingerprint = ?"],
+        ["a founding grant made", "UPDATE members SET founding = '' WHERE fingerprint = ?"],
+      ])("%s after the read is a conflict (409): nothing moves", async (_, sql) => {
+        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare(sql).bind(await fp(PAT)).run(); }) });
+        expect((await readd(PAT, NEWER, ROOT, raced)).status).toBe(409);
+        expect(await memberOf(NEWER)).toBeNull();
+      });
+
+      it("a role removed after the read leaves the row nothing for a chair to act on (403): nothing moves", async () => {
+        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(PAT)).run(); }) });
+        expect((await readd(PAT, NEWER, CHAIR, raced)).status).toBe(403);
+        expect(await memberOf(NEWER)).toBeNull();
+      });
+
+      it("a chair unseated after the read is refused (403): nothing moves, the policy marker says tidy", async () => {
+        const raced = withAccess({ db: afterRead((sql) => sql === "SELECT 1 FROM members WHERE fingerprint = ?", async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run(); }) });
+        expect((await readd(PAT, NEWER, CHAIR, raced)).status).toBe(403);
+        expect(await memberOf(NEWER)).toBeNull();
+        expect((await readDrift(t.db))?.step).toBe("tidy");
+      });
+
+      it("while another change to the sign-in list runs, is refused (409 sign-in-busy) and the policy is untouched", async () => {
+        await t.db.prepare("UPDATE sign_in_state SET lease_holder = 'x', lease_until = '2999-01-01T00:00:00Z'").run();
+        access.log = [];
+        const res = await readd(PAT, NEWER);
+        expect(res.status).toBe(409);
+        expect(await json(res)).toMatchObject({ error: "sign-in-busy" });
+        expect(access.log).toEqual([]);
+      });
+    });
+  });
+
+  describe("reveal", () => {
+    it("returns the address on the policy that is this person's, and only that", async () => {
+      const res = await reveal(PAT, CHAIR);
+      expect(res.status).toBe(201);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await json(res)).toEqual({ ok: true, address: PAT, dataVersion: null });
+    });
+
+    it("says none when this person's address is not on the policy, and never names another", async () => {
+      access.emails = [ROOT, CHAIR, OTHER_CHAIR];
+      const text = await (await reveal(PAT, CHAIR)).text();
+      expect(JSON.parse(text)).toEqual({ ok: true, address: null, dataVersion: null });
+      expect(text).not.toContain("example.org");
+    });
+
+    it("is refused (503) without Access settings and (502) when the policy cannot be read", async () => {
+      expect((await reveal(PAT, ROOT, deps())).status).toBe(503);
+      access.fail = "read";
+      expect((await reveal(PAT)).status).toBe(502);
+    });
+
+    it("refuses a caller who loses the right after the policy was read (403), without the address", async () => {
+      access.gate = (async () => { await t.db.prepare("DELETE FROM member_roles WHERE fingerprint = ?").bind(await fp(CHAIR)).run(); })(); // lands while the policy is being read
+      const res = await reveal(PAT, CHAIR);
+      expect(res.status).toBe(403);
+      expect(await res.text()).not.toContain("example.org");
+    });
+
+    it("writes nothing", async () => {
+      const before = await dump();
+      await reveal(PAT);
+      expect(await dump()).toEqual(before);
+      expect(access.atWrite).toEqual([]);
+    });
   });
 });

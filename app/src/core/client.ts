@@ -262,6 +262,7 @@ const WORDS: Record<string, string> = {
   "amendment-locked": "An amendment of it is under consideration.",
   "not-withdrawn": "It is not withdrawn.",
   conflict: "Another change landed first. Reload and try again.",
+  "address-in-use": "That address already belongs to someone on the list.",
   "term-incomplete": "Finish the previous new term (clear its committee's roles) before closing another cycle.",
   "cycle-report-too-large": "The frozen cycle report is too large to store. The cycle remains open.",
   "invalid-backup-file": "That file is not a backup, or it is incomplete.",

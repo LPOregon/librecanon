@@ -587,8 +587,34 @@ test("people who cannot sign in are marked in the roster, and the repair is Add 
   await page.getByLabel("Email").fill("bea@example.org");
   await page.getByRole("button", { name: "Add person", exact: true }).click();
   await expect.poll(() => sent[1]?.body).toEqual({ action: "add", email: "bea@example.org", name: "Bea Member", set: "birthday-party", role: "member" });
-  await expect(page.getByRole("status")).toContainText("remove the old entry for Bea Member");
+  await expect(page.getByRole("status")).toContainText("use Change address on the old entry for Bea Member");
   await expect(page.getByText(/^Cannot sign in:/)).toHaveCount(0);
+});
+
+test("a chair changes a person's address: the current one is shown, the new one is typed, and a taken address is said plainly", async ({ page }) => {
+  await signIn(page, { name: "Chris Chair", roles: { "birthday-party": "chair" } });
+  await mockRoster(page, [{ id: 7, name: "Bea Member", role: "member" }]);
+  const sent = await mockWrites(page, [
+    { path: "/api/members", times: 1, json: { ok: true, address: "bea.old@example.org", dataVersion: null } },
+    { path: "/api/members", times: 1, status: 409, json: { error: "address-in-use" } },
+    { path: "/api/members", times: 1, json: { ok: true, dataVersion: 3, signIn: { added: true, removed: true } } },
+  ]);
+  await page.goto("/#/birthday-party/admin");
+  await page.getByRole("button", { name: "Change the address of Bea Member" }).click();
+  await expect(page.getByText("Signs in now as bea.old@example.org.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+  await page.getByLabel("New address").fill("taken@example.org");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("already belongs to someone");
+  await page.getByLabel("New address").fill("bea.new@example.org");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Bea Member now signs in with the new address.");
+  await expect(page.getByText("bea.old@example.org")).toHaveCount(0); // gone with the editor
+  expect(sent.map((s) => s.body)).toEqual([
+    { action: "reveal", id: 7 },
+    { action: "re-address", id: 7, email: "taken@example.org" },
+    { action: "re-address", id: 7, email: "bea.new@example.org" },
+  ]);
 });
 
 test("everyone listed can sign in is said when nobody is unmatched; an unconfigured sign-in list is a plain refusal", async ({ page }) => {

@@ -1,0 +1,44 @@
+name: Pages
+
+# Publishes the marketing page and the read-only /demo/ sample (SPEC §13) to GitHub Pages (#125). Nothing is published while the repository is
+# private: the job's condition skips it until the visibility changes (#16, #39), and Pages must be set to "GitHub Actions" in the repository settings.
+on:
+  push:
+    branches: [main]
+    paths: [app/site/**, app/src/**, app/vite.site.config.ts, app/vite.sample.config.ts, app/package-lock.json, fixtures/**, texts/**, seed/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm --prefix app ci
+      - run: npm --prefix app run site
+      # The sample lands inside the page's output, so it follows `site` (it empties nothing else).
+      - run: npm --prefix app run sample
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: app/dist-site
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
